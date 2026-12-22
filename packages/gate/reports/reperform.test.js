@@ -37,7 +37,9 @@ function mint(privateKey, payload) {
     const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
 }
-const HASH_FOR = (action) => crypto.createHash('sha256').update(canon({ action_type: action }), 'utf8').digest('hex');
+// The human signs the exact claim material (type AND amount), not the type alone.
+const HASH_FOR = (action) => crypto.createHash('sha256')
+    .update(canon({ action_type: action, amount: FIXTURE_AMOUNT }), 'utf8').digest('hex');
 let n = 0;
 // The guarded fixture action pins `amount` as its material field (a guarded
 // entry that pins none is refused by validateActionRiskManifest), so every

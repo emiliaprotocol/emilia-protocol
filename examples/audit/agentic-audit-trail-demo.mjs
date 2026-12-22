@@ -67,7 +67,8 @@ const canon = (v) => (v == null ? JSON.stringify(v)
     : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
         : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
             : JSON.stringify(v));
-const HASH_FOR = (actionType) => crypto.createHash('sha256').update(canon({ action_type: actionType }), 'utf8').digest('hex');
+// The approver signs the exact action, including its amount and target, never the action type alone.
+const HASH_FOR = (action) => crypto.createHash('sha256').update(canon(action), 'utf8').digest('hex');
 function makeIssuerKey() {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
     return { privateKey, pub: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') };
@@ -147,7 +148,8 @@ async function main() {
      * @param {string} [opts.approver]
      */
     function agentReceipt({ actionType, subject, claimExtra = {}, tier = 'class_a', approver }) {
-        const claim = { action_type: actionType, ...claimExtra };
+        const action = { action_type: actionType, ...claimExtra };
+        const claim = { ...action };
         const payload = {
             receipt_id: `rcpt_demo_${String(++receiptSeq).padStart(3, '0')}`,
             subject,
@@ -157,12 +159,12 @@ async function main() {
         };
         if (tier === 'quorum') {
             claim.outcome = 'allow';
-            payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(actionType), threshold: 2, issuedAtMs: now() });
+            payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(action), threshold: 2, issuedAtMs: now() });
         }
         else {
             claim.outcome = 'allow_with_signoff';
             const s = mintDeviceSignoff({
-                actionHash: HASH_FOR(actionType),
+                actionHash: HASH_FOR(action),
                 approver,
                 issuedAtMs: now(),
                 nonce: `sig_demo_${String(receiptSeq).padStart(3, '0')}`,

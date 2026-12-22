@@ -7,6 +7,7 @@ import {
   canonicalize,
   getEvidenceSigningKeypair,
 } from '@/lib/guard-evidence-receipt.js';
+import { hashCanonicalAction } from '@/lib/guard-policies.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
 import { recomputePaymentReleaseActionIdentity } from './contract.js';
 import type { ApprovalAcquisitionRow } from './store.js';
@@ -55,6 +56,17 @@ function samePaymentMaterial(row: ApprovalAcquisitionRow, canonicalAction: Recor
     && canonicalAction.counterparty_name === action.counterparty_name
     && canonicalAction.payment_destination_hash === action.beneficiary_account_hash
     && canonicalAction.action_caid === row.action_caid;
+}
+
+// The approver signs the source action's digest. Relying parties recompute that
+// digest from the source action, so never sign a receipt whose stored source
+// action no longer hashes to what the human approved.
+function sourceActionMatchesDigest(row: ApprovalAcquisitionRow, canonicalAction: unknown): boolean {
+  try {
+    return hashCanonicalAction(canonicalAction as Record<string, unknown>) === row.receipt_action_hash;
+  } catch {
+    return false;
+  }
 }
 
 function sameAcquisitionScope(row: ApprovalAcquisitionRow, state: Record<string, any>): boolean {
@@ -154,7 +166,8 @@ export function deriveApprovalStatus(
       || base.signoff_required !== true
       || base.required_assurance !== 'A'
       || !sameAcquisitionScope(row, base)
-      || !samePaymentMaterial(row, base.canonical_action || {})) {
+      || !samePaymentMaterial(row, base.canonical_action || {})
+      || !sourceActionMatchesDigest(row, base.canonical_action)) {
     return { status: 'not_ready', reason: 'receipt_binding_invalid' };
   }
 
@@ -207,6 +220,7 @@ export function deriveApprovalStatus(
       action_caid: row.action_caid,
       challenge_hash: row.challenge_hash,
       source_receipt_action_hash: row.receipt_action_hash,
+      source_receipt_action: base.canonical_action,
       request_scope: {
         tenant_id: row.tenant_id,
         environment: row.environment,
@@ -225,8 +239,9 @@ export function deriveApprovalStatus(
       class_a_decision_evidence: classA,
     },
     // The human assertion signs the source Trust Receipt action hash. The
-    // operator-signed outer receipt binds that source hash to the exact
-    // acquisition action above, forming a closed transitive proof chain.
+    // claim carries that source action, whose acquisition_scope commits to the
+    // exact acquisition action above, so a relying party recomputes the whole
+    // chain instead of trusting the operator's word for the link.
     signoff: classA.signoff,
     approver_key_id: classA.credential_id,
     authenticated_actor: {

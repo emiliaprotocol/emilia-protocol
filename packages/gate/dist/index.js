@@ -27,7 +27,7 @@
  * enforcement, replay defense, and the evidence log. Fails closed.
  */
 import crypto from 'node:crypto';
-import { verifyEmiliaReceipt, receiptChallenge, receiptRequiredHeader, validateActionRiskManifest, findActionRequirement, resolveActionRequirement, evaluateReceiptAssurance, validatePinnedQuorumPolicy, receiptAssuranceTier as receiptAssuranceTierFromProof, parseReceiptCarrier, RECEIPT_REQUIRED_STATUS, RECEIPT_REQUIRED_HEADER, } from '@emilia-protocol/require-receipt';
+import { verifyEmiliaReceipt, receiptChallenge, receiptRequiredHeader, validateActionRiskManifest, findActionRequirement, resolveActionRequirement, evaluateReceiptAssurance, validatePinnedQuorumPolicy, receiptAssuranceTier as receiptAssuranceTierFromProof, verifyApprovalBinding, parseReceiptCarrier, RECEIPT_REQUIRED_STATUS, RECEIPT_REQUIRED_HEADER, } from '@emilia-protocol/require-receipt';
 import { verifyWebAuthnSignoff, verifyQuorum } from '@emilia-protocol/verify';
 import { MemoryConsumptionStore, isSecureConsumptionStore } from './store.js';
 import { canonicalEvidenceJson, createAtomicEvidenceLog, createEvidenceLog, createMemoryAtomicEvidenceBackend, } from './evidence.js';
@@ -197,6 +197,10 @@ function safeCanonicalHash(value) {
  */
 function consumptionScopeKey(tenantId, receiptId) {
     return canonicalizeExecutionBinding([nonEmptyString(tenantId) ? tenantId : null, receiptId]);
+}
+/** Store key for a signed approval. Three members, so it never equals a receipt key. */
+function approvalConsumptionKey(approvalId) {
+    return canonicalizeExecutionBinding([null, 'approval', approvalId]);
 }
 /**
  * Capability spending is intentionally bound to the executor's observed
@@ -389,7 +393,9 @@ function pinRequiredAdmissibilityProfile(value) {
     return Object.freeze({ id: pin.id, profile_hash: pin.profile_hash });
 }
 export function receiptAssuranceTier(doc, opts = {}) {
-    const detail = { tier: 'software', quorum: null, signoff: null };
+    const detail = {
+        tier: 'software', quorum: null, signoff: null, approval_expires_at_ms: null, approval_ids: [],
+    };
     // --- Path (a): pinned assurance proof / caller-supplied verifier. ---
     // Never inferred from receipt fields without a pinned key or explicit verifier.
     let proofTier = 'software';
@@ -418,6 +424,15 @@ export function receiptAssuranceTier(doc, opts = {}) {
     // An embedded approver key elevates the tier only if it is in this set, unless
     // the caller explicitly opts into the self-contained mode.
     const allowEmbedded = opts.allowEmbeddedApproverKeys === true;
+    // A verified assertion proves a person signed SOME context. It earns a tier
+    // only when that context says approved, is inside its own signed window, and
+    // commits to the exact action this receipt authorizes.
+    const bindApproval = (context, allowSourceAction) => verifyApprovalBinding(context, p.claim, {
+        ...(opts.now ? { now: opts.now } : {}),
+        observedAction: opts.observedAction ?? undefined,
+        requiredFields: opts.requiredFields,
+        allowSourceAction,
+    });
     const keyIsTrusted = (k, approver) => allowEmbedded
         || Boolean(findPinnedApproverKey(opts.approverKeys, k, approver));
     // quorum: a real, self-contained EP-QUORUM-v1 evidence document. Accept it
@@ -438,8 +453,13 @@ export function receiptAssuranceTier(doc, opts = {}) {
         const qr = policy.ok && membersTrusted
             ? verifyQuorum({ ...q, policy: policy.policy, members: trustedMembers }, verifyOpts)
             : { valid: false, checks: {} };
+        // Every member must have approved THIS action, now. verifyQuorum proves the
+        // members agree with each other, not that they agreed to this receipt.
+        const memberBindings = trustedMembers.map((member) => bindApproval(member?.signoff?.context, false));
+        const unboundMember = memberBindings.find((binding) => !binding.ok);
+        const membersBound = memberBindings.length > 0 && !unboundMember;
         detail.quorum = {
-            valid: qr.valid,
+            valid: qr.valid && membersBound,
             checks: qr.checks,
             policy_pinned: policy.ok,
             embedded_keys_trusted: membersTrusted,
@@ -452,10 +472,14 @@ export function receiptAssuranceTier(doc, opts = {}) {
                     role: member?.role ?? null,
                 }))
                 : [],
-            refusal: !policy.ok ? policy.reason : (!membersTrusted ? 'quorum_member_key_unpinned' : null),
+            refusal: !policy.ok ? policy.reason
+                : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? null)),
         };
-        if (qr.valid && policy.ok && membersTrusted)
+        if (qr.valid && policy.ok && membersTrusted && membersBound) {
             detail.tier = 'quorum';
+            detail.approval_expires_at_ms = Math.min(...memberBindings.map((binding) => (binding.ok ? binding.expiresAtMs : 0)));
+            detail.approval_ids = memberBindings.flatMap((binding) => (binding.ok ? [binding.approvalId] : []));
+        }
     }
     // class_a: a verifiable WebAuthn device signoff. The signoff evidence is
     // {context, webauthn}; the approver key travels with it (signoff.approver_public_key)
@@ -473,27 +497,23 @@ export function receiptAssuranceTier(doc, opts = {}) {
                 || so.approver_public_key || p.approver_public_key || p.claim?.approver_public_key;
             if (key) {
                 const sr = verifyWebAuthnSignoff(so, key, verifyOpts);
-                const sourceHash = p.claim?.source_receipt_action_hash;
-                // Acquisition terminal receipts carry a second, explicit signoff
-                // binding. Enforce it whenever present without retroactively changing
-                // the contract for ordinary receipts whose signoff directly supports
-                // the receipt itself.
-                const transitiveBinding = sourceHash === undefined
-                    || (typeof sourceHash === 'string'
-                        && so?.context?.action_hash === sourceHash
-                        && p.claim?.approver === so?.context?.approver);
+                const binding = bindApproval(so.context, true);
                 const trusted = (pinnedById?.key_class === 'A'
                     && pinnedById?.approver_id === so?.context?.approver)
                     || keyIsTrusted(key, so?.context?.approver);
                 detail.signoff = {
-                    valid: sr.valid && transitiveBinding,
+                    valid: sr.valid && binding.ok,
                     checks: sr.checks,
                     embedded_key_trusted: trusted,
                     approver: so?.context?.approver ?? null,
+                    refusal: binding.reason,
                 };
-                if (sr.valid && transitiveBinding && trusted
-                    && (TIER_RANK[detail.tier] ?? 0) < TIER_RANK.class_a)
+                if (sr.valid && binding.ok && trusted
+                    && (TIER_RANK[detail.tier] ?? 0) < TIER_RANK.class_a) {
                     detail.tier = 'class_a';
+                    detail.approval_expires_at_ms = binding.expiresAtMs;
+                    detail.approval_ids = [binding.approvalId];
+                }
             }
         }
     }
@@ -1210,12 +1230,20 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
                 });
             }
         }
+        // A non-function clock fails closed here, as it does in verifyEmiliaReceipt.
+        const approvalClock = typeof now === 'function' ? now : () => Number.NaN;
+        const approvalBindingInputs = {
+            now: approvalClock,
+            observedAction: observed,
+            requiredFields: materialFieldsFor(requirement),
+        };
         const assurance = evaluateReceiptAssurance(receipt, requiredTier, {
             approverKeys: approver_keys || approverKeys,
             verifyAssurance,
             rpId,
             allowedOrigins,
             quorumPolicy: pinnedQuorumPolicy,
+            ...approvalBindingInputs,
         });
         // detail:true guarantees receiptAssuranceTier returns the AssuranceTierDetail
         // object branch, not the plain tier string.
@@ -1226,6 +1254,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
             // the tier unless it is in the pinned approverKeys set, or the operator
             // explicitly opted into the self-contained embedded-evidence mode. DEFAULT OFF.
             allowEmbeddedApproverKeys,
+            ...approvalBindingInputs,
         });
         // Take the strongest tier either path proves.
         const have = (TIER_RANK[assurance.have] ?? 0) >= (TIER_RANK[tierResult.tier] ?? 0)
@@ -1241,6 +1270,31 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
                 assurance_detail: assurance.reason || null,
                 tier_evidence: { quorum: tierResult.quorum, signoff: tierResult.signoff },
             });
+        }
+        // Storage and policy callbacks run between here and the provider call. When
+        // an embedded human approval earned the tier, its signed expiry must still
+        // hold at provider entry, exactly like the receipt's own freshness.
+        const proofEarnedTier = (TIER_RANK[assurance.have] ?? 0) >= needRank;
+        const approvalDeadlineMs = proofEarnedTier
+            ? assurance.approvalExpiresAtMs ?? null
+            : tierResult.approval_expires_at_ms;
+        // An issuer chooses receipt ids, so it could wrap one human approval in many
+        // receipts. Each approval that earned the tier is itself spent once.
+        const spentApprovalIds = needRank < TIER_RANK.class_a ? []
+            : (proofEarnedTier
+                ? (typeof assurance.approvalId === 'string' ? [assurance.approvalId] : [])
+                : tierResult.approval_ids);
+        if (needRank >= TIER_RANK.class_a && typeof approvalDeadlineMs === 'number') {
+            const revalidateBase = revalidateReceipt;
+            revalidateReceipt = () => {
+                const base = revalidateBase();
+                if (!base.ok)
+                    return base;
+                const at = approvalClock();
+                return Number.isFinite(at) && at < approvalDeadlineMs
+                    ? base
+                    : { ok: false, reason: 'assurance_approval_expired' };
+            };
         }
         // Business authorization is a distinct trust root from receipt issuer
         // integrity and assurance tier. The signed claim must name the exact policy
@@ -1432,6 +1486,25 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         if (!fresh) {
             return decide(false, RECEIPT_REQUIRED_STATUS, 'replay_refused', { consumption_key: consumptionKey });
         }
+        const approvalConsumptionKeys = consumptionMode === 'none' ? []
+            : [...new Set(spentApprovalIds)].map(approvalConsumptionKey);
+        for (const [index, key] of approvalConsumptionKeys.entries()) {
+            const unspent = consumptionMode === 'reserve'
+                ? await consumption.reserve(key)
+                : await consumption.consume(key);
+            if (unspent)
+                continue;
+            // Nothing has reached the provider. Give back only what this call reserved;
+            // the approval that was already spent stays spent.
+            if (consumptionMode === 'reserve' && typeof consumption.release === 'function') {
+                for (const held of [consumptionKey, ...approvalConsumptionKeys.slice(0, index)]) {
+                    await consumption.release(held);
+                }
+            }
+            return decide(false, RECEIPT_REQUIRED_STATUS, 'replay_refused', {
+                consumption_key: consumptionKey, replayed_approval_key: key,
+            });
+        }
         const allowExtra = {
             signer: v.signer,
             outcome: v.outcome,
@@ -1446,6 +1519,8 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
             // later transition the SAME tenant-scoped key (never a re-derivation
             // that could drift from what was reserved).
             consumption_key: consumptionKey,
+            ...(approvalConsumptionKeys.length > 0
+                ? { approval_consumption_keys: approvalConsumptionKeys } : {}),
             ...(capability ? { capability: { ...capabilitySummary(capability, capability?.operationId), ...capabilityBinding } } : {}),
         };
         // Carry the admissibility block (from the presented packet) onto the decision
@@ -1900,6 +1975,18 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         // that exact key. Fall back to the bare receipt id only for evidence
         // records produced before the composite keyspace existed.
         const consumptionKey = authorization.evidence?.consumption_key ?? receiptId;
+        // Everything check() reserved, transitioned together. A key leaves the list
+        // only once its transition succeeded, so a retry never repeats a commit.
+        const heldKeys = [consumptionKey, ...(authorization.evidence?.approval_consumption_keys ?? [])];
+        const transitionHeld = async (transition, requireTrue) => {
+            while (heldKeys.length > 0) {
+                const moved = await consumption[transition](heldKeys[0]);
+                if (requireTrue && moved !== true)
+                    return false;
+                heldKeys.shift();
+            }
+            return true;
+        };
         const runtimeCycleId = authorization._runtime_cycle_id;
         let entryVerdict = await providerEntryVerdict({ authorization, selector, observedAction, capability: null });
         const providerEntryEvidence = providerEntryGuard !== null
@@ -1950,9 +2037,9 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
             let transitionOk = disposition === 'hold';
             try {
                 if (disposition === 'burn')
-                    transitionOk = (await consumption.commit(consumptionKey)) === true;
+                    transitionOk = await transitionHeld('commit', true);
                 if (disposition === 'release')
-                    transitionOk = (await consumption.release(consumptionKey)) === true;
+                    transitionOk = await transitionHeld('release', true);
             }
             catch {
                 transitionOk = false;
@@ -2038,7 +2125,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
             phase = 'effect_returned';
             runtimeMonitor?.effectReturned(runtimeCycleId);
             if (typeof consumption.commit === 'function')
-                await consumption.commit(consumptionKey);
+                await transitionHeld('commit', false);
             consumptionCommitted = true;
             phase = 'consumed';
             runtimeMonitor?.consumptionCommitted(runtimeCycleId);
@@ -2099,7 +2186,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
             let consumptionError = null;
             if (!consumptionCommitted && phase !== 'reserved' && typeof consumption.commit === 'function') {
                 try {
-                    await consumption.commit(consumptionKey);
+                    await transitionHeld('commit', false);
                     consumptionCommitted = true;
                     phase = 'consumed';
                     runtimeMonitor?.consumptionCommitted(runtimeCycleId);

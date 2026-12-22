@@ -596,7 +596,7 @@ async function main() {
             }],
     };
     const issuer = ed();
-    const baseActionHash = crypto.createHash('sha256').update(gateCanonicalize({ action_type: ISSUE_ACTION.action_type }), 'utf8').digest('hex');
+    const baseActionHash = crypto.createHash('sha256').update(gateCanonicalize({ ...ISSUE_ACTION, capability_only: true }), 'utf8').digest('hex');
     const deviceApproval = mintDeviceSignoff({ actionHash: baseActionHash, approver: 'ep:approver:licensed-reviewer', issuedAtMs: NOW });
     const basePayload = {
         receipt_id: 'ep:receipt:adverse-determination-issue',

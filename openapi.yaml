@@ -7879,7 +7879,7 @@ components:
               additionalProperties: false
               required:
                 [action_type, canonical_action, action_hash, action_caid,
-                 challenge_hash, source_receipt_action_hash]
+                 challenge_hash, source_receipt_action_hash, source_receipt_action]
               properties:
                 action_type:
                   type: string
@@ -7898,6 +7898,13 @@ components:
                 source_receipt_action_hash:
                   type: string
                   pattern: '^sha256:[a-f0-9]{64}$'
+                source_receipt_action:
+                  type: object
+                  description: >-
+                    The exact source action the approver signed. Its digest equals
+                    source_receipt_action_hash and its acquisition_scope.action_hash
+                    equals action_hash, so the approval is recomputable offline.
+                  additionalProperties: true
             authorization:
               type: object
               additionalProperties: false

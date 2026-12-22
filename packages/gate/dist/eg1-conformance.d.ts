@@ -6,14 +6,15 @@ export declare const EG1_VERSION = "EG-1";
  * assertion, not a self-asserted `outcome` string. Used to build the Class-A and
  * quorum evidence the EG-1 harness embeds so the Gate can CRYPTOGRAPHICALLY
  * credit the tier.
- * @param {{ actionHash?: string, approver?: string, issuedAtMs?: number, nonce?: string, prevContextHash?: string }} [opts]
+ * @param {{ actionHash?: string, approver?: string, issuedAtMs?: number, nonce?: string, prevContextHash?: string, decision?: 'approved'|'denied' }} [opts]
  */
-export declare function mintDeviceSignoff({ actionHash, approver, issuedAtMs, nonce, prevContextHash, }?: {
+export declare function mintDeviceSignoff({ actionHash, approver, issuedAtMs, nonce, prevContextHash, decision, }?: {
     actionHash?: string;
     approver?: string;
     issuedAtMs?: number;
     nonce?: string;
     prevContextHash?: string;
+    decision?: 'approved' | 'denied';
 }): {
     signoff: {
         '@type': string;
@@ -25,6 +26,7 @@ export declare function mintDeviceSignoff({ actionHash, approver, issuedAtMs, no
             policy: string;
             nonce: string;
             approver: string;
+            decision: "approved" | "denied";
             initiator: string;
             issued_at: string;
             expires_at: string;
@@ -45,6 +47,7 @@ export declare function mintDeviceSignoff({ actionHash, approver, issuedAtMs, no
         policy: string;
         nonce: string;
         approver: string;
+        decision: "approved" | "denied";
         initiator: string;
         issued_at: string;
         expires_at: string;
@@ -91,6 +94,7 @@ export declare function mintQuorumEvidence({ actionHash, threshold, approvers, i
                 policy: string;
                 nonce: string;
                 approver: string;
+                decision: "approved" | "denied";
                 initiator: string;
                 issued_at: string;
                 expires_at: string;

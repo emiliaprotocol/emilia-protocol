@@ -59,11 +59,11 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: GATE_METADATA,
         directory: 'packages/gate',
-        version: '0.30.0',
+        version: '0.30.1',
         expectedPins: [
           {
-            spec: '@emilia-protocol/require-receipt@0.9.0',
-            sha256: 'b103e5e71fdeb83ee880e627995efdf90388e52ad14b8ed42310037bf47852db',
+            spec: '@emilia-protocol/require-receipt@0.9.1',
+            sha256: 'af47f732786f95873b2b47f1dbe867d50717b9afde223db40a7cd00019fda51b',
           },
           {
             spec: '@emilia-protocol/verify@8.0.0',
@@ -116,10 +116,10 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: OPENAI_GUARD_METADATA,
         directory: 'packages/openai-guard',
-        version: '0.5.3',
+        version: '0.5.4',
         expectedPins: [{
-          spec: '@emilia-protocol/require-receipt@0.9.0',
-          sha256: 'b103e5e71fdeb83ee880e627995efdf90388e52ad14b8ed42310037bf47852db',
+          spec: '@emilia-protocol/require-receipt@0.9.1',
+          sha256: 'af47f732786f95873b2b47f1dbe867d50717b9afde223db40a7cd00019fda51b',
         }],
       },
       {
