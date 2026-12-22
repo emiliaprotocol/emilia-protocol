@@ -258,7 +258,7 @@ describe('braces GHSA-vfj7-8cjw-p6xm reviewed exception', () => {
     const result = runBracesFixture();
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('braces finding constrained to the pinned dev-only lint copy until 2026-12-01');
+    expect(result.stdout).toContain('braces finding constrained to the pinned dev-only lint copy until 2027-02-01');
   });
 
   it('rejects a second installed braces copy', () => {
@@ -358,9 +358,9 @@ describe('braces GHSA-vfj7-8cjw-p6xm reviewed exception', () => {
   });
 
   it('stops accepting the advisory on its recheck date', () => {
-    const result = runBracesFixture({ now: '2026-12-01T00:00:00Z' });
+    const result = runBracesFixture({ now: '2027-02-01T00:00:00Z' });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('reached its recheck date (2026-12-01)');
+    expect(result.stderr).toContain('reached its recheck date (2027-02-01)');
     expect(result.stdout).not.toContain('AUDIT: PASS');
   });
 
