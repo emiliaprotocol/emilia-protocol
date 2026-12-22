@@ -236,7 +236,7 @@
     "react-dom": "^19.3.1",
     "remotion": "^4.0.509",
     "stripe": "^23.1.0",
-    "viem": "^2.57.14",
+    "viem": "^2.58.9",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.5"
   },
@@ -246,7 +246,7 @@
     "body-parser": "2.4.0",
     "brace-expansion@5": "$brace-expansion",
     "fast-uri": "3.1.9",
-    "hono": "4.13.13",
+    "hono": "4.13.16",
     "ip-address": "10.7.4",
     "js-yaml": "4.3.2",
     "nanoid": "3.3.18",
@@ -256,7 +256,7 @@
     "qs": "6.17.0",
     "typed-rest-client": "3.1.2",
     "sharp": "0.35.5",
-    "ws": "^8.21.0",
+    "ws": "^8.22.3",
     "minimatch@3.1.5": {
       "brace-expansion": "2.1.7"
     },
@@ -273,8 +273,13 @@
     "xml-encryption": {
       "@xmldom/xmldom": "0.8.15"
     },
-    "glob": "14.0.5",
-    "minimatch@>=7 <11.0.1": "11.0.8"
+    "glob": "14.0.6",
+    "minimatch@>=7 <12": "11.0.10",
+    "semver@7": "7.8.6",
+    "semver@6": "6.3.2",
+    "cross-spawn": "7.1.1",
+    "terser": "5.51.3",
+    "vite@8": "8.3.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
