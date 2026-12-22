@@ -118,6 +118,15 @@ describe('the answer', () => {
     expect((await post(handle)).status).toBe(503);
   });
 
+  it('says 503, not no, when the grant behind a handle was not read', async () => {
+    registry.entries = registry.entries.filter((entry: any) => entry.authority_id !== 'dana');
+    expect((await post(handle)).status).toBe(503);
+  });
+
+  it('names the company only when the handle does', async () => {
+    expect(await answerOf(await post(issue({ company: 'northwind.example' })))).toMatchObject({ active: true, company: 'northwind.example' });
+  });
+
   it('rejects malformed and unauthenticated questions', async () => {
     expect((await post(handle, { as: 'Bearer nobody' })).status).toBe(401);
     expect((await post(handle, { method: 'GET' })).status).toBe(405);

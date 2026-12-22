@@ -189,7 +189,8 @@ const PUBLIC_RLS_TABLES: string[] = [
   'alert_events', 'alert_rules', 'aml_history', 'anchor_batches', 'api_keys',
   'approval_acquisition_requests', 'approver_credentials', 'arena_attempts',
   'arena_sessions', 'arena_shares', 'audit_events', 'authorities',
-  'authority_registry_epoch', 'commits', 'consequence_actuator_envelopes',
+  'authority_registry_epoch', 'commits', 'company_accounts', 'company_directories',
+  'company_links', 'company_people', 'consequence_actuator_envelopes',
   'consumed_gate_refs', 'continuity_challenges', 'continuity_claims',
   'continuity_decisions', 'delegations', 'disputes', 'entities',
   'entity_signing_key_history', 'ep_aeb_consumption_operations',
@@ -253,6 +254,9 @@ const STRIX_RLS_CLOSURE_TABLES: string[] = [
 // These tables are reached through server-side/service-role paths only. RLS is
 // necessary but not sufficient: a table ACL is a separate Data API gate, so
 // the live contract checks both controls.
+// Read-only for service_role. Every change goes through a checked function.
+const COMPANY_STANDING_TABLES: string[] = ['company_accounts', 'company_directories', 'company_people', 'company_links'];
+
 const SERVICE_ONLY_TABLES: string[] = [
   // Append-only Trust Receipt/signoff/evidence ledger. Every application read
   // is tenant-projected by the server; client roles must never query or append
@@ -290,6 +294,8 @@ const SERVICE_ONLY_TABLES: string[] = [
   'approval_acquisition_requests',
   'guard_receipt_streams',
   'guard_receipt_event_bindings',
+  // Who can act for a company, and which other company may ask.
+  ...COMPANY_STANDING_TABLES,
   ...STRIX_RLS_CLOSURE_TABLES,
   ...CONSEQUENCE_ACTUATOR_RPC_ONLY_TABLES,
 ];
@@ -559,7 +565,7 @@ export const contract: DbContract = {
 
   // Policy rollouts remain service-readable for control-plane status, but
   // activation is RPC-only after the contract migration.
-  tableWriteGrantsNoServiceRole: ['policy_rollouts', 'authorities'],
+  tableWriteGrantsNoServiceRole: ['policy_rollouts', 'authorities', ...COMPANY_STANDING_TABLES],
 
   // Column-level least-privilege on secret material. RLS gates ROWS; a column
   // GRANT is a SEPARATE gate. (2026-07 sweep: anon+authenticated held column
@@ -582,6 +588,8 @@ export const contract: DbContract = {
     sso_connections: ['oidc_client_secret'],
     webhook_endpoints: ['secret'],
     scim_provisioning_tokens: ['token_hash'],
+    company_directories: ['signing_key'],
+    company_links: ['token_hash', 'handle_hash'],
   },
 
   // No anon/authenticated/PUBLIC may have a write policy (INSERT/UPDATE/DELETE/ALL)
@@ -617,6 +625,9 @@ export const contract: DbContract = {
     'resolve_continuity_atomic', 'reconcile_continuity_dispute_atomic',
     'withdraw_continuity_claim_atomic',
     'present_handshake_writes', 'verify_handshake_writes', 'resolve_authenticated_actor',
+    'open_company_account', 'company_keys', 'replace_company_key', 'add_company_directory',
+    'connect_company_directory', 'grant_company_authority', 'grant_company_agent',
+    'end_company_authority', 'create_company_link', 'accept_company_link', 'end_company_link',
     'bulk_update_receipt_anchors', 'create_test_fixtures',
     'admin_begin_key_rotation', 'admin_complete_key_rotation',
     'consume_gate_ref_atomic', 'revoke_commit_key_atomic',

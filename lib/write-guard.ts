@@ -65,6 +65,10 @@ const TRUST_TABLES: readonly string[] = Object.freeze([
   'arena_sessions',
   'arena_attempts',
   'arena_shares',
+  'company_accounts',
+  'company_directories',
+  'company_people',
+  'company_links',
 ]);
 
 /**

@@ -1,0 +1,41 @@
+.main, .main * { box-sizing: border-box; }
+.main { max-width: 760px; margin: 0 auto; padding: 72px 24px 96px; }
+.lead { max-width: 60ch; }
+.panel { background: #fff; border: 1px solid #e7e5e4; border-radius: 8px; padding: 24px 28px; margin-top: 24px; }
+.panel h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; margin: 0 0 6px; color: #0c0a09; }
+.panel p, .panel li { font-size: 15px; line-height: 1.6; color: #44403c; }
+.panel p { margin: 0 0 16px; }
+.done h2::after { content: "Done"; margin-left: 10px; padding: 2px 8px; border-radius: 4px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 600; letter-spacing: 0; vertical-align: 3px; }
+.field { display: block; margin-bottom: 16px; }
+.field span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #0c0a09; }
+.field input { width: 100%; padding: 11px 14px; border: 1px solid #a8a29e; border-radius: 8px; background: #fff; color: #0c0a09; font: inherit; font-size: 16px; }
+.field input:focus-visible, .choice button:focus-visible, .copy button:focus-visible, .link:focus-visible { outline: 2px solid #b08d35; outline-offset: 2px; }
+.field small { display: block; margin-top: 5px; font-size: 13px; line-height: 1.5; color: #57534e; }
+.copy { margin: 0 0 14px; }
+.copy > span { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: #44403c; }
+.copy > div { display: flex; align-items: flex-start; gap: 8px; }
+.copy code { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 6px; background: #f5f5f4; color: #0c0a09; font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.copy button { flex: none; min-width: 76px; min-height: 42px; border: 1px solid #a8a29e; border-radius: 6px; background: #fff; color: #0c0a09; font: inherit; font-size: 14px; cursor: pointer; }
+.steps { margin: 0 0 20px; padding-left: 22px; }
+.steps li { margin-bottom: 10px; }
+.steps .copy { margin: 8px 0 4px; }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.choice button { min-height: 52px; border: 1px solid #a8a29e; border-radius: 8px; background: #fff; color: #0c0a09; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.choice button[aria-pressed="true"] { border-color: #0c0a09; box-shadow: inset 0 0 0 1px #0c0a09; }
+.choice button:hover:not(:disabled), .copy button:hover { background: #f5f5f4; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 14px 0; border-top: 1px solid #e7e5e4; }
+.row strong { display: block; font-size: 15px; color: #0c0a09; }
+.row small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; color: #57534e; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: flex-end; }
+.link { padding: 6px 0; border: 0; background: none; color: #0c0a09; font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link:disabled { color: #78716c; cursor: default; }
+.danger { color: #b91c1c; }
+.error { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 15px; line-height: 1.5; }
+.good { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #f0fdf4; color: #166534; font-size: 15px; line-height: 1.5; }
+@media (max-width: 560px) {
+  .main { padding: 88px 16px 72px; }
+  .panel { padding: 20px 18px; }
+  .row { display: block; }
+  .actions { justify-content: flex-start; margin-top: 8px; }
+  .copy > div { flex-direction: column; }
+}

@@ -45,6 +45,14 @@ export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   mobile_pairing: { window: 60, max: 10 },      // 10 native pairing attempts per minute per IP
   mobile_runtime_ip: { window: 60, max: 120 },  // Bound unauthenticated work before token lookup
   mobile_write: { window: 60, max: 60 },        // Bound ceremonies/attestation per paired session
+  // Hosted standing service, per company and not per address. One question
+  // costs the supplier two requests to its own directory, so one asking company
+  // cannot use up what a supplier allows for all of them.
+  standing_ask: { window: 60, max: 60 },
+  standing_directory: { window: 60, max: 240 },
+  standing_setup: { window: 3600, max: 60 },
+  // Okta and Microsoft fetch many companies' keys from few addresses.
+  standing_keys: { window: 60, max: 1200 },
   // Every mutating route is expected to be named in middleware's ROUTE_POLICIES
   // (tests/route-rate-limit-coverage.test.ts fails CI if one is not). This tier
   // is what an unnamed one gets in the window between shipping and noticing:

@@ -88,6 +88,22 @@ const ROUTE_POLICIES = {
   // ceremony exists.
   'POST /api/v1/protection-plans':      { rateCategory: 'register', useAuth: false },
 
+  // Hosted standing service. Opening an account has no key yet; the rest does.
+  'POST /api/v1/standing/companies':           { rateCategory: 'submit', useAuth: false },
+  'GET /api/v1/standing/jwks':                { rateCategory: 'standing_keys', useAuth: false },
+  'GET /api/v1/standing/directories/*/jwks':  { rateCategory: 'standing_keys', useAuth: false },
+  'GET /api/v1/standing/directories/*/.well-known/openid-configuration': { rateCategory: 'standing_keys', useAuth: false },
+  'POST /api/v1/standing/keys':                { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/directories':         { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/directories/connect': { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/people':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/people/end':          { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/agents':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links':               { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links/accept':        { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links/end':           { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/introspect':          { rateCategory: 'protocol_write', useAuth: true },
+
   // SCIM 2.0 provisioning (RFC 7644). The IdP authenticates with an ep_scim_
   // bearer token; rate-limit per token + IP. Initial directory sync is bursty,
   // so creates use the write category. The token-mint route is gated by the

@@ -58,6 +58,8 @@ tags:
     description: EP Handshake — structured identity exchange between parties before trust decisions
   - name: Policies
     description: Trust policy registry
+  - name: Company Standing
+    description: Whether a person or AI agent can act for another company right now
   - name: Operations
     description: Secondary governance and inquiry surfaces
   - name: System
@@ -7385,6 +7387,404 @@ paths:
         '403': { description: 'Exact same-origin browser mutation required' }
         '404': { description: 'Record or owner credential unavailable' }
         '503': { description: 'Agent Record runtime readiness, revocation, or durable rate-limit store unavailable; no dependency detail is disclosed' }
+
+  /api/v1/standing/companies:
+    post:
+      operationId: openCompanyAccount
+      tags: [Company Standing]
+      summary: Start or finish opening a company account by proving a web domain
+      description: >-
+        Without a proof the answer says which DNS TXT record to publish. With the record in place, the same call and its secret opens the account and returns the company key once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                domain: { type: string }
+                secret: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+    get:
+      operationId: readCompanyAccount
+      tags: [Company Standing]
+      summary: Read your own company account
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/keys:
+    post:
+      operationId: replaceCompanyKey
+      tags: [Company Standing]
+      summary: Replace a company or payment system key
+      description: >-
+        The earlier key of that kind stops working. The new key is returned once.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/directories:
+    post:
+      operationId: addCompanyDirectory
+      tags: [Company Standing]
+      summary: Start connecting Okta or Microsoft Entra ID
+      description: >-
+        Returns what to enter in the directory and the DNS TXT record that names it.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider: { type: string }
+                host: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/directories/connect:
+    post:
+      operationId: connectCompanyDirectory
+      tags: [Company Standing]
+      summary: Test a directory connection and turn it on
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                directory_id: { type: string }
+                client_id: { type: string }
+                test_email: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/directories/{id}/jwks:
+    get:
+      operationId: readDirectoryConnectionKeys
+      tags: [Company Standing]
+      summary: Public key of one directory connection
+      description: >-
+        Fetched by the company directory itself. Contains no private key.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/directories/{id}/.well-known/openid-configuration:
+    get:
+      operationId: readDirectoryConnectionIssuer
+      tags: [Company Standing]
+      summary: Issuer metadata of one directory connection
+      description: >-
+        Fetched by Microsoft Entra ID when it checks a federated credential.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/people:
+    post:
+      operationId: nameCompanyPerson
+      tags: [Company Standing]
+      summary: Name a person who can act for your company
+      description: >-
+        The person must be enabled in the connected directory at that moment.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string }
+                action: { type: string }
+                directory_id: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/people/end:
+    post:
+      operationId: endCompanyAuthority
+      tags: [Company Standing]
+      summary: End what a person or agent can do
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authority_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/agents:
+    post:
+      operationId: nameCompanyAgent
+      tags: [Company Standing]
+      summary: Let an AI agent act for a person who already can
+      description: >-
+        The agent's authority ends when the person's does.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                person_authority_id: { type: string }
+                agent: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/links:
+    post:
+      operationId: createCompanyLink
+      tags: [Company Standing]
+      summary: Make a one-time link for one customer
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authority_id: { type: string }
+                asker_domain: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/links/accept:
+    post:
+      operationId: acceptCompanyLink
+      tags: [Company Standing]
+      summary: Accept a link and receive the settings for asking
+      description: >-
+        The supplier domain comes from your own records and must match the link.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                supplier_domain: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/links/end:
+    post:
+      operationId: endCompanyLink
+      tags: [Company Standing]
+      summary: End a link
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/introspect:
+    post:
+      operationId: askCompanyStanding
+      tags: [Company Standing]
+      summary: Ask whether a person or agent can still act for their company
+      description: >-
+        RFC 7662 token introspection with the signed response of RFC 9701. 503 means the answer is not known, and is never a yes.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/token-introspection+jwt:
+              schema: { type: string }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/standing/jwks:
+    get:
+      operationId: readStandingKeys
+      tags: [Company Standing]
+      summary: Public key that signs the answers
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
 components:
   securitySchemes:
     BearerAuth:

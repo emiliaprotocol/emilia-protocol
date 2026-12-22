@@ -584,6 +584,15 @@ export function isScimAutoApproverEnabled(): boolean {
 }
 
 /**
+ * Signs the answers of the hosted standing service. Base64 of an Ed25519 key in
+ * PKCS#8 DER; .env.example has the command that makes one.
+ * Without it the service answers 503.
+ */
+export function getStandingSigningKey(): string | null {
+  return process.env.EP_STANDING_SIGNING_KEY || null;
+}
+
+/**
  * Canonical public origin (www host, so requests don't 307-redirect). Used by
  * the remote MCP server's read tools to reach EP's own public endpoints.
  */

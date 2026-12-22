@@ -34,6 +34,8 @@ export interface StandingHandle {
   /** The exact grant this handle stands for. A later grant needs a new handle. */
   authority_id: string;
   action_type: string;
+  /** The company it is about, as the asking company knows it. Named in the answer. */
+  company?: string;
   /** How the asking company knows the person. Different for each audience. */
   subject: string;
   /** How the asking company knows the agent. Required for an agent's grant. */
@@ -88,7 +90,7 @@ async function readRegistry(handle: StandingHandle, store: AuthorityStore, at: n
   if (context.unavailable || !context.snapshot || !context.resolveParent) return no(UNAVAILABLE);
 
   const record = normalizeAuthorityRecord(context.resolveParent(handle.authority_id));
-  if (!record) return no(INACTIVE);
+  if (!record) return no(UNAVAILABLE); // A handle always points at a grant, so something was not read.
   const verdict = evaluateAuthorityVerdict({ ...context, record }, {
     organization_id: handle.organization_id,
     principal_id: record.subject_ref,
@@ -166,6 +168,7 @@ export async function answerStanding({
         iss: issuer,
         aud: clientId,
         sub: known.subject,
+        ...(known.company ? { company: known.company } : {}),
         ...(known.actor ? { act: { sub: known.actor } } : {}),
         scope: known.action_type,
         iat,
@@ -231,7 +234,8 @@ export interface AskStandingInput {
   alg: 'ES256' | 'EdDSA';
   clientId: string;
   handle: string;
-  expected: { subject: string; actor?: string | null; action_type: string };
+  /** Give `company` from your own supplier record, so a handle filed under the wrong supplier is refused. */
+  expected: { company?: string; subject: string; actor?: string | null; action_type: string };
   /** How old the company's own confirmation may be for this kind of action. */
   maxAgeSeconds: number;
   authorization: string;
@@ -272,6 +276,7 @@ export async function askStanding({
 
     const at = Math.floor(now() / 1000);
     const matches = said.iss === issuer && said.aud === clientId
+      && (expected.company === undefined || said.company === expected.company)
       && said.sub === expected.subject
       // Any sign of an agent we did not expect is a mismatch, even an empty one.
       && (expected.actor ? said.act?.sub === expected.actor : said.act === undefined)
