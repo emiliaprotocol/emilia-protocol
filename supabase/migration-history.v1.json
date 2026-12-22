@@ -1,6 +1,6 @@
 {
   "schema_version": "EP-MIGRATION-HISTORY-v1",
-  "as_of": "2026-10-06",
+  "as_of": "2026-12-22",
   "remote_head": "20261005090000",
   "private_remote_versions": [
     "20260723192504",
@@ -24,8 +24,12 @@
     "20260930090000"
   ],
   "retroactive_pending_versions": [],
-  "forward_pending_versions": [],
-  "deployment_sequence": [],
+  "forward_pending_versions": [
+    "20261222200000"
+  ],
+  "deployment_sequence": [
+    "20261222200000"
+  ],
   "requires_include_all": false,
   "remote_versions": [
     "001",
@@ -470,6 +474,7 @@
     "20260926035734_schema_gate_ci_role.sql": "4ae0205114c34fd4fc6e8d62d16d383958768e1e6be249e28c7e093b0f23ff6d",
     "20260926120000_agent_record_acl_repair.sql": "469946079cb1f364f04eec23a0618dd35de9ae1a3db88ac8f4f5715314300274",
     "20260926120100_drop_foreign_activation_definers.sql": "d6a84d78797ce7e2f1fcf6166cfae95e10dfab5396d99e5b798cb37c14eb95d5",
-    "20261005090000_canactid_scheme_transition.sql": "01fc0bbaf12af34a50ee6b4fe5b6ef52d30577cb06bcbb8181aefeefa9a66366"
+    "20261005090000_canactid_scheme_transition.sql": "01fc0bbaf12af34a50ee6b4fe5b6ef52d30577cb06bcbb8181aefeefa9a66366",
+    "20261222200000_directory_shutoff_ends_authority.sql": "009f2f34f918e4767f0b2f7cfff34a7a87b65990f166290dbbd64451a8d07dd1"
   }
 }

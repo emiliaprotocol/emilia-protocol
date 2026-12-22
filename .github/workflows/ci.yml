@@ -211,6 +211,12 @@ jobs:
         env:
           NODE_OPTIONS: '--import ${{ github.workspace }}/scripts/ts-loader/register.mjs'
         run: npx vitest run --coverage
+      - name: Verify the supplier bank-change example (node:test)
+        # Imports lib/ (.ts), so it needs the loader and cannot join the
+        # minimum-Node list of standalone examples.
+        env:
+          NODE_OPTIONS: '--import ${{ github.workspace }}/scripts/ts-loader/register.mjs'
+        run: node --test examples/supplier-bank-change/supplier-bank-change.test.mjs
       - name: Verify package suites (node:test)
         # packages/verify and packages/issue ship zero-dependency standalone
         # suites on Node's built-in runner (excluded from vitest). The glob runs
@@ -2328,6 +2334,7 @@ jobs:
           tests/history-reconciliation-forward-postgres.test.ts
           tests/capability-action-fence-migration-chain-postgres.test.ts
           tests/identity-continuity-atomic-postgres.integration.test.ts
+          tests/directory-shutoff-authority-postgres.integration.test.ts
         env:
           INTEGRATION_POSTGRES: '1'
           PGHOST: localhost

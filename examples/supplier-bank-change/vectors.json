@@ -1,0 +1,68 @@
+{
+  "about": "One run of this example, made with a software passkey and throwaway keys.",
+  "request": {
+    "approver": "dana",
+    "action": {
+      "action": "supplier.bank_account.change",
+      "operation": "chg_fLy_KED5hbHF",
+      "supplier": "sup-42",
+      "supplier_name": "Northwind Parts",
+      "current_account": "acct-0017",
+      "new_account": "acct-0018"
+    }
+  },
+  "response": {
+    "approval": "apr_MDa4OJFTm35-JcX7",
+    "approve_challenge": "HMA9J0j8kKamYti4qvNCEInI1seSbYE6Fbs8FjpBR2E",
+    "refuse_challenge": "EbDsB5gLBjlNWwuIW--kv4sZwBzoBipwD5vc_Htv72k",
+    "answer_by": 1799424300
+  },
+  "result": {
+    "assertion": {
+      "id": "M7jc59joY2nerNn_DZP9Kg",
+      "rawId": "M7jc59joY2nerNn_DZP9Kg",
+      "type": "public-key",
+      "clientExtensionResults": {},
+      "response": {
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSE1BOUowajhrS2FtWXRpNHF2TkNFSW5JMXNlU2JZRTZGYnM4RmpwQlIyRSIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwcm92YWxzLmV4YW1wbGUiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "authenticatorData": "isa3hwuRDLq5XLX1pv8q6crLzD9ymayLjlqZsqdOsIMFAAAAAQ",
+        "signature": "MEQCIBhTfdZq7lBDEgkU1vJOyzDj_DV3_IqFypQxxApVGye4AiA5b4-NjfnHuM1svvG6a9rpItBlni8iZ_quHnbg2d8Fpw"
+      }
+    }
+  },
+  "credential": {
+    "id": "M7jc59joY2nerNn_DZP9Kg",
+    "public_key_cose": "pQECAyYgASFYIO0K5U1V19CAZxjWAg1TbfZPe95QanbU_mcNRB7pYXZTIlgg5XfX2Sgr3pfWHcF2dF7sx_TsHDLyWAXcYuDxYg50K28"
+  },
+  "standing": {
+    "at": 1799658000,
+    "issuer": "https://authority.example",
+    "audience": "https://acme.example",
+    "handle": "xcLAzF2ntv3RQrXeLrexNMy-Utuppui76JguNLOQM6k",
+    "public_jwk": {
+      "kty": "EC",
+      "x": "Ou0MlEBbCybfiujrMEiwxceiFcqam-SpyAGPLtRHzmk",
+      "y": "V-ZhpWLr3jYZHJzNByy1InsqIpBJ-NAtl_nvQrJbQgw",
+      "crv": "P-256"
+    },
+    "claims": {
+      "token_introspection": {
+        "active": true,
+        "iss": "https://authority.example",
+        "aud": "https://acme.example",
+        "sub": "approver-1",
+        "act": {
+          "sub": "agent-7"
+        },
+        "scope": "supplier.bank_account.change",
+        "iat": 1799658000,
+        "exp": 1799658030,
+        "confirmed_at": 1799658000
+      },
+      "iss": "https://authority.example",
+      "aud": "https://acme.example",
+      "iat": 1799658000
+    },
+    "signed_answer": "eyJ0eXAiOiJ0b2tlbi1pbnRyb3NwZWN0aW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiazEifQ.eyJ0b2tlbl9pbnRyb3NwZWN0aW9uIjp7ImFjdGl2ZSI6dHJ1ZSwiaXNzIjoiaHR0cHM6Ly9hdXRob3JpdHkuZXhhbXBsZSIsImF1ZCI6Imh0dHBzOi8vYWNtZS5leGFtcGxlIiwic3ViIjoiYXBwcm92ZXItMSIsImFjdCI6eyJzdWIiOiJhZ2VudC03In0sInNjb3BlIjoic3VwcGxpZXIuYmFua19hY2NvdW50LmNoYW5nZSIsImlhdCI6MTc5OTY1ODAwMCwiZXhwIjoxNzk5NjU4MDMwLCJjb25maXJtZWRfYXQiOjE3OTk2NTgwMDB9LCJpc3MiOiJodHRwczovL2F1dGhvcml0eS5leGFtcGxlIiwiYXVkIjoiaHR0cHM6Ly9hY21lLmV4YW1wbGUiLCJpYXQiOjE3OTk2NTgwMDB9.N1cgCCcBgDgMx0gBkK_QGNQxVRWr8V3nx9qNa6DCNAeEVg8WJaiSZGaHrRPK91aa_4sUkgQMpkhr9tGzQx2NgA"
+  }
+}
