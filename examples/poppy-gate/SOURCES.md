@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Source and requirement map
 
+This file covers the older v1 refund example. See the [v3 payment demo](README.md) for the current MCP example.
+
+
 Primary sources read October 12, 2026:
 
 - [Personal Agent Protocol](https://personalagentprotocol.org/docs/spec), Draft 0.1,
