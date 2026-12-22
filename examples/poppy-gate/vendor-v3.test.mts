@@ -67,3 +67,15 @@ test('payee change requires a new order', async () => {
   assert.equal((await d.call(d.approved)).isError, true);
   assert.equal(d.count(), 0);
 });
+test('removing the signer after a lost provider reply cannot turn an unknown outcome into a refusal', async () => {
+  let allowed = true;
+  let checks = 0;
+  const d = await vendorDemo({ staff: () => { checks++; return allowed; }, loseReply: true });
+  assert.equal((await d.call(d.approved)).status, 503);
+  allowed = false;
+  const after = await d.call(d.approved);
+  assert.equal(after.status, 503);
+  assert.equal(after.headers['Retry-After'], '5');
+  assert.equal(checks, 1);
+  assert.equal(d.count(), 1);
+});
