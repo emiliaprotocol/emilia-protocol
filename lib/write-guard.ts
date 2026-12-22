@@ -69,6 +69,12 @@ const TRUST_TABLES: readonly string[] = Object.freeze([
   'company_directories',
   'company_people',
   'company_links',
+  'exchange_terms',
+  'exchange_agents',
+  'company_passkey_invites',
+  'company_passkeys',
+  'exchange_approvals',
+  'exchange_jobs',
 ]);
 
 /**

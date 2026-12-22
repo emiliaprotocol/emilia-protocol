@@ -104,6 +104,22 @@ const ROUTE_POLICIES = {
   'POST /api/v1/standing/links/end':           { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/standing/introspect':          { rateCategory: 'protocol_write', useAuth: true },
 
+  // The exchange. An agent or a person has no key here: a signed instruction,
+  // a one-time link or a passkey is what each of them brings.
+  'POST /api/v1/exchange/terms':               { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/terms/end':           { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/agents':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/jobs/release':        { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/passkeys/invite':     { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/clear':               { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/outcome':             { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/record':              { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/approvals':           { rateCategory: 'protocol_write', useAuth: false },
+  'POST /api/v1/exchange/approvals/show':      { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/approvals/answer':    { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/passkeys/show':       { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/passkeys/register':   { rateCategory: 'submit', useAuth: false },
+
   // SCIM 2.0 provisioning (RFC 7644). The IdP authenticates with an ep_scim_
   // bearer token; rate-limit per token + IP. Initial directory sync is bursty,
   // so creates use the write category. The token-mint route is gated by the

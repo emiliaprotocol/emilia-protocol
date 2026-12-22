@@ -60,6 +60,8 @@ tags:
     description: Trust policy registry
   - name: Company Standing
     description: Whether a person or AI agent can act for another company right now
+  - name: Exchange
+    description: One agent does one job at another company, once, and both companies can show it
   - name: Operations
     description: Secondary governance and inquiry surfaces
   - name: System
@@ -7783,6 +7785,400 @@ paths:
           content:
             application/json:
               schema: { type: object }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/terms:
+    get:
+      operationId: readExchangeTerms
+      tags: [Exchange]
+      summary: What a company accepts from other companies' agents
+      description: >-
+        Add ?company= and its web domain. Says which fields to give, when a person must approve, and how to sign.
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+    post:
+      operationId: setExchangeTerms
+      tags: [Exchange]
+      summary: Say what you accept from agents, for one kind of action
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                fields: { type: object }
+                person: {}
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/terms/end:
+    post:
+      operationId: endExchangeTerms
+      tags: [Exchange]
+      summary: Stop accepting one kind of action from agents
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/agents:
+    post:
+      operationId: addExchangeAgent
+      tags: [Exchange]
+      summary: Register an agent with the public half of its own key
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                person_authority_id: { type: string }
+                agent: { type: string }
+                public_key: { type: object }
+                person: {}
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/clear:
+    post:
+      operationId: clearInstruction
+      tags: [Exchange]
+      summary: Clear another company's agent to do one job, once
+      description: >-
+        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/outcome:
+    post:
+      operationId: reportOutcome
+      tags: [Exchange]
+      summary: Say what happened to a job you had cleared
+      description: >-
+        done, not_done or unknown. Only not_done gives the job number back.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clearing_id: { type: string }
+                outcome: { type: string }
+                reference: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/record:
+    post:
+      operationId: readJobRecord
+      tags: [Exchange]
+      summary: The signed record of one job, for either company
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clearing_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/jobs/release:
+    post:
+      operationId: releaseJob
+      tags: [Exchange]
+      summary: Free a job number that never got an answer
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                job: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/account:
+    get:
+      operationId: readExchangeAccount
+      tags: [Exchange]
+      summary: Your terms, agents, passkeys, approvals and jobs
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/approvals:
+    post:
+      operationId: askForApproval
+      tags: [Exchange]
+      summary: An agent asks its own person to approve one exact instruction
+      description: >-
+        The signature on the instruction is what lets the agent ask. Asking again returns the answer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/approvals/show:
+    post:
+      operationId: showApproval
+      tags: [Exchange]
+      summary: What the approval page shows
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/approvals/answer:
+    post:
+      operationId: answerApproval
+      tags: [Exchange]
+      summary: A yes or no signed with a passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval_id: { type: string }
+                decision: { type: string }
+                response: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/passkeys/invite:
+    post:
+      operationId: invitePasskey
+      tags: [Exchange]
+      summary: A one-time link for a person to set up their passkey
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/passkeys/show:
+    post:
+      operationId: showPasskeyInvite
+      tags: [Exchange]
+      summary: Who a passkey link is for
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Nothing was changed' }
+
+  /api/v1/exchange/passkeys/register:
+    post:
+      operationId: registerPasskey
+      tags: [Exchange]
+      summary: Store a new passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite: { type: string }
+                response: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
         '503': { description: 'Not known or not available just now. Nothing was changed' }
 
 components:

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The exchange. One company's agent brings a signed instruction to another
+ * company, and that company asks here, once, before it acts:
+ *
+ *   who sent this, what exactly may they do, does that still hold right now,
+ *   has the job already been done, and who answers for it.
+ *
+ * Everything that is not a definite yes stops the action.
+ */
+import crypto from 'node:crypto';
+import { SignJWT } from 'jose';
+import { answerStanding } from '../authority/standing.js';
+import { supabaseAuthorityStore } from '../authority/store.js';
+import { epProblem } from '../errors.js';
+import { getPublicBaseUrl } from '../env.js';
+import { getGuardedClient } from '../write-guard.js';
+import { domainShows, normalizeDomain, proofRecordValue } from '../standing/domain.js';
+import { call, companyAccount, hostedDirectory, json, read, Refusal, standingSigner } from '../standing/service.js';
+import {
+  CLEARING_SECONDS, CLEARING_TYPE, claimedAgent, detailsHash, EXCHANGE_ACTIONS, misfit, needsPerson, readInstruction, RECORD_TYPE,
+  type Fields, type Instruction, type PersonRule,
+} from './instruction.js';
+
+export const exchangeAddress = () => `${getPublicBaseUrl()}/api/v1/exchange`;
+export const agentAction = (value: unknown): string => {
+  if (typeof value !== 'string' || !Object.hasOwn(EXCHANGE_ACTIONS, value)) throw new Refusal('invalid_request');
+  return value;
+};
+
+/** The company still controls the domain it goes by. Without this an earlier owner could go on using its old account. */
+export const ownDomain = async (company: string): Promise<{ domain: string; proved: boolean }> => {
+  const { domain, proof_hash: proof } = await companyAccount(company);
+  return { domain, proved: await domainShows(domain, proofRecordValue(proof)) };
+};
+export const lostDomain = (domain: string): Response =>
+  epProblem(409, 'own_record_missing', `We can no longer see the DNS record that proves ${domain} is yours. Put it back, then try again.`);
+
+export interface Terms { action_type: string; fields: Fields; person_rule: PersonRule; updated_at: string }
+const termsOf = async (company: string, action: string): Promise<Terms | null> => read(getGuardedClient().from('exchange_terms')
+  .select('action_type, fields, person_rule, updated_at').eq('organization_id', company).eq('action_type', action).maybeSingle());
+
+/** What a company accepts, for anyone who asks by its domain. Only accounts whose proof is in that domain's DNS now can speak for it. */
+export async function publishedTerms(domain: string): Promise<Terms[]> {
+  const db = getGuardedClient();
+  const accounts = await read<{ organization_id: string; proof_hash: string }[]>(db.from('company_accounts').select('organization_id, proof_hash').eq('domain', domain));
+  const speaking = (await Promise.all(accounts.map(async (a) => (await domainShows(domain, proofRecordValue(a.proof_hash)) ? a.organization_id : null)))).filter((id) => id !== null);
+  const all = (await Promise.all(speaking.map((id) => read<Terms[]>(db.from('exchange_terms').select('action_type, fields, person_rule, updated_at').eq('organization_id', id))))).flat();
+  return all.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).filter((t, i) => all.findIndex((other) => other.action_type === t.action_type) === i);
+}
+
+interface Agent { authority_id: string; organization_id: string; public_jwk: any; person_rule: PersonRule }
+/** The agent and company behind an instruction, with its signature checked. */
+export async function signedInstruction(signed: unknown, from: string, to?: string): Promise<{ agent: Agent; instruction: Instruction } | Response> {
+  const bad = () => epProblem(400, 'instruction_not_valid', 'This is not an instruction signed by an agent we know, addressed to this company and still in date.');
+  const id = claimedAgent(signed);
+  if (!id) return bad();
+  const agent = await read<Agent | null>(getGuardedClient().from('exchange_agents').select('authority_id, organization_id, public_jwk, person_rule').eq('authority_id', id).maybeSingle());
+  if (!agent) return bad();
+  if ((await companyAccount(agent.organization_id)).domain !== from) {
+    return epProblem(409, 'different_company', `This instruction does not come from ${from}. Do not act on it.`);
+  }
+  const instruction = await readInstruction(signed as string, agent.public_jwk, { from, to });
+  return instruction ? { agent, instruction } : bad();
+}
+
+/** The receiving company's terms, once the instruction gives exactly what they ask for. */
+export async function fittingTerms(receiver: string, instruction: Instruction): Promise<Terms | Response> {
+  const terms = await termsOf(receiver, instruction.action);
+  if (!terms) throw new Refusal('no_terms');
+  const field = misfit(terms.fields, instruction.details);
+  return field === null ? terms : epProblem(409, 'details_do_not_fit', `The details do not match the terms at "${field}".`, { field });
+}
+export const personNeeded = (terms: Terms, agent: Agent, instruction: Instruction): boolean =>
+  needsPerson(terms.person_rule, terms.fields, instruction.details) || needsPerson(agent.person_rule, terms.fields, instruction.details);
+
+/** Does the sending company's own directory still stand behind the agent and the person it acts for? */
+async function confirmedNow(agent: Agent, action: string): Promise<{ at: number } | 'no' | 'unknown'> {
+  const db = getGuardedClient();
+  const { subject_ref: name } = await read(db.from('authorities').select('subject_ref').eq('authority_id', agent.authority_id).maybeSingle());
+  const answer = await answerStanding({
+    handle: agent.authority_id, clientId: 'exchange', issuer: exchangeAddress(), store: supabaseAuthorityStore(db), directory: hostedDirectory,
+    handles: { find: async () => ({ audience: 'exchange', organization_id: agent.organization_id, authority_id: agent.authority_id, action_type: action, subject: 'person', actor: name }) },
+  });
+  if (answer.outcome === 'active') return { at: answer.claims.confirmed_at as number };
+  return answer.outcome === 'inactive' ? 'no' : 'unknown';
+}
+
+const seconds = (value: string | null): number | null => (value ? Math.floor(Date.parse(value) / 1000) : null);
+const notKnown = () => epProblem(503, 'temporarily_unavailable', 'We could not find out just now. Nothing was cleared. Do not act. Ask again.');
+
+/** The one call the receiving company makes. */
+export async function clear(receiver: string, body: Record<string, any>): Promise<Response> {
+  const from = normalizeDomain(body.from);
+  if (!from) return epProblem(400, 'invalid_domain', 'Say which company this request belongs to, by the web domain in your own records.');
+  const signer = await standingSigner();
+  if (!signer) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
+  const { domain } = await companyAccount(receiver);
+  const signed = await signedInstruction(body.instruction, from, domain);
+  if (signed instanceof Response) return signed;
+  const { agent, instruction } = signed;
+  if (agent.organization_id === receiver) throw new Refusal('invalid_request');
+  const terms = await fittingTerms(receiver, instruction);
+  if (terms instanceof Response) return terms;
+
+  const person = personNeeded(terms, agent, instruction);
+  if (person) {
+    const asked = await read(getGuardedClient().from('exchange_approvals').select('decision').eq('instruction_hash', instruction.hash).maybeSingle());
+    if (asked?.decision === 'no') throw new Refusal('person_refused');
+    if (asked?.decision !== 'yes') {
+      return epProblem(409, 'person_must_approve', 'A person at the sending company has to approve this exact instruction first. Its agent can ask them.', { ask: `${exchangeAddress()}/approvals` });
+    }
+  }
+  const [own, confirmed] = await Promise.all([ownDomain(receiver), confirmedNow(agent, instruction.action)]);
+  if (!own.proved) return lostDomain(domain);
+  if (confirmed === 'unknown') return notKnown();
+  if (confirmed === 'no') throw new Refusal('may_not_act');
+
+  const hash = detailsHash(instruction.details);
+  const cleared = await call('clear_exchange_job', {
+    p_receiver_id: receiver, p_authority_id: agent.authority_id, p_action_type: instruction.action, p_job: instruction.job,
+    p_details: instruction.details, p_details_hash: hash, p_instruction: body.instruction, p_instruction_hash: instruction.hash,
+    p_needs_person: person, p_confirmed_at: new Date(confirmed.at * 1000).toISOString(),
+  });
+  if (cleared.taken) {
+    const { taken: _taken, ...known } = cleared;
+    return epProblem(409, 'job_already_taken', known.clearing_id
+      ? 'This job was already cleared for you. Look in your own system for what happened, and report it. Do not do it again.'
+      : `Another agent has already taken this job for ${from}. Do not do it again.`, known);
+  }
+  const iat = Math.floor(Date.now() / 1000);
+  const clearing = await new SignJWT({
+    action: instruction.action, job: instruction.job, details: instruction.details,
+    from: { company: from, person: cleared.person, agent: cleared.agent },
+    instruction: instruction.hash, confirmed_at: confirmed.at,
+    ...(cleared.approved_at ? { approved_at: seconds(cleared.approved_at) } : {}),
+    similar: cleared.similar.map((s: { job: string; at: string }) => ({ job: s.job, at: seconds(s.at) })),
+  }).setProtectedHeader({ typ: CLEARING_TYPE, alg: signer.alg, kid: signer.kid })
+    .setIssuer(exchangeAddress()).setAudience(domain).setJti(cleared.clearing_id).setIssuedAt(iat).setExpirationTime(iat + CLEARING_SECONDS)
+    .sign(signer.key);
+  return json({ clearing });
+}
+
+/** A signed account of one job, the same for both companies. */
+export async function record(company: string, clearingId: string): Promise<Response> {
+  const signer = await standingSigner();
+  if (!signer) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
+  const job = await read(getGuardedClient().from('exchange_jobs').select('*').eq('clearing_id', clearingId).maybeSingle());
+  if (!job || ![job.organization_id, job.receiver_id].includes(company)) throw new Refusal('job_not_found');
+  const signed = await new SignJWT({
+    action: job.action_type, job: job.job, details: job.details,
+    from: { company: job.sender_domain, person: { name: job.person_name, email: job.person_email }, agent: job.agent }, to: job.receiver_domain,
+    // The agent's own signature, so nobody has to take our word for what it asked.
+    signed_instruction: job.instruction, agent_key: (await read(getGuardedClient().from('exchange_agents').select('public_jwk').eq('authority_id', job.authority_id).maybeSingle())).public_jwk,
+    confirmed_at: seconds(job.confirmed_at), approved_at: seconds(job.approved_at), cleared_at: seconds(job.cleared_at),
+    outcome: job.state, reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at),
+  }).setProtectedHeader({ typ: RECORD_TYPE, alg: signer.alg, kid: signer.kid })
+    .setIssuer(exchangeAddress()).setJti(crypto.randomUUID()).setSubject(job.clearing_id).setIssuedAt().sign(signer.key);
+  return json({ record: signed });
+}

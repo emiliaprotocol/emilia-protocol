@@ -2336,6 +2336,7 @@ jobs:
           tests/identity-continuity-atomic-postgres.integration.test.ts
           tests/directory-shutoff-authority-postgres.integration.test.ts
           tests/company-standing-postgres.integration.test.ts
+          tests/company-exchange-postgres.integration.test.ts
         env:
           INTEGRATION_POSTGRES: '1'
           PGHOST: localhost

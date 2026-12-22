@@ -6,15 +6,16 @@ import { useCallback, useState } from 'react';
 import { styles } from '@/lib/tokens';
 import { Account, Button, Copy, day, Field, formValue, PaymentKey, send, useSend } from './account';
 import css from './company.module.css';
+import ExchangePanels from './ExchangePanels';
 
 const ACTION = 'supplier.bank_account.change';
 interface Address { issuer: string; jwksUri: string; subject: string; audience: string }
 interface DnsRecord { host: string; value: string }
-interface Directory { directory_id: string; provider: 'okta' | 'entra'; host: string; connected_at: string | null; address: Address; record: DnsRecord }
-interface Authority { authority_id: string; subject_type: string; subject_ref: string; status: string; valid_to: string; delegation_parent: string | null }
+export interface Directory { directory_id: string; provider: 'okta' | 'entra'; host: string; connected_at: string | null; address: Address; record: DnsRecord }
+export interface Authority { action_scopes: string[]; authority_id: string; subject_type: string; subject_ref: string; status: string; valid_to: string; delegation_parent: string | null }
 interface GivenLink { link_id: string; authority_id: string; asker_domain: string; expires_at: string; accepted_at: string | null; ended_at: string | null }
 interface HeldLink { link_id: string; supplier_domain: string; person_name: string; person_email: string; actor: string | null; accepted_at: string; ended_at: string | null }
-interface Overview {
+export interface Overview {
   company: { name: string; domain: string };
   directories: Directory[]; people: { subject_ref: string; display_name: string }[];
   authorities: Authority[]; links_given: GivenLink[]; links_held: HeldLink[];
@@ -48,6 +49,7 @@ function Manage({ apiKey, data, reload, onNewKey }: { apiKey: string; data: Over
       {connected && <PeoplePanel {...{ apiKey, data, connected, reload }} />}
       {connected && data.links_given.length > 0 && <LinksPanel {...{ apiKey, data, reload }} />}
       {data.links_held.length > 0 && <HeldPanel {...{ apiKey, data, reload }} />}
+      <ExchangePanels {...{ apiKey, data, connected, reload }} />
       <KeyPanel {...{ apiKey, data, onNewKey, reload }} />
     </>
   );
@@ -126,7 +128,7 @@ function PeoplePanel({ apiKey, data, connected, reload }: { apiKey: string; data
   const { busy, run, problem } = useSend();
   const [open, setOpen] = useState<{ id: string; kind: 'link' | 'agent' } | null>(null);
   const [made, setMade] = useState<{ url: string; asker_domain: string; expires_at: string } | null>(null);
-  const active = data.authorities.filter((a) => a.status === 'active' && Date.parse(a.valid_to) > data.loadedAt);
+  const active = data.authorities.filter((a) => a.status === 'active' && Date.parse(a.valid_to) > data.loadedAt && a.action_scopes.includes(ACTION));
   const people = active.filter((a) => a.subject_type === 'human_approver');
   const nameOf = (a: Authority) => data.people.find((p) => p.subject_ref === a.subject_ref)?.display_name ?? a.subject_ref;
   const agentsOf = (a: Authority) => active.filter((b) => b.delegation_parent === a.authority_id);

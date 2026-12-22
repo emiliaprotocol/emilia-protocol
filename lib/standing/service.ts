@@ -38,6 +38,19 @@ const REFUSALS: Record<string, [number, string]> = {
   link_not_found: [404, 'There is no such link for your company.'],
   link_not_usable: [410, 'This link was already used, has ended or has expired. Ask your supplier for a new one.'],
   different_supplier: [409, 'This link is not from the supplier domain you entered. Do not use it. Call your supplier on a number you already have.'],
+  no_terms: [409, 'This company has not said that it accepts this from agents.'],
+  may_not_act: [409, 'This agent cannot act for its company right now.'],
+  person_must_approve: [409, 'A person has to approve this exact instruction first.'],
+  person_refused: [409, 'The person who was asked said no to this instruction.'],
+  person_not_named: [409, 'Name this person on your company page first.'],
+  invite_not_usable: [410, 'This link was already used or has expired. Ask your company for a new one.'],
+  approval_not_open: [410, 'There is no such question, or it is too late to answer it.'],
+  approval_already_answered: [409, 'This was already answered.'],
+  passkey_not_usable: [409, 'This passkey cannot answer for that person.'],
+  job_not_found: [404, 'There is no such job for your company.'],
+  job_done: [409, 'The other company says this job was done. Use a new job number.'],
+  job_too_recent: [409, 'The other company may still be working on this. Wait ten minutes after it was cleared, and ask them first.'],
+  outcome_already_reported: [409, 'You already reported a different outcome for this job.'],
   supplier_account_changed: [409, 'You already have a link for this domain from a different account. Call your supplier on a number you already have, then end the old link first.'],
 };
 
@@ -89,7 +102,7 @@ export async function companyFor(request: Request, permission: 'company.manage' 
 export async function companyPost(request: Request, permission: 'company.manage' | 'company.ask', handler: Handler): Promise<Response> {
   const who = await companyFor(request, permission);
   if ('response' in who) return who.response;
-  const parsed = await readEpJson(request, 8 * 1024);
+  const parsed = await readEpJson(request, 32 * 1024);
   if (!parsed.ok) return parsed.response;
   const body = parsed.value;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return epProblem(400, 'invalid_request', REFUSALS.invalid_request[1]);

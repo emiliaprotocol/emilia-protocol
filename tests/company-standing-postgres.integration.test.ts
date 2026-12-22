@@ -5,168 +5,15 @@
  * asks. Real PostgreSQL, the real route handlers, the real authentication and
  * write guard, and the asking side a buyer would run.
  *
- * Skipped unless INTEGRATION_POSTGRES=1. EP_SCHEMA_PRELOADED=1 uses the
- * database as it is, for a run against a full migration replay.
+ * Skipped unless INTEGRATION_POSTGRES=1. See ./helpers/company-service.
  */
 import crypto from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pretendDirectories, type PretendPerson } from './helpers/pretend-directories.js';
-
-const connection = {
-  host: process.env.PGHOST ?? 'localhost', port: Number.parseInt(process.env.PGPORT ?? '5433', 10),
-  user: process.env.PGUSER ?? 'ep_test', password: process.env.PGPASSWORD ?? 'ep_test',
-};
-const controlDatabase = process.env.PGDATABASE ?? 'ep_test';
-const preloaded = process.env.EP_SCHEMA_PRELOADED === '1';
-const DATABASE = preloaded ? controlDatabase : 'ep_company_standing_test';
-const suite = process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
-
-let client: pg.Client;
-let queue: Promise<unknown> = Promise.resolve();
-const plain = (value: unknown): unknown => (value instanceof Date ? value.toISOString() : value);
-function sql(text: string, params: unknown[] = [], role: 'service_role' | null = null): Promise<any[]> {
-  const next = queue.then(async () => {
-    await client.query(role ? `SET ROLE ${role}` : 'RESET ROLE');
-    const result: any = await client.query(text, params);
-    const rows: any[] = (Array.isArray(result) ? result.at(-1) : result).rows ?? [];
-    return rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, plain(v)])));
-  });
-  queue = next.catch(() => undefined);
-  return next;
-}
-
-/** The part of the Supabase client these routes use, over the same database. */
-let beforeRead: ((table: string) => Promise<void>) | null = null;
-let rowCap = 1000; // The database API stops here without saying so.
-class Table implements PromiseLike<{ data: any; error: any }> {
-  private filters: [string, unknown][] = [];
-  private columns = '*';
-  private counted = false;
-  private tail = '';
-  constructor(private readonly name: string) {}
-  select(columns: string, options?: { count?: string }) { this.columns = columns.replace(/(\w+):(\w+)/g, '$2 AS $1'); this.counted = options?.count === 'exact'; return this; }
-  order(column: string) { this.tail = ` ORDER BY ${column}`; return this; }
-  range(from: number, to: number) { this.tail += ` OFFSET ${from} LIMIT ${to - from + 1}`; return this; }
-  eq(column: string, value: unknown) { this.filters.push([column, value]); return this; }
-  limit() { return this; }
-  private async run() {
-    const params: unknown[] = [];
-    const where = this.filters.map(([k, v]) => `${k} = $${params.push(v)}`).join(' AND ');
-    try {
-      await beforeRead?.(this.name);
-      const data = (await sql(`SELECT ${this.columns} FROM public.${this.name} WHERE ${where}${this.tail}`, params, 'service_role')).slice(0, rowCap);
-      const [{ n }] = this.counted ? await sql(`SELECT count(*)::int AS n FROM public.${this.name} WHERE ${where}`, params, 'service_role') : [{ n: null }];
-      return { data, count: n, error: null };
-    } catch (error) { return { data: null, error }; }
-  }
-  async maybeSingle() { const { data, error } = await this.run(); return { data: data?.[0] ?? null, error }; }
-  then(ok: any, bad?: any): any { return this.run().then(ok, bad); }
-}
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({
-    from: (name: string) => new Table(name),
-    async rpc(name: string, args: Record<string, unknown>) {
-      const params: unknown[] = [];
-      const list = Object.entries(args).map(([k, v]) => `${k} => $${params.push(v !== null && typeof v === 'object' ? JSON.stringify(v) : v)}`);
-      try { return { data: (await sql(`SELECT public.${name}(${list.join(', ')}) AS r`, params, 'service_role'))[0].r, error: null }; } catch (error) { return { data: null, error }; }
-    },
-  }),
-}));
-
-const dns = new Map<string, string[][] | string>();
-vi.mock('node:dns/promises', async (original) => ({ ...await original<object>(), Resolver: class {
-  async resolveTxt(host: string) {
-    const found = dns.get(host) ?? 'ENOTFOUND';
-    if (typeof found === 'string') throw Object.assign(new Error(found), { code: found });
-    return found;
-  }
-} }));
-
-const BASE = 'https://www.emiliaprotocol.ai';
-const ACTION = 'supplier.bank_account.change';
-process.env.SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.example';
-process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
-process.env.EP_SECRET_KEY = '0'.repeat(64);
-const SIGNING_KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
-
-const world = pretendDirectories((url) => web('GET', url.replace(BASE, '')));
-vi.mock('../lib/sso/pinned-fetch.js', () => ({ safePinnedFetch: (...args: [any, any]) => world.fetch(...args) }));
-
-const routes: Record<string, () => Promise<any>> = {
-  '/companies': () => import('../app/api/v1/standing/companies/route.js'),
-  '/keys': () => import('../app/api/v1/standing/keys/route.js'),
-  '/directories': () => import('../app/api/v1/standing/directories/route.js'),
-  '/directories/connect': () => import('../app/api/v1/standing/directories/connect/route.js'),
-  '/directories/[id]/jwks': () => import('../app/api/v1/standing/directories/[id]/jwks/route.js'),
-  '/directories/[id]/.well-known/openid-configuration': () => import('../app/api/v1/standing/directories/[id]/.well-known/openid-configuration/route.js'),
-  '/people': () => import('../app/api/v1/standing/people/route.js'),
-  '/people/end': () => import('../app/api/v1/standing/people/end/route.js'),
-  '/agents': () => import('../app/api/v1/standing/agents/route.js'),
-  '/links': () => import('../app/api/v1/standing/links/route.js'),
-  '/links/accept': () => import('../app/api/v1/standing/links/accept/route.js'),
-  '/links/end': () => import('../app/api/v1/standing/links/end/route.js'),
-  '/introspect': () => import('../app/api/v1/standing/introspect/route.js'),
-  '/jwks': () => import('../app/api/v1/standing/jwks/route.js'),
-};
-const { askStanding } = await import('../lib/authority/standing.js');
-const { RATE_LIMITS } = await import('../lib/rate-limit.js');
-
-async function web(method: string, path: string, body?: unknown, key?: string): Promise<Response> {
-  const [, id] = /^\/api\/v1\/standing\/directories\/([0-9a-f-]{36})\//.exec(path) ?? [];
-  const handler = (await routes[path.replace('/api/v1/standing', '').replace(id ?? '\n', '[id]')]())[method];
-  const form = body instanceof URLSearchParams;
-  const request = new Request(`${BASE}${path}`, { method,
-    headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body ? { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json' } : {}) },
-    body: body ? (form ? body.toString() : JSON.stringify(body)) : undefined });
-  return handler(request, { params: Promise.resolve({ id }) });
-}
-const everything: string[] = []; // Every body the service returned, to look for leaks.
-async function post(path: string, body: unknown, key?: string): Promise<{ status: number; body: any }> {
-  const response = await web('POST', `/api/v1/standing${path}`, body, key);
-  const text = await response.text();
-  everything.push(text);
-  return { status: response.status, body: JSON.parse(text) };
-}
-const refusal = (r: { status: number; body: any }) => [r.status, String(r.body.type ?? '').split('/').at(-1)];
-
-/** Adds a TXT record, split the way DNS splits long ones, beside those already there. */
-const publish = (host: string, value: string) => { dns.set(host, [...(dns.get(host) as string[][] ?? [['v=other']]), [value.slice(0, 20), value.slice(20)]]); };
-
-let n = 0;
-interface Company { key: string; id: string; domain: string }
-async function signUp(name: string, domain = `${name.toLowerCase()}${n += 1}${crypto.randomBytes(3).toString('hex')}.example`): Promise<Company> {
-  const { body: { secret, record } } = await post('/companies', { domain });
-  publish(record.host, record.value);
-  const { status, body } = await post('/companies', { name, domain, secret });
-  expect(status).toBe(201);
-  return { key: body.api_key, id: body.company.id, domain };
-}
-const person = (company: Company, login: string, name: string): PretendPerson =>
-  ({ id: crypto.randomUUID(), login: `${login}@${company.domain}`, name, status: 'ACTIVE' });
-
-/** The administrator's side: make the app exactly as our setup page says. */
-async function connect(company: Company, provider: 'okta' | 'entra', people: PretendPerson[]) {
-  const host = provider === 'okta' ? `org-${crypto.randomBytes(4).toString('hex')}.okta.com` : crypto.randomUUID();
-  const { body: { directory_id: id, address, record } } = await post('/directories', { provider, host: provider === 'okta' ? `https://${host}/` : host }, company.key);
-  publish(record.host, record.value);
-  const clientId = provider === 'okta' ? `0oa${crypto.randomBytes(8).toString('hex')}` : crypto.randomUUID();
-  const app: any = provider === 'okta' ? { keyAddress: address.jwksUri, scopes: ['okta.users.read'], role: true, dpop: false }
-    : { issuer: address.issuer, subject: address.subject, audience: address.audience, consented: true };
-  world[provider].set(host, { apps: new Map([[clientId, app]]), people });
-  const finish = () => post('/directories/connect', { directory_id: id, client_id: clientId, test_email: people[0].login }, company.key);
-  return { id, record, host, clientId, app, people, finish };
-}
-async function askAs(buyer: Company, accepted: any, change: Record<string, unknown> = {}) {
-  return (await askStanding({
-    endpoint: accepted.ask.endpoint, issuer: accepted.ask.issuer, alg: accepted.ask.alg, clientId: accepted.ask.client_id,
-    key: crypto.createPublicKey({ key: accepted.ask.key, format: 'jwk' }), handle: accepted.ask.handle, expected: accepted.ask.expected,
-    maxAgeSeconds: 60, authorization: `Bearer ${buyer.key}`,
-    fetch: ((url: string, init: any) => web('POST', new URL(url).pathname, new URLSearchParams(init.body), init.headers.authorization.slice(7))) as any,
-    ...change,
-  })).standing;
-}
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  ACTION, BASE, RATE_LIMITS, SIGNING_KEY, askAs, closeDatabase, connect, dns, everything, fresh, knobs, openDatabase, person, post, publish,
+  refusal, signUp, sql, suite, web, world, type Company,
+} from './helpers/company-service.js';
+import type { PretendPerson } from './helpers/pretend-directories.js';
 
 let supplier: Company; let buyer: Company; let dana: PretendPerson; let directory: Awaited<ReturnType<typeof connect>>;
 const name = async (who: PretendPerson) => post('/people', { directory_id: directory.id, email: who.login, action: ACTION }, supplier.key);
@@ -174,57 +21,11 @@ const link = async (authorityId: string, to = buyer) => (await post('/links', { 
 const accept = async (token: string, by = buyer, domain = supplier.domain) => post('/links/accept', { link: token, supplier_domain: domain }, by.key);
 
 suite('the hosted standing service', () => {
-  beforeAll(async () => {
-    if (!preloaded) {
-      const admin = new pg.Client({ ...connection, database: controlDatabase });
-      await admin.connect();
-      await admin.query(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`);
-      await admin.query(`CREATE DATABASE ${DATABASE} TEMPLATE template0`);
-      await admin.end();
-    }
-    client = new pg.Client({ ...connection, database: DATABASE });
-    await client.connect();
-    const migration = (file: string) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
-    if (!preloaded) {
-      for (const role of ['anon', 'authenticated', 'service_role']) {
-        await sql(`DO $r$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $r$`);
-      }
-      await sql(`
-        CREATE TABLE public.entities (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), entity_id TEXT NOT NULL UNIQUE, organization_id TEXT, owner_id TEXT NOT NULL,
-          display_name TEXT NOT NULL, entity_type TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
-        CREATE TABLE public.api_keys (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), entity_id UUID NOT NULL REFERENCES public.entities (id), key_hash TEXT NOT NULL UNIQUE,
-          key_prefix TEXT NOT NULL, label TEXT, permissions JSONB NOT NULL DEFAULT '["read", "write"]', last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ, auth_strength TEXT NOT NULL DEFAULT 'password');
-        CREATE TABLE public.audit_events (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), event_type TEXT NOT NULL, actor_id TEXT NOT NULL,
-          actor_type TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, action TEXT NOT NULL, before_state JSONB, after_state JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-        CREATE TABLE public.authority_registry_epoch (organization_id TEXT PRIMARY KEY, epoch BIGINT NOT NULL, updated_at TIMESTAMPTZ)`);
-      await sql(migration('20260629224358_create_authorities_table.sql'));
-      await sql(`ALTER TABLE public.authorities ADD COLUMN action_scopes TEXT[], ADD COLUMN max_amount_usd NUMERIC,
-        ADD COLUMN currency TEXT DEFAULT 'USD', ADD COLUMN delegation_parent TEXT, ADD COLUMN policy_hash TEXT`);
-      const statement = (file: string, start: string) => {
-        const text = migration(file);
-        const from = text.indexOf(start);
-        const end = /\n\$(?:\w+)?\$;/g;
-        end.lastIndex = from;
-        if (from < 0 || !end.exec(text)) throw new Error(`${start} not found in ${file}`);
-        return text.slice(from, end.lastIndex);
-      };
-      await sql(statement('20260725180000_reconcile_unjournaled_security_invariants.sql', 'CREATE OR REPLACE FUNCTION public.bump_authority_registry_epoch('));
-      await sql(`CREATE TRIGGER trg_bump_authority_registry_epoch AFTER INSERT OR UPDATE OR DELETE ON public.authorities
-        FOR EACH ROW EXECUTE FUNCTION public.bump_authority_registry_epoch()`);
-      await sql(statement('20260718231537_explicit_api_key_auth_strength.sql', 'CREATE OR REPLACE FUNCTION public.resolve_authenticated_actor('));
-      await sql('GRANT USAGE ON SCHEMA public TO service_role; GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role');
-    }
-    await sql(migration('20261222210000_company_standing_service.sql'));
-    await sql(migration('20261222220000_company_standing_fortress_db_security_invariants.sql'));
-  }, 60_000);
-  afterAll(async () => { await queue; await client?.end(); });
+  beforeAll(() => openDatabase('ep_company_standing_test'), 60_000);
+  afterAll(closeDatabase);
 
   beforeEach(async () => {
-    process.env.EP_STANDING_SIGNING_KEY = SIGNING_KEY;
-    world.state.fail = null;
-    beforeRead = null;
-    rowCap = 1000;
-    dns.clear();
+    fresh();
     supplier = await signUp('Northwind');
     buyer = await signUp('Acme');
     dana = person(supplier, 'dana', 'Dana Reyes');
@@ -526,7 +327,7 @@ suite('the hosted standing service', () => {
     it('answer no when authority ends while the directory is being asked', async () => {
       const accepted = (await accept(await link(authority))).body;
       let reads = 0;
-      beforeRead = async (table) => {
+      knobs.beforeRead = async (table) => {
         if (table === 'company_directories' && (reads += 1) === 1) {
           await sql("UPDATE public.authorities SET status = 'revoked' WHERE authority_id = $1", [authority]);
         }
@@ -635,7 +436,7 @@ suite('the hosted standing service', () => {
       directory.people.push(who);
       await name(who);
     }
-    rowCap = 3;
+    knobs.rowCap = 3;
     expect(await askAs(buyer, accepted)).toBe('may_act');
     await post('/people/end', { authority_id: (await sql("SELECT authority_id FROM public.authorities WHERE organization_id = $1 AND subject_ref = $2", [supplier.id, dana.login]))[0].authority_id }, supplier.key);
     expect(await askAs(buyer, accepted)).toBe('may_not_act');

@@ -6,7 +6,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
-import { Account, Button, Copy, day, Field, formValue, PaymentKey, send, useSend } from '../account';
+import { Account, Button, Copy, day, Field, formValue, PaymentKey, send, useNextLink, useSend } from '../account';
 import css from '../company.module.css';
 
 interface Accepted {
@@ -24,6 +24,7 @@ export default function AcceptPage() {
   const [paymentKey, setPaymentKey] = useState<string | undefined>();
   const { busy, run, problem } = useSend();
   const router = useRouter();
+  useNextLink();
 
   useEffect(() => {
     // The part after the # exists only in the browser. Take it out of the
@@ -90,7 +91,7 @@ export default function AcceptPage() {
           </section>
           <section className={css.panel}>
             <h2>Connect your payment system</h2>
-            <p>Give these settings to whoever runs it. This is the only time we show them. They work only together with a key for the payment system. Do not use your company key there: it can manage this account.</p>
+            <p>Give these settings to whoever runs it. This is the only time we show them. They work only together with a system key. Do not use your company key there: it can manage this account.</p>
             <Copy label="Settings" value={JSON.stringify(accepted.ask, null, 2)} />
             <PaymentKey apiKey={key} since={paymentKey} reload={() => loadKeys(key)} />
           </section>

@@ -3,14 +3,14 @@
 // Shared by the supplier's page and the buyer's page: calling the service,
 // opening an account by proving a domain, and signing in with a company key.
 
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { cta } from '@/lib/tokens';
 import css from './company.module.css';
 
-export async function send<T = any>(path: string, key: string | null, body?: unknown): Promise<T> {
+export async function send<T = any>(path: string, key: string | null, body?: unknown, service: 'standing' | 'exchange' = 'standing'): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/v1/standing${path}`, {
+    response = await fetch(`/api/v1/${service}${path}`, {
       method: body === undefined ? 'GET' : 'POST', cache: 'no-store',
       headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -24,6 +24,8 @@ export async function send<T = any>(path: string, key: string | null, body?: unk
   return value as T;
 }
 
+export const exchange = <T = any,>(path: string, key: string | null, body?: unknown) => send<T>(path, key, body, 'exchange');
+
 /** Runs one request at a time and keeps its error message next to the form. */
 export function useSend() {
   const [busy, setBusy] = useState(false);
@@ -35,6 +37,15 @@ export function useSend() {
     setBusy(false);
   };
   return { busy, run, problem: error ? <p role="alert" className={css.error}>{error}</p> : null };
+}
+
+/** Opening another link in the same tab changes only the part after the #. Without this the page would go on showing the first one. */
+export function useNextLink() {
+  useEffect(() => {
+    const again = () => window.location.reload();
+    window.addEventListener('hashchange', again);
+    return () => window.removeEventListener('hashchange', again);
+  }, []);
 }
 
 export function Button({ busy, children, ...rest }: { busy?: boolean; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -58,6 +69,12 @@ export function Copy({ label, value }: { label: string; value: string }) {
 }
 
 export const day = (value: string) => new Date(value).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+/** The exact amount as signed, never rounded. */
+export const money = ({ amount, currency }: { amount: string; currency: string }) => {
+  const [whole, part] = amount.split('.');
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${part ? `.${part}` : ''} ${currency}`;
+};
 
 const formValue = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
@@ -122,7 +139,7 @@ export function Account({ onReady }: { onReady: (key: string) => void }) {
   );
 }
 
-/** A key that can ask and nothing else, so a payment system never holds the key that manages the account. */
+/** A key that can ask and report and nothing else, so a payment or order system never holds the key that manages the account. */
 export function PaymentKey({ apiKey, since, reload }: { apiKey: string; since?: string; reload: () => Promise<void> }) {
   const { busy, run, problem } = useSend();
   const [made, setMade] = useState<string | null>(null);
@@ -131,10 +148,10 @@ export function PaymentKey({ apiKey, since, reload }: { apiKey: string; since?: 
     <>
       {problem}
       <div className={css.row}>
-        <div><strong>Payment system key</strong><small>Can ask, and nothing else.{since ? ` Made ${day(since)}.` : ' Not made yet.'}</small></div>
-        <button type="button" className={css.link} disabled={busy} onClick={() => { if (!since || window.confirm('Replace the payment system key? The current one stops working at once.')) void make(); }}>{since ? 'Replace' : 'Make one'}</button>
+        <div><strong>System key</strong><small>For your payment or order system. It can ask and report, and nothing else.{since ? ` Made ${day(since)}.` : ' Not made yet.'}</small></div>
+        <button type="button" className={css.link} disabled={busy} onClick={() => { if (!since || window.confirm('Replace the system key? The current one stops working at once.')) void make(); }}>{since ? 'Replace' : 'Make one'}</button>
       </div>
-      {made && <><Copy label="Payment system key" value={made} /><p>This is the only time we show it.</p></>}
+      {made && <><Copy label="System key" value={made} /><p>This is the only time we show it.</p></>}
     </>
   );
 }

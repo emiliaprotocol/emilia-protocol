@@ -8,9 +8,18 @@
 .done h2::after { content: "Done"; margin-left: 10px; padding: 2px 8px; border-radius: 4px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 600; letter-spacing: 0; vertical-align: 3px; }
 .field { display: block; margin-bottom: 16px; }
 .field span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #0c0a09; }
-.field input { width: 100%; padding: 11px 14px; border: 1px solid #a8a29e; border-radius: 8px; background: #fff; color: #0c0a09; font: inherit; font-size: 16px; }
-.field input:focus-visible, .choice button:focus-visible, .copy button:focus-visible, .link:focus-visible { outline: 2px solid #b08d35; outline-offset: 2px; }
+.field input, .field select, .field textarea { width: 100%; padding: 11px 14px; border: 1px solid #a8a29e; border-radius: 8px; background: #fff; color: #0c0a09; font: inherit; font-size: 16px; }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible, .choice button:focus-visible, .copy button:focus-visible, .link:focus-visible { outline: 2px solid #b08d35; outline-offset: 2px; }
 .field small { display: block; margin-top: 5px; font-size: 13px; line-height: 1.5; color: #57534e; }
+.field textarea { min-height: 88px; font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 1.5; resize: vertical; }
+.pair { display: grid; grid-template-columns: 1fr 180px; gap: 0 12px; }
+.form { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e7e5e4; }
+.panel h3 { margin: 0 0 14px; font-size: 16px; font-weight: 700; color: #0c0a09; }
+.facts { margin: 0 0 20px; }
+.facts div { display: grid; grid-template-columns: 160px 1fr; gap: 4px 16px; padding: 12px 0; border-top: 1px solid #e7e5e4; }
+.facts dt { font-size: 14px; color: #57534e; }
+.facts dd { margin: 0; font-size: 16px; font-weight: 600; color: #0c0a09; overflow-wrap: anywhere; white-space: pre-wrap; }
+.two { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
 .copy { margin: 0 0 14px; }
 .copy > span { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: #44403c; }
 .copy > div { display: flex; align-items: flex-start; gap: 8px; }
@@ -28,6 +37,7 @@
 .row small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; color: #57534e; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: flex-end; }
 .link { padding: 6px 0; border: 0; background: none; color: #0c0a09; font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.row > .link, .actions .link { flex: none; white-space: nowrap; }
 .link:disabled { color: #78716c; cursor: default; }
 .danger { color: #b91c1c; }
 .error { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 15px; line-height: 1.5; }
@@ -38,4 +48,5 @@
   .row { display: block; }
   .actions { justify-content: flex-start; margin-top: 8px; }
   .copy > div { flex-direction: column; }
+  .pair, .facts div { grid-template-columns: 1fr; }
 }

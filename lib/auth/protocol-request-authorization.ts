@@ -45,6 +45,14 @@ const NAMED_POST_CAPABILITIES = new Map<string, string>([
   ['/api/v1/standing/links/accept', 'company.manage'],
   ['/api/v1/standing/links/end', 'company.manage'],
   ['/api/v1/standing/introspect', 'company.ask'],
+  ['/api/v1/exchange/terms', 'company.manage'],
+  ['/api/v1/exchange/terms/end', 'company.manage'],
+  ['/api/v1/exchange/agents', 'company.manage'],
+  ['/api/v1/exchange/jobs/release', 'company.manage'],
+  ['/api/v1/exchange/passkeys/invite', 'company.manage'],
+  ['/api/v1/exchange/clear', 'company.ask'],
+  ['/api/v1/exchange/outcome', 'company.ask'],
+  ['/api/v1/exchange/record', 'company.ask'],
 ]);
 
 const READ_ONLY_POST_PATHS = new Set([
@@ -150,10 +158,10 @@ export function authorizeProtocolRequest(
   }
 
   // Anyone who controls a web domain can get a company key. It works for the
-  // standing service and for no other authenticated route, reads included.
+  // standing service and the exchange, and for no other authenticated route, reads included.
   if (permissions.size > 0 && [...permissions].every((permission) => permission.startsWith('company.'))
-    && !path?.startsWith('/api/v1/standing/')) {
-    return denied('a key for this service. A company key works only under /api/v1/standing');
+    && !path?.startsWith('/api/v1/standing/') && !path?.startsWith('/api/v1/exchange/')) {
+    return denied('a key for this service. A company key works only under /api/v1/standing and /api/v1/exchange');
   }
 
   if (!MUTATING_METHODS.has(method)) return { allowed: true };

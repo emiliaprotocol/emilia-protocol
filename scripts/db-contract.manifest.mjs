@@ -178,7 +178,7 @@ const PUBLIC_RLS_TABLES = [
     'approval_acquisition_requests', 'approver_credentials', 'arena_attempts',
     'arena_sessions', 'arena_shares', 'audit_events', 'authorities',
     'authority_registry_epoch', 'commits', 'company_accounts', 'company_directories',
-    'company_links', 'company_people', 'consequence_actuator_envelopes',
+    'company_links', 'company_passkey_invites', 'company_passkeys', 'company_people', 'consequence_actuator_envelopes',
     'consumed_gate_refs', 'continuity_challenges', 'continuity_claims',
     'continuity_decisions', 'delegations', 'disputes', 'entities',
     'entity_signing_key_history', 'ep_aeb_consumption_operations',
@@ -186,6 +186,7 @@ const PUBLIC_RLS_TABLES = [
     'ep_capability_operations', 'ep_capability_state', 'ep_gate_allowance_status',
     'ep_gate_control_domain_events', 'ep_gate_control_domains',
     'ep_remedy_case_set_events', 'ep_remedy_case_sets', 'eye_advisories',
+    'exchange_agents', 'exchange_approvals', 'exchange_jobs', 'exchange_terms',
     'eye_observations', 'eye_suppressions', 'fraud_flags',
     'guard_receipt_event_bindings', 'guard_receipt_streams',
     'guarded_receipt_consumptions', 'handshake_bindings',
@@ -241,7 +242,11 @@ const STRIX_RLS_CLOSURE_TABLES = [
 // necessary but not sufficient: a table ACL is a separate Data API gate, so
 // the live contract checks both controls.
 // Read-only for service_role. Every change goes through a checked function.
-const COMPANY_STANDING_TABLES = ['company_accounts', 'company_directories', 'company_people', 'company_links'];
+const COMPANY_STANDING_TABLES = [
+    'company_accounts', 'company_directories', 'company_people', 'company_links',
+    // The exchange: terms, agents, passkeys, approvals and the jobs already taken.
+    'exchange_terms', 'exchange_agents', 'company_passkey_invites', 'company_passkeys', 'exchange_approvals', 'exchange_jobs',
+];
 const SERVICE_ONLY_TABLES = [
     // Append-only Trust Receipt/signoff/evidence ledger. Every application read
     // is tenant-projected by the server; client roles must never query or append
@@ -540,6 +545,7 @@ export const contract = {
         scim_provisioning_tokens: ['token_hash'],
         company_directories: ['signing_key'],
         company_links: ['token_hash', 'handle_hash'],
+        company_passkey_invites: ['token_hash'],
     },
     // No anon/authenticated/PUBLIC may have a write policy (INSERT/UPDATE/DELETE/ALL)
     // on these. (mig 113: these were anon-writable via mis-scoped USING(true).)
@@ -575,6 +581,8 @@ export const contract = {
         'open_company_account', 'company_keys', 'replace_company_key', 'add_company_directory',
         'connect_company_directory', 'grant_company_authority', 'grant_company_agent',
         'end_company_authority', 'create_company_link', 'accept_company_link', 'end_company_link',
+        'set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey',
+        'ask_exchange_approval', 'answer_exchange_approval', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job',
         'bulk_update_receipt_anchors', 'create_test_fixtures',
         'admin_begin_key_rotation', 'admin_complete_key_rotation',
         'consume_gate_ref_atomic', 'revoke_commit_key_atomic',
