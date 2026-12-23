@@ -156,6 +156,9 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
   if (confirmed === 'unknown') return notKnown();
   if (confirmed === 'no') throw new Refusal('may_not_act');
 
+  const twice = await acceptedEarlier({ from, to: domain, action: instruction.action, job: instruction.job, again: body.again });
+  if (twice) return twice;
+
   const hash = detailsHash(instruction.details);
   const cleared = await call('clear_exchange_job', {
     p_receiver_id: receiver, p_authority_id: agent.authority_id, p_action_type: instruction.action, p_job: instruction.job,
@@ -176,10 +179,38 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
   return json({ clearing });
 }
 
+/**
+ * This same company accepted the number before, and the other one has freed it
+ * since. It may have done the work, so it has to say that it wants the number
+ * again. It is not refused for good: a thief with a stolen key could then use up
+ * the numbers at the company's own supplier.
+ */
+export async function acceptedEarlier({ from, to, action, job, again }: { from: string; to: string; action: string; job: string; again: unknown }): Promise<Response | null> {
+  if (again === true) return null;
+  const earlier = await call('exchange_freed_before', { p_sender_domain: from, p_receiver_domain: to, p_action_type: action, p_job: job });
+  return earlier ? epProblem(409, 'accepted_earlier', `Somebody already accepted number ${job} for ${to}, and ${from} freed it since. If you did the work then, do not do it twice. Ask ${from} on a number you already have. To take it all the same, send this again with again: true.`, { earlier }) : null;
+}
+
 /** A signed account of one job, the same for both companies. */
-export async function signedRecord(job: any): Promise<string> {
+async function sealedRecord(subject: string, claims: Record<string, unknown>): Promise<string> {
   const signer = (await standingSigner())!;
-  return new SignJWT({
+  return new SignJWT(claims).setProtectedHeader({ typ: RECORD_TYPE, alg: signer.alg, kid: signer.kid })
+    .setIssuer(exchangeAddress()).setJti(crypto.randomUUID()).setSubject(subject).setIssuedAt().sign(signer.key);
+}
+/** For a request we do not get to see: only what we saw, and the fingerprint of what it is about. */
+export const keySeenRecord = ({ from, key, lines, fingerprint, seenAt }: { from: string; key: string; lines: string[]; fingerprint: string; seenAt: string }): Promise<string> =>
+  sealedRecord(fingerprint, { from: { company: from }, company_key: key, key_lines: lines, key_seen_at: seconds(seenAt), commitment_hash: fingerprint });
+
+export async function signedRecord(job: any): Promise<string> {
+  const sealed = (claims: Record<string, unknown>) => sealedRecord(job.clearing_id, claims);
+  // The company signed the request itself, so what we add is only what we saw.
+  if (job.company_key) {
+    return sealed({ action: job.action_type, job: job.job, from: { company: job.sender_domain }, to: job.receiver_domain, commitment: job.instruction,
+      company_key: job.company_key, key_lines: job.key_lines, key_seen_at: seconds(job.confirmed_at), outcome: job.state,
+      // Whoever had the request typed this. Nobody checked who that was, or for which company.
+      typed_name: job.accepted_by, reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at) });
+  }
+  return sealed({
     action: job.action_type, job: job.job, fields: job.fields, details: job.details, total: job.total,
     from: { company: job.sender_domain, account: accountName(job.organization_id),
       // A link can be passed on, so what it opens names the person and no more.
@@ -188,14 +219,15 @@ export async function signedRecord(job: any): Promise<string> {
     signed_instruction: job.instruction, agent_key: (await read(getGuardedClient().from('exchange_agents').select('public_jwk').eq('authority_id', job.authority_id).maybeSingle())).public_jwk,
     confirmed_at: seconds(job.confirmed_at), approved_at: seconds(job.approved_at), cleared_at: seconds(job.cleared_at),
     outcome: job.state, ...(job.accepted_by ? { accepted_through_link_by: job.accepted_by } : {}), reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at),
-  }).setProtectedHeader({ typ: RECORD_TYPE, alg: signer.alg, kid: signer.kid })
-    .setIssuer(exchangeAddress()).setJti(crypto.randomUUID()).setSubject(job.clearing_id).setIssuedAt().sign(signer.key);
+  });
 }
 
 export async function record(company: string, clearingId: string): Promise<Response> {
   if (!(await standingSigner())) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
   const job = await read(getGuardedClient().from('exchange_jobs').select('*').eq('clearing_id', clearingId).maybeSingle());
-  if (!job || ![job.organization_id, job.receiver_id].includes(company)) throw new Refusal('job_not_found');
+  // Signed with the company's own key, it belongs to whoever has the domain.
+  const signedByUs = async () => { const own = await ownDomain(company); return own.proved && job.sender_domain === own.domain; };
+  if (!job || !([job.organization_id, job.receiver_id].includes(company) || (job.company_key && await signedByUs()))) throw new Refusal('job_not_found');
   return json({ record: await signedRecord(job) });
 }
 
@@ -203,12 +235,18 @@ export async function record(company: string, clearingId: string): Promise<Respo
  * Who confirmed the order with this number, for whoever is about to pay an
  * invoice for it. Counted by domain, as the numbers are. More than one record
  * means that a company said it was done after the number had been given back.
+ * `freed` holds acceptances whose number the company has freed since.
  */
 export async function orderRecord(company: string, number: string): Promise<Response> {
   if (!(await standingSigner())) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
   const { domain, proved } = await ownDomain(company);
   if (!proved) return lostDomain(domain);
-  const done = await read<any[]>(getGuardedClient().from('exchange_jobs').select('*').eq('sender_domain', domain).eq('work', 'order.place').eq('job_key', number.toUpperCase()).eq('state', 'done'));
-  if (done.length === 0) throw new Refusal('order_not_confirmed');
-  return json({ records: await Promise.all(done.map(signedRecord)) });
+  const all = await read<any[]>(getGuardedClient().from('exchange_jobs').select('*').eq('sender_domain', domain).eq('work', 'order.place').eq('job_key', number.toUpperCase()).eq('state', 'done'));
+  if (all.length === 0) throw new Refusal('order_not_confirmed');
+  // The company freed a number that was signed with a key it had deleted. Perhaps
+  // a stolen one, so it is no reason to pay. Perhaps not, so it is still shown.
+  const isFreed = (job: any) => Boolean(job.company_key && job.released_at);
+  const [records, freed] = await Promise.all([false, true].map((which) => Promise.all(all.filter((job) => isFreed(job) === which).map(signedRecord))));
+  if (records.length === 0) return epProblem(409, 'order_freed', 'A company accepted an order with this number, and your company freed the number since. Find out who really did the work before you pay anybody.', { freed });
+  return json({ records, ...(freed.length > 0 ? { freed } : {}) });
 }

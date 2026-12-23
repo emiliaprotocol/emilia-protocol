@@ -3,7 +3,7 @@
 // Shared by the supplier's page and the buyer's page: calling the service,
 // opening an account by proving a domain, and signing in with a company key.
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { cta } from '@/lib/tokens';
 import css from './company.module.css';
 
@@ -20,7 +20,7 @@ export async function send<T = any>(path: string, key: string | null, body?: unk
   }
   const value = await response.json().catch(() => null);
   if (response.status === 429) throw new Error('Too many tries in a short time. Wait a minute and try again.');
-  if (!response.ok) throw new Error(value?.detail || 'Something went wrong. Try again.');
+  if (!response.ok) throw Object.assign(new Error(value?.detail || 'Something went wrong. Try again.'), { code: String(value?.type).split('/').at(-1) });
   return value as T;
 }
 
@@ -61,8 +61,16 @@ export function useNextLink() {
   }, []);
 }
 
+const never = () => () => undefined;
+/**
+ * Off until this page's program runs. Before that the browser itself would send
+ * the form, with what was typed in the address. That may be a passphrase, a key
+ * or an order. A form whose button is off is not sent with Enter either.
+ */
 export function Button({ busy, children, ...rest }: { busy?: boolean; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button {...rest} disabled={busy || rest.disabled} className="ep-cta" style={busy || rest.disabled ? cta.disabled : cta.primary}>{busy ? 'Working…' : children}</button>;
+  const running = useSyncExternalStore(never, () => true, () => false);
+  const off = busy || rest.disabled;
+  return <button {...rest} disabled={off || !running} className="ep-cta" style={off ? cta.disabled : cta.primary}>{busy ? 'Working…' : children}</button>;
 }
 
 export function Field({ label, hint, ...rest }: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -79,6 +87,13 @@ export function Copy({ label, value }: { label: string; value: string }) {
       <div><code>{value}</code><button type="button" onClick={copy} aria-label={`Copy ${label}`}>{copied ? 'Copied' : 'Copy'}</button></div>
     </div>
   );
+}
+
+export function saveFile(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const day = (value: string) => new Date(value).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });

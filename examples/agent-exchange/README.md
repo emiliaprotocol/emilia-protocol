@@ -86,11 +86,12 @@ The buyer can make this the rule with one TXT record at `_emilia.<its domain>`:
 
 | Value | What it says |
 |---|---|
-| `emilia-orders=agents` | Orders from this company's AI agents count only once confirmed at EMILIA |
+| `emilia-orders=agents` | Orders from this company's AI agents count only when signed with its own key or confirmed at EMILIA |
 | `emilia-orders=all` | Every order in this company's name does |
 
 Anyone can read that record, so a supplier or its order system can turn away an
-order that has no confirmation, without an account and without asking EMILIA. The
+order that has neither, without an account and without asking EMILIA. How a
+company signs with its own key is in [signed orders](../signed-orders/). The
 record is a notice and not a contract. Whether it limits what a company owes is
 a question for its lawyer, and belongs in its supplier terms.
 

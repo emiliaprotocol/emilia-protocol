@@ -10,6 +10,9 @@ import crypto from 'node:crypto';
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT, type JWK } from 'jose';
 import { canonicalizeFinite } from '../canonical-json.js';
 import { normalizeDomain } from '../standing/domain.js';
+import { cleanText, isFields, isJob, isMoney, misfit, only, plain, within, type Details, type Fields, type FieldType, type Money } from './details.js';
+
+export { cleanText, isFields, isJob, isMoney, misfit, within, type Details, type Fields, type FieldType, type Money };
 
 export const INSTRUCTION_TYPE = 'emilia-instruction+jwt';
 export const CLEARING_TYPE = 'emilia-clearing+jwt';
@@ -19,12 +22,8 @@ export const CLEARING_SECONDS = 300;
 const MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
 const CLOCK_SKEW_SECONDS = 30;
 
-export interface Money { amount: string; currency: string }
 /** When a named person has to approve the exact instruction. */
 export type PersonRule = 'always' | 'never' | { over: Money };
-export type FieldType = 'text' | 'number' | 'date' | 'money';
-export type Fields = Record<string, { type: FieldType; label: string }>;
-export type Details = Record<string, string | number | Money>;
 
 export interface Instruction {
   agentId: string; from: string; to: string; action: string; job: string; details: Details;
@@ -47,45 +46,9 @@ export const EXCHANGE_ACTIONS: Readonly<Record<string, string>> = Object.freeze(
   'supplier.bank_account.change': 'change the bank account they are paid into',
 });
 
-const JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
-const AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/;
-const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u; // Control, invisible and direction-changing characters.
-const BLANK = /[\p{Default_Ignorable_Code_Point}\u2800]/u; // Characters that show as nothing at all.
-const SHOWN = /[^\s\p{Default_Ignorable_Code_Point}\u2800]/u;
-const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
-export const cleanText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value) && SHOWN.test(value);
-
-export const isJob = (value: unknown): value is string => typeof value === 'string' && JOB.test(value);
-export const isMoney = (value: unknown): value is Money => plain(value) && only(value, ['amount', 'currency'])
-  && typeof value.amount === 'string' && AMOUNT.test(value.amount) && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
 export const isPersonRule = (value: unknown): value is PersonRule => value === 'always' || value === 'never'
   || (plain(value) && only(value, ['over']) && isMoney(value.over));
 
-export function isFields(value: unknown): value is Fields {
-  if (!plain(value)) return false;
-  const entries = Object.entries(value);
-  // Two labels that look the same would leave a person guessing which is which.
-  const labels = entries.map(([, field]) => (plain(field) ? String(field.label).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ') : ''));
-  return entries.length >= 1 && entries.length <= 30 && new Set(labels).size === labels.length && entries.every(([name, field]) => /^[a-z][a-z0-9_]{0,39}$/.test(name)
-    && plain(field) && only(field, ['type', 'label']) && ['text', 'number', 'date', 'money'].includes(field.type as string) && cleanText(field.label, 100) && !BLANK.test(field.label));
-}
-
-const FITS: Record<FieldType, (value: unknown) => boolean> = {
-  text: (value) => cleanText(value, 2000),
-  number: (value) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e12,
-  date: (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value),
-  money: isMoney,
-};
-/** Null when the details are exactly what the terms ask for. Otherwise the first field that is missing, wrong or unknown. */
-export function misfit(fields: Fields, details: Record<string, unknown>): string | null {
-  for (const [name, { type }] of Object.entries(fields)) if (!Object.hasOwn(details, name) || !FITS[type](details[name])) return name;
-  return Object.keys(details).find((name) => !Object.hasOwn(fields, name)) ?? null;
-}
-
-const units = (amount: string): bigint => { const [whole, part = ''] = amount.split('.'); return BigInt(whole + part.padEnd(4, '0')); };
-/** Is this sum within that one? Never when the currencies differ. */
-export const within = (sum: Money, limit: Money): boolean => sum.currency === limit.currency && units(sum.amount) <= units(limit.amount);
 /**
  * A limit is compared with the total the agent signed, and with every other
  * amount in the details. What the receiving company calls a field, or which type

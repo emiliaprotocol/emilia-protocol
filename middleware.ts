@@ -117,6 +117,8 @@ const ROUTE_POLICIES = {
   'POST /api/v1/exchange/orders':              { rateCategory: 'protocol_write', useAuth: false },
   'POST /api/v1/exchange/orders/show':         { rateCategory: 'submit', useAuth: false },
   'POST /api/v1/exchange/orders/answer':       { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/signed':              { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/signed/seen':         { rateCategory: 'submit', useAuth: false },
   'POST /api/v1/exchange/orders/withdraw':     { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/approvals':           { rateCategory: 'protocol_write', useAuth: false },
   'POST /api/v1/exchange/approvals/show':      { rateCategory: 'submit', useAuth: false },

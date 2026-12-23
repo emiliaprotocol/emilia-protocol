@@ -8011,9 +8011,9 @@ paths:
     get:
       operationId: readOrderRule
       tags: [Exchange]
-      summary: Whether a company says that orders in its name must be confirmed here
+      summary: What a company says in its own domain about orders in its name
       description: >-
-        Add ?company= and its web domain. Read from the TXT record emilia-orders= at _emilia.<domain>, so you can also look it up yourself. `confirmed_only` is all, agents or null.
+        Add ?company= and its web domain. Read from the TXT records emilia-orders= and emilia-key= at _emilia.<domain>, so you can also look them up yourself. `confirmed_only` is all, agents or null: which orders count only when they are signed with one of its keys or confirmed here. `keys` holds the key lines as they stand there.
       security: []
       responses:
         '200':
@@ -8024,13 +8024,73 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '503': { description: 'Not known or not available just now. Ask again' }
 
+  /api/v1/exchange/signed:
+    post:
+      operationId: acceptSignedRequest
+      tags: [Exchange]
+      summary: Accept a request that a company signed itself
+      description: >-
+        For a request signed with a key in the signing company's own domain. You can check it without us; see examples/signed-orders. Here one number is accepted once, and you get a record that still holds after the company replaced its key. Neither company needs an account. Without `name` nothing is accepted and the answer is the state. When your company accepted this number before and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same. Bank details and agreements are not taken; see /api/v1/exchange/signed/seen. The `typed_name` in the record is what somebody typed. Nobody checked who that was.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                commitment: { type: string }
+                company: { type: string }
+                name: { type: string }
+                reference: { type: string }
+                again: { type: boolean }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/signed/seen:
+    post:
+      operationId: recordKeySeen
+      tags: [Exchange]
+      summary: Get a signed statement that a company shows this key in its own domain now
+      description: >-
+        For a request that you do not want to show us. Send the company, the key and the SHA-256 fingerprint of the signed text. We keep nothing, and we do not say that the request is good. The statement holds what the domain says about the key, so the same limits count later. With the signed text the statement still shows who signed it after the company replaced its key.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                company: { type: string }
+                key: { type: string }
+                fingerprint: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
   /api/v1/exchange/clear:
     post:
       operationId: clearInstruction
       tags: [Exchange]
       summary: Clear another company's agent to do one job, once
       description: >-
-        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way.
+        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way. When your company accepted this number before, from a signed file, and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.ask]
       requestBody:
@@ -8043,6 +8103,7 @@ paths:
                 instruction: { type: string }
                 from: { type: string }
                 accept_account: { type: string }
+                again: { type: boolean }
       responses:
         '200':
           description: Done
@@ -8094,7 +8155,7 @@ paths:
       tags: [Exchange]
       summary: The signed record of one job, for either company
       description: >-
-        With clearing_id the answer has one `record`. With order it has `records`, one for each company that confirmed an order with that number. That is one, unless a company reported it done after the number had been given back.
+        With clearing_id the answer has one `record`. With order it has `records`, one for each company that confirmed an order with that number. That is one, unless a company reported it done after the number had been given back. `freed` holds acceptances whose number your company freed; when there are only those the answer is order_freed.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.ask]
       requestBody:
@@ -8123,6 +8184,8 @@ paths:
       operationId: releaseJob
       tags: [Exchange]
       summary: Free a job number that never got an answer
+      description: >-
+        Also frees a number that was accepted with a key from your own domain, after you deleted that key there. While the domain still shows the key the answer is key_still_shown, and for an account less than a day old it is account_too_new. What the other company accepted stays in its record.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.manage]
       requestBody:

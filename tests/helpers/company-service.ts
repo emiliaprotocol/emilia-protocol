@@ -42,6 +42,7 @@ export const knobs = {
 };
 class Table implements PromiseLike<{ data: any; error: any }> {
   private filters: [string, unknown][] = [];
+  private empty: string[] = [];
   private columns = '*';
   private counted = false;
   private tail = '';
@@ -50,10 +51,11 @@ class Table implements PromiseLike<{ data: any; error: any }> {
   order(column: string) { this.tail = ` ORDER BY ${column}`; return this; }
   range(from: number, to: number) { this.tail += ` OFFSET ${from} LIMIT ${to - from + 1}`; return this; }
   eq(column: string, value: unknown) { this.filters.push([column, value]); return this; }
+  is(column: string, _value: null) { this.empty.push(column); return this; }
   limit() { return this; }
   private async run() {
     const params: unknown[] = [];
-    const where = this.filters.map(([k, v]) => `${k} = $${params.push(v)}`).join(' AND ');
+    const where = [...this.filters.map(([k, v]) => `${k} = $${params.push(v)}`), ...this.empty.map((k) => `${k} IS NULL`)].join(' AND ');
     try {
       await knobs.beforeRead?.(this.name);
       const data = (await sql(`SELECT ${this.columns} FROM public.${this.name} WHERE ${where}${this.tail}`, params, 'service_role')).slice(0, knobs.rowCap);
@@ -203,6 +205,7 @@ export async function openDatabase(name: string): Promise<void> {
   await sql(migration('20261222233000_company_exchange_fortress_db_security_invariants.sql'));
   await sql(migration('20261223000000_exchange_orders.sql'));
   await sql(migration('20261223001000_exchange_orders_fortress_db_security_invariants.sql'));
+  await sql(migration('20261223100000_exchange_commitments.sql'));
 }
 export async function closeDatabase(): Promise<void> { await queue; await client?.end(); }
 

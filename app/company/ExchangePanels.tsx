@@ -12,14 +12,14 @@ import css from './company.module.css';
 type Rule = 'always' | 'never' | { over: { amount: string; currency: string } };
 type Fields = Record<string, { type: string; label: string }>;
 interface Job {
-  clearing_id: string; sender_domain: string; receiver_domain: string; agent: string; person_name: string; action_type: string; job: string;
+  clearing_id: string; sender_domain: string; receiver_domain: string; agent: string | null; person_name: string; action_type: string; job: string;
   cleared_at: string; state: 'open' | 'done' | 'not_done' | 'unknown'; reference: string | null; released_at: string | null; accepted_by: string | null;
 }
 interface Exchange {
   exchange: string; key: object | null; actions: Record<string, string>;
   terms: { action_type: string; fields: Fields; person_rule: Rule }[];
   agents: { authority_id: string; person_rule: Rule }[]; passkeys: { subject_ref: string; created_at: string }[];
-  orders: SentOrder[]; order_rules: OrderRules; sent: Job[]; received: Job[]; loadedAt: number;
+  orders: SentOrder[]; order_rules: OrderRules; sent: Job[]; received: Job[]; signed: Job[] | null; loadedAt: number;
 }
 interface Panel { apiKey: string; mine: Exchange; reload: () => Promise<void> }
 
@@ -71,6 +71,8 @@ export default function ExchangePanels({ apiKey, data, connected, reload }: { ap
       {mine.agents.length > 0 && <OrdersPanel apiKey={apiKey} domain={data.company.domain} orders={mine.orders} rules={mine.order_rules} reload={load} />}
       {mine.received.length > 0 && <JobsPanel title="Jobs other companies’ agents brought you" side="received" {...{ apiKey, mine }} reload={load} />}
       {mine.sent.length > 0 && <JobsPanel title="Jobs your agents took to other companies" side="sent" {...{ apiKey, mine }} reload={load} />}
+      {mine.signed === null && <section className={css.panel}><h2>Requests signed with your own key</h2><p style={{ margin: 0 }}>We could not check your domain just now, so we cannot show them. Try again later.</p></section>}
+      {mine.signed !== null && mine.signed.length > 0 && <SignedPanel {...{ apiKey, jobs: mine.signed, actions: mine.actions }} reload={load} />}
     </>
   );
 }
@@ -188,6 +190,23 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
           <div className={css.two}><Button busy={busy} type="submit">Add the agent</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
       )}
+    </section>
+  );
+}
+
+function SignedPanel({ apiKey, jobs, actions, reload }: { apiKey: string; jobs: Job[]; actions: Record<string, string>; reload: () => Promise<void> }) {
+  const { busy, run, problem } = useSend();
+  return (
+    <section className={css.panel}>
+      <h2>Requests signed with your own key</h2>
+      <p>These were accepted here by whoever had the signed file. Is there one that your company did not send? Then somebody else has your key. Delete its line from your domain first. After that you can free the number here.{jobs.length === 100 ? ' These are the latest 100.' : ''}</p>
+      {problem}
+      {jobs.map((job) => (
+        <div key={job.clearing_id} className={css.row}>
+          <div><strong>{job.job}</strong><small>{capital(actions[job.action_type] ?? job.action_type)}. To {job.receiver_domain}, by {job.agent ? `${job.agent} for ${job.person_name}` : job.person_name}. Accepted {day(job.cleared_at)} by “{job.accepted_by}”, a name we did not check.{job.released_at ? ` You freed this number ${day(job.released_at)}.` : ''}</small></div>
+          {!job.released_at && <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm(`Free ${job.job}? Do this only if your company did not send it. ${job.receiver_domain} may already be working on it, so call them too. They keep their record of it.`)) void run(async () => { await exchange('/jobs/release', apiKey, { action: job.action_type, job: job.job }); await reload(); }); }}>Free this number</button>}
+        </div>
+      ))}
     </section>
   );
 }

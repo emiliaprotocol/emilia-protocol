@@ -1,12 +1,15 @@
 'use client';
 // SPDX-License-Identifier: Apache-2.0
-// A company with no account checks an order another company's agent sent, and
-// accepts it. The reader types the buying company first. Until then the page says
+// A company with no account checks an order from another company, and accepts it.
+// The order is either a file that company signed itself, or a link from its agent. The reader types the buying company first. Until then the page says
 // nothing about who sent the order, so nobody can simply agree with the message.
 
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
-import { Button, Copy, day, exchange, Field, formValue, money, takeSecret, useNextLink, useSend } from '../company/account';
+import { looksSigned, readCommitment, signedText, WHY, type Commitment } from '@/lib/exchange/commitment';
+import { Button, Copy, day, exchange, Field, formValue, money, saveFile, takeSecret, useNextLink, useSend } from '../company/account';
+import { lookUp, OwnCompany, type CompanySays } from './own-company';
+import SignedRequest from './SignedRequest';
 import css from '../company/company.module.css';
 
 type Value = string | number | { amount: string; currency: string };
@@ -20,64 +23,77 @@ interface Order {
 const moment = (value: string) => new Date(value).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' });
 const shown = (value: Value) => (typeof value === 'object' ? money(value) : String(value));
 const RECORDS = 'Take it from your own records or an old invoice, not from the message that brought you here.';
+/** The code in a link of ours. Nothing else that somebody pastes is sent to us. */
+const isLink = (given: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[\w-]{43}$/.test(given);
+
+type Found = { company: string; link: string; order: Order } | { text: string; request: Commitment };
 
 export default function OrderPage() {
   const [link, setLink] = useState<string | null>(null);
-  const [company, setCompany] = useState('');
-  const [order, setOrder] = useState<Order | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
   useNextLink();
   // eslint-disable-next-line react-hooks/set-state-in-effect -- window is not available while rendering on the server
   useEffect(() => { const given = takeSecret(); setLink((before) => before || given); }, []);
 
-  if (order) return <TheOrder {...{ link: link!, company, order }} onChange={setOrder} />;
+  if (found && 'request' in found) return <SignedRequest {...found} />;
+  if (found) return <TheOrder {...found} onChange={(order) => setFound({ ...found, order })} />;
   return (
     <main className={css.main}>
-      <h1 style={styles.h1}>{link ? 'Check this order' : 'Did an AI agent send you an order?'}</h1>
-      <p style={styles.body} className={css.lead}>See who authorized it, what they approved, and whether it still stands. Free, with no account.</p>
-      {link ? <WhoSentIt link={link} onOrder={(typed, found) => { setCompany(typed); setOrder(found); }} onOther={() => setLink('')} /> : <PasteLink onLink={setLink} />}
-      {link === '' && <TheirRule />}
+      <h1 style={styles.h1}>{link ? 'Check this order' : 'Is this order real?'}</h1>
+      <p style={styles.body} className={css.lead}>See whether the company stands behind it before you ship or start work. For orders from people and from AI agents. Free, with no account.</p>
+      <WhoSentIt key={link} link={link} onFound={setFound} onOther={() => setLink('')} />
+      {link === '' && <><TheirRule /><section className={css.panel}><h2>Check without us</h2><p style={{ margin: 0 }}>You can keep a small page on your computer that checks signed files by itself. It works when this site is down, and it would work if we were gone. <a className={css.link} href="/check-signed-order.html" download>Save the page</a></p></section></>}
     </main>
   );
 }
 
-function PasteLink({ onLink }: { onLink: (link: string) => void }) {
-  return (
-    <form className={css.panel} onSubmit={(event) => { onLink(formValue(event)('link').split('#').at(-1)!); }}>
-      <h2>I have a link or a code</h2>
-      <Field label="Link or code from the order" name="link" autoComplete="off" spellCheck={false} />
-      <Button type="submit">Continue</Button>
-    </form>
-  );
-}
-
-function WhoSentIt({ link, onOrder, onOther }: { link: string; onOrder: (company: string, order: Order) => void; onOther: () => void }) {
+function WhoSentIt({ link, onFound, onOther }: { link: string | null; onFound: (found: Found) => void; onOther: () => void }) {
   const { busy, run, problem } = useSend();
+  const check = async (company: string, pasted: string) => {
+    const given = pasted.split('#').at(-1)!;
+    if (!given) throw new Error('Choose the signed file, or paste what you got.');
+    if (isLink(given)) return onFound({ link: given, company, order: await exchange<Order>('/orders/show', null, { link: given, company }) });
+    if (!looksSigned(given)) throw new Error('This is not a signed file and not a link of ours. Choose the file you got, or paste all of its text and nothing else.');
+    const { company: from, keys } = await lookUp(company);
+    const checked = await readCommitment(given, { from, records: keys });
+    if (!checked.ok) throw new Error(WHY[checked.why]);
+    onFound({ text: given, request: checked.commitment });
+  };
   return (
-    <form className={css.panel} onSubmit={(event) => { const company = formValue(event)('company'); void run(async () => onOrder(company, await exchange<Order>('/orders/show', null, { link, company }))); }}>
-      <h2>Which company is it from?</h2>
+    <form className={css.panel} onSubmit={(event) => {
+      const at = formValue(event); const file = new FormData(event.currentTarget).get('file') as File | null;
+      void run(async () => check(at('company'), link || signedText(file?.size ? await file.text() : at('given'))));
+    }}>
+      <h2>{link ? 'Which company is it from?' : 'Check an order'}</h2>
+      {!link && (
+        <>
+          <label className={css.field}><span>The signed file you got</span><input name="file" type="file" accept=".txt,.jwt,text/plain" /></label>
+          <label className={css.field}><span>Or paste the link, the code or the signed text</span><textarea name="given" spellCheck={false} autoComplete="off" /></label>
+        </>
+      )}
       <p>A message can claim any name. Type the company&rsquo;s web address, and we tell you whether that company sent this order.</p>
       {problem}
       <Field label="Company’s web address" name="company" placeholder="acme.com" autoCapitalize="none" autoComplete="off" spellCheck={false} hint={RECORDS} />
-      <div className={css.two}><Button busy={busy} type="submit">Show the order</Button><button type="button" className={css.link} onClick={onOther}>Use another link</button></div>
+      <div className={css.two}><Button busy={busy} type="submit">{link ? 'Show the order' : 'Check'}</Button>{link && <button type="button" className={css.link} onClick={onOther}>Check something else</button>}</div>
     </form>
   );
 }
 
 const RULES = {
-  all: 'says that every order in its name must be confirmed here. Did your own system not confirm yours, and do you have no link? Then do not fill it.',
-  agents: 'says that every order from its AI agents must be confirmed here. Did an agent send yours, did your own system not confirm it, and do you have no link? Then do not fill it. This says nothing about orders sent by people.',
+  all: 'says that every order in its name must be signed by it or confirmed here. Did you get neither a signed file nor a link, and did your own system not confirm it? Then do not fill the order.',
+  agents: 'says that every order from its AI agents must be signed by it or confirmed here. Did an agent send yours, with neither a signed file nor a link, and did your own system not confirm it? Then do not fill it. This says nothing about orders sent by people.',
 };
 function TheirRule() {
   const { busy, run, problem } = useSend();
-  const [found, setFound] = useState<{ company: string; confirmed_only: keyof typeof RULES | null } | null>(null);
+  const [found, setFound] = useState<CompanySays | null>(null);
   return (
-    <form className={css.panel} onSubmit={(event) => { const company = formValue(event)('company'); setFound(null); void run(async () => { setFound(await exchange(`/orders/rule?company=${encodeURIComponent(company)}`, null)); }); }}>
-      <h2>I have no link</h2>
-      <p>Some companies say, in the settings of their own web domain, that an order counts only once it is confirmed here.</p>
+    <form className={css.panel} onSubmit={(event) => { const company = formValue(event)('company'); setFound(null); void run(async () => { setFound(await lookUp(company)); }); }}>
+      <h2>I got no file and no link</h2>
+      <p>Some companies say, in the settings of their own web domain, that an order counts only when they signed it or it was confirmed here.</p>
       {problem}
       {found && (found.confirmed_only
         ? <p role="status" className={css.error}><strong>{found.company}</strong> {RULES[found.confirmed_only]}</p>
-        : <p role="status" className={css.notice}><strong>{found.company}</strong> has not said this. We cannot tell you whether your order is real. Call the company on a number you already have.</p>)}
+        : <p role="status" className={css.notice}><strong>{found.company}</strong> {found.keys.length > 0 ? 'can sign its orders, but has not said that others do not count. Ask for a signed one.' : 'has not said this. We cannot tell you whether your order is real.'} Call the company on a number you already have.</p>)}
       <Field label="Company’s web address" name="company" placeholder="acme.com" autoCapitalize="none" autoComplete="off" spellCheck={false} hint={RECORDS} />
       <Button busy={busy} type="submit">Check</Button>
     </form>
@@ -141,12 +157,7 @@ function TheOrder({ link, company, order, onChange }: { link: string; company: s
 }
 
 function Done({ order, accepted, facts }: { order: Order; accepted: Accepted; facts: React.ReactNode }) {
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([accepted.record], { type: 'application/jwt' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = `order-${order.job.replace(/[^A-Za-z0-9-]/g, '-')}-${order.from}.jwt`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const save = () => saveFile(`order-${order.job.replace(/[^A-Za-z0-9-]/g, '-')}-${order.from}.jwt`, accepted.record, 'application/jwt');
   return (
     <main className={css.main}>
       <h1 style={styles.h1}>{order.mine ? 'Order confirmed' : 'This order was already accepted'}</h1>
@@ -164,11 +175,7 @@ function Done({ order, accepted, facts }: { order: Order; accepted: Accepted; fa
         <div className={css.two}><Button onClick={save}>Save the signed record</Button><button type="button" className={css.link} onClick={() => window.print()}>Print this page</button></div>
         <p style={{ margin: '16px 0 0' }}>The record carries {order.from}&rsquo;s signature and ours. Keep the link too: it opens this page again.</p>
       </section>
-      <section className={css.panel}>
-        <h2>Do you send orders too?</h2>
-        <p>Let your suppliers check them the same way, so they can tell your orders from fake ones.</p>
-        <p style={{ margin: 0 }}><a className={css.link} href="/company">Open a company account</a></p>
-      </section>
+      <OwnCompany domain={order.to} />
     </main>
   );
 }

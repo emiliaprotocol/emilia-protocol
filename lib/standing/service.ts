@@ -62,6 +62,10 @@ const REFUSALS: Record<string, [number, string]> = {
   different_buyer: [409, 'The company you typed did not send this order. Check what you typed. If it is right, do not fill the order. Call the company on a number you already have.'],
   fields_not_signed: [409, 'The agent did not sign for these fields. Send the same fields that it signed.'],
   total_missing: [409, 'Sign the most this order may cost. The other company has to see it before it accepts.'],
+  number_taken: [409, 'This number was already used for something else, by this company or for another one. Do not act on it. Call the company on a number you already have.'],
+  account_too_new: [409, 'An account can free this number one day after it was opened. Otherwise somebody who has your domain for a moment could do it.'],
+  key_still_shown: [409, 'The key that signed this is still in your domain, so whoever has it could take the number again. Delete its line there first. It can take a while until everybody sees that.'],
+  not_kept: [409, 'We do not keep requests of this kind. You can check it without sending it to us.'],
   outcome_already_reported: [409, 'You already reported a different outcome for this job.'],
   supplier_account_changed: [409, 'You already have a link for this domain from a different account. Call your supplier on a number you already have, then end the old link first.'],
 };

@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = {
-  title: 'Check an order from an AI agent',
-  description: 'See who authorized an order, what they approved, and whether it still stands. Then accept it. Free, with no account.',
+  title: 'Is this order real?',
+  description: 'See whether the company really stands behind an order from a person or an AI agent before you ship. Free, with no account.',
   referrer: 'no-referrer',
 };
 

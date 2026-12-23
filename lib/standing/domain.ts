@@ -11,20 +11,13 @@
  */
 import crypto from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
+import { KEY_PREFIX } from '../exchange/commitment.js';
+import { normalizeDomain, recordHost } from './domain-name.js';
 
-const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+export { normalizeDomain };
+
 const PREFIX = 'emilia-domain-proof=';
 
-/** Lower-case ASCII host name with at least two labels, or null. */
-export function normalizeDomain(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const domain = value.trim().toLowerCase().replace(/\.$/, '').replace(/^www\.(?=[^.]+\.)/, '');
-  const labels = domain.split('.');
-  if (domain.length < 4 || domain.length > 253 || labels.length < 2 || !labels.every((label) => LABEL.test(label))) return null;
-  return /^[0-9]+$/.test(labels.at(-1)!) ? null : domain; // Not an IP address.
-}
-
-const recordHost = (domain: string): string => `_emilia.${domain}`;
 export const proofRecordValue = (proofHash: string): string => `${PREFIX}${proofHash}`;
 
 export function domainProof(domain: string, secret: string): { host: string; value: string; proofHash: string } {
@@ -56,16 +49,20 @@ export async function domainShows(domain: string, values: string | string[], res
 const ORDERS_PREFIX = 'emilia-orders=';
 /**
  * What a company says about orders in its name: that all of them, or those from
- * its AI agents, count only once they are confirmed here. It says so in its own
- * DNS, so nobody else can, and anyone can read it without asking us. When
- * records disagree the stricter one counts.
+ * its AI agents, count only when it signed them with its own key or they were
+ * confirmed here. It says so in its own DNS, so nobody else can, and anyone can
+ * read it without asking us. When records disagree the stricter one counts.
  */
 export const ORDER_RULES = ['all', 'agents'] as const;
 export type OrderRule = (typeof ORDER_RULES)[number];
 export const orderRuleRecord = (domain: string, rule: OrderRule) => ({ type: 'TXT', host: recordHost(domain), value: `${ORDERS_PREFIX}${rule}` });
-export async function orderRule(domain: string, resolve: ResolveTxt = resolveTxt): Promise<OrderRule | null> {
+const MOST_KEYS = 20;
+/** That rule, and the records with the company's own keys (see ../exchange/commitment), in one look. */
+export async function companySays(domain: string, resolve: ResolveTxt = resolveTxt): Promise<{ rule: OrderRule | null; keys: string[] }> {
   const records = await domainRecords(domain, resolve);
-  return ORDER_RULES.find((rule) => records.includes(`${ORDERS_PREFIX}${rule}`)) ?? null;
+  const keys = records.filter((record) => record.startsWith(KEY_PREFIX));
+  if (keys.length > MOST_KEYS) throw new Error('too many keys'); // Not known. One of those left out could be a limit.
+  return { rule: ORDER_RULES.find((rule) => records.includes(`${ORDERS_PREFIX}${rule}`)) ?? null, keys };
 }
 /** The accounts a domain vouches for now, by their proof. Ten at most, however many records it has. */
 export async function provenNow(domain: string, resolve: ResolveTxt = resolveTxt): Promise<string[]> {
