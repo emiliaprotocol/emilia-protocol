@@ -169,7 +169,8 @@ export async function answerStanding({
         aud: clientId,
         sub: known.subject,
         ...(known.company ? { company: known.company } : {}),
-        ...(known.actor ? { act: { sub: known.actor } } : {}),
+        // `iss` says whose name for the agent this is (draft-ietf-oauth-actor-profile, Section 3.4).
+        ...(known.actor ? { act: { iss: issuer, sub: known.actor } } : {}),
         scope: known.action_type,
         iat,
         exp: expiry,
@@ -279,7 +280,7 @@ export async function askStanding({
       && (expected.company === undefined || said.company === expected.company)
       && said.sub === expected.subject
       // Any sign of an agent we did not expect is a mismatch, even an empty one.
-      && (expected.actor ? said.act?.sub === expected.actor : said.act === undefined)
+      && (expected.actor ? said.act?.sub === expected.actor && said.act.iss === issuer : said.act === undefined)
       && said.scope === expected.action_type;
     const recent = Number.isSafeInteger(said.exp) && at < said.exp
       && Number.isSafeInteger(said.confirmed_at)

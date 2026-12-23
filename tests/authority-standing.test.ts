@@ -61,7 +61,7 @@ describe('the answer', () => {
 
   it('names the agent and the person it acts for', async () => {
     const answer = await answerOf(await post(issue({ authority_id: 'agent', actor: 'agent-7' })));
-    expect(answer).toMatchObject({ active: true, sub: 'approver-1', act: { sub: 'agent-7' } });
+    expect(answer).toMatchObject({ active: true, sub: 'approver-1', act: { iss: ISSUER, sub: 'agent-7' } });
   });
 
   it('gives the same bare no for every reason', async () => {
@@ -147,10 +147,13 @@ describe('the asking company', () => {
       fetch: (async () => new Response(text, { status, headers: { 'content-type': type } })) as any, ...over })).standing;
   };
 
+  const agentExpected = { subject: 'approver-1', actor: 'agent-7', action_type: ACTION };
+
   it('acts on a good answer and stops on a no', async () => {
     expect(await ask(signed(claims()))).toBe('may_act');
     expect(await ask(signed(claims({ confirmed_at: T - 60 })))).toBe('may_act');
     expect(await ask(signed({ active: false }))).toBe('may_not_act');
+    expect(await ask(signed(claims({ act: { iss: ISSUER, sub: 'agent-7' } })), { expected: agentExpected })).toBe('may_act');
   });
 
   it('treats everything else as unknown', async () => {
@@ -163,10 +166,13 @@ describe('the asking company', () => {
       ['wrong type', signed(claims(), { typ: 'JWT' })],
       ['old answer replayed', signed(claims(), { iat: T - 6 })],
       ['another person', signed(claims({ sub: 'approver-2' }))],
-      ['an agent we did not expect', signed(claims({ act: { sub: 'agent-7' } }))],
+      ['an agent we did not expect', signed(claims({ act: { iss: ISSUER, sub: 'agent-7' } }))],
       ['an empty agent marker', signed(claims({ act: {} }))],
       ['a null agent marker', signed(claims({ act: null }))],
-      ['no agent where one was expected', signed(claims()), { expected: { subject: 'approver-1', actor: 'agent-7', action_type: ACTION } }],
+      ['no agent where one was expected', signed(claims()), { expected: agentExpected }],
+      ['another agent', signed(claims({ act: { iss: ISSUER, sub: 'agent-8' } })), { expected: agentExpected }],
+      ['an agent named by nobody', signed(claims({ act: { sub: 'agent-7' } })), { expected: agentExpected }],
+      ['an agent named by somebody else', signed(claims({ act: { iss: 'https://other.example', sub: 'agent-7' } })), { expected: agentExpected }],
       ['another action', signed(claims({ scope: 'supplier.delete' }))],
       ['inner answer for another company', signed(claims({ aud: 'https://other.example' }))],
       ['expired', signed(claims({ exp: T }))],

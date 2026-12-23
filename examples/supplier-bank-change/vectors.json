@@ -41,8 +41,8 @@
     "handle": "xcLAzF2ntv3RQrXeLrexNMy-Utuppui76JguNLOQM6k",
     "public_jwk": {
       "kty": "EC",
-      "x": "Ou0MlEBbCybfiujrMEiwxceiFcqam-SpyAGPLtRHzmk",
-      "y": "V-ZhpWLr3jYZHJzNByy1InsqIpBJ-NAtl_nvQrJbQgw",
+      "x": "M9b-2bIuoJzGmmFcjKZn4Ekt0H8CEt3HTq5NpwF98Ko",
+      "y": "qfC5auhW822A2w-Qe4p4KfXZZ9wY2-ljk4lmBZV1vUU",
       "crv": "P-256"
     },
     "claims": {
@@ -52,6 +52,7 @@
         "aud": "https://acme.example",
         "sub": "approver-1",
         "act": {
+          "iss": "https://authority.example",
           "sub": "agent-7"
         },
         "scope": "supplier.bank_account.change",
@@ -63,6 +64,6 @@
       "aud": "https://acme.example",
       "iat": 1799658000
     },
-    "signed_answer": "eyJ0eXAiOiJ0b2tlbi1pbnRyb3NwZWN0aW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiazEifQ.eyJ0b2tlbl9pbnRyb3NwZWN0aW9uIjp7ImFjdGl2ZSI6dHJ1ZSwiaXNzIjoiaHR0cHM6Ly9hdXRob3JpdHkuZXhhbXBsZSIsImF1ZCI6Imh0dHBzOi8vYWNtZS5leGFtcGxlIiwic3ViIjoiYXBwcm92ZXItMSIsImFjdCI6eyJzdWIiOiJhZ2VudC03In0sInNjb3BlIjoic3VwcGxpZXIuYmFua19hY2NvdW50LmNoYW5nZSIsImlhdCI6MTc5OTY1ODAwMCwiZXhwIjoxNzk5NjU4MDMwLCJjb25maXJtZWRfYXQiOjE3OTk2NTgwMDB9LCJpc3MiOiJodHRwczovL2F1dGhvcml0eS5leGFtcGxlIiwiYXVkIjoiaHR0cHM6Ly9hY21lLmV4YW1wbGUiLCJpYXQiOjE3OTk2NTgwMDB9.N1cgCCcBgDgMx0gBkK_QGNQxVRWr8V3nx9qNa6DCNAeEVg8WJaiSZGaHrRPK91aa_4sUkgQMpkhr9tGzQx2NgA"
+    "signed_answer": "eyJ0eXAiOiJ0b2tlbi1pbnRyb3NwZWN0aW9uK2p3dCIsImFsZyI6IkVTMjU2Iiwia2lkIjoiazEifQ.eyJ0b2tlbl9pbnRyb3NwZWN0aW9uIjp7ImFjdGl2ZSI6dHJ1ZSwiaXNzIjoiaHR0cHM6Ly9hdXRob3JpdHkuZXhhbXBsZSIsImF1ZCI6Imh0dHBzOi8vYWNtZS5leGFtcGxlIiwic3ViIjoiYXBwcm92ZXItMSIsImFjdCI6eyJpc3MiOiJodHRwczovL2F1dGhvcml0eS5leGFtcGxlIiwic3ViIjoiYWdlbnQtNyJ9LCJzY29wZSI6InN1cHBsaWVyLmJhbmtfYWNjb3VudC5jaGFuZ2UiLCJpYXQiOjE3OTk2NTgwMDAsImV4cCI6MTc5OTY1ODAzMCwiY29uZmlybWVkX2F0IjoxNzk5NjU4MDAwfSwiaXNzIjoiaHR0cHM6Ly9hdXRob3JpdHkuZXhhbXBsZSIsImF1ZCI6Imh0dHBzOi8vYWNtZS5leGFtcGxlIiwiaWF0IjoxNzk5NjU4MDAwfQ.gxahBu1vhXsh3beMcv33dWh881_niGCU41Joz8ulad3LBmD-EwRi8UcsJF3IV_EcmrDL2feh6Hf3z7D7CqYs-g"
   }
 }
