@@ -64,7 +64,7 @@ function DirectoryPanel({ apiKey, connected, waiting, reload }: { apiKey: string
         <h2>Directory connected</h2>
         <p>{providerName[connected.provider]}, {connected.host}. Our access is read-only, and we use it only to look up the people you name.</p>
         <Copy label={`Keep this TXT record at ${connected.record.host}`} value={connected.record.value} />
-        <p style={{ margin: 0 }}>We read it at every question. If you ever lose control of this account, delete the record: every answer about your people becomes no.</p>
+        <p style={{ margin: 0 }}>Keep the one that proves your domain too. We read both at every question. If you ever lose control of this account, delete either one: every answer about your people becomes no.</p>
       </section>
     );
   }

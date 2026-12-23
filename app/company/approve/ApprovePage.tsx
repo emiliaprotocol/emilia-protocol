@@ -1,7 +1,8 @@
 'use client';
 // SPDX-License-Identifier: Apache-2.0
 // A person says yes or no to one exact thing their agent wants to do at another
-// company. Everything shown comes from the instruction the agent signed.
+// company. The agent signed the details, the total and the names of the details.
+// Those names were written by the other company, so the page says so.
 
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
@@ -10,6 +11,7 @@ import css from '../company.module.css';
 
 interface Question {
   person: string; agent: string; to: string; means: string; job: string; expires_at: string;
+  total: { amount: string; currency: string } | null;
   details: { label: string; value: string | number | { amount: string; currency: string } }[];
   passkey: { rpId: string; credential_id: string; yes: string; no: string } | null;
 }
@@ -24,7 +26,6 @@ export default function ApprovePage() {
 
   useEffect(() => {
     const given = window.location.hash.slice(1);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- window is not available while rendering on the server
     setId(given); void show(given);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
@@ -58,10 +59,15 @@ export default function ApprovePage() {
           <p>For {asked.person}. If you approve, it can do exactly this and nothing else. If you did not expect it, refuse it.</p>
           <dl className={css.facts}>
             <div><dt>Company</dt><dd>{asked.to}</dd></div>
+            <div><dt>Most it can cost you</dt><dd>{asked.total ? money(asked.total) : 'The agent did not say'}</dd></div>
             <div><dt>Your number</dt><dd>{asked.job}</dd></div>
-            {asked.details.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{typeof value === 'object' ? money(value) : String(value)}</dd></div>)}
             <div><dt>Answer by</dt><dd>{new Date(asked.expires_at).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })}</dd></div>
           </dl>
+          <h2>Details {asked.to} asked for</h2>
+          <dl className={css.facts}>
+            {asked.details.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{typeof value === 'object' ? money(value) : String(value)}</dd></div>)}
+          </dl>
+          <p>{asked.to} chose the names of these details. Your agent filled them in. If something looks odd, refuse it and ask.</p>
           {problem}
           {asked.passkey ? (
             <div className={css.two}>

@@ -40,11 +40,21 @@ export type ResolveTxt = (host: string) => Promise<string[][]>;
 const resolveTxt: ResolveTxt = (host) => new Resolver({ timeout: 1500, tries: 2 }).resolveTxt(host);
 
 /** Throws when DNS gives no answer. "No such record" is an answer. */
-export async function domainShows(domain: string, value: string, resolve: ResolveTxt = resolveTxt): Promise<boolean> {
+async function domainRecords(domain: string, resolve: ResolveTxt): Promise<string[]> {
   try {
-    return (await resolve(recordHost(domain))).some((chunks) => chunks.join('').trim() === value);
+    return (await resolve(recordHost(domain))).map((chunks) => chunks.join('').trim());
   } catch (error) {
-    if (['ENOTFOUND', 'ENODATA'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    if (['ENOTFOUND', 'ENODATA'].includes((error as NodeJS.ErrnoException).code ?? '')) return [];
     throw error;
   }
+}
+/** Does the domain show every one of these records, in one look? */
+export async function domainShows(domain: string, values: string | string[], resolve: ResolveTxt = resolveTxt): Promise<boolean> {
+  const records = await domainRecords(domain, resolve);
+  return [values].flat().every((value) => records.includes(value));
+}
+/** The accounts a domain vouches for now, by their proof. Ten at most, however many records it has. */
+export async function provenNow(domain: string, resolve: ResolveTxt = resolveTxt): Promise<string[]> {
+  const proofs = (await domainRecords(domain, resolve)).filter((value) => value.startsWith(PREFIX)).map((value) => value.slice(PREFIX.length));
+  return [...new Set(proofs)].slice(0, 10);
 }

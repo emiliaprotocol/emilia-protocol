@@ -7793,7 +7793,7 @@ paths:
       tags: [Exchange]
       summary: What a company accepts from other companies' agents
       description: >-
-        Add ?company= and its web domain. Says which fields to give, when a person must approve, and how to sign.
+        Add ?company= and its web domain. Says which fields to give, when a person must approve, and how to sign. The agent copies `terms` into its instruction, which ties the instruction to these exact fields and labels.
       security: []
       responses:
         '200':
@@ -7894,7 +7894,7 @@ paths:
       tags: [Exchange]
       summary: Clear another company's agent to do one job, once
       description: >-
-        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing.
+        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.ask]
       requestBody:
@@ -7906,6 +7906,7 @@ paths:
               properties:
                 instruction: { type: string }
                 from: { type: string }
+                accept_account: { type: string }
       responses:
         '200':
           description: Done

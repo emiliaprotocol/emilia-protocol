@@ -16,7 +16,7 @@ import { readEpJson } from '../http/route-body.js';
 import { open } from '../crypto/secret-box.js';
 import { checkRateLimit } from '../rate-limit.js';
 import type { CompanyDirectory, HandleStore, StandingSigner } from '../authority/standing.js';
-import { directoryRecord, domainShows } from './domain.js';
+import { directoryRecord, domainShows, proofRecordValue } from './domain.js';
 import { DirectorySetupError, lookUpPerson, type DirectoryConnection, type DirectoryPerson } from './directory.js';
 
 /** What one company can currently ask another to confirm. */
@@ -38,6 +38,8 @@ const REFUSALS: Record<string, [number, string]> = {
   link_not_found: [404, 'There is no such link for your company.'],
   link_not_usable: [410, 'This link was already used, has ended or has expired. Ask your supplier for a new one.'],
   different_supplier: [409, 'This link is not from the supplier domain you entered. Do not use it. Call your supplier on a number you already have.'],
+  terms_changed: [409, 'This company changed what it accepts after the agent read it. The agent has to read it again and sign a new instruction.'],
+  instruction_withdrawn: [409, 'This job number was given back after the agent signed this instruction, which ended the instruction. If the job is still wanted, the agent signs a new one.'],
   no_terms: [409, 'This company has not said that it accepts this from agents.'],
   may_not_act: [409, 'This agent cannot act for its company right now.'],
   person_must_approve: [409, 'A person has to approve this exact instruction first.'],
@@ -114,8 +116,8 @@ export const uuid = (value: unknown): string => {
   return value;
 };
 
-export async function companyAccount(company: string): Promise<{ domain: string; proof_hash: string }> {
-  const row = await read(getGuardedClient().from('company_accounts').select('domain, proof_hash').eq('organization_id', company).maybeSingle());
+export async function companyAccount(company: string): Promise<{ domain: string; proof_hash: string; verified_at: string }> {
+  const row = await read(getGuardedClient().from('company_accounts').select('domain, proof_hash, verified_at').eq('organization_id', company).maybeSingle());
   if (!row) throw new Refusal('company_not_found');
   return row;
 }
@@ -127,9 +129,13 @@ export async function limitSetup(company: string): Promise<void> {
   if (!(await checkRateLimit(company, 'standing_setup')).allowed) throw new Refusal('too_many_requests');
 }
 
-/** Does the company's own DNS, now, name this directory as the one that speaks for it? */
-export const namedInDns = (domain: string, directory: { provider: string; host: string }): Promise<boolean> =>
-  domainShows(domain, directoryRecord(domain, directory.provider, directory.host).value);
+/**
+ * Does the company's own DNS, now, vouch for this account and name this
+ * directory? Both, because two accounts of one company can name the same
+ * directory, and removing one proof has to shut out that account alone.
+ */
+export const namedInDns = ({ domain, proof_hash: proof }: { domain: string; proof_hash: string }, directory: { provider: string; host: string }): Promise<boolean> =>
+  domainShows(domain, [proofRecordValue(proof), directoryRecord(domain, directory.provider, directory.host).value]);
 
 export async function loadDirectory(company: string, directoryId: string): Promise<DirectoryConnection & { connected_at: string | null }> {
   const row = await read(getGuardedClient().from('company_directories')
@@ -152,10 +158,10 @@ export const hostedDirectory: CompanyDirectory = {
     if (!connection.connected_at) throw new Error('directory is not connected');
     // Each question costs the supplier two requests to its own directory.
     if (!(await checkRateLimit(company, 'standing_directory')).allowed) throw new Error('this directory has been asked too often');
-    const { domain } = await companyAccount(company);
+    const account = await companyAccount(company);
     const at = Date.now();
-    const [named, person] = await Promise.all([namedInDns(domain, connection), personInDirectory(connection, known.directory_user_id)]);
-    // The domain no longer names this directory; or the person is gone, shut
+    const [named, person] = await Promise.all([namedInDns(account, connection), personInDirectory(connection, known.directory_user_id)]);
+    // The domain no longer vouches for this account and directory; or the person is gone, shut
     // off, or no longer the one who was named.
     const enabled = named && person !== null && person.enabled && person.id === known.directory_user_id && person.login === subjectRef;
     return { enabled, at };

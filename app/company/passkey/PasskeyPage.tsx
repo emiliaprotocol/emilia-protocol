@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // A person opens their one-time link and sets up the passkey they approve with.
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
-import { Button, exchange, useNextLink, useSend } from '../account';
+import { Button, exchange, takeSecret, useNextLink, useSend } from '../account';
 import css from '../company.module.css';
 
 interface Invitation { company: string; person: { name: string; email: string }; options: any }
@@ -15,14 +14,11 @@ export default function PasskeyPage() {
   const [shown, setShown] = useState<Invitation | null>(null);
   const [done, setDone] = useState(false);
   const { busy, run, problem } = useSend();
-  const router = useRouter();
   useNextLink();
   const show = (link: string) => run(async () => { setShown(await exchange<Invitation>('/passkeys/show', null, { invite: link })); });
 
   useEffect(() => {
-    // The part after the # is a secret. Take it out of the address bar and the history.
-    const given = window.location.hash.slice(1);
-    if (given) router.replace(window.location.pathname, { scroll: false });
+    const given = takeSecret();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- window is not available while rendering on the server
     setInvite((before) => before || given);
     if (given) void show(given);

@@ -12,12 +12,12 @@ import { assertSameOriginWebAuthnResponse } from '../webauthn-client-data.js';
 import { getRpConfig } from '../webauthn.js';
 import { getGuardedClient } from '../write-guard.js';
 import { call, read, Refusal } from '../standing/service.js';
-import { EXCHANGE_ACTIONS, instructionHash, type Fields } from './instruction.js';
+import { EXCHANGE_ACTIONS, type Fields } from './instruction.js';
 
 export const random = () => crypto.randomBytes(32).toString('base64url');
 export const secretHash = (secret: unknown): string => {
   if (typeof secret !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(secret)) throw new Refusal('invite_not_usable');
-  return instructionHash(secret);
+  return `sha256:${crypto.createHash('sha256').update(secret, 'utf8').digest('hex')}`;
 };
 const db = () => getGuardedClient();
 /** The library returns or throws; either way only a verified result counts. */
@@ -62,25 +62,26 @@ export async function register(token: unknown, response: any) {
 }
 
 async function openApproval(id: string) {
-  const asked = await read(db().from('exchange_approvals').select('approval_id, organization_id, authority_id, subject_ref, instruction, yes_challenge, no_challenge, expires_at, decision').eq('approval_id', id).maybeSingle());
+  const asked = await read(db().from('exchange_approvals').select('approval_id, organization_id, authority_id, subject_ref, instruction, fields, yes_challenge, no_challenge, expires_at, decision').eq('approval_id', id).maybeSingle());
   if (!asked || Date.parse(asked.expires_at) <= Date.now()) throw new Refusal('approval_not_open');
   if (asked.decision) throw new Refusal('approval_already_answered');
   const passkeys = await read<any[]>(db().from('company_passkeys').select('credential_id, public_key, counter, ended_at').eq('organization_id', asked.organization_id).eq('subject_ref', asked.subject_ref));
   return { ...asked, passkey: passkeys.find((p) => !p.ended_at) ?? null };
 }
 
-/** Everything the page shows. The words come from the signed instruction itself. */
-export async function question(id: string, labels: (receiver: string, action: string) => Promise<Fields | null>) {
+/** Everything the page shows. The agent signed the details, the total, and which labels it was given for them. */
+export async function question(id: string) {
   const asked = await openApproval(id);
   // Its signature was checked when it was stored, and the row cannot be changed.
-  const { aud, action, job, details } = decodeJwt(asked.instruction) as Record<string, any>;
-  const [person, agent, fields] = await Promise.all([
+  const { aud, action, job, details, total } = decodeJwt(asked.instruction) as Record<string, any>;
+  const fields = asked.fields as Fields;
+  const [person, agent] = await Promise.all([
     read(db().from('company_people').select('display_name').eq('organization_id', asked.organization_id).eq('subject_ref', asked.subject_ref).maybeSingle()),
-    read(db().from('authorities').select('subject_ref').eq('authority_id', asked.authority_id).maybeSingle()), labels(aud, action),
+    read(db().from('authorities').select('subject_ref').eq('authority_id', asked.authority_id).maybeSingle()),
   ]);
   return {
-    person: person.display_name, agent: agent.subject_ref, to: aud, action, means: EXCHANGE_ACTIONS[action], job, expires_at: asked.expires_at,
-    details: Object.entries(details as object).map(([name, value]) => ({ label: fields && Object.hasOwn(fields, name) ? fields[name].label : name, value })),
+    person: person.display_name, agent: agent.subject_ref, to: aud, action, means: EXCHANGE_ACTIONS[action], job, total: total ?? null, expires_at: asked.expires_at,
+    details: Object.entries(details as object).map(([name, value]) => ({ label: fields[name].label, value })),
     passkey: asked.passkey ? { rpId: getRpConfig().rpID, credential_id: asked.passkey.credential_id, yes: asked.yes_challenge, no: asked.no_challenge } : null,
   };
 }

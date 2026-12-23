@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   ACTION, BASE, RATE_LIMITS, SIGNING_KEY, askAs, closeDatabase, connect, dns, everything, fresh, knobs, openDatabase, person, post, publish,
-  refusal, signUp, sql, suite, web, world, type Company,
+  refusal, signUp, sql, suite, unpublish, web, world, type Company,
 } from './helpers/company-service.js';
 import type { PretendPerson } from './helpers/pretend-directories.js';
 
@@ -138,6 +138,10 @@ suite('the hosted standing service', () => {
       expect(await askAs(buyer, accepted)).toBe('may_not_act');
       dns.set(directory.record.host, 'ESERVFAIL');
       expect(await askAs(buyer, accepted)).toBe('unknown');
+      dns.set(directory.record.host, records);
+      // Two accounts can name one directory, so the account's own proof counts too.
+      unpublish(directory.record.host, 'emilia-domain-proof=');
+      expect(await askAs(buyer, accepted)).toBe('may_not_act');
       dns.set(directory.record.host, records);
       expect(await askAs(buyer, accepted)).toBe('may_act');
     });

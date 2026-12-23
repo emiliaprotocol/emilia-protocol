@@ -4,9 +4,10 @@
 -- and the jobs already cleared.
 --
 -- One job is done once. The rule that holds that is the index
--- exchange_jobs_once: for one company, one kind of action and one job number,
+-- exchange_jobs_once: for one company, one kind of work and one job number,
 -- there is at most one row that has not been given back. It does not matter
--- which agent asks, or which company it asks.
+-- which agent asks, or which company it asks. exchange_job_taken adds what an
+-- index cannot say about numbers that were given back.
 --
 -- The application role can read these tables and nothing more, as for the
 -- company_* tables.
@@ -62,6 +63,9 @@ CREATE TABLE IF NOT EXISTS public.exchange_approvals (
   subject_ref TEXT NOT NULL,
   instruction_hash TEXT NOT NULL UNIQUE,
   instruction TEXT NOT NULL,
+  -- The receiving company's names for the details, as the agent signed for them
+  -- and as the person is shown them.
+  fields JSONB NOT NULL,
   -- Two random challenges. Which one the person signs is the answer.
   yes_challenge TEXT NOT NULL,
   no_challenge TEXT NOT NULL,
@@ -75,6 +79,13 @@ CREATE TABLE IF NOT EXISTS public.exchange_approvals (
 );
 CREATE INDEX IF NOT EXISTS idx_exchange_approvals_organization ON public.exchange_approvals (organization_id);
 
+-- Accepting a quote and placing an order both buy the same thing, so they share
+-- their job numbers. Everything else has its own.
+CREATE OR REPLACE FUNCTION public.exchange_work(p_action_type TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE SET search_path = '' AS $function$
+  SELECT CASE p_action_type WHEN 'quote.accept' THEN 'order.place' ELSE p_action_type END;
+$function$;
+
 CREATE TABLE IF NOT EXISTS public.exchange_jobs (
   clearing_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id TEXT NOT NULL REFERENCES public.company_accounts (organization_id),
@@ -87,8 +98,11 @@ CREATE TABLE IF NOT EXISTS public.exchange_jobs (
   person_name TEXT NOT NULL,
   person_email TEXT NOT NULL,
   action_type TEXT NOT NULL,
+  work TEXT NOT NULL GENERATED ALWAYS AS (public.exchange_work(action_type)) STORED,
   job TEXT NOT NULL,
   job_key TEXT NOT NULL GENERATED ALWAYS AS (upper(job)) STORED,
+  fields JSONB NOT NULL,
+  total JSONB,
   details JSONB NOT NULL,
   details_hash TEXT NOT NULL,
   instruction TEXT NOT NULL,
@@ -104,9 +118,10 @@ CREATE TABLE IF NOT EXISTS public.exchange_jobs (
   released_at TIMESTAMPTZ,
   CHECK ((state = 'open') = (reported_at IS NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS exchange_jobs_once ON public.exchange_jobs (sender_domain, action_type, job_key)
+CREATE UNIQUE INDEX IF NOT EXISTS exchange_jobs_once ON public.exchange_jobs (sender_domain, work, job_key)
   WHERE state <> 'not_done' AND released_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_exchange_jobs_details ON public.exchange_jobs (sender_domain, action_type, details_hash);
+CREATE INDEX IF NOT EXISTS idx_exchange_jobs_details ON public.exchange_jobs (sender_domain, work, details_hash);
+CREATE INDEX IF NOT EXISTS idx_exchange_jobs_number ON public.exchange_jobs (sender_domain, work, job_key);
 CREATE INDEX IF NOT EXISTS idx_exchange_jobs_organization ON public.exchange_jobs (organization_id);
 CREATE INDEX IF NOT EXISTS idx_exchange_jobs_receiver ON public.exchange_jobs (receiver_id);
 
@@ -221,14 +236,14 @@ $function$;
 
 -- Asking twice for the same instruction finds the first question again.
 CREATE OR REPLACE FUNCTION public.ask_exchange_approval(
-  p_organization_id TEXT, p_authority_id UUID, p_instruction_hash TEXT, p_instruction TEXT, p_expires_at TIMESTAMPTZ,
+  p_organization_id TEXT, p_authority_id UUID, p_instruction_hash TEXT, p_instruction TEXT, p_fields JSONB, p_expires_at TIMESTAMPTZ,
   p_yes_challenge TEXT, p_no_challenge TEXT
 ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
 DECLARE
   v_approval public.exchange_approvals%ROWTYPE;
 BEGIN
-  INSERT INTO public.exchange_approvals (organization_id, authority_id, subject_ref, instruction_hash, instruction, expires_at, yes_challenge, no_challenge)
-  SELECT p_organization_id, agent.authority_id, person.subject_ref, p_instruction_hash, p_instruction, p_expires_at, p_yes_challenge, p_no_challenge
+  INSERT INTO public.exchange_approvals (organization_id, authority_id, subject_ref, instruction_hash, instruction, fields, expires_at, yes_challenge, no_challenge)
+  SELECT p_organization_id, agent.authority_id, person.subject_ref, p_instruction_hash, p_instruction, p_fields, p_expires_at, p_yes_challenge, p_no_challenge
     FROM public.authorities AS agent
     JOIN public.authorities AS person ON person.authority_id::TEXT = agent.delegation_parent AND person.organization_id = agent.organization_id
    WHERE agent.authority_id = p_authority_id AND agent.organization_id = p_organization_id
@@ -272,11 +287,46 @@ BEGIN
 END;
 $function$;
 
+-- Null when this company may still take the job. Otherwise what it may know.
+CREATE OR REPLACE FUNCTION public.exchange_job_taken(p_receiver_id TEXT, p_sender_domain TEXT, p_action_type TEXT, p_job TEXT, p_instruction_hash TEXT, p_signed_at TIMESTAMPTZ)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $function$
+DECLARE
+  v_job public.exchange_jobs%ROWTYPE;
+  -- A company can open more than one account, so it is known by its domain here.
+  v_receiver TEXT := (SELECT domain FROM public.company_accounts WHERE organization_id = p_receiver_id);
+BEGIN
+  -- A number that is given back, by either company, starts afresh. Every
+  -- instruction signed before that has ended, wherever it is. Otherwise an old one
+  -- could be used beside whatever the sending company did instead. Signing times
+  -- are in whole seconds.
+  IF EXISTS (SELECT 1 FROM public.exchange_jobs
+    WHERE sender_domain = p_sender_domain AND work = public.exchange_work(p_action_type) AND job_key = pg_catalog.upper(p_job)
+      AND (released_at IS NOT NULL OR state = 'not_done')
+      AND (instruction_hash = p_instruction_hash OR pg_catalog.date_trunc('second', GREATEST(released_at, CASE state WHEN 'not_done' THEN reported_at END)) > p_signed_at)) THEN
+    RETURN pg_catalog.jsonb_build_object('withdrawn', TRUE);
+  END IF;
+  SELECT * INTO v_job FROM public.exchange_jobs
+   WHERE sender_domain = p_sender_domain AND work = public.exchange_work(p_action_type) AND job_key = pg_catalog.upper(p_job)
+     AND ((state <> 'not_done' AND released_at IS NULL)
+       -- Done is done, also when the answer came after the number was freed.
+       OR state = 'done'
+       -- This company may have done it before the number was freed. It has to
+       -- look, and say so, before it can take the job again.
+       OR (receiver_domain = v_receiver AND state IN ('open', 'unknown')))
+   ORDER BY (receiver_id = p_receiver_id) DESC, (released_at IS NULL) DESC, cleared_at DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  -- Another company learns only that the job is taken.
+  RETURN pg_catalog.jsonb_build_object('taken', TRUE) || CASE WHEN v_job.receiver_id = p_receiver_id THEN pg_catalog.jsonb_build_object(
+    'clearing_id', v_job.clearing_id, 'state', v_job.state, 'cleared_at', v_job.cleared_at, 'reference', v_job.reference,
+    'same_instruction', v_job.instruction_hash = p_instruction_hash) ELSE '{}'::JSONB END;
+END;
+$function$;
+
 -- The one place a job is taken. The caller has verified the instruction, the
 -- terms and the live answer from the sending company's directory.
 CREATE OR REPLACE FUNCTION public.clear_exchange_job(
-  p_receiver_id TEXT, p_authority_id UUID, p_action_type TEXT, p_job TEXT, p_details JSONB, p_details_hash TEXT,
-  p_instruction TEXT, p_instruction_hash TEXT, p_needs_person BOOLEAN, p_confirmed_at TIMESTAMPTZ
+  p_receiver_id TEXT, p_authority_id UUID, p_action_type TEXT, p_job TEXT, p_fields JSONB, p_total JSONB, p_details JSONB, p_details_hash TEXT,
+  p_instruction TEXT, p_instruction_hash TEXT, p_signed_at TIMESTAMPTZ, p_needs_person BOOLEAN, p_confirmed_at TIMESTAMPTZ
 ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
 DECLARE
   v_agent public.authorities%ROWTYPE;
@@ -285,6 +335,7 @@ DECLARE
   v_receiver public.company_accounts%ROWTYPE;
   v_approval public.exchange_approvals%ROWTYPE;
   v_job public.exchange_jobs%ROWTYPE;
+  v_taken JSONB;
 BEGIN
   SELECT * INTO v_receiver FROM public.company_accounts WHERE organization_id = p_receiver_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'company_not_found' USING ERRCODE = 'P0001'; END IF;
@@ -305,37 +356,35 @@ BEGIN
    WHERE held.authority_id::TEXT = v_agent.delegation_parent;
   SELECT * INTO STRICT v_sender FROM public.company_accounts WHERE organization_id = v_agent.organization_id;
 
+  v_taken := public.exchange_job_taken(p_receiver_id, v_sender.domain, p_action_type, p_job, p_instruction_hash, p_signed_at);
+  IF v_taken IS NOT NULL THEN RETURN v_taken; END IF;
+
   SELECT * INTO v_approval FROM public.exchange_approvals WHERE instruction_hash = p_instruction_hash AND decision IS NOT NULL;
   IF v_approval.decision = 'no' THEN RAISE EXCEPTION 'person_refused' USING ERRCODE = 'P0001'; END IF;
   IF p_needs_person AND v_approval.decision IS DISTINCT FROM 'yes' THEN RAISE EXCEPTION 'person_must_approve' USING ERRCODE = 'P0001'; END IF;
 
   INSERT INTO public.exchange_jobs (organization_id, sender_domain, receiver_id, receiver_domain, authority_id, agent, person_name, person_email,
-    action_type, job, details, details_hash, instruction, instruction_hash, approved_at, confirmed_at)
+    action_type, job, fields, total, details, details_hash, instruction, instruction_hash, approved_at, confirmed_at)
   VALUES (v_sender.organization_id, v_sender.domain, v_receiver.organization_id, v_receiver.domain, v_agent.authority_id, v_agent.subject_ref,
-    v_person.display_name, v_person.subject_ref, p_action_type, p_job, p_details, p_details_hash, p_instruction, p_instruction_hash,
+    v_person.display_name, v_person.subject_ref, p_action_type, p_job, p_fields, p_total, p_details, p_details_hash, p_instruction, p_instruction_hash,
     v_approval.decided_at, p_confirmed_at)
-  ON CONFLICT (sender_domain, action_type, job_key) WHERE state <> 'not_done' AND released_at IS NULL DO NOTHING
+  ON CONFLICT (sender_domain, work, job_key) WHERE state <> 'not_done' AND released_at IS NULL DO NOTHING
   RETURNING * INTO v_job;
   IF NOT FOUND THEN
-    SELECT * INTO v_job FROM public.exchange_jobs
-     WHERE sender_domain = v_sender.domain AND action_type = p_action_type AND job_key = pg_catalog.upper(p_job)
-       AND state <> 'not_done' AND released_at IS NULL;
+    v_taken := public.exchange_job_taken(p_receiver_id, v_sender.domain, p_action_type, p_job, p_instruction_hash, p_signed_at);
     -- It was given back in between. The caller can ask again.
-    IF NOT FOUND THEN RAISE EXCEPTION 'job changed while it was being read'; END IF;
-    -- Another company learns only that the job is taken.
-    RETURN pg_catalog.jsonb_build_object('taken', TRUE) || CASE WHEN v_job.receiver_id = p_receiver_id THEN pg_catalog.jsonb_build_object(
-      'clearing_id', v_job.clearing_id, 'state', v_job.state, 'cleared_at', v_job.cleared_at, 'reference', v_job.reference,
-      'same_instruction', v_job.instruction_hash = p_instruction_hash) ELSE '{}'::JSONB END;
+    IF v_taken IS NULL THEN RAISE EXCEPTION 'job changed while it was being read'; END IF;
+    RETURN v_taken;
   END IF;
   PERFORM public.company_audit('exchange.job.cleared', p_receiver_id, 'job', v_job.clearing_id::TEXT,
     pg_catalog.jsonb_build_object('sender_organization_id', v_sender.organization_id, 'action_type', p_action_type, 'job', p_job, 'instruction_hash', p_instruction_hash));
-  RETURN pg_catalog.jsonb_build_object('taken', FALSE, 'clearing_id', v_job.clearing_id, 'approved_at', v_job.approved_at,
+  RETURN pg_catalog.jsonb_build_object('clearing_id', v_job.clearing_id, 'approved_at', v_job.approved_at,
     'person', pg_catalog.jsonb_build_object('name', v_job.person_name, 'email', v_job.person_email), 'agent', v_job.agent,
     -- A second agent may have made up a new number for the same work. Only what
     -- this receiving company has already seen itself.
     'similar', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('job', seen.job, 'at', seen.cleared_at)), '[]'::JSONB)
       FROM (SELECT job, cleared_at FROM public.exchange_jobs
-             WHERE sender_domain = v_sender.domain AND receiver_id = p_receiver_id AND action_type = p_action_type AND details_hash = p_details_hash
+             WHERE sender_domain = v_sender.domain AND receiver_id = p_receiver_id AND work = v_job.work AND details_hash = p_details_hash
                AND clearing_id <> v_job.clearing_id AND state <> 'not_done' AND cleared_at > pg_catalog.now() - INTERVAL '30 days'
              ORDER BY cleared_at DESC LIMIT 5) AS seen));
 END;
@@ -360,7 +409,8 @@ END;
 $function$;
 
 -- The sending company frees a job number that never got an answer. Not while the
--- clearing could still be acted on, and never once the job is done.
+-- clearing could still be acted on, and never once the job is done. Every
+-- instruction signed before that has ended: a new one is needed.
 CREATE OR REPLACE FUNCTION public.release_exchange_job(p_organization_id TEXT, p_action_type TEXT, p_job TEXT)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
 DECLARE
@@ -368,7 +418,7 @@ DECLARE
 BEGIN
   SELECT held.* INTO v_job FROM public.exchange_jobs AS held
     JOIN public.company_accounts AS account ON account.domain = held.sender_domain
-   WHERE account.organization_id = p_organization_id AND held.action_type = p_action_type AND held.job_key = pg_catalog.upper(p_job)
+   WHERE account.organization_id = p_organization_id AND held.work = public.exchange_work(p_action_type) AND held.job_key = pg_catalog.upper(p_job)
      AND held.state <> 'not_done' AND held.released_at IS NULL
      FOR UPDATE OF held;
   IF NOT FOUND THEN RAISE EXCEPTION 'job_not_found' USING ERRCODE = 'P0001'; END IF;
@@ -379,6 +429,7 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.exchange_work(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.set_exchange_terms(TEXT, TEXT, JSONB, JSONB) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.set_exchange_terms(TEXT, TEXT, JSONB, JSONB) TO service_role;
 REVOKE ALL ON FUNCTION public.end_exchange_terms(TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
@@ -389,12 +440,14 @@ REVOKE ALL ON FUNCTION public.invite_company_passkey(TEXT, TEXT, TEXT, TEXT, TIM
 GRANT EXECUTE ON FUNCTION public.invite_company_passkey(TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
 REVOKE ALL ON FUNCTION public.register_company_passkey(TEXT, TEXT, TEXT, BIGINT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.register_company_passkey(TEXT, TEXT, TEXT, BIGINT) TO service_role;
-REVOKE ALL ON FUNCTION public.ask_exchange_approval(TEXT, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.ask_exchange_approval(TEXT, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.ask_exchange_approval(TEXT, UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.ask_exchange_approval(TEXT, UUID, TEXT, TEXT, JSONB, TIMESTAMPTZ, TEXT, TEXT) TO service_role;
 REVOKE ALL ON FUNCTION public.answer_exchange_approval(UUID, TEXT, TEXT, BIGINT, JSONB) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.answer_exchange_approval(UUID, TEXT, TEXT, BIGINT, JSONB) TO service_role;
-REVOKE ALL ON FUNCTION public.clear_exchange_job(TEXT, UUID, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.clear_exchange_job(TEXT, UUID, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ) TO service_role;
+REVOKE ALL ON FUNCTION public.exchange_job_taken(TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.exchange_job_taken(TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
+REVOKE ALL ON FUNCTION public.clear_exchange_job(TEXT, UUID, TEXT, TEXT, JSONB, JSONB, JSONB, TEXT, TEXT, TEXT, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.clear_exchange_job(TEXT, UUID, TEXT, TEXT, JSONB, JSONB, JSONB, TEXT, TEXT, TEXT, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ) TO service_role;
 REVOKE ALL ON FUNCTION public.report_exchange_job(TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.report_exchange_job(TEXT, UUID, TEXT, TEXT) TO service_role;
 REVOKE ALL ON FUNCTION public.release_exchange_job(TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;

@@ -24,11 +24,11 @@ interface Panel { apiKey: string; mine: Exchange; reload: () => Promise<void> }
 
 const TYPES = { text: 'Words', money: 'Amount of money', number: 'Number', date: 'Date' };
 const START: Record<string, [string, keyof typeof TYPES][]> = {
-  'order.place': [['Items', 'text'], ['Total', 'money'], ['Deliver to', 'text']],
-  'order.change': [['Order', 'text'], ['Change', 'text'], ['New total', 'money']],
+  'order.place': [['Items', 'text'], ['Deliver to', 'text']],
+  'order.change': [['Order', 'text'], ['Change', 'text']],
   'order.cancel': [['Order', 'text'], ['Reason', 'text']],
   'return.request': [['Order', 'text'], ['Items', 'text'], ['Refund', 'money']],
-  'quote.accept': [['Quote', 'text'], ['Total', 'money']],
+  'quote.accept': [['Quote', 'text']],
   'supplier.bank_account.change': [['Bank account', 'text'], ['Start date', 'date']],
 };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -105,8 +105,8 @@ function TermsPanel({ apiKey, mine, reload, domain }: Panel & { domain: string }
         <form className={css.form} onSubmit={(event) => { void save(formValue(event)); }}>
           <ActionSelect actions={mine.actions} value={action} onChange={choose} />
           <h3>Details an agent must give</h3>
+          <p>You also get the job number, and the most it may cost if the agent says so. You do not have to ask for them here.</p>
           {rows.map(([label, type], index) => (
-            // eslint-disable-next-line react/no-array-index-key -- a row has no other identity while it is being typed
             <div key={index} className={css.pair}>
               <Field label={`Detail ${index + 1}`} name={`label${index}`} value={label} maxLength={100} onChange={(event) => change(index, [event.target.value, type])} />
               <label className={css.field}><span>Kind</span><select value={type} onChange={(event) => change(index, [label, event.target.value as keyof typeof TYPES])}>{Object.entries(TYPES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
@@ -116,7 +116,7 @@ function TermsPanel({ apiKey, mine, reload, domain }: Panel & { domain: string }
             <button type="button" className={css.link} onClick={() => setRows([...rows, ['', 'text']])}>Add a detail</button>
             {rows.length > 1 && <button type="button" className={css.link} onClick={() => setRows(rows.slice(0, -1))}>Remove the last one</button>}
           </div>
-          <RuleFields label="Must a person at the other company approve?" hint="Either company can ask for this. The stricter one counts." />
+          <RuleFields label="Must a person at the other company approve?" hint="Either company can ask for this. The stricter one counts. Without a cost, or in another currency, a person must approve." />
           <div className={css.two}><Button busy={busy} type="submit">Save</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
       )}
@@ -181,7 +181,7 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
           <Field label="Agent name" name="agent" maxLength={100} />
           <Field label="Acts for" name="email" type="email" placeholder={`name@${data.company.domain}`} hint="The person’s work sign-in address." />
           <ActionSelect actions={mine.actions} value={action} onChange={setAction} />
-          <RuleFields label="Must this person approve?" hint="They see the exact details and approve with a passkey." />
+          <RuleFields label="Must this person approve?" hint="They see the exact details and approve with a passkey. Without a cost, or in another currency, they always must." />
           <label className={css.field}><span>The agent&rsquo;s public key</span><textarea name="public_key" required spellCheck={false} placeholder='{"kty":"OKP","crv":"Ed25519","x":"…"}' /><small>The agent makes the pair and keeps the private half. Never paste the private half here.</small></label>
           <div className={css.two}><Button busy={busy} type="submit">Add the agent</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
@@ -194,19 +194,18 @@ function JobsPanel({ title, side, apiKey, mine, reload }: Panel & { title: strin
   const { busy, run, problem } = useSend();
   const report = (job: Job, outcome: string) => run(async () => { await exchange('/outcome', apiKey, { clearing_id: job.clearing_id, outcome }); await reload(); });
   const said = (job: Job) => {
-    if (job.released_at) return `Freed ${day(job.released_at)} without an answer`;
-    if (job.state === 'done') return `Done${job.reference ? `, ${job.reference}` : ''}`;
-    if (job.state === 'not_done') return `Not done${job.reference ? `, ${job.reference}` : ''}`;
-    return side === 'sent' ? 'No answer yet' : 'You have not said what happened';
+    const answer = job.state === 'done' ? 'Done' : job.state === 'not_done' ? 'Not done' : side === 'sent' ? 'No answer yet' : 'You have not said what happened';
+    // An answer can still come after the number was freed.
+    return `${answer}${job.reference ? `, ${job.reference}` : ''}${job.released_at ? `. ${side === 'sent' ? 'You' : job.sender_domain} freed this number ${day(job.released_at)}` : ''}`;
   };
   return (
     <section className={css.panel}>
       <h2>{title}</h2>
       {side === 'sent' ? <p>A job number can be used once, by any of your agents, at any company. It is free again when the other company says the job was not done.</p>
-        : <p>Your system should report what happened. Until it does, no other agent can take the job.</p>}
+        : <p>Your system should report what happened. Until it does, no other agent can take the job. If the other company frees the number first, you still have to answer before you can take that job again.</p>}
       {problem}
       {mine[side].map((job) => {
-        const waiting = !job.released_at && (job.state === 'open' || job.state === 'unknown');
+        const waiting = job.state === 'open' || job.state === 'unknown';
         return (
           <div key={job.clearing_id} className={css.row}>
             <div><strong>{job.job}</strong><small>{capital(mine.actions[job.action_type] ?? job.action_type)}. {side === 'sent' ? `To ${job.receiver_domain}` : `From ${job.sender_domain}`}, by {job.agent} for {job.person_name}, {day(job.cleared_at)}. {said(job)}.</small></div>
@@ -216,8 +215,8 @@ function JobsPanel({ title, side, apiKey, mine, reload }: Panel & { title: strin
                 <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm('Say this was not done? Another agent can then take the job, so be sure.')) void report(job, 'not_done'); }}>It was not done</button>
               </div>
             )}
-            {waiting && side === 'sent' && (
-              <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm(`Free ${job.job}? First ask ${job.receiver_domain} whether it was done. If it was, it can now be done twice.`)) void run(async () => { await exchange('/jobs/release', apiKey, { action: job.action_type, job: job.job }); await reload(); }); }}>Free this number</button>
+            {waiting && side === 'sent' && !job.released_at && (
+              <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm(`Free ${job.job}? First ask ${job.receiver_domain} whether it was done. If it was, it can now be done twice. The agent then has to sign a new instruction.`)) void run(async () => { await exchange('/jobs/release', apiKey, { action: job.action_type, job: job.job }); await reload(); }); }}>Free this number</button>
             )}
           </div>
         );

@@ -118,6 +118,8 @@ export const refusal = (r: { status: number; body: any }) => [r.status, String(r
 
 /** Adds a TXT record, split the way DNS splits long ones, beside those already there. */
 export const publish = (host: string, value: string) => { dns.set(host, [...(dns.get(host) as string[][] ?? [['v=other']]), [value.slice(0, 20), value.slice(20)]]); };
+/** The company deletes one of its own records and keeps the rest. */
+export const unpublish = (host: string, start: string) => { dns.set(host, (dns.get(host) as string[][]).filter((chunks) => !chunks.join('').startsWith(start))); };
 
 let n = 0;
 export interface Company { key: string; id: string; domain: string }

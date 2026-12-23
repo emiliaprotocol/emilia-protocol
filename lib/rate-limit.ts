@@ -51,8 +51,12 @@ export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   standing_ask: { window: 60, max: 60 },
   standing_directory: { window: 60, max: 240 },
   standing_setup: { window: 3600, max: 60 },
-  // One company's agents asking for approvals and checking for the answer.
-  exchange_approval: { window: 60, max: 120 },
+  // Clearings that reach a sending company's directory, for one receiving domain.
+  exchange_pair: { window: 60, max: 60 },
+  // New questions to a person, for one agent and one receiving company.
+  exchange_approval: { window: 60, max: 30 },
+  // Questions that really reach a person, for one agent.
+  exchange_question: { window: 60, max: 60 },
   // Okta and Microsoft fetch many companies' keys from few addresses.
   standing_keys: { window: 60, max: 1200 },
   // Every mutating route is expected to be named in middleware's ROUTE_POLICIES

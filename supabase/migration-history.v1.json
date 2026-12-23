@@ -486,7 +486,7 @@
     "20261222200000_directory_shutoff_ends_authority.sql": "009f2f34f918e4767f0b2f7cfff34a7a87b65990f166290dbbd64451a8d07dd1",
     "20261222210000_company_standing_service.sql": "5e9da396c21cf21d679a378152c8a1a10399d062269ea156b52750162ef8df77",
     "20261222220000_company_standing_fortress_db_security_invariants.sql": "d625396ee502891e6d7abfbb291817f6e39130389a69c57322dfb54f34f457a2",
-    "20261222230000_company_exchange.sql": "b7f136c9fd4f027a40c957989c8178fbf8b3f593b6628896d1ecf4a98acafecd",
+    "20261222230000_company_exchange.sql": "cdad4710b32ff17464401bc2e722689e092d6d8ee8428c2b08d10e2b4159c3bd",
     "20261222233000_company_exchange_fortress_db_security_invariants.sql": "5c584a48694783201ae21d9ddafcb89ce8a8e1f078adf27aae33b019177007ac"
   }
 }

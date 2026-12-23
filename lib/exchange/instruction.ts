@@ -8,7 +8,8 @@
  */
 import crypto from 'node:crypto';
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT, type JWK } from 'jose';
-import { canonicalize } from '../canonical-json.js';
+import { canonicalizeFinite } from '../canonical-json.js';
+import { normalizeDomain } from '../standing/domain.js';
 
 export const INSTRUCTION_TYPE = 'emilia-instruction+jwt';
 export const CLEARING_TYPE = 'emilia-clearing+jwt';
@@ -27,7 +28,11 @@ export type Details = Record<string, string | number | Money>;
 
 export interface Instruction {
   agentId: string; from: string; to: string; action: string; job: string; details: Details;
-  expiresAt: number; hash: string;
+  /** The most this can cost the sending company. Null when the agent did not say. */
+  total: Money | null;
+  /** Which form the agent filled in: the hash of the fields it read, names and labels included. */
+  terms: string;
+  signedAt: number; expiresAt: number; hash: string;
 }
 
 /** What one company can ask another to do. The same word means the same thing everywhere, so one job is counted once everywhere. */
@@ -43,6 +48,7 @@ export const EXCHANGE_ACTIONS: Readonly<Record<string, string>> = Object.freeze(
 const JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/;
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u; // Control, invisible and direction-changing characters.
+const BLANK = /[\p{Default_Ignorable_Code_Point}\u2800]/u; // Characters that show as nothing at all.
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
 const cleanText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value);
@@ -56,8 +62,10 @@ export const isPersonRule = (value: unknown): value is PersonRule => value === '
 export function isFields(value: unknown): value is Fields {
   if (!plain(value)) return false;
   const entries = Object.entries(value);
-  return entries.length >= 1 && entries.length <= 30 && entries.every(([name, field]) => /^[a-z][a-z0-9_]{0,39}$/.test(name)
-    && plain(field) && only(field, ['type', 'label']) && ['text', 'number', 'date', 'money'].includes(field.type as string) && cleanText(field.label, 100));
+  // Two labels that look the same would leave a person guessing which is which.
+  const labels = entries.map(([, field]) => (plain(field) ? String(field.label).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ') : ''));
+  return entries.length >= 1 && entries.length <= 30 && new Set(labels).size === labels.length && entries.every(([name, field]) => /^[a-z][a-z0-9_]{0,39}$/.test(name)
+    && plain(field) && only(field, ['type', 'label']) && ['text', 'number', 'date', 'money'].includes(field.type as string) && cleanText(field.label, 100) && !BLANK.test(field.label));
 }
 
 const FITS: Record<FieldType, (value: unknown) => boolean> = {
@@ -73,16 +81,23 @@ export function misfit(fields: Fields, details: Record<string, unknown>): string
 }
 
 const units = (amount: string): bigint => { const [whole, part = ''] = amount.split('.'); return BigInt(whole + part.padEnd(4, '0')); };
-/** Anything a limit cannot be compared with, such as another currency or no amount at all, needs the person. */
-export function needsPerson(rule: PersonRule, fields: Fields, details: Record<string, unknown>): boolean {
+/** Is this sum within that one? Never when the currencies differ. */
+export const within = (sum: Money, limit: Money): boolean => sum.currency === limit.currency && units(sum.amount) <= units(limit.amount);
+/**
+ * A limit is compared with the total the agent signed, and with every other
+ * amount in the details. What the receiving company calls a field, or which type
+ * it gives it, makes no difference. No total means the person is needed.
+ */
+export function needsPerson(rule: PersonRule, { total, details }: { total: Money | null; details: Record<string, unknown> }): boolean {
   if (typeof rule === 'string') return rule !== 'never';
-  const sums = Object.keys(fields).filter((name) => fields[name].type === 'money').map((name) => details[name] as Money);
-  return sums.length === 0 || sums.some((sum) => sum.currency !== rule.over.currency || units(sum.amount) > units(rule.over.amount));
+  return !total || ![total, ...Object.values(details).filter(isMoney)].every((sum) => within(sum, rule.over));
 }
 
 const sha256 = (text: string) => `sha256:${crypto.createHash('sha256').update(text, 'utf8').digest('hex')}`;
-export const instructionHash = (signed: string): string => sha256(signed);
-export const detailsHash = (details: Details): string => sha256(canonicalize(details));
+/** Of what was signed, not of the signature: one signature can be written in more than one way. */
+export const instructionHash = (signed: string): string => sha256(signed.slice(0, signed.lastIndexOf('.')));
+export const detailsHash = (details: Details): string => sha256(canonicalizeFinite(details));
+export const termsHash = (fields: Fields): string => sha256(canonicalizeFinite(fields));
 
 /** The public half of an agent's key: Ed25519 or P-256, and nothing private. Returns only the members that matter. */
 export async function agentPublicKey(value: unknown): Promise<JWK | null> {
@@ -94,14 +109,19 @@ export async function agentPublicKey(value: unknown): Promise<JWK | null> {
 }
 const algorithm = (jwk: JWK): string => (jwk.kty === 'EC' ? 'ES256' : 'EdDSA');
 
-/** The agent's side. `job` is your own number for the work, such as the purchase order. One job is done once. */
-export async function signInstruction({ key, agentId, from, to, action, job, details, lifetimeSeconds = 24 * 60 * 60, now = Date.now }: {
-  key: JWK; agentId: string; from: string; to: string; action: string; job: string; details: Details; lifetimeSeconds?: number; now?: () => number;
+/**
+ * The agent's side. `job` is your own number for the work, such as the purchase
+ * order. One job is done once. `fields` are the ones you read from the other
+ * company's terms and filled in. `total` is the most this can cost your company,
+ * 0 when it costs nothing.
+ */
+export async function signInstruction({ key, agentId, from, to, action, job, fields, details, total, lifetimeSeconds = 24 * 60 * 60, now = Date.now }: {
+  key: JWK; agentId: string; from: string; to: string; action: string; job: string; fields: Fields; details: Details; total?: Money; lifetimeSeconds?: number; now?: () => number;
 }): Promise<string> {
   const iat = Math.floor(now() / 1000);
-  return new SignJWT({ action, job, details })
+  return new SignJWT({ action, job, details, terms: termsHash(fields), ...(total ? { total } : {}) })
     .setProtectedHeader({ typ: INSTRUCTION_TYPE, alg: algorithm(key), kid: agentId })
-    .setIssuer(from).setAudience(to).setIssuedAt(iat).setExpirationTime(iat + lifetimeSeconds).setJti(crypto.randomUUID())
+    .setIssuer(normalizeDomain(from) ?? from).setAudience(normalizeDomain(to) ?? to).setIssuedAt(iat).setExpirationTime(iat + lifetimeSeconds).setJti(crypto.randomUUID())
     .sign(await importJWK(key, algorithm(key)));
 }
 
@@ -121,16 +141,20 @@ export async function readInstruction(signed: string, publicJwk: JWK, { from, to
       typ: INSTRUCTION_TYPE, algorithms: [algorithm(publicJwk)], issuer: from, ...(to ? { audience: to } : {}),
       requiredClaims: ['iat', 'exp', 'jti', 'aud'], clockTolerance: CLOCK_SKEW_SECONDS, currentDate: new Date(now()),
     });
-    const { action, job, details, iat, exp, aud } = payload as Record<string, any>;
-    if (typeof aud !== 'string' || typeof action !== 'string' || !isJob(job) || !plain(details)) return null;
+    const { action, job, details, total = null, terms, iat, exp, aud } = payload as Record<string, any>;
+    if (typeof aud !== 'string' || normalizeDomain(aud) !== aud || typeof action !== 'string' || !isJob(job) || !plain(details)) return null;
+    if ((total !== null && !isMoney(total)) || typeof terms !== 'string') return null;
     if (iat > now() / 1000 + CLOCK_SKEW_SECONDS || exp - iat > MAX_LIFETIME_SECONDS) return null;
-    return { agentId: protectedHeader.kid!, from, to: aud, action, job, details: details as Details, expiresAt: exp, hash: instructionHash(signed) };
+    return { agentId: protectedHeader.kid!, from, to: aud, action, job, details: details as Details, total, terms, signedAt: iat, expiresAt: exp, hash: instructionHash(signed) };
   } catch { return null; }
 }
 
 export interface Clearing {
   id: string; job: string; action: string; details: Details;
-  from: { company: string; person: { name: string; email: string }; agent: string };
+  /** The most the sending company agreed to pay. Never charge more. Null when its agent did not say. */
+  total: Money | null;
+  /** `account` stays the same for as long as you deal with the same account. `since` is when it proved the domain. */
+  from: { company: string; account: string; since: number; person: { name: string; email: string }; agent: string };
   /** In milliseconds. Do not start the job after this. */
   expiresAt: number;
   /** When the person approved this exact instruction, if they did. */
@@ -141,7 +165,7 @@ export interface Clearing {
 export type ClearingResult =
   | { outcome: 'go'; clearing: Clearing; evidence: string }
   /** `earlier` is there when the job was already cleared for you: look in your own system for its id. */
-  | { outcome: 'stop'; code: string; detail: string; earlier?: { id: string; clearedAt: number } }
+  | { outcome: 'stop'; code: string; detail: string; earlier?: { id: string; clearedAt: number; sameInstruction: boolean }; account?: string }
   | { outcome: 'unknown' };
 
 /**
@@ -149,33 +173,40 @@ export type ClearingResult =
  * `stop` is a definite refusal. `unknown` never permits the action: ask again,
  * and if the job was already cleared for you, look in your own system first.
  */
-export async function clearInstruction({ exchange, key, authorization, me, from, instruction, action, now = Date.now, fetch = globalThis.fetch, timeoutMs = 10_000 }: {
+export async function clearInstruction({ exchange, key, authorization, me, from: customer, instruction, action, acceptAccount, now = Date.now, fetch = globalThis.fetch, timeoutMs = 10_000 }: {
   /** Address and public key of the exchange, from its setup page. Never taken from an answer. */
   exchange: string; key: JWK; authorization: string;
   /** Your own domain. */
   me: string;
   /** The company this request belongs to, from your own records and not from the agent. */
   from: string; instruction: string; action: string;
+  /**
+   * After `sender_account_changed`: the new account, once you have asked that
+   * company, another way, whether it is theirs. Never send this automatically.
+   */
+  acceptAccount?: string;
   now?: () => number; fetch?: typeof globalThis.fetch; timeoutMs?: number;
 }): Promise<ClearingResult> {
   try {
     const askedAt = Math.floor(now() / 1000);
+    const from = normalizeDomain(customer);
     const response = await fetch(`${exchange}/clear`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ instruction, from }),
+      headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ instruction, from, accept_account: acceptAccount }),
     });
     const body = await response.json() as Record<string, any>;
     if (response.status === 200) {
       const { payload } = await jwtVerify(body.clearing, await importJWK(key, algorithm(key)), {
-        typ: CLEARING_TYPE, algorithms: [algorithm(key)], issuer: exchange, audience: me,
+        typ: CLEARING_TYPE, algorithms: [algorithm(key)], issuer: exchange, audience: normalizeDomain(me) ?? me,
         currentDate: new Date(now()), clockTolerance: CLOCK_SKEW_SECONDS, requiredClaims: ['iat', 'exp', 'jti'],
       });
       const said = payload as Record<string, any>;
       if (said.iat < askedAt - CLOCK_SKEW_SECONDS || said.action !== action || said.from.company !== from || said.instruction !== instructionHash(instruction)) return { outcome: 'unknown' };
-      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, similar: said.similar } };
+      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, total: said.total ?? null, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, similar: said.similar } };
     }
     if (response.status >= 400 && response.status < 500 && response.status !== 429 && typeof body.type === 'string') {
-      return { outcome: 'stop', code: body.type.split('/').at(-1)!, detail: String(body.detail ?? ''), ...(typeof body.clearing_id === 'string' ? { earlier: { id: body.clearing_id, clearedAt: Date.parse(body.cleared_at) } } : {}) };
+      return { outcome: 'stop', code: body.type.split('/').at(-1)!, detail: String(body.detail ?? ''), ...(typeof body.clearing_id === 'string' ? { earlier: { id: body.clearing_id, clearedAt: Date.parse(body.cleared_at), sameInstruction: body.same_instruction === true } } : {}),
+        ...(typeof body.account === 'string' ? { account: body.account } : {}) };
     }
     return { outcome: 'unknown' };
   } catch { return { outcome: 'unknown' }; }

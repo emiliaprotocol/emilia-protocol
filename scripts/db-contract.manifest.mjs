@@ -582,7 +582,7 @@ export const contract = {
         'connect_company_directory', 'grant_company_authority', 'grant_company_agent',
         'end_company_authority', 'create_company_link', 'accept_company_link', 'end_company_link',
         'set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey',
-        'ask_exchange_approval', 'answer_exchange_approval', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job',
+        'ask_exchange_approval', 'answer_exchange_approval', 'exchange_job_taken', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job',
         'bulk_update_receipt_anchors', 'create_test_fixtures',
         'admin_begin_key_rotation', 'admin_complete_key_rotation',
         'consume_gate_ref_atomic', 'revoke_commit_key_atomic',

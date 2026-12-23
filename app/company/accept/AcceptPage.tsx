@@ -3,10 +3,9 @@
 // The buyer's page: open a supplier's link, check it against your own records,
 // and get what your payment system needs to ask from then on.
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
-import { Account, Button, Copy, day, Field, formValue, PaymentKey, send, useNextLink, useSend } from '../account';
+import { Account, Button, Copy, day, Field, formValue, PaymentKey, send, takeSecret, useNextLink, useSend } from '../account';
 import css from '../company.module.css';
 
 interface Accepted {
@@ -23,18 +22,13 @@ export default function AcceptPage() {
   const [now, setNow] = useState<Now | null>(null);
   const [paymentKey, setPaymentKey] = useState<string | undefined>();
   const { busy, run, problem } = useSend();
-  const router = useRouter();
   useNextLink();
 
   useEffect(() => {
-    // The part after the # exists only in the browser. Take it out of the
-    // address bar, so the link is not left in the history. The router must do
-    // it: it writes its own copy of the address back otherwise.
-    const given = window.location.hash.slice(1);
-    if (given) router.replace(window.location.pathname, { scroll: false });
+    const given = takeSecret();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- window is not available while rendering on the server
     setToken((before) => before || given);
-  }, [router]);
+  }, []);
 
   const loadKeys = async (withKey: string) => {
     const { keys } = await send<{ keys: { kind: string; created_at: string }[] }>('/companies', withKey);

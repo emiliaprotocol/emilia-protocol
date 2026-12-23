@@ -15,11 +15,12 @@ export async function POST(request: NextRequest): Promise<Response> {
     if (directory.connected_at) throw new Refusal('directory_not_waiting');
     const clientId = normalizeClientId(directory.provider, body.client_id);
     if (!clientId) return epProblem(400, 'invalid_client_id', 'Enter the client ID (application ID) of the app you created.');
-    const { domain } = await companyAccount(company);
+    const account = await companyAccount(company);
+    const { domain } = account;
     const email = typeof body.test_email === 'string' ? body.test_email.trim().toLowerCase() : '';
     if (!/^[^@\s/]+@[^@\s/]+$/.test(email)) return epProblem(400, 'invalid_email', 'Enter your own work sign-in address to test with.');
-    if (!await namedInDns(domain, directory)) {
-      return epProblem(409, 'record_not_found', 'We cannot see the DNS record for this directory yet. New records can take a while to appear. Try again in a few minutes.');
+    if (!await namedInDns(account, directory)) {
+      return epProblem(409, 'record_not_found', 'We cannot see both DNS records yet: the one that proves your domain and the one for this directory. New records can take a while to appear. Try again in a few minutes.');
     }
 
     await limitSetup(company);

@@ -39,6 +39,19 @@ export function useSend() {
   return { busy, run, problem: error ? <p role="alert" className={css.error}>{error}</p> : null };
 }
 
+/**
+ * The secret after the # in a one-time link. It exists only in the browser, and
+ * is taken out of the address bar and the history. That waits a moment, until the
+ * router listens: before that it would write its own copy of the address back.
+ * The router's own replace() is no use here. In a production build it leaves the
+ * part after the # where it is.
+ */
+export function takeSecret(): string {
+  const given = window.location.hash.slice(1);
+  if (given) setTimeout(() => window.history.replaceState(null, '', window.location.pathname));
+  return given;
+}
+
 /** Opening another link in the same tab changes only the part after the #. Without this the page would go on showing the first one. */
 export function useNextLink() {
   useEffect(() => {

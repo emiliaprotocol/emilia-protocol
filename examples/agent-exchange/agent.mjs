@@ -33,12 +33,13 @@ export function createBuyingAgent({ exchange, agentId, key, me, askPerson, fetch
   /**
    * `job` is your company's own number for this work, such as the purchase
    * order. Every agent you have must use the same one for the same work: that is
-   * what stops it from being done twice. `send` is the other company's own API.
+   * what stops it from being done twice. `terms` is what you read from the other
+   * company, `total` the most this can cost you, and `send` that company's own API.
    */
-  return async function order({ to, job, details, send }) {
+  return async function order({ to, terms, job, details, total, send }) {
     const lifetimeSeconds = 60 * 60;
     const until = now() + lifetimeSeconds * 1000;
-    const instruction = await signInstruction({ key, agentId, from: me, to, action: 'order.place', job, details, lifetimeSeconds, now });
+    const instruction = await signInstruction({ key, agentId, from: me, to, action: terms.action, job, fields: terms.fields, details, total, lifetimeSeconds, now });
     let answer = await send(instruction);
     if (answer.error !== 'person_must_approve') return answer;
 

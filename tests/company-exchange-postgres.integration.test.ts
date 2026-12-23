@@ -10,10 +10,10 @@ import crypto from 'node:crypto';
 import { createLocalJWKSet, decodeJwt, jwtVerify, SignJWT, importJWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BASE, closeDatabase, connect, dns, everything, fresh, knobs, openDatabase, person, post, RATE_LIMITS, refusal, signUp, sql, suite, web, world, type Company,
+  BASE, closeDatabase, connect, dns, everything, fresh, knobs, openDatabase, person, post, RATE_LIMITS, refusal, signUp, sql, suite, unpublish, web, world, type Company,
 } from './helpers/company-service.js';
 import type { PretendPerson } from './helpers/pretend-directories.js';
-import { clearInstruction, readInstruction, signInstruction } from '../lib/exchange/instruction.js';
+import { clearInstruction, instructionHash, readInstruction, signInstruction, termsHash } from '../lib/exchange/instruction.js';
 import { createBuyingAgent, readTerms } from '../examples/agent-exchange/agent.mjs';
 import { createOrderDesk, memoryBook } from '../examples/agent-exchange/seller.mjs';
 import { enrollingPasskey } from './helpers/enrolling-passkey.js';
@@ -41,7 +41,12 @@ async function addAgent(name: string, rule: unknown = UNDER_5000, of = danaCan):
   return { id: body.agent_id, key };
 }
 const sign = (over: Record<string, any> = {}, by = agent) =>
-  signInstruction({ key: by.key, agentId: by.id, from: northwind.domain, to: acme.domain, action: ACTION, job: 'PO-1001', details: DETAILS, ...over } as any);
+  signInstruction({ key: by.key, agentId: by.id, from: northwind.domain, to: acme.domain, action: ACTION, job: 'PO-1001', details: DETAILS, fields: FIELDS, total: (over.details ?? DETAILS).total, ...over } as any);
+/** As if nobody had an answer for eleven minutes. */
+const elevenMinutesLater = (company: Company) => sql(`UPDATE public.exchange_jobs SET cleared_at = now() - interval '11 minutes' WHERE receiver_id = $1`, [company.id]);
+/** Signed a minute ago, so before whatever this test does next. */
+const earlier = (over: Record<string, any> = {}, by = agent) => sign({ now: () => Date.now() - 60_000, ...over }, by);
+const release = (by = northwind, job = 'po-1001', action = ACTION) => exchange('/jobs/release', { action, job }, by.key);
 /** What a receiving company runs, against the real route. */
 const clearAs = async (receiver: Company, instruction: string, over: Record<string, any> = {}) => clearInstruction({
   exchange: `${BASE}/api/v1/exchange`, key: signingKey, authorization: `Bearer ${receiver.key}`, me: receiver.domain, from: northwind.domain, instruction, action: ACTION,
@@ -91,8 +96,8 @@ suite('the exchange', () => {
       const instruction = await sign();
       const result: any = await clearAs(acme, instruction);
       expect(result.clearing).toEqual({
-        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, approvedAt: null, similar: [], expiresAt: expect.any(Number),
-        from: { company: northwind.domain, person: { name: 'Dana Reyes', email: dana.login }, agent: 'Buying agent' },
+        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, total: DETAILS.total, approvedAt: null, similar: [], expiresAt: expect.any(Number),
+        from: { company: northwind.domain, account: expect.stringMatching(/^[0-9a-f]{32}$/), since: expect.any(Number), person: { name: 'Dana Reyes', email: dana.login }, agent: 'Buying agent' },
       });
       // Anyone with the exchange's public key can check it later.
       const { payload } = await jwtVerify(result.evidence, createLocalJWKSet({ keys: [signingKey] }), { issuer: `${BASE}/api/v1/exchange`, audience: acme.domain });
@@ -133,6 +138,55 @@ suite('the exchange', () => {
       expect(await outcomeOf(clearAs(acme, instruction, { authorization: `Bearer ${body.api_key}` }))).toBe('go');
       expect(refusal(await exchange('/terms', { action: ACTION, fields: FIELDS, person: 'never' }, body.api_key))[0]).toBe(403);
     });
+    it('takes the two web domains however you keep them in your records', async () => {
+      const result = await clearAs(acme, await sign(), { from: `WWW.${northwind.domain.toUpperCase()}`, me: `www.${acme.domain}` });
+      expect(result).toMatchObject({ outcome: 'go', clearing: { from: { company: northwind.domain } } });
+    });
+    it('takes a number with decimals', async () => {
+      const fields = { kilos: { type: 'number', label: 'Kilos' } };
+      await setTerms(acme, 'never', fields);
+      const { details } = await go(acme, await sign({ fields, details: { kilos: 2.5 }, total: { amount: '10', currency: 'USD' } }));
+      expect(details).toEqual({ kilos: 2.5 });
+    });
+    it('does not let repeats use up what the sending company’s directory allows', async () => {
+      const normal = RATE_LIMITS.exchange_pair.max;
+      const instruction = await sign();
+      await go(acme, instruction);
+      const before = world.asked.length;
+      expect(before).toBeGreaterThan(0);
+      for (let i = 0; i < 3; i += 1) expect(await outcomeOf(clearAs(acme, instruction))).toBe('job_already_taken');
+      expect(world.asked.length).toBe(before);
+      RATE_LIMITS.exchange_pair.max = 1;
+      try { expect([await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain, job: 'A' }))), await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain, job: 'B' })))]).toEqual(['go', 'unknown']); } finally { RATE_LIMITS.exchange_pair.max = normal; }
+    });
+    it('counts all accounts of one receiving domain together, but not one that lost the domain', async () => {
+      const normal = RATE_LIMITS.exchange_pair.max;
+      const host = `_emilia.${acme.domain}`;
+      const records = dns.get(host)!;
+      const next = await signUp('Acme', acme.domain);
+      await setTerms(next);
+      const both = dns.get(host)! as string[][];
+      const say = async (company: Company, job: string) => outcomeOf(clearAs(company, await sign({ job })));
+      RATE_LIMITS.exchange_pair.max = 1;
+      try {
+        // Only the new account is proved now. The old one costs nobody anything.
+        dns.set(host, both.slice(records.length));
+        const before = world.asked.length;
+        for (const job of ['A', 'B']) expect(await say(acme, job)).toBe('own_record_missing');
+        expect(world.asked.length).toBe(before);
+        expect(await say(next, 'C')).toBe('go');
+        dns.set(host, both);
+        expect(await say(acme, 'D')).toBe('unknown');
+      } finally { RATE_LIMITS.exchange_pair.max = normal; dns.set(host, records); }
+    });
+    it('takes only a plain web domain as the addressee', async () => {
+      const key = await importJWK(agent.key, 'EdDSA');
+      const { payload, protectedHeader } = { payload: decodeJwt(await sign()), protectedHeader: { typ: 'emilia-instruction+jwt', alg: 'EdDSA', kid: agent.id } };
+      for (const aud of [`www.${acme.domain}`, acme.domain.toUpperCase(), 'x'.repeat(9000), 'not a domain']) {
+        const signed = await new SignJWT({ ...payload, aud }).setProtectedHeader(protectedHeader).sign(key);
+        expect(refusal(await exchange('/approvals', { instruction: signed, from: northwind.domain }))).toEqual([400, 'instruction_not_valid']);
+      }
+    });
     it('is off, and says so, without a signing key', async () => {
       delete process.env.EP_STANDING_SIGNING_KEY;
       expect(await outcomeOf(clearAs(acme, await sign()))).toBe('unknown');
@@ -148,7 +202,8 @@ suite('the exchange', () => {
     it.each([
       ['Dana was shut off', () => { dana.status = 'SUSPENDED'; }],
       ['Dana was deleted', () => { directory.people.length = 0; }],
-      ['the DNS record for the directory was removed', () => { dns.set(`_emilia.${northwind.domain}`, [['v=other']]); }],
+      ['the DNS record for the directory was removed', () => unpublish(`_emilia.${northwind.domain}`, 'emilia-directory=')],
+      ['the DNS record for the account was removed', () => unpublish(`_emilia.${northwind.domain}`, 'emilia-domain-proof=')],
       ['the agent was ended', () => post('/people/end', { authority_id: agent.id }, northwind.key)],
       ['Dana’s permission was ended', () => post('/people/end', { authority_id: danaCan }, northwind.key)],
       ['the permission ran out', () => sql(`UPDATE public.authorities SET valid_to = now() - interval '1 second' WHERE authority_id = $1`, [danaCan])],
@@ -176,8 +231,28 @@ suite('the exchange', () => {
       expect(await outcomeOf(clearAs(acme, instruction))).toBe('may_not_act');
       for (const id of [danaCan, agent.id]) {
         await sql(`UPDATE public.authorities SET status = CASE authority_id WHEN $1 THEN 'revoked' ELSE 'active' END, revoked_at = NULL WHERE authority_id = ANY ($2)`, [id, [danaCan, agent.id]]);
-        await expect(sql(`SELECT public.clear_exchange_job($1, $2, $3, 'X', '{}', 'h', 'i', $4, false, now())`, [acme.id, agent.id, ACTION, id])).rejects.toThrow('may_not_act');
+        await expect(sql(`SELECT public.clear_exchange_job($1, $2, $3, 'X', '{}', NULL, '{}', 'h', 'i', $4, now(), false, now())`, [acme.id, agent.id, ACTION, id])).rejects.toThrow('may_not_act');
       }
+    });
+    it('stops when another account now holds the domain, until the receiving company accepts it', async () => {
+      const { from } = await go(acme, await sign());
+      expect((await go(acme, await sign({ job: 'PO-2' }))).from.account).toBe(from.account);
+      const later = await signUp('Northwind', northwind.domain);
+      const sam = person(northwind, 'sam', 'Sam Lee');
+      const theirs = await connect(later, 'okta', [sam]);
+      await theirs.finish();
+      const { body } = await post('/people', { directory_id: theirs.id, email: sam.login, action: ACTION }, later.key);
+      const { pub, key } = newKey();
+      const { body: made } = await exchange('/agents', { person_authority_id: body.authority_id, agent: 'New', public_key: pub, person: 'never' }, later.key);
+      const say = async (job: string, over = {}): Promise<any> => clearAs(acme, await sign({ job }, { id: made.agent_id, key }), over);
+      const changed = await say('PO-3');
+      expect(changed).toMatchObject({ outcome: 'stop', code: 'sender_account_changed', account: expect.stringMatching(/^[0-9a-f]{32}$/) });
+      expect(changed.account).not.toBe(from.account);
+      expect((await say('PO-3', { acceptAccount: from.account })).code).toBe('sender_account_changed');
+      expect((await say('PO-3', { acceptAccount: changed.account })).clearing.from.account).toBe(changed.account);
+      expect((await say('PO-4')).outcome).toBe('go');
+      // A company that never met the earlier account has nothing to compare.
+      expect(await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain, job: 'PO-5' }, { id: made.agent_id, key })))).toBe('go');
     });
     it('stops a receiving company that no longer controls its domain', async () => {
       const instruction = await sign();
@@ -231,7 +306,77 @@ suite('the exchange', () => {
       expect(await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain })))).toBe('job_already_taken');
       await report(acme, id, 'not_done', 'Out of stock');
       expect(await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain })))).toBe('go');
-      expect(await outcomeOf(clearAs(acme, instruction))).toBe('job_already_taken');
+      expect(await outcomeOf(clearAs(acme, instruction))).toBe('instruction_withdrawn');
+    });
+    it('keeps a number that was freed and then turned out to be done', async () => {
+      const { id } = await go(acme, await sign());
+      await elevenMinutesLater(acme);
+      await release();
+      expect((await report(acme, id, 'done')).status).toBe(200);
+      for (const to of [borealis, acme]) expect(await outcomeOf(clearAs(to, await sign({ to: to.domain })))).toBe('job_already_taken');
+    });
+    it('still finds the earlier clearing after the receiving company changed its terms', async () => {
+      const instruction = await sign();
+      const { id } = await go(acme, instruction);
+      await setTerms(acme, 'never', { note: { type: 'text', label: 'Note' } });
+      expect(await clearAs(acme, instruction)).toMatchObject({ code: 'job_already_taken', earlier: { id, sameInstruction: true } });
+    });
+    it('withdraws the instruction when its number is freed, and makes that company settle the old job first', async () => {
+      const old = await sign();
+      const { id } = await go(acme, old);
+      await elevenMinutesLater(acme);
+      await release();
+      expect(await outcomeOf(clearAs(acme, old))).toBe('instruction_withdrawn');
+      const next = await sign();
+      expect(await clearAs(acme, next)).toMatchObject({ outcome: 'stop', code: 'job_already_taken', earlier: { id, sameInstruction: false } });
+      await report(acme, id, 'not_done');
+      for (const one of [old, await earlier()]) expect(await outcomeOf(clearAs(acme, one))).toBe('instruction_withdrawn');
+      expect(await outcomeOf(clearAs(acme, await sign()))).toBe('go');
+    });
+    it.each(['freed', 'reported as not done'])('ends every instruction signed before the number was %s, wherever it is', async (how) => {
+      const waiting = await earlier({ to: borealis.domain });
+      const old = await earlier();
+      const { id } = await go(acme, old);
+      expect(await outcomeOf(clearAs(borealis, waiting))).toBe('job_already_taken');
+      if (how === 'freed') { await elevenMinutesLater(acme); await release(); } else await report(acme, id, 'not_done');
+      // Northwind may have ordered under another number by now.
+      for (const [company, one] of [[borealis, waiting], [acme, old]] as const) expect(await outcomeOf(clearAs(company, one))).toBe('instruction_withdrawn');
+      expect(await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain })))).toBe('go');
+    });
+    it('knows a receiving company by its domain, so a second account cannot skip the old job', async () => {
+      await go(acme, await sign());
+      await elevenMinutesLater(acme);
+      await release();
+      const second = await signUp('Acme', acme.domain);
+      await setTerms(second);
+      const said = await exchange('/clear', { instruction: await sign(), from: northwind.domain }, second.key);
+      expect(refusal(said)).toEqual([409, 'job_already_taken']);
+      // The job itself belongs to the first account.
+      expect(said.body.clearing_id).toBeUndefined();
+    });
+    it('shows a company its own clearing first, also beside a late answer from another', async () => {
+      const { id: theirs } = await go(borealis, await sign({ to: borealis.domain }));
+      await elevenMinutesLater(borealis);
+      await release();
+      const { id: own } = await go(acme, await sign());
+      await report(borealis, theirs, 'done');
+      expect(await clearAs(acme, await sign())).toMatchObject({ code: 'job_already_taken', earlier: { id: own } });
+    });
+    it('reads capitals and small letters as one number, whichever came first', async () => {
+      await go(acme, await sign({ job: 'po-5' }));
+      expect(await outcomeOf(clearAs(borealis, await sign({ to: borealis.domain, job: 'PO-5' })))).toBe('job_already_taken');
+    });
+    it('counts an accepted quote and an order as the same work', async () => {
+      await setTerms(acme, 'never', FIELDS, 'quote.accept');
+      const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action: 'quote.accept' }, northwind.key);
+      const quoting = await addAgent('Quotes', 'never', body.authority_id);
+      const quote = (job: string) => sign({ action: 'quote.accept', job }, quoting);
+      await go(acme, await sign());
+      expect(await outcomeOf(clearAs(acme, await quote('PO-1001'), { action: 'quote.accept' }))).toBe('job_already_taken');
+      const other: any = await clearAs(acme, await quote('Q-9'), { action: 'quote.accept' });
+      expect(other.clearing.similar).toMatchObject([{ job: 'PO-1001' }]);
+      await elevenMinutesLater(acme);
+      expect((await release(northwind, 'Q-9')).body).toEqual({ released: true });
     });
     it('counts by company, so a second account at the same domain is no way round', async () => {
       await go(acme, await sign());
@@ -291,7 +436,6 @@ suite('the exchange', () => {
     });
     it('lets the sending company free a number nobody answered for, but not too soon and never when done', async () => {
       const { id } = await go(acme, await sign());
-      const release = (by = northwind) => exchange('/jobs/release', { action: ACTION, job: 'po-1001' }, by.key);
       expect(refusal(await release())).toEqual([409, 'job_too_recent']);
       await sql(`UPDATE public.exchange_jobs SET cleared_at = now() - interval '11 minutes' WHERE clearing_id = $1`, [id]);
       expect(refusal(await release(acme))).toEqual([404, 'job_not_found']);
@@ -323,6 +467,14 @@ suite('the exchange', () => {
       expect(refusal(await exchange('/terms/end', { action: ACTION }, acme.key))).toEqual([409, 'no_terms']);
       expect((await web('GET', '/api/v1/exchange/terms?company=x')).status).toBe(400);
     });
+    it('stays cheap to read, however many accounts one domain has', async () => {
+      const own = dns.get(`_emilia.${acme.domain}`)!;
+      dns.set(`_emilia.${acme.domain}`, [...Array.from({ length: 40 }, (_, i) => [`emilia-domain-proof=${String(i).padStart(64, '0')}`]), ...own]);
+      let reads = 0;
+      knobs.beforeRead = async () => { reads += 1; };
+      await web('GET', `/api/v1/exchange/terms?company=${acme.domain}`);
+      expect(reads).toBeLessThanOrEqual(20);
+    });
     it('comes only from whoever holds the domain now', async () => {
       const [first] = [dns.get(`_emilia.${acme.domain}`)!];
       const later = await signUp('Acme', acme.domain);
@@ -347,11 +499,12 @@ suite('the exchange', () => {
       ['text with hidden characters', { ...DETAILS, items: '12 chairs\u202e' }, 'items'],
       ['text with a space at the end', { ...DETAILS, items: '12 chairs ' }, 'items'],
     ])('refuses %s', async (_what, details, field) => {
-      const result = await exchange('/clear', { instruction: await sign({ details }), from: northwind.domain }, acme.key);
+      const result = await exchange('/clear', { instruction: await sign({ details, total: DETAILS.total }), from: northwind.domain }, acme.key);
       expect([...refusal(result), result.body.field]).toEqual([409, 'details_do_not_fit', field]);
     });
     it.each([
-      [{ action: 'made.up' }], [{ fields: {} }], [{ fields: { Items: FIELDS.items } }], [{ fields: { items: { type: 'html', label: 'x' } } }], [{ fields: { items: { type: 'text', label: '\u202e' } } }], [{ fields: { items: { ...FIELDS.items, optional: true } } }],
+      [{ action: 'made.up' }], [{ fields: {} }], [{ fields: { Items: FIELDS.items } }], [{ fields: { items: { type: 'html', label: 'x' } } }], [{ fields: { items: { type: 'text', label: '\u202e' } } }], [{ fields: { items: { type: 'text', label: '\u3164' } } }], [{ fields: { items: { type: 'text', label: 'A\u2800' } } }], [{ fields: { items: { type: 'text', label: ' Items' } } }], [{ fields: { items: { type: 'text', label: 'x'.repeat(101) } } }],
+      [{ fields: { items: FIELDS.items, other: { type: 'text', label: 'ITEMS' } } }], [{ fields: { items: { type: 'text', label: 'Deliver to' }, other: { type: 'text', label: 'Deliver\u00a0to' } } }], [{ fields: { items: { ...FIELDS.items, optional: true } } }],
       [{ person: 'sometimes' }], [{ person: { over: { amount: '5,000', currency: 'USD' } } }], [{ person: { over: { amount: '5000', currency: 'usd' } } }], [{ person: undefined }],
     ])('does not store terms like %j', async (change) => {
       expect(refusal(await exchange('/terms', { action: ACTION, fields: FIELDS, person: 'never', ...change }, acme.key))).toEqual([400, 'invalid_request']);
@@ -377,10 +530,25 @@ suite('the exchange', () => {
     it('is asked for by either company', async () => {
       await setTerms(acme, 'always');
       expect(await outcomeOf(clearAs(acme, await sign()))).toBe('person_must_approve');
-      await setTerms(acme, 'never', { note: { type: 'text', label: 'Note' } });
-      expect(await outcomeOf(clearAs(acme, await sign({ details: { note: 'no amount to compare' } })))).toBe('person_must_approve');
+      const fields = { note: { type: 'text', label: 'Note' } };
+      await setTerms(acme, 'never', fields);
+      expect(await outcomeOf(clearAs(acme, await sign({ fields, details: { note: 'no amount to compare' } })))).toBe('person_must_approve');
       const free = await addAgent('Free agent', 'never');
-      expect(await outcomeOf(clearAs(acme, await sign({ details: { note: 'x' } }, free)))).toBe('go');
+      expect(await outcomeOf(clearAs(acme, await sign({ fields, details: { note: 'x' } }, free)))).toBe('go');
+    });
+    it.each([
+      ['a price for each of a thousand', { unit: { type: 'money', label: 'Price each' }, count: { type: 'number', label: 'How many' } }, { unit: { amount: '4999', currency: 'USD' }, count: 1000 }, '4999000'],
+      ['the sum written as words', { sum: { type: 'text', label: 'Total in USD' }, deposit: { type: 'money', label: 'Deposit' } }, { sum: '250000', deposit: { amount: '1', currency: 'USD' } }, '250001'],
+      ['two sums below the limit', { goods: { type: 'money', label: 'Goods' }, freight: { type: 'money', label: 'Freight' } }, { goods: { amount: '5000', currency: 'USD' }, freight: { amount: '5000', currency: 'USD' } }, '10000'],
+    ])('counts what it costs in all, however the seller asks: %s', async (_what, fields, details, amount) => {
+      await setTerms(acme, 'never', fields);
+      const at = async (total: unknown) => outcomeOf(clearAs(acme, await sign({ fields, details, total, job: `PO-${Math.random()}` })));
+      expect(await at({ amount, currency: 'USD' })).toBe('person_must_approve');
+      expect(await at(undefined)).toBe('person_must_approve');
+    });
+    it('compares every amount with the limit, not only the total', async () => {
+      expect(await outcomeOf(clearAs(acme, await sign({ details: BIG, total: { amount: '1', currency: 'USD' } })))).toBe('person_must_approve');
+      expect(await outcomeOf(clearAs(acme, await sign({ total: { amount: '1e3', currency: 'USD' } })))).toBe('instruction_not_valid');
     });
     it('goes ahead once Dana has approved exactly this, and only this', async () => {
       const { passkey, result } = await setUpPasskey();
@@ -389,13 +557,49 @@ suite('the exchange', () => {
       const asked = await exchange('/approvals', { instruction, from: northwind.domain });
       expect(asked.body).toMatchObject({ state: 'waiting', page: expect.stringMatching(/^https:\/\/www\.emiliaprotocol\.ai\/company\/approve#[0-9a-f-]{36}$/) });
       const { shown, result: said } = await decide(instruction, passkey, 'yes');
-      expect(shown).toMatchObject({ person: 'Dana Reyes', agent: 'Buying agent', to: acme.domain, action: ACTION, job: 'PO-1001',
+      expect(shown).toMatchObject({ person: 'Dana Reyes', agent: 'Buying agent', to: acme.domain, action: ACTION, job: 'PO-1001', total: BIG.total,
         details: [{ label: 'Items', value: BIG.items }, { label: 'Total', value: BIG.total }, { label: 'Deliver by', value: BIG.deliver_by }] });
       expect(said.body).toEqual({ decision: 'yes' });
       expect((await exchange('/approvals', { instruction, from: northwind.domain })).body.state).toBe('yes');
       expect(await outcomeOf(clearAs(acme, await sign({ details: { ...BIG, total: { amount: '9000', currency: 'USD' } } })))).toBe('person_must_approve');
       const clearing = await go(acme, instruction);
       expect(Math.abs(clearing.approvedAt - Date.now() / 1000)).toBeLessThan(10);
+    });
+    it('shows the words the agent signed for, whatever the seller does to its terms afterwards', async () => {
+      const { passkey } = await setUpPasskey();
+      const instruction = await sign({ details: BIG });
+      const { body } = await exchange('/approvals', { instruction, from: northwind.domain });
+      const swapped = { ...FIELDS, total: { type: 'money', label: 'Deposit, returned after delivery' } };
+      await setTerms(acme, 'never', swapped);
+      const { body: shown } = await exchange('/approvals/show', { approval_id: body.page.split('#')[1] });
+      expect(shown.details[1]).toEqual({ label: 'Total', value: BIG.total });
+      await decide(instruction, passkey, 'yes');
+      expect(await outcomeOf(clearAs(acme, instruction))).toBe('terms_changed');
+      expect(refusal(await exchange('/approvals', { instruction: await sign({ details: BIG }), from: northwind.domain }))).toEqual([409, 'terms_changed']);
+      await setTerms(acme);
+      const { id } = await go(acme, instruction);
+      // The record shows the words too.
+      expect(decodeJwt((await exchange('/record', { clearing_id: id }, northwind.key)).body.record)).toMatchObject({ fields: FIELDS, total: BIG.total });
+    });
+    it('takes a no for the instruction, however its signature is written', async () => {
+      const { passkey } = await setUpPasskey();
+      const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+      const { body: made } = await exchange('/agents', { person_authority_id: danaCan, agent: 'EC', public_key: publicKey.export({ format: 'jwk' }), person: 'never' }, northwind.key);
+      const ec = await sign({ job: 'PO-2' }, { id: made.agent_id, key: privateKey.export({ format: 'jwk' }) });
+      const ed = await sign();
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      const lastBits = (token: string) => token.slice(0, -1) + letters[letters.indexOf(token.at(-1)!) ^ 1];
+      const otherHalf = (token: string) => {
+        const at = token.lastIndexOf('.') + 1; const raw = Buffer.from(token.slice(at), 'base64url');
+        const s = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551') - BigInt(`0x${raw.subarray(32).toString('hex')}`);
+        return token.slice(0, at) + Buffer.concat([raw.subarray(0, 32), Buffer.from(s.toString(16).padStart(64, '0'), 'hex')]).toString('base64url');
+      };
+      for (const token of [ed, ec]) await decide(token, passkey, 'no');
+      for (const again of [ed, lastBits(ed), ec, lastBits(ec), otherHalf(ec), `${ed}==`, `${ed} `]) {
+        expect(['person_refused', 'instruction_not_valid']).toContain(await outcomeOf(clearAs(acme, again)));
+      }
+      expect(instructionHash(lastBits(ed))).toBe(instructionHash(ed));
+      expect(instructionHash(otherHalf(ec))).toBe(instructionHash(ec));
     });
     it('stops for good when Dana says no, even below the limit', async () => {
       const { passkey } = await setUpPasskey();
@@ -455,6 +659,9 @@ suite('the exchange', () => {
       expect(refusal(await exchange('/approvals', { instruction: await sign({}, { id: agent.id, key: newKey().key }), from: northwind.domain }))).toEqual([400, 'instruction_not_valid']);
       expect(refusal(await exchange('/approvals', { instruction: await sign({ to: northwind.domain }), from: northwind.domain }))).toEqual([409, 'no_terms']);
       expect(refusal(await exchange('/approvals', { instruction: await sign({ details: { ...DETAILS, note: 'x' } }), from: northwind.domain }))).toEqual([409, 'details_do_not_fit']);
+      const first = await sign({ details: BIG });
+      const repeat = async () => (await exchange('/approvals', { instruction: first, from: northwind.domain })).status;
+      await repeat();
       expect(refusal(await exchange('/approvals/show', { approval_id: crypto.randomUUID() }))).toEqual([410, 'approval_not_open']);
       const normal = RATE_LIMITS.exchange_approval.max;
       RATE_LIMITS.exchange_approval.max = 1;
@@ -464,7 +671,15 @@ suite('the exchange', () => {
       const { pub, key } = newKey();
       const { body: made } = await exchange('/agents', { person_authority_id: body.authority_id, agent: 'Loop', public_key: pub, person: 'always' }, other.key);
       const ask = async () => exchange('/approvals', { instruction: await sign({ from: other.domain }, { id: made.agent_id, key }), from: other.domain });
-      try { expect([(await ask()).status, (await ask()).status]).toEqual([200, 429]); } finally { RATE_LIMITS.exchange_approval.max = normal; }
+      // Repeating somebody's instruction costs that agent nothing.
+      try { expect([(await ask()).status, (await ask()).status, await repeat(), await repeat()]).toEqual([200, 429, 200, 200]); } finally { RATE_LIMITS.exchange_approval.max = normal; }
+      // One receiving company cannot use up what the agent needs elsewhere, and all of them together have an end.
+      const at = async (to: Company) => (await exchange('/approvals', { instruction: await sign({ from: other.domain, to: to.domain }, { id: made.agent_id, key }), from: other.domain })).status;
+      RATE_LIMITS.exchange_approval.max = 2;
+      try { expect([await at(acme), await at(acme), await at(borealis)]).toEqual([200, 429, 200]); } finally { RATE_LIMITS.exchange_approval.max = normal; }
+      const all = RATE_LIMITS.exchange_question.max;
+      RATE_LIMITS.exchange_question.max = 4;
+      try { expect([await at(acme), await at(borealis), await at(acme)]).toEqual([200, 429, 429]); } finally { RATE_LIMITS.exchange_question.max = all; }
     });
     it('says when Dana has no passkey yet', async () => {
       const { body } = await exchange('/approvals', { instruction: await sign({ details: BIG }), from: northwind.domain });
@@ -508,20 +723,23 @@ suite('the exchange', () => {
 
   describe('the example', () => {
     /** The network between the example and the service. `lose` drops the answer to the next call whose address ends so. */
-    const network = { lose: '', calls: [] as string[] };
+    const network = { lose: '', block: '', calls: [] as string[] };
     const over = (async (url: string, init: any = {}) => {
       const { pathname, search } = new URL(url);
       network.calls.push(pathname);
+      if (network.block && pathname.endsWith(network.block)) throw new Error('connection refused');
       const response = await web(init.method ?? 'GET', pathname + search, init.body ? JSON.parse(init.body) : undefined, init.headers?.authorization?.slice(7));
       if (network.lose && pathname.endsWith(network.lose)) { network.lose = ''; throw new Error('connection lost'); }
       return response;
     }) as any;
     const EX = `${BASE}/api/v1/exchange`;
-    const ORDER = { items: '12 × oak chair', total: { amount: '1200.00', currency: 'USD' }, deliver_by: '2027-02-01' };
-    const desk = async (company: Company, prefix: string) => {
+    const ORDER = DETAILS;
+    const terms = { action: ACTION, fields: FIELDS };
+    const desk = async (company: Company, prefix: string, more: Record<string, any> = {}) => {
       const book = memoryBook(prefix);
       const { body } = await post('/keys', { kind: 'payment_system' }, company.key);
-      return { book, place: createOrderDesk({ exchange: EX, key: signingKey, systemKey: body.api_key, me: company.domain, customers: new Map([['northwind-key', northwind.domain]]), book, fetch: over }) };
+      const made = { book, ...createOrderDesk({ exchange: EX, key: signingKey, systemKey: body.api_key, me: company.domain, customers: new Map([['northwind-key', northwind.domain]]), price: (d: any) => d.total, book, fetch: over, ...more }) };
+      return { ...made, place: made.placeOrder };
     };
     const buyer = (from: Agent, askPerson: (page: string) => Promise<void> = async () => { throw new Error('nobody should be asked'); }) =>
       createBuyingAgent({ exchange: EX, agentId: from.id, key: from.key, me: northwind.domain, askPerson, fetch: over, pollMs: 1 });
@@ -529,14 +747,74 @@ suite('the exchange', () => {
     it('places one order, however many agents try, at however many sellers', async () => {
       const [a, b] = [await desk(acme, 'A'), await desk(borealis, 'B')];
       const second = await addAgent('Helpdesk agent');
-      expect(await readTerms({ exchange: EX, company: acme.domain, fetch: over })).toMatchObject([{ action: ACTION, fields: FIELDS }]);
-      const sendTo = (d: typeof a) => (instruction: string) => d.place('northwind-key', instruction);
-      expect(await buyer(agent)({ to: acme.domain, job: 'PO-1', details: ORDER, send: sendTo(a) })).toEqual({ status: 201, order: 'A-1' });
-      expect(await buyer(second)({ to: acme.domain, job: 'PO-1', details: ORDER, send: sendTo(a) })).toEqual({ status: 200, order: 'A-1' });
-      expect(await buyer(second)({ to: borealis.domain, job: 'PO-1', details: ORDER, send: sendTo(b) })).toMatchObject({ status: 409, error: 'job_already_taken' });
+      const [read] = await readTerms({ exchange: EX, company: acme.domain, fetch: over });
+      expect(read).toMatchObject({ action: ACTION, fields: FIELDS, terms: termsHash(FIELDS as any) });
+      const order = (from: Agent, to: Company, d: typeof a, details = ORDER) => buyer(from)({ to: to.domain, terms: read, job: 'PO-1', details, total: details.total, send: (i: string) => d.place('northwind-key', i) });
+      expect(await order(agent, acme, a)).toEqual({ status: 201, order: 'A-1' });
+      expect(await order(second, acme, a)).toMatchObject({ status: 409, error: 'job_already_taken' });
+      // Another order under the same number is not answered with the first one.
+      expect(await order(agent, acme, a, { ...ORDER, items: '500 × oak chair' })).toMatchObject({ status: 409, error: 'job_already_taken' });
+      expect(await order(second, borealis, b)).toMatchObject({ status: 409, error: 'job_already_taken' });
       expect([a.book.orders.length, b.book.orders.length]).toEqual([1, 0]);
-      expect(a.book.orders[0]).toMatchObject({ purchaseOrder: 'PO-1', items: ORDER.items, orderedBy: 'Buying agent for Dana Reyes' });
+      expect(a.book.orders[0]).toMatchObject({ purchaseOrder: 'PO-1', details: ORDER, orderedBy: 'Buying agent for Dana Reyes' });
       expect(await a.place('stranger', 'x')).toEqual({ status: 401, error: 'unknown_customer' });
+    });
+    it('files the order under the customer it identified, whatever the details are called', async () => {
+      const a = await desk(acme, 'A');
+      const fields = { customer: { type: 'text', label: 'Customer' }, total: FIELDS.total };
+      await setTerms(acme, 'never', fields);
+      expect(await a.place('northwind-key', await sign({ fields, details: { customer: borealis.domain, total: DETAILS.total } }))).toMatchObject({ status: 201 });
+      expect(a.book.orders[0]).toMatchObject({ customer: northwind.domain, details: { customer: borealis.domain } });
+    });
+    it('waits for its staff when another account holds the customer’s domain', async () => {
+      const acceptedAccounts = new Map<string, string>(); const told: string[][] = [];
+      const a = await desk(acme, 'A', { acceptedAccounts, accountChanged: (...args: string[]) => told.push(args) });
+      await a.place('northwind-key', await sign());
+      const later = await signUp('Northwind', northwind.domain);
+      const sam = person(northwind, 'sam', 'Sam Lee');
+      const theirs = await connect(later, 'okta', [sam]);
+      await theirs.finish();
+      const { body } = await post('/people', { directory_id: theirs.id, email: sam.login, action: ACTION }, later.key);
+      const { pub, key } = newKey();
+      const { body: made } = await exchange('/agents', { person_authority_id: body.authority_id, agent: 'New', public_key: pub, person: 'never' }, later.key);
+      const say = async () => a.place('northwind-key', await sign({ job: 'PO-2' }, { id: made.agent_id, key }));
+      expect(await say()).toMatchObject({ status: 409, error: 'sender_account_changed' });
+      expect(told).toEqual([[northwind.domain, expect.stringMatching(/^[0-9a-f]{32}$/)]]);
+      acceptedAccounts.set(told[0][0], told[0][1]);
+      expect(await say()).toEqual({ status: 201, order: 'A-2' });
+    });
+    it('never charges more than the total, and gives the number back', async () => {
+      const a = await desk(acme, 'A');
+      for (const total of [{ amount: '1199.99', currency: 'USD' }, { amount: '9999', currency: 'EUR' }, undefined]) {
+        const free = await addAgent('Free agent', 'never');
+        expect(await a.place('northwind-key', await sign({ total }, free))).toEqual({ status: 409, error: 'price_above_total' });
+      }
+      expect(a.book.orders).toEqual([]);
+      expect(await a.place('northwind-key', await sign())).toMatchObject({ status: 201 });
+    });
+    it('writes no second order when its report got lost and the buyer freed the number', async () => {
+      const a = await desk(acme, 'A');
+      const instruction = await sign();
+      network.block = '/outcome';
+      expect(await a.place('northwind-key', instruction)).toEqual({ status: 201, order: 'A-1' });
+      await elevenMinutesLater(acme);
+      expect((await release()).body).toEqual({ released: true });
+      network.block = '';
+      expect(await a.place('northwind-key', instruction)).toMatchObject({ status: 409, error: 'instruction_withdrawn' });
+      expect(await a.place('northwind-key', await sign())).toMatchObject({ status: 409, error: 'job_already_taken' });
+      expect(a.book.orders.length).toBe(1);
+      expect(await sql('SELECT state, reference FROM public.exchange_jobs WHERE receiver_id = $1', [acme.id])).toEqual([{ state: 'done', reference: 'A-1' }]);
+    });
+    it('reports again until the exchange has it', async () => {
+      const a = await desk(acme, 'A');
+      network.block = '/outcome';
+      await a.place('northwind-key', await sign());
+      await a.reportAgain();
+      expect(await a.book.unreported()).toHaveLength(1);
+      network.block = '';
+      await a.reportAgain();
+      expect(await a.book.unreported()).toEqual([]);
+      expect(await sql('SELECT state FROM public.exchange_jobs WHERE receiver_id = $1', [acme.id])).toEqual([{ state: 'done' }]);
     });
     it.each(['/clear', '/outcome'])('still has one order after the answer to %s is lost', async (lose) => {
       const a = await desk(acme, 'A');
@@ -556,17 +834,19 @@ suite('the exchange', () => {
       await ago(9);
       expect(await a.place('northwind-key', instruction)).toMatchObject({ status: 409 });
       await ago(11);
-      expect(await a.place('northwind-key', instruction)).toEqual({ status: 503, error: 'ask_again' });
-      expect(await a.place('northwind-key', instruction)).toEqual({ status: 201, order: 'A-1' });
+      expect(await a.place('northwind-key', instruction)).toEqual({ status: 409, error: 'sign_again' });
+      expect(await a.place('northwind-key', instruction)).toMatchObject({ status: 409, error: 'instruction_withdrawn' });
+      const again = await sign({ details: ORDER });
+      expect(await a.place('northwind-key', again)).toEqual({ status: 201, order: 'A-1' });
       await ago(11);
-      expect(await a.place('northwind-key', instruction)).toEqual({ status: 200, order: 'A-1' });
+      expect(await a.place('northwind-key', again)).toEqual({ status: 200, order: 'A-1' });
       expect(a.book.orders.length).toBe(1);
     });
     it('does not start an order after the clearing ran out', async () => {
       const book = memoryBook();
       let late = 0;
       const { body } = await post('/keys', { kind: 'payment_system' }, acme.key);
-      const place = createOrderDesk({ exchange: EX, key: signingKey, systemKey: body.api_key, me: acme.domain, customers: new Map([['k', northwind.domain]]), book, fetch: over,
+      const { placeOrder: place } = createOrderDesk({ exchange: EX, price: (d: any) => d.total, key: signingKey, systemKey: body.api_key, me: acme.domain, customers: new Map([['k', northwind.domain]]), book, fetch: over,
         // The machine sleeps between the answer and the order: every look at the clock after the check is later.
         now: () => Date.now() + (network.calls.at(-1)?.endsWith('/clear') && (late += 1) > 1 ? 400_000 : 0) });
       network.calls.length = 0;
@@ -584,8 +864,8 @@ suite('the exchange', () => {
         await exchange('/approvals/answer', { approval_id: id, decision, response: passkey.sign({ challenge: shown.passkey[decision], rpId: shown.passkey.rpId }, { origin: BASE }) });
       };
       const send = (instruction: string) => a.place('northwind-key', instruction);
-      expect(await buyer(agent, answers('yes'))({ to: acme.domain, job: 'PO-1', details: big, send })).toEqual({ status: 201, order: 'A-1' });
-      expect(await buyer(agent, answers('no'))({ to: acme.domain, job: 'PO-2', details: big, send })).toMatchObject({ error: 'person_refused' });
+      expect(await buyer(agent, answers('yes'))({ to: acme.domain, job: 'PO-1', terms, details: big, total: big.total, send })).toEqual({ status: 201, order: 'A-1' });
+      expect(await buyer(agent, answers('no'))({ to: acme.domain, job: 'PO-2', terms, details: big, total: big.total, send })).toMatchObject({ error: 'person_refused' });
       expect(a.book.orders.length).toBe(1);
     });
     it('writes nothing after Dana has left', async () => {
@@ -617,19 +897,24 @@ suite('the exchange', () => {
         expect(await sql(`SELECT has_table_privilege('service_role', 'public.${table}', 'SELECT') AS r, has_table_privilege('service_role', 'public.${table}', 'INSERT, UPDATE, DELETE, TRUNCATE') AS w,
           has_table_privilege('anon', 'public.${table}', 'SELECT') OR has_table_privilege('authenticated', 'public.${table}', 'SELECT') AS o`)).toEqual([{ r: true, w: false, o: false }]);
       }
-      const names = ['set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey', 'ask_exchange_approval', 'answer_exchange_approval', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job'];
+      const names = ['set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey', 'ask_exchange_approval', 'answer_exchange_approval', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job', 'exchange_job_taken'];
       expect(await sql(`SELECT count(*)::int AS n, bool_and(has_function_privilege('service_role', oid, 'EXECUTE')) AS app, bool_or(has_function_privilege('anon', oid, 'EXECUTE') OR has_function_privilege('authenticated', oid, 'EXECUTE')) AS other,
-        bool_and(prosecdef AND proconfig @> ARRAY['search_path=""']) AS pinned FROM pg_proc WHERE proname = ANY ($1) AND pronamespace = 'public'::regnamespace`, [names])).toEqual([{ n: 10, app: true, other: false, pinned: true }]);
+        bool_and(prosecdef AND proconfig @> ARRAY['search_path=""']) AS pinned FROM pg_proc WHERE proname = ANY ($1) AND pronamespace = 'public'::regnamespace`, [names])).toEqual([{ n: 11, app: true, other: false, pinned: true }]);
     });
     // The routes check these first. The database has to hold them too, for two requests at the same moment.
     it('holds every rule in the database as well', async () => {
       const clear = (over: Record<string, unknown> = {}) => {
         const at = { action: ACTION, job: 'DB-1', hash: 'sha256:none', person: false, ...over };
-        return sql(`SELECT public.clear_exchange_job($1, $2, $3, $4, '{}', 'h', 'i', $5, $6, now()) AS r`, [acme.id, agent.id, at.action, at.job, at.hash, at.person]);
+        return sql(`SELECT public.clear_exchange_job($1, $2, $3, $4, '{}', NULL, '{}', 'h', 'i', $5, now(), $6, now()) AS r`, [acme.id, agent.id, at.action, at.job, at.hash, at.person]);
       };
       await expect(clear({ action: 'order.cancel' })).rejects.toThrow('may_not_act');
       await expect(clear({ person: true })).rejects.toThrow('person_must_approve');
-      expect((await clear())[0].r.taken).toBe(false);
+      const [{ r: { clearing_id: id } }] = await clear();
+      await elevenMinutesLater(acme);
+      await release(northwind, 'DB-1');
+      expect((await clear())[0].r).toEqual({ withdrawn: true });
+      await report(acme, id, 'done');
+      expect((await clear({ hash: 'sha256:another' }))[0].r).toMatchObject({ taken: true, clearing_id: id, state: 'done' });
 
       const hash = (secret: string) => `sha256:${crypto.createHash('sha256').update(secret).digest('hex')}`;
       const enrol = (secret: string, id: string) => sql(`SELECT public.register_company_passkey($1, $2, 'k', 0)`, [hash(secret), id]);
