@@ -608,7 +608,39 @@ export function verifyIndependentAttestationV2(manifest, attestation, trustedAtt
         key_id: pin.key_id,
         organization: pin.organization,
         team_id: pin.team_id,
+        statement: attestation.claim.statement,
         claim_sha256: canonicalDigest(unsigned),
+    };
+}
+// The caller supplies a local evaluation and a reviewer key pinned out of band.
+// This report has no path to construction acceptance.
+export function verifyReproductionReport(report, localRun, rebuiltRunner, reviewerKey) {
+    const fields = ['@version', 'evaluation_sha256', 'runner_artifact_sha256',
+        'statement', 'relationships', 'signature'];
+    exactKeys(report, fields, fields, 'reproduction');
+    if (report['@version'] !== 'EP-REPRODUCTION-v1')
+        throw new Error('wrong reproduction version');
+    const statement = nonEmptyString(report.statement, 'statement');
+    const relationships = nonEmptyString(report.relationships, 'relationships');
+    const { report_sha256, ...evaluation } = localRun;
+    if (!['EP-CLEAN-ROOM-EVALUATION-v2', 'EP-CLEAN-ROOM-EVALUATION-v3'].includes(evaluation['@version'])
+        || report_sha256 !== canonicalDigest(evaluation)
+        || report.evaluation_sha256 !== report_sha256)
+        throw new Error('evaluation mismatch');
+    const digest = sha256V2(rebuiltRunner);
+    if (report.runner_artifact_sha256 !== digest || evaluation.runner?.artifact_sha256 !== digest) {
+        throw new Error('rebuilt runner mismatch');
+    }
+    const { signature, ...signed } = report;
+    const bytes = Buffer.from(nonEmptyString(signature, 'signature'), 'base64url');
+    if (reviewerKey.type !== 'public' || reviewerKey.asymmetricKeyType !== 'ed25519'
+        || bytes.length !== 64 || bytes.toString('base64url') !== signature
+        || !crypto.verify(null, Buffer.from(canonicalizeV2(signed)), reviewerKey, bytes)) {
+        throw new Error('invalid reproduction signature');
+    }
+    return {
+        accepted: false, status: 'reproduction_only', statement, relationships,
+        evaluation_sha256: report_sha256, runner_artifact_sha256: digest,
     };
 }
 function parseRunnerOutput(stdout, suitePath) {
