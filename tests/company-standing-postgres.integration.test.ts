@@ -162,21 +162,37 @@ suite('the hosted standing service', () => {
     const accepted = (await accept(await link((await name(dana)).body.authority_id))).body;
     dana.status = status;
     expect(await askAs(buyer, accepted)).toBe('unknown');
+    expect(refusal(await name(dana))).toEqual([409, 'okta_person_not_ready']);
   });
 
   describe('setup says what to fix', () => {
     it('for Okta', async () => {
       const step = async (change: object, email = dana.login) => {
-        Object.assign(directory.app, { scopes: ['okta.users.read'], role: true, dpop: false }, change);
+        Object.assign(directory.app, { scopes: ['okta.users.read'], role: true, dpop: true }, change);
         return refusal(await post('/directories/connect', { directory_id: directory.id, client_id: directory.clientId, test_email: email }, supplier.key));
       };
-      expect(await step({ dpop: true })).toEqual([409, 'okta_dpop']);
       expect(await step({ scopes: [] })).toEqual([409, 'okta_scope']);
       expect(await step({ role: false })).toEqual([409, 'okta_role']);
       expect(await step({}, `nobody@${supplier.domain}`)).toEqual([409, 'person_not_found']);
       directory.people.push({ ...person(supplier, 'x', 'Pat Doe'), login: 'pat@elsewhere.example' });
       expect(await step({}, 'pat@elsewhere.example')).toEqual([400, 'person_outside_domain']);
       expect((await directory.finish()).status).toBe(200);
+    });
+    it('for Okta, whether or not it asks for DPoP', async () => {
+      directory.app.dpop = false;
+      expect((await directory.finish()).status).toBe(200);
+      const accepted = (await accept(await link((await name(dana)).body.authority_id))).body;
+      directory.app.dpop = true;
+      expect(await askAs(buyer, accepted)).toBe('may_act');
+    });
+    it('for Okta, and asks for a nonce only when it needs a new one', async () => {
+      await directory.finish();
+      const accepted = (await accept(await link((await name(dana)).body.authority_id))).body;
+      const requests = async () => { const before = world.asked.length; expect(await askAs(buyer, accepted)).toBe('may_act'); return world.asked.length - before; };
+      expect(await requests()).toBe(2);
+      world.state.nonce = 'nonce-2';
+      expect(await requests()).toBe(3);
+      expect(await requests()).toBe(2);
     });
     it('for Microsoft', async () => {
       const entra = await connect(supplier, 'entra', [dana]);
@@ -213,7 +229,7 @@ suite('the hosted standing service', () => {
     });
     it('sends an odd address as one path segment', async () => {
       expect(refusal(await name({ ...dana, login: `me?x=1#%2e@${supplier.domain}` }))).toEqual([409, 'person_not_found']);
-      expect(world.asked.at(-1)).toBe(`GET ${directory.host}/api/v1/users/me%3Fx%3D1%23%252e%40${supplier.domain}`);
+      expect(world.asked.at(-1)).toBe(`GET ${directory.host}/api/v1/users/me%3Fx=1%23%252e@${supplier.domain}`);
     });
     it('is limited by the database too', async () => {
       const grant = (organization: string, days: number) => sql('SELECT public.grant_company_authority($1, $2, $3, $4, $5, $6, $7)', [organization, directory.id, dana.id,

@@ -18,7 +18,8 @@
 // Same technique the webhook deliverer uses (lib/cloud/webhooks.js).
 //
 // Returns a minimal fetch-Response shim (.ok/.status/.json()/.text()) — the only
-// surface discover()/exchangeCode() and jose's remote-JWKS fetch consume.
+// surface discover()/exchangeCode() and jose's remote-JWKS fetch consume. Plus
+// one response header by name, for the nonce that DPoP servers send there.
 
 import https from 'node:https';
 import type * as dnsPromises from 'node:dns/promises';
@@ -51,6 +52,7 @@ interface PinnedFetchOpts {
 interface PinnedFetchResponse {
   ok: boolean;
   status: number;
+  header(name: string): string | null;
   json(): Promise<any>;
   text(): Promise<string>;
 }
@@ -108,6 +110,7 @@ export async function safePinnedFetch(
           resolve({
             ok: status >= 200 && status < 300,
             status,
+            header(name) { const value = res.headers[name.toLowerCase()]; return typeof value === 'string' ? value : null; },
             async json() { return JSON.parse(text); },
             async text() { return text; },
           });

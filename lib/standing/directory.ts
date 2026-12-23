@@ -7,7 +7,8 @@
  * else. We sign a short statement with that connection's key and exchange it for
  * a token, once per question. Removing the app ends our access at once.
  *
- *   Okta    private_key_jwt against the connection's JWKS, scope okta.users.read
+ *   Okta    private_key_jwt against the connection's JWKS, scope okta.users.read,
+ *           with a DPoP proof, so that the token is no use to anyone else
  *   Entra   federated credential for the connection's issuer, User.Read.All
  *
  * Three outcomes. `enabled: true` and `enabled: false` need an unmistakable
@@ -42,7 +43,7 @@ const GUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 // Okta's own domains only. A custom domain could be served by anyone, and every
 // Okta company also has one of these.
 const OKTA_HOST = /^[a-z0-9][a-z0-9-]{0,62}\.(okta|oktapreview|okta-emea|okta-gov)\.com$/;
-const DEADLINE_MS = 4000; // For both requests together. The asking company waits five seconds.
+const DEADLINE_MS = 4000; // For all requests together. The asking company waits five seconds.
 
 export function normalizeHost(provider: Provider, value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -71,7 +72,21 @@ export const connectionAddress = (base: string, directoryId: string) => {
   return { issuer, jwksUri: `${issuer}/jwks`, subject: `directory:${directoryId}`, audience: ENTRA_AUDIENCE };
 };
 
-async function accessToken(connection: DirectoryConnection, base: string, fetch: DirectoryFetch, signal: AbortSignal): Promise<string> {
+/** Proves, for one method and address, that we hold the key the token is tied to (RFC 9449). */
+type Proof = (method: string, address: string, more?: Record<string, string>) => Promise<string>;
+function newProof(): Proof {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' }) as any;
+  return (method, address, more = {}) => new SignJWT({ htm: method, htu: address, ...more })
+    .setProtectedHeader({ typ: 'dpop+jwt', alg: 'ES256', jwk }).setJti(crypto.randomUUID()).setIssuedAt().sign(privateKey);
+}
+/**
+ * The last nonce each Okta company gave us. Okta refuses a proof without one and
+ * writes that refusal in the company's own log, so it is kept for the next question.
+ */
+const nonces = new Map<string, string>();
+
+async function accessToken(connection: DirectoryConnection, base: string, fetch: DirectoryFetch, signal: AbortSignal, proof: Proof): Promise<{ token: string; type: 'bearer' | 'dpop' }> {
   const { provider, host, client_id: clientId } = connection;
   const okta = provider === 'okta';
   const endpoint = okta ? `https://${host}/oauth2/v1/token` : `https://login.microsoftonline.com/${host}/oauth2/v2.0/token`;
@@ -79,25 +94,35 @@ async function accessToken(connection: DirectoryConnection, base: string, fetch:
   const key = crypto.createPrivateKey(connection.signingKey);
   const kid = await calculateJwkThumbprint(crypto.createPublicKey(key).export({ format: 'jwk' }) as any);
   const seconds = Math.floor(Date.now() / 1000);
-  const assertion = await new SignJWT({})
+  const assertion = () => new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid })
     .setIssuer(okta ? clientId : address.issuer)
     .setSubject(okta ? clientId : address.subject)
     .setAudience(okta ? endpoint : address.audience)
     .setJti(crypto.randomUUID()).setIssuedAt(seconds).setExpirationTime(seconds + 300)
     .sign(key);
-  const response = await fetch(endpoint, {
+  const ask = async (nonce?: string) => fetch(endpoint, {
     method: 'POST', signal,
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', ...(okta ? { dpop: await proof('POST', endpoint, nonce ? { nonce } : {}) } : {}) },
     body: new URLSearchParams({
       grant_type: 'client_credentials', client_id: clientId,
       scope: okta ? 'okta.users.read' : `${GRAPH}/.default`,
-      client_assertion_type: ASSERTION_TYPE, client_assertion: assertion,
+      client_assertion_type: ASSERTION_TYPE, client_assertion: await assertion(),
     }).toString(),
   });
-  const body = await response.json().catch(() => null);
-  if (response.status === 200 && typeof body?.access_token === 'string' && String(body.token_type).toLowerCase() === 'bearer') {
-    return body.access_token;
+  let response = await ask(nonces.get(host));
+  let body = await response.json().catch(() => null);
+  if (okta && body?.error === 'use_dpop_nonce') {
+    const nonce = response.header('dpop-nonce');
+    if (!nonce) throw new Error('directory asked for a nonce and gave none');
+    if (nonces.size >= 1000) nonces.clear();
+    nonces.set(host, nonce);
+    response = await ask(nonce);
+    body = await response.json().catch(() => null);
+  }
+  const type = String(body?.token_type).toLowerCase();
+  if (response.status === 200 && typeof body?.access_token === 'string' && (type === 'bearer' || (okta && type === 'dpop'))) {
+    return { token: body.access_token, type: type as 'bearer' | 'dpop' };
   }
   throw setupProblem(okta, response.status, body);
 }
@@ -108,9 +133,10 @@ function setupProblem(okta: boolean, status: number, body: any): Error {
   const detail = String(body?.error_description ?? '');
   if (status === 429 || status >= 500 || status < 400) return new Error(`directory token request answered ${status}`);
   if (okta) {
-    if (/dpop/i.test(error + detail)) return new DirectorySetupError('okta_dpop', 'In the Okta app, turn off "Require Demonstrating Proof of Possession (DPoP) header in token requests".');
-    if (error === 'invalid_scope') return new DirectorySetupError('okta_scope', 'In the Okta app, open "Okta API Scopes" and grant okta.users.read.');
-    return new DirectorySetupError('okta_client', 'Okta did not accept the app. Check the client ID, and that the app uses the public key address shown here.');
+    if (/dpop/i.test(error)) return new Error(`directory refused our proof: ${error}`);
+    // Okta says the first. The second is what the standard calls it.
+    if (error === 'consent_required' || error === 'invalid_scope') return new DirectorySetupError('okta_scope', 'In the Okta app, open "Okta API Scopes" and grant okta.users.read.');
+    return new DirectorySetupError('okta_client', 'Okta did not accept the app. Check the client ID, that the app uses the public key address shown here, and that Client authentication is set to Public key / Private key.');
   }
   if (/AADSTS7002\d+|AADSTS700016/.test(detail)) return new DirectorySetupError('entra_credential', 'Microsoft did not accept the app. Check the application ID and that the federated credential matches the three values shown here. A new credential can take a few minutes to work.');
   return new DirectorySetupError('entra_client', 'Microsoft did not accept the app. Check the directory ID and application ID.');
@@ -125,13 +151,17 @@ export async function lookUpPerson(
   connection: DirectoryConnection, who: string, base: string, fetch: DirectoryFetch = safePinnedFetch,
 ): Promise<DirectoryPerson | null> {
   const signal = AbortSignal.timeout(DEADLINE_MS);
-  const token = await accessToken(connection, base, fetch, signal);
+  const proof = newProof();
+  const { token, type } = await accessToken(connection, base, fetch, signal, proof);
   const okta = connection.provider === 'okta';
   const at = Date.now(); // Before asking, so the answer is never made to look fresher than it is.
-  const response = await fetch(okta
-    ? `https://${connection.host}/api/v1/users/${encodeURIComponent(who)}`
-    : `${GRAPH}/v1.0/users/${encodeURIComponent(who)}?$select=id,userPrincipalName,displayName,accountEnabled,userType`,
-  { signal, headers: { accept: 'application/json', authorization: `Bearer ${token}` } });
+  // Okta refuses a proof whose address says %40 where a path may say @.
+  const address = okta
+    ? `https://${connection.host}/api/v1/users/${encodeURIComponent(who).replace(/%(40|2B|24|26|3D)/g, decodeURIComponent)}`
+    : `${GRAPH}/v1.0/users/${encodeURIComponent(who)}?$select=id,userPrincipalName,displayName,accountEnabled,userType`;
+  const response = await fetch(address, { signal, headers: { accept: 'application/json', ...(type === 'dpop'
+    ? { authorization: `DPoP ${token}`, dpop: await proof('GET', address, { ath: crypto.createHash('sha256').update(token).digest('base64url') }) }
+    : { authorization: `Bearer ${token}` }) } });
   const body = await response.json().catch(() => null);
 
   const code = okta ? body?.errorCode : body?.error?.code;
@@ -156,7 +186,7 @@ function oktaEnabled(status: unknown): boolean {
   if (status === 'SUSPENDED' || status === 'DEPROVISIONED') return false;
   // Locked out, resetting a password, not started yet: the person may well
   // still work there, and may well not be the one using the account.
-  throw new Error('directory status is neither active nor shut off');
+  throw new DirectorySetupError('okta_person_not_ready', 'In Okta, this person has not finished setting up their account, is locked out or needs a new password. Try again once they can sign in.');
 }
 function entraEnabled(body: any): boolean {
   if (typeof body.accountEnabled !== 'boolean') throw new Error('directory answer is incomplete');

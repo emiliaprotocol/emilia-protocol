@@ -101,11 +101,11 @@ function DirectoryPanel({ apiKey, connected, waiting, reload }: { apiKey: string
       <p>Then, in {providerName[provider]}:</p>
       {provider === 'okta' ? (
         <ol className={css.steps}>
-          <li>In the Okta Admin Console, open Applications and create an app integration of type API Services. Name it EMILIA.</li>
-          <li>Under Client Credentials, choose Public key / Private key, then Use a URL to fetch keys dynamically, and enter:<Copy label="Key address" value={address.jwksUri} /></li>
-          <li>Turn off &ldquo;Require Demonstrating Proof of Possession (DPoP) header in token requests&rdquo;.</li>
+          <li>In the Okta Admin Console, open Applications and create an app integration of type API Services. Name it EMILIA and use an Okta-generated client ID. Okta shows a client secret. You do not need it.</li>
+          <li>Under Public keys, choose Use a URL to fetch keys dynamically, enter this address and save:<Copy label="Key address" value={address.jwksUri} /></li>
+          <li>Under Client Credentials, choose Public key / Private key and save. Okta then deletes the secret.</li>
           <li>Under Okta API Scopes, grant okta.users.read and nothing else.</li>
-          <li>Under Admin roles, assign Read-only Administrator.</li>
+          <li>Under Admin roles, assign Read-only Administrator. Okta may ask you to sign in again.</li>
         </ol>
       ) : (
         <ol className={css.steps}>

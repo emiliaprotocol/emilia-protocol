@@ -7,7 +7,10 @@
 // pin the refusal behavior. (The happy path — a real pinned TLS connection — is
 // covered by the discover/exchangeCode fixture tests in sso-oidc.test.js.)
 
-import { describe, it, expect } from 'vitest';
+import { EventEmitter } from 'node:events';
+import https from 'node:https';
+import { PassThrough } from 'node:stream';
+import { describe, it, expect, vi } from 'vitest';
 import { safePinnedFetch } from '../lib/sso/pinned-fetch.js';
 
 describe('safePinnedFetch — DNS-rebind / SSRF defense', () => {
@@ -32,5 +35,16 @@ describe('safePinnedFetch — DNS-rebind / SSRF defense', () => {
 
   it('refuses a non-https URL before any DNS resolution', async () => {
     await expect(safePinnedFetch('http://idp.example.com/x', {})).rejects.toThrow(/SSRF-blocked/);
+  });
+
+  it('gives a response header by name, which a DPoP server uses for its nonce', async () => {
+    const request = vi.spyOn(https, 'request').mockImplementation(((_options: unknown, answer: (res: unknown) => void) => {
+      const response = Object.assign(new PassThrough(), { statusCode: 400, headers: { 'dpop-nonce': 'n-1', 'set-cookie': ['a', 'b'] } });
+      return Object.assign(new EventEmitter(), { write() {}, destroy() {}, end() { answer(response); response.end('{"error":"use_dpop_nonce"}'); } });
+    }) as any);
+    try {
+      const response = await safePinnedFetch('https://idp.example.com/token', {}, { lookup: (async () => [{ address: '93.184.216.34', family: 4 }]) as any });
+      expect([response.status, response.header('DPoP-Nonce'), response.header('set-cookie'), response.header('other')]).toEqual([400, 'n-1', null, null]);
+    } finally { request.mockRestore(); }
   });
 });

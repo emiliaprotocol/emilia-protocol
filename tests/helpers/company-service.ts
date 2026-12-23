@@ -139,7 +139,7 @@ export async function connect(company: Company, provider: 'okta' | 'entra', peop
   const { body: { directory_id: id, address, record } } = await post('/directories', { provider, host: provider === 'okta' ? `https://${host}/` : host }, company.key);
   publish(record.host, record.value);
   const clientId = provider === 'okta' ? `0oa${crypto.randomBytes(8).toString('hex')}` : crypto.randomUUID();
-  const app: any = provider === 'okta' ? { keyAddress: address.jwksUri, scopes: ['okta.users.read'], role: true, dpop: false }
+  const app: any = provider === 'okta' ? { keyAddress: address.jwksUri, scopes: ['okta.users.read'], role: true, dpop: true }
     : { issuer: address.issuer, subject: address.subject, audience: address.audience, consented: true };
   world[provider].set(host, { apps: new Map([[clientId, app]]), people });
   const finish = () => post('/directories/connect', { directory_id: id, client_id: clientId, test_email: people[0].login }, company.key);

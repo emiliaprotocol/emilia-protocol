@@ -3,9 +3,11 @@
  * Stand-ins for Okta and Microsoft Entra ID. They check a client the way the
  * vendors document it: they fetch the public key from the address they were
  * given at setup, and verify the signature, issuer, subject, audience and
- * lifetime. They are not the real services.
+ * lifetime. They are not the real services. What the Okta one says about DPoP,
+ * a missing permission and an unknown user was copied from a real Okta account.
  */
-import { createLocalJWKSet, jwtVerify } from 'jose';
+import crypto from 'node:crypto';
+import { EmbeddedJWK, calculateJwkThumbprint, createLocalJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify } from 'jose';
 
 export interface PretendPerson { id: string; login: string; name: string; status: string }
 interface OktaApp { keyAddress: string; scopes: string[]; role: boolean; dpop: boolean }
@@ -14,19 +16,28 @@ interface EntraApp { issuer: string; subject: string; audience: string; consente
 export function pretendDirectories(getPublic: (url: string) => Promise<Response>) {
   const okta = new Map<string, { apps: Map<string, OktaApp>; people: PretendPerson[] }>();
   const entra = new Map<string, { apps: Map<string, EntraApp>; people: PretendPerson[] }>();
-  const tokens = new Map<string, { at: string; allowed: boolean }>();
+  const tokens = new Map<string, { at: string; allowed: boolean; key?: string }>();
   const seen = new Set<string>();
   const asked: string[] = [];
-  const state = { fail: null as null | { match: RegExp; status: number; body?: unknown } };
+  const state = { fail: null as null | { match: RegExp; status: number; body?: unknown }, nonce: 'nonce-1' };
 
-  const reply = (status: number, body: unknown) => ({
-    ok: status >= 200 && status < 300, status, json: async () => structuredClone(body), text: async () => JSON.stringify(body),
+  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
+    ok: status >= 200 && status < 300, status, header: (name: string) => headers[name.toLowerCase()] ?? null, json: async () => structuredClone(body), text: async () => JSON.stringify(body),
   });
-  const issue = (at: string, allowed: boolean) => {
+  const issue = (at: string, allowed: boolean, key?: string) => {
     const token = `tok_${tokens.size}`;
-    tokens.set(token, { at, allowed });
-    return reply(200, { token_type: 'Bearer', expires_in: 3600, access_token: token });
+    tokens.set(token, { at, allowed, key });
+    return reply(200, { token_type: key ? 'DPoP' : 'Bearer', expires_in: 3600, access_token: token });
   };
+  /** Checks a DPoP proof as Okta does, and returns the thumbprint of its key. Okta wants the characters that may stand in a path as they are. */
+  async function proven(proof: string, method: string, url: URL, more: Record<string, string>): Promise<string> {
+    const { payload } = await jwtVerify(proof, EmbeddedJWK, { typ: 'dpop+jwt', algorithms: ['ES256'], maxTokenAge: '5m', requiredClaims: ['jti'] });
+    const { jwk } = decodeProtectedHeader(proof);
+    const expected = { htm: method, htu: `${url.origin}${url.pathname.replace(/%(40|2B|24|26|3D)/g, decodeURIComponent)}`, ...more };
+    if ('d' in jwk! || seen.has(payload.jti as string) || Object.entries(expected).some(([name, value]) => payload[name] !== value)) throw new Error('bad proof');
+    seen.add(payload.jti as string);
+    return calculateJwkThumbprint(jwk!);
+  }
   async function check(assertion: string, keyAddress: string, expected: { issuer: string; subject: string; audience: string }) {
     const keys = await (await getPublic(keyAddress)).json();
     if (keys.keys.some((key: any) => key.d)) throw new Error('a private key was published');
@@ -40,25 +51,37 @@ export function pretendDirectories(getPublic: (url: string) => Promise<Response>
     asked.push(`${init.method ?? 'GET'} ${url.host}${url.pathname}`);
     if (state.fail?.match.test(url.href)) return reply(state.fail.status, state.fail.body ?? { error: 'x' });
     const form = new URLSearchParams(init.body ?? '');
-    const token = tokens.get(String(init.headers?.authorization ?? '').replace('Bearer ', ''));
+    const token = tokens.get(String(init.headers?.authorization ?? '').replace(/^(Bearer|DPoP) /, ''));
 
     const company = okta.get(url.host);
     if (company && url.pathname === '/oauth2/v1/token') {
       const app = company.apps.get(form.get('client_id') ?? '');
       if (!app) return reply(401, { error: 'invalid_client', error_description: 'no such app' });
-      if (app.dpop) return reply(400, { error: 'invalid_dpop_proof', error_description: 'The DPoP proof JWT header is missing.' });
+      const proof = init.headers?.dpop;
+      if (app.dpop && !proof) return reply(400, { error: 'invalid_dpop_proof', error_description: 'The DPoP proof JWT header is missing.' });
       try {
         await check(form.get('client_assertion') ?? '', app.keyAddress, { issuer: form.get('client_id')!, subject: form.get('client_id')!, audience: url.href });
       } catch { return reply(401, { error: 'invalid_client', error_description: 'The client_assertion signature is invalid.' }); }
-      if (!app.scopes.includes(form.get('scope') ?? '')) return reply(400, { error: 'invalid_scope', error_description: 'not granted' });
-      return issue(url.host, app.role);
+      let key: string | undefined;
+      if (proof) {
+        if ((decodeJwt(proof) as any).nonce !== state.nonce) return reply(400, { error: 'use_dpop_nonce', error_description: 'Authorization server requires nonce in DPoP proof.' }, { 'dpop-nonce': state.nonce });
+        try { key = await proven(proof, 'POST', url, {}); } catch { return reply(400, { error: 'invalid_dpop_proof', error_description: 'bad' }); }
+      }
+      if (!app.scopes.includes(form.get('scope') ?? '')) return reply(400, { error: 'consent_required', error_description: 'You are not allowed any of the requested scopes.' });
+      return issue(url.host, app.role, app.dpop ? key : undefined);
     }
     if (company && url.pathname.startsWith('/api/v1/users/')) {
       if (token?.at !== url.host) return reply(401, { errorCode: 'E0000011' });
-      if (!token.allowed) return reply(403, { errorCode: 'E0000006' });
+      if (token.key) {
+        const [scheme, value] = String(init.headers.authorization).split(' ');
+        const ath = crypto.createHash('sha256').update(value).digest('base64url');
+        const key = scheme === 'DPoP' && await proven(init.headers.dpop, 'GET', url, { ath }).catch(() => null);
+        if (key !== token.key) return { ...reply(400, null), json: async () => { throw new SyntaxError('empty'); } };
+      }
       const who = decodeURIComponent(url.pathname.slice('/api/v1/users/'.length));
       const person = company.people.find((p) => p.id === who || p.login.toLowerCase() === who.toLowerCase());
       if (!person) return reply(404, { errorCode: 'E0000007', errorSummary: `Not found: Resource not found: ${who} (User)` });
+      if (!token.allowed) return reply(403, { errorCode: 'E0000006' });
       const [firstName, lastName] = person.name.split(' ');
       return reply(200, { id: person.id, status: person.status, profile: { login: person.login, email: person.login, firstName, lastName } });
     }
