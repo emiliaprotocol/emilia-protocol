@@ -57,6 +57,47 @@ runs this example against the real service.
   account than the one you dealt with before. The domain may have a new owner. Ask
   the buyer another way, then put the new account in `acceptedAccounts`.
 
+## A supplier with no account
+
+The agent can send such a supplier an order as a link, with `createOrderLinks` in
+`agent.mjs`. The supplier opens it, types the buyer's web address from its own
+records, sees the order and accepts it in the browser.
+
+- The page says nothing about the sender until that address is typed, and it has
+  to match. A company with a name that looks alike does not get past this.
+- Accepting asks the buyer's directory at that moment, and takes the order
+  number. Offer one order to several suppliers and the first to accept has it.
+- Whoever holds the link can accept, once. Send it to one address at the
+  supplier, and look at who accepted. The name is what they typed.
+- An accepted order is final here. A change is a new order with a new number.
+  Before that, a new offer by the same account to the same supplier for the same
+  number ends the earlier one at once. The one signed last counts, whichever
+  arrives last.
+- What the supplier typed comes back under `typed`. It is a stranger's text: do
+  not let your agent act on it.
+- A supplier that takes orders from agents with its own system does not get a
+  link. Use `createBuyingAgent` there. A link it got before it published its
+  terms still works until it runs out.
+- `POST /api/v1/exchange/record` with `{ "order": "PO-7" }` and a system key gives
+  the signed record of whoever confirmed that order. Ask before you pay the
+  invoice. Two records mean that two companies say they did it: call them first.
+
+The buyer can make this the rule with one TXT record at `_emilia.<its domain>`:
+
+| Value | What it says |
+|---|---|
+| `emilia-orders=agents` | Orders from this company's AI agents count only once confirmed at EMILIA |
+| `emilia-orders=all` | Every order in this company's name does |
+
+Anyone can read that record, so a supplier or its order system can turn away an
+order that has no confirmation, without an account and without asking EMILIA. The
+record is a notice and not a contract. Whether it limits what a company owes is
+a question for its lawyer, and belongs in its supplier terms.
+
+What it does not do: it does not prove who opened the link. The record keeps the
+name they typed, and says that it came through the link. It cannot stop a fake
+website that looks like EMILIA, so suppliers should type the address themselves.
+
 ## What it does not do
 
 - Orders and accepted quotes share their job numbers. Changes, cancellations and

@@ -37,6 +37,9 @@ function keyBytes(): Buffer {
   return crypto.createHash('sha256').update(`ep-secret-box:${base}`, 'utf8').digest();
 }
 
+/** A key for one named purpose, made from the same server-side key. */
+export const secretFor = (purpose: string): Buffer => Buffer.from(crypto.hkdfSync('sha256', keyBytes(), '', purpose, 32));
+
 /** Encrypt a secret for storage. null/empty passes through unchanged. */
 export function seal(plaintext: any): string | null {
   if (plaintext == null || plaintext === '') return plaintext;

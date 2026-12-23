@@ -201,6 +201,8 @@ export async function openDatabase(name: string): Promise<void> {
   await sql(migration('20261222220000_company_standing_fortress_db_security_invariants.sql'));
   await sql(migration('20261222230000_company_exchange.sql'));
   await sql(migration('20261222233000_company_exchange_fortress_db_security_invariants.sql'));
+  await sql(migration('20261223000000_exchange_orders.sql'));
+  await sql(migration('20261223001000_exchange_orders_fortress_db_security_invariants.sql'));
 }
 export async function closeDatabase(): Promise<void> { await queue; await client?.end(); }
 

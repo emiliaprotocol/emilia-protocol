@@ -53,6 +53,20 @@ export async function domainShows(domain: string, values: string | string[], res
   const records = await domainRecords(domain, resolve);
   return [values].flat().every((value) => records.includes(value));
 }
+const ORDERS_PREFIX = 'emilia-orders=';
+/**
+ * What a company says about orders in its name: that all of them, or those from
+ * its AI agents, count only once they are confirmed here. It says so in its own
+ * DNS, so nobody else can, and anyone can read it without asking us. When
+ * records disagree the stricter one counts.
+ */
+export const ORDER_RULES = ['all', 'agents'] as const;
+export type OrderRule = (typeof ORDER_RULES)[number];
+export const orderRuleRecord = (domain: string, rule: OrderRule) => ({ type: 'TXT', host: recordHost(domain), value: `${ORDERS_PREFIX}${rule}` });
+export async function orderRule(domain: string, resolve: ResolveTxt = resolveTxt): Promise<OrderRule | null> {
+  const records = await domainRecords(domain, resolve);
+  return ORDER_RULES.find((rule) => records.includes(`${ORDERS_PREFIX}${rule}`)) ?? null;
+}
 /** The accounts a domain vouches for now, by their proof. Ten at most, however many records it has. */
 export async function provenNow(domain: string, resolve: ResolveTxt = resolveTxt): Promise<string[]> {
   const proofs = (await domainRecords(domain, resolve)).filter((value) => value.startsWith(PREFIX)).map((value) => value.slice(PREFIX.length));

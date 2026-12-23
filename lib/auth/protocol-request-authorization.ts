@@ -49,6 +49,7 @@ const NAMED_POST_CAPABILITIES = new Map<string, string>([
   ['/api/v1/exchange/terms/end', 'company.manage'],
   ['/api/v1/exchange/agents', 'company.manage'],
   ['/api/v1/exchange/jobs/release', 'company.manage'],
+  ['/api/v1/exchange/orders/withdraw', 'company.manage'],
   ['/api/v1/exchange/passkeys/invite', 'company.manage'],
   ['/api/v1/exchange/clear', 'company.ask'],
   ['/api/v1/exchange/outcome', 'company.ask'],

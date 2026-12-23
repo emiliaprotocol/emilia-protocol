@@ -50,7 +50,7 @@ export async function publishedTerms(domain: string): Promise<Terms[]> {
   return all.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).filter((t, i) => all.findIndex((other) => other.action_type === t.action_type) === i);
 }
 
-interface Agent { authority_id: string; organization_id: string; public_jwk: any; person_rule: PersonRule }
+export interface Agent { authority_id: string; organization_id: string; public_jwk: any; person_rule: PersonRule }
 interface Sender { domain: string; verified_at: string }
 /** The agent and company behind an instruction, with its signature checked. */
 export async function signedInstruction(signed: unknown, from: string, to?: string): Promise<{ agent: Agent; sender: Sender; instruction: Instruction } | Response> {
@@ -86,7 +86,7 @@ async function changedAccount(receiver: string, sender: string, domain: string):
   const met = async (column: string, value: string) => (await read<unknown[]>(getGuardedClient().from('exchange_jobs').select('clearing_id').eq('receiver_id', receiver).eq(column, value).range(0, 0))).length > 0;
   return !(await met('organization_id', sender)) && met('sender_domain', domain);
 }
-const jobTaken = (known: Record<string, unknown>, from: string): Response => {
+export const jobTaken = (known: Record<string, unknown>, from: string): Response => {
   if (known.withdrawn) throw new Refusal('instruction_withdrawn');
   const { taken: _taken, ...rest } = known;
   return epProblem(409, 'job_already_taken', rest.clearing_id
@@ -95,7 +95,7 @@ const jobTaken = (known: Record<string, unknown>, from: string): Response => {
 };
 
 /** Does the sending company's own directory still stand behind the agent and the person it acts for? */
-async function confirmedNow(agent: Agent, action: string): Promise<{ at: number } | 'no' | 'unknown'> {
+export async function confirmedNow(agent: Agent, action: string): Promise<{ at: number } | 'no' | 'unknown'> {
   const db = getGuardedClient();
   const { subject_ref: name } = await read(db.from('authorities').select('subject_ref').eq('authority_id', agent.authority_id).maybeSingle());
   const answer = await answerStanding({
@@ -107,7 +107,11 @@ async function confirmedNow(agent: Agent, action: string): Promise<{ at: number 
 }
 
 const seconds = (value: string | null): number | null => (value ? Math.floor(Date.parse(value) / 1000) : null);
-const notKnown = () => epProblem(503, 'temporarily_unavailable', 'We could not find out just now. Nothing was cleared. Do not act. Ask again.');
+export const notKnown = () => epProblem(503, 'temporarily_unavailable', 'We could not find out just now. Nothing was cleared. Do not act. Ask again.');
+
+/** What the person who was asked said about this exact instruction. */
+export const decisionOn = async (hash: string): Promise<'yes' | 'no' | null> =>
+  (await read(getGuardedClient().from('exchange_approvals').select('decision').eq('instruction_hash', hash).maybeSingle()))?.decision ?? null;
 
 /** The one call the receiving company makes. */
 export async function clear(receiver: string, body: Record<string, any>): Promise<Response> {
@@ -120,6 +124,7 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
   if (signed instanceof Response) return signed;
   const { agent, sender, instruction } = signed;
   if (agent.organization_id === receiver) throw new Refusal('invalid_request');
+  if (instruction.link) throw new Refusal('sent_as_link');
   const signedAt = new Date(instruction.signedAt * 1000).toISOString();
   // First, so that a repeat costs nobody anything, and still finds the earlier
   // clearing when the terms have changed since.
@@ -137,9 +142,9 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
 
   const person = needsPerson(rule, instruction) || needsPerson(agent.person_rule, instruction);
   if (person) {
-    const asked = await read(getGuardedClient().from('exchange_approvals').select('decision').eq('instruction_hash', instruction.hash).maybeSingle());
-    if (asked?.decision === 'no') throw new Refusal('person_refused');
-    if (asked?.decision !== 'yes') {
+    const said = await decisionOn(instruction.hash);
+    if (said === 'no') throw new Refusal('person_refused');
+    if (said !== 'yes') {
       return epProblem(409, 'person_must_approve', 'A person at the sending company has to approve this exact instruction first. Its agent can ask them.', { ask: `${exchangeAddress()}/approvals` });
     }
   }
@@ -172,19 +177,38 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
 }
 
 /** A signed account of one job, the same for both companies. */
-export async function record(company: string, clearingId: string): Promise<Response> {
-  const signer = await standingSigner();
-  if (!signer) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
-  const job = await read(getGuardedClient().from('exchange_jobs').select('*').eq('clearing_id', clearingId).maybeSingle());
-  if (!job || ![job.organization_id, job.receiver_id].includes(company)) throw new Refusal('job_not_found');
-  const signed = await new SignJWT({
+export async function signedRecord(job: any): Promise<string> {
+  const signer = (await standingSigner())!;
+  return new SignJWT({
     action: job.action_type, job: job.job, fields: job.fields, details: job.details, total: job.total,
-    from: { company: job.sender_domain, account: accountName(job.organization_id), person: { name: job.person_name, email: job.person_email }, agent: job.agent }, to: job.receiver_domain,
+    from: { company: job.sender_domain, account: accountName(job.organization_id),
+      // A link can be passed on, so what it opens names the person and no more.
+      person: { name: job.person_name, ...(job.accepted_by ? {} : { email: job.person_email }) }, agent: job.agent }, to: job.receiver_domain,
     // The agent's own signature, so nobody has to take our word for what it asked.
     signed_instruction: job.instruction, agent_key: (await read(getGuardedClient().from('exchange_agents').select('public_jwk').eq('authority_id', job.authority_id).maybeSingle())).public_jwk,
     confirmed_at: seconds(job.confirmed_at), approved_at: seconds(job.approved_at), cleared_at: seconds(job.cleared_at),
-    outcome: job.state, reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at),
+    outcome: job.state, ...(job.accepted_by ? { accepted_through_link_by: job.accepted_by } : {}), reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at),
   }).setProtectedHeader({ typ: RECORD_TYPE, alg: signer.alg, kid: signer.kid })
     .setIssuer(exchangeAddress()).setJti(crypto.randomUUID()).setSubject(job.clearing_id).setIssuedAt().sign(signer.key);
-  return json({ record: signed });
+}
+
+export async function record(company: string, clearingId: string): Promise<Response> {
+  if (!(await standingSigner())) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
+  const job = await read(getGuardedClient().from('exchange_jobs').select('*').eq('clearing_id', clearingId).maybeSingle());
+  if (!job || ![job.organization_id, job.receiver_id].includes(company)) throw new Refusal('job_not_found');
+  return json({ record: await signedRecord(job) });
+}
+
+/**
+ * Who confirmed the order with this number, for whoever is about to pay an
+ * invoice for it. Counted by domain, as the numbers are. More than one record
+ * means that a company said it was done after the number had been given back.
+ */
+export async function orderRecord(company: string, number: string): Promise<Response> {
+  if (!(await standingSigner())) return epProblem(503, 'temporarily_unavailable', 'This service is not switched on yet.');
+  const { domain, proved } = await ownDomain(company);
+  if (!proved) return lostDomain(domain);
+  const done = await read<any[]>(getGuardedClient().from('exchange_jobs').select('*').eq('sender_domain', domain).eq('work', 'order.place').eq('job_key', number.toUpperCase()).eq('state', 'done'));
+  if (done.length === 0) throw new Refusal('order_not_confirmed');
+  return json({ records: await Promise.all(done.map(signedRecord)) });
 }

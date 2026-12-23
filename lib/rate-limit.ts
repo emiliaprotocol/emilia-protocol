@@ -57,6 +57,8 @@ export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   exchange_approval: { window: 60, max: 30 },
   // Questions that really reach a person, for one agent.
   exchange_question: { window: 60, max: 60 },
+  // Tries to accept one order. Each can reach the buying company's directory.
+  exchange_order: { window: 60, max: 10 },
   // Okta and Microsoft fetch many companies' keys from few addresses.
   standing_keys: { window: 60, max: 1200 },
   // Every mutating route is expected to be named in middleware's ROUTE_POLICIES

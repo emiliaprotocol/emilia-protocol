@@ -7417,7 +7417,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
     get:
       operationId: readCompanyAccount
       tags: [Company Standing]
@@ -7432,7 +7432,7 @@ paths:
               schema: { type: object }
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/keys:
     post:
@@ -7460,7 +7460,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/directories:
     post:
@@ -7491,7 +7491,7 @@ paths:
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/directories/connect:
     post:
@@ -7521,7 +7521,7 @@ paths:
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/directories/{id}/jwks:
     get:
@@ -7543,7 +7543,7 @@ paths:
             application/json:
               schema: { type: object }
         '404': { description: 'Not found' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/directories/{id}/.well-known/openid-configuration:
     get:
@@ -7565,7 +7565,7 @@ paths:
             application/json:
               schema: { type: object }
         '404': { description: 'Not found' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/people:
     post:
@@ -7597,7 +7597,7 @@ paths:
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/people/end:
     post:
@@ -7624,7 +7624,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/agents:
     post:
@@ -7654,7 +7654,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/links:
     post:
@@ -7682,7 +7682,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/links/accept:
     post:
@@ -7714,7 +7714,7 @@ paths:
         '404': { description: 'Not found' }
         '409': { description: 'Refused; the code says why' }
         '410': { description: 'Already used, ended or expired' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/links/end:
     post:
@@ -7741,7 +7741,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '404': { description: 'Not found' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/introspect:
     post:
@@ -7771,7 +7771,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/standing/jwks:
     get:
@@ -7785,7 +7785,7 @@ paths:
           content:
             application/json:
               schema: { type: object }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/terms:
     get:
@@ -7802,7 +7802,7 @@ paths:
             application/json:
               schema: { type: object }
         '400': { description: 'Something in the request is not valid' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
     post:
       operationId: setExchangeTerms
       tags: [Exchange]
@@ -7829,7 +7829,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/terms/end:
     post:
@@ -7856,7 +7856,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/agents:
     post:
@@ -7886,7 +7886,143 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders:
+    post:
+      operationId: offerOrder
+      tags: [Exchange]
+      summary: Offer an order to a company that has no account
+      description: >-
+        The agent signs an order.place instruction with a total and `link: true`, and sends the fields it signed for. The answer's `state` is person_must_approve with a page for that person, waiting with the link to send, or accepted, declined or expired. It can also be taken (the job number has gone, and where to if the same account sent it there), given_back (the number was given back after this order was signed, which ended it; sign a new one if it is still wanted), withdrawn (its own company took it back) or replaced (a newer offer to the same company for the same number took its place). What is under `typed` was typed by whoever opened the link. Send the same instruction again to find out, also after it has run out. Offer one job to several companies and the first to accept has it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+                fields: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/show:
+    post:
+      operationId: showOrder
+      tags: [Exchange]
+      summary: What an order behind a link says
+      description: >-
+        `link` is the part after the # and `company` the buying company's web domain, as the reader has it in their own records. When another company sent the order the answer is different_buyer, and says no more.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                company: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/answer:
+    post:
+      operationId: answerOrder
+      tags: [Exchange]
+      summary: Accept or decline an order through its link
+      description: >-
+        Accepting asks the buying company's directory at that moment and takes the job number in the same step. Sending it again finds the same acceptance, then with `before: true`: somebody accepted it earlier, and that need not have been this reader. The name is what the reader typed; nobody checks it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                company: { type: string }
+                answer: { type: string }
+                name: { type: string }
+                reference: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'The order is no longer open' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/withdraw:
+    post:
+      operationId: withdrawOrder
+      tags: [Exchange]
+      summary: Take back an order that nobody has accepted
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'The order is no longer open' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/rule:
+    get:
+      operationId: readOrderRule
+      tags: [Exchange]
+      summary: Whether a company says that orders in its name must be confirmed here
+      description: >-
+        Add ?company= and its web domain. Read from the TXT record emilia-orders= at _emilia.<domain>, so you can also look it up yourself. `confirmed_only` is all, agents or null.
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/clear:
     post:
@@ -7918,7 +8054,7 @@ paths:
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/outcome:
     post:
@@ -7950,13 +8086,15 @@ paths:
         '403': { description: 'This key may not do this' }
         '404': { description: 'Not found' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/record:
     post:
       operationId: readJobRecord
       tags: [Exchange]
       summary: The signed record of one job, for either company
+      description: >-
+        With clearing_id the answer has one `record`. With order it has `records`, one for each company that confirmed an order with that number. That is one, unless a company reported it done after the number had been given back.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.ask]
       requestBody:
@@ -7967,6 +8105,7 @@ paths:
               type: object
               properties:
                 clearing_id: { type: string }
+                order: { type: string, description: "Instead of clearing_id: the sending company's own order number" }
       responses:
         '200':
           description: Done
@@ -7977,7 +8116,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '404': { description: 'Not found' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/jobs/release:
     post:
@@ -8006,7 +8145,7 @@ paths:
         '403': { description: 'This key may not do this' }
         '404': { description: 'Not found' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/account:
     get:
@@ -8023,7 +8162,7 @@ paths:
               schema: { type: object }
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/approvals:
     post:
@@ -8051,7 +8190,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '429': { description: 'Too many requests' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/approvals/show:
     post:
@@ -8076,7 +8215,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '410': { description: 'Already used, ended or expired' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/approvals/answer:
     post:
@@ -8103,7 +8242,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '410': { description: 'Already used, ended or expired' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/passkeys/invite:
     post:
@@ -8130,7 +8269,7 @@ paths:
         '401': { description: 'No valid key' }
         '403': { description: 'This key may not do this' }
         '409': { description: 'Refused; the code says why' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/passkeys/show:
     post:
@@ -8154,7 +8293,7 @@ paths:
               schema: { type: object }
         '400': { description: 'Something in the request is not valid' }
         '410': { description: 'Already used, ended or expired' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/exchange/passkeys/register:
     post:
@@ -8180,7 +8319,7 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '410': { description: 'Already used, ended or expired' }
-        '503': { description: 'Not known or not available just now. Nothing was changed' }
+        '503': { description: 'Not known or not available just now. Ask again' }
 
 components:
   securitySchemes:

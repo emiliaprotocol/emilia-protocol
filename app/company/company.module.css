@@ -41,6 +41,7 @@
 .link:disabled { color: #78716c; cursor: default; }
 .danger { color: #b91c1c; }
 .error { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 15px; line-height: 1.5; }
+.notice { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #fffbeb; color: #78350f; font-size: 15px; line-height: 1.5; }
 .good { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: #f0fdf4; color: #166534; font-size: 15px; line-height: 1.5; }
 @media (max-width: 560px) {
   .main { padding: 88px 16px 72px; }

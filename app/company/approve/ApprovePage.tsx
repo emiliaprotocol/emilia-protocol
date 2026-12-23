@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // A person says yes or no to one exact thing their agent wants to do at another
 // company. The agent signed the details, the total and the names of the details.
-// Those names were written by the other company, so the page says so.
+// Those names were written by the other company, or by the agent for an order it
+// sends as a link. The page says which.
 
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
@@ -11,7 +12,7 @@ import css from '../company.module.css';
 
 interface Question {
   person: string; agent: string; to: string; means: string; job: string; expires_at: string;
-  total: { amount: string; currency: string } | null;
+  total: { amount: string; currency: string } | null; names_by: 'agent' | 'receiver';
   details: { label: string; value: string | number | { amount: string; currency: string } }[];
   passkey: { rpId: string; credential_id: string; yes: string; no: string } | null;
 }
@@ -63,11 +64,11 @@ export default function ApprovePage() {
             <div><dt>Your number</dt><dd>{asked.job}</dd></div>
             <div><dt>Answer by</dt><dd>{new Date(asked.expires_at).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })}</dd></div>
           </dl>
-          <h2>Details {asked.to} asked for</h2>
+          <h2>{asked.names_by === 'agent' ? 'Details of the order' : `Details ${asked.to} asked for`}</h2>
           <dl className={css.facts}>
             {asked.details.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{typeof value === 'object' ? money(value) : String(value)}</dd></div>)}
           </dl>
-          <p>{asked.to} chose the names of these details. Your agent filled them in. If something looks odd, refuse it and ask.</p>
+          <p>{asked.names_by === 'agent' ? 'Your agent wrote all of this.' : `${asked.to} chose the names of these details. Your agent filled them in.`} If something looks odd, refuse it and ask.</p>
           {problem}
           {asked.passkey ? (
             <div className={css.two}>

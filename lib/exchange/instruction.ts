@@ -32,6 +32,8 @@ export interface Instruction {
   total: Money | null;
   /** Which form the agent filled in: the hash of the fields it read, names and labels included. */
   terms: string;
+  /** Signed to go out as a link (see ./orders). Then it is no use at the other company's own system, and the other way round. */
+  link: boolean;
   signedAt: number; expiresAt: number; hash: string;
 }
 
@@ -49,9 +51,10 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/;
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u; // Control, invisible and direction-changing characters.
 const BLANK = /[\p{Default_Ignorable_Code_Point}\u2800]/u; // Characters that show as nothing at all.
+const SHOWN = /[^\s\p{Default_Ignorable_Code_Point}\u2800]/u;
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
-const cleanText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value);
+export const cleanText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value) && SHOWN.test(value);
 
 export const isJob = (value: unknown): value is string => typeof value === 'string' && JOB.test(value);
 export const isMoney = (value: unknown): value is Money => plain(value) && only(value, ['amount', 'currency'])
@@ -113,13 +116,13 @@ const algorithm = (jwk: JWK): string => (jwk.kty === 'EC' ? 'ES256' : 'EdDSA');
  * The agent's side. `job` is your own number for the work, such as the purchase
  * order. One job is done once. `fields` are the ones you read from the other
  * company's terms and filled in. `total` is the most this can cost your company,
- * 0 when it costs nothing.
+ * 0 when it costs nothing. `link` is for an order that goes out as a link.
  */
-export async function signInstruction({ key, agentId, from, to, action, job, fields, details, total, lifetimeSeconds = 24 * 60 * 60, now = Date.now }: {
-  key: JWK; agentId: string; from: string; to: string; action: string; job: string; fields: Fields; details: Details; total?: Money; lifetimeSeconds?: number; now?: () => number;
+export async function signInstruction({ key, agentId, from, to, action, job, fields, details, total, link = false, lifetimeSeconds = 24 * 60 * 60, now = Date.now }: {
+  key: JWK; agentId: string; from: string; to: string; action: string; job: string; fields: Fields; details: Details; total?: Money; link?: boolean; lifetimeSeconds?: number; now?: () => number;
 }): Promise<string> {
   const iat = Math.floor(now() / 1000);
-  return new SignJWT({ action, job, details, terms: termsHash(fields), ...(total ? { total } : {}) })
+  return new SignJWT({ action, job, details, terms: termsHash(fields), ...(total ? { total } : {}), ...(link ? { link } : {}) })
     .setProtectedHeader({ typ: INSTRUCTION_TYPE, alg: algorithm(key), kid: agentId })
     .setIssuer(normalizeDomain(from) ?? from).setAudience(normalizeDomain(to) ?? to).setIssuedAt(iat).setExpirationTime(iat + lifetimeSeconds).setJti(crypto.randomUUID())
     .sign(await importJWK(key, algorithm(key)));
@@ -141,11 +144,11 @@ export async function readInstruction(signed: string, publicJwk: JWK, { from, to
       typ: INSTRUCTION_TYPE, algorithms: [algorithm(publicJwk)], issuer: from, ...(to ? { audience: to } : {}),
       requiredClaims: ['iat', 'exp', 'jti', 'aud'], clockTolerance: CLOCK_SKEW_SECONDS, currentDate: new Date(now()),
     });
-    const { action, job, details, total = null, terms, iat, exp, aud } = payload as Record<string, any>;
+    const { action, job, details, total = null, terms, link = false, iat, exp, aud } = payload as Record<string, any>;
     if (typeof aud !== 'string' || normalizeDomain(aud) !== aud || typeof action !== 'string' || !isJob(job) || !plain(details)) return null;
-    if ((total !== null && !isMoney(total)) || typeof terms !== 'string') return null;
+    if ((total !== null && !isMoney(total)) || typeof terms !== 'string' || typeof link !== 'boolean') return null;
     if (iat > now() / 1000 + CLOCK_SKEW_SECONDS || exp - iat > MAX_LIFETIME_SECONDS) return null;
-    return { agentId: protectedHeader.kid!, from, to: aud, action, job, details: details as Details, total, terms, signedAt: iat, expiresAt: exp, hash: instructionHash(signed) };
+    return { agentId: protectedHeader.kid!, from, to: aud, action, job, details: details as Details, total, terms, link, signedAt: iat, expiresAt: exp, hash: instructionHash(signed) };
   } catch { return null; }
 }
 

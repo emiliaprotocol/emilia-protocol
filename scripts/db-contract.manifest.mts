@@ -198,7 +198,7 @@ const PUBLIC_RLS_TABLES: string[] = [
   'ep_capability_operations', 'ep_capability_state', 'ep_gate_allowance_status',
   'ep_gate_control_domain_events', 'ep_gate_control_domains',
   'ep_remedy_case_set_events', 'ep_remedy_case_sets', 'eye_advisories',
-  'exchange_agents', 'exchange_approvals', 'exchange_jobs', 'exchange_terms',
+  'exchange_agents', 'exchange_approvals', 'exchange_jobs', 'exchange_orders', 'exchange_terms',
   'eye_observations', 'eye_suppressions', 'fraud_flags',
   'guard_receipt_event_bindings', 'guard_receipt_streams',
   'guarded_receipt_consumptions', 'handshake_bindings',
@@ -259,7 +259,7 @@ const STRIX_RLS_CLOSURE_TABLES: string[] = [
 const COMPANY_STANDING_TABLES: string[] = [
   'company_accounts', 'company_directories', 'company_people', 'company_links',
   // The exchange: terms, agents, passkeys, approvals and the jobs already taken.
-  'exchange_terms', 'exchange_agents', 'company_passkey_invites', 'company_passkeys', 'exchange_approvals', 'exchange_jobs',
+  'exchange_terms', 'exchange_agents', 'company_passkey_invites', 'company_passkeys', 'exchange_approvals', 'exchange_jobs', 'exchange_orders',
 ];
 
 const SERVICE_ONLY_TABLES: string[] = [
@@ -636,6 +636,7 @@ export const contract: DbContract = {
     'end_company_authority', 'create_company_link', 'accept_company_link', 'end_company_link',
     'set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey',
     'ask_exchange_approval', 'answer_exchange_approval', 'exchange_job_taken', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job',
+    'exchange_order_state', 'open_exchange_orders', 'offer_exchange_order', 'accept_exchange_order', 'close_exchange_order',
     'bulk_update_receipt_anchors', 'create_test_fixtures',
     'admin_begin_key_rotation', 'admin_complete_key_rotation',
     'consume_gate_ref_atomic', 'revoke_commit_key_atomic',

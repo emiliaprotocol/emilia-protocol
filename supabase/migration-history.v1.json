@@ -29,14 +29,18 @@
     "20261222210000",
     "20261222220000",
     "20261222230000",
-    "20261222233000"
+    "20261222233000",
+    "20261223000000",
+    "20261223001000"
   ],
   "deployment_sequence": [
     "20261222200000",
     "20261222210000",
     "20261222220000",
     "20261222230000",
-    "20261222233000"
+    "20261222233000",
+    "20261223000000",
+    "20261223001000"
   ],
   "requires_include_all": false,
   "remote_versions": [
@@ -487,6 +491,8 @@
     "20261222210000_company_standing_service.sql": "5e9da396c21cf21d679a378152c8a1a10399d062269ea156b52750162ef8df77",
     "20261222220000_company_standing_fortress_db_security_invariants.sql": "d625396ee502891e6d7abfbb291817f6e39130389a69c57322dfb54f34f457a2",
     "20261222230000_company_exchange.sql": "cdad4710b32ff17464401bc2e722689e092d6d8ee8428c2b08d10e2b4159c3bd",
-    "20261222233000_company_exchange_fortress_db_security_invariants.sql": "5c584a48694783201ae21d9ddafcb89ce8a8e1f078adf27aae33b019177007ac"
+    "20261222233000_company_exchange_fortress_db_security_invariants.sql": "5c584a48694783201ae21d9ddafcb89ce8a8e1f078adf27aae33b019177007ac",
+    "20261223000000_exchange_orders.sql": "d32185a32318965e9df92794d21a1d690a4580da87688f63d718450ee0695b36",
+    "20261223001000_exchange_orders_fortress_db_security_invariants.sql": "3be69454a2deca441e8f5343fe7eaf000bcad60a68c299c51855ab0f31f0080a"
   }
 }

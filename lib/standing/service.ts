@@ -46,12 +46,22 @@ const REFUSALS: Record<string, [number, string]> = {
   person_refused: [409, 'The person who was asked said no to this instruction.'],
   person_not_named: [409, 'Name this person on your company page first.'],
   invite_not_usable: [410, 'This link was already used or has expired. Ask your company for a new one.'],
-  approval_not_open: [410, 'There is no such question, or it is too late to answer it.'],
+  approval_not_open: [410, 'There is no such question, or it needs no answer any more.'],
   approval_already_answered: [409, 'This was already answered.'],
   passkey_not_usable: [409, 'This passkey cannot answer for that person.'],
   job_not_found: [404, 'There is no such job for your company.'],
   job_done: [409, 'The other company says this job was done. Use a new job number.'],
   job_too_recent: [409, 'The other company may still be working on this. Wait ten minutes after it was cleared, and ask them first.'],
+  order_not_found: [404, 'We have no order for this link. Do not fill it. Call the company on a number you already have.'],
+  order_not_open: [410, 'This order is no longer open. Do not fill it. If they still want it, they have to send a new one.'],
+  order_taken: [409, 'This order is already taken, by another company or by a colleague of yours. Do not fill it.'],
+  order_already_accepted: [409, 'This order was already accepted, so it can no longer be taken back or declined here. Talk to the other company.'],
+  order_not_confirmed: [404, 'No company has confirmed an order with this number.'],
+  sent_as_link: [409, 'The agent sent this order as a link. It can only be accepted there.'],
+  takes_orders_here: [409, 'This company takes orders from agents with its own system. Read its terms, and bring the order there instead of sending a link.'],
+  different_buyer: [409, 'The company you typed did not send this order. Check what you typed. If it is right, do not fill the order. Call the company on a number you already have.'],
+  fields_not_signed: [409, 'The agent did not sign for these fields. Send the same fields that it signed.'],
+  total_missing: [409, 'Sign the most this order may cost. The other company has to see it before it accepts.'],
   outcome_already_reported: [409, 'You already reported a different outcome for this job.'],
   supplier_account_changed: [409, 'You already have a link for this domain from a different account. Call your supplier on a number you already have, then end the old link first.'],
 };
@@ -76,8 +86,8 @@ type Handler = (company: string, body: Record<string, any>) => Promise<Response 
 
 export const json = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 
-/** One place that turns what went wrong into an answer without inner detail. */
-export async function answer(work: () => Promise<Response | Record<string, unknown>>): Promise<Response> {
+/** One place that turns what went wrong into an answer without inner detail. It may have gone wrong after something was saved. */
+export async function answer(work: () => Promise<Response | Record<string, unknown>>, trouble = 'We could not finish this just now. Try again.'): Promise<Response> {
   try {
     const result = await work();
     return result instanceof Response ? result : json(result);
@@ -85,7 +95,7 @@ export async function answer(work: () => Promise<Response | Record<string, unkno
     if (error instanceof Refusal) return epProblem(REFUSALS[error.code][0], error.code, REFUSALS[error.code][1]);
     if (error instanceof DirectorySetupError) return epProblem(409, error.code, error.message);
     logger.error('[standing] request failed:', (error as Error)?.message);
-    return epProblem(503, 'temporarily_unavailable', 'We could not finish this just now. Nothing was changed. Try again.');
+    return epProblem(503, 'temporarily_unavailable', trouble);
   }
 }
 

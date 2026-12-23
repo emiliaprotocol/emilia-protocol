@@ -62,11 +62,14 @@ export async function register(token: unknown, response: any) {
 }
 
 async function openApproval(id: string) {
-  const asked = await read(db().from('exchange_approvals').select('approval_id, organization_id, authority_id, subject_ref, instruction, fields, yes_challenge, no_challenge, expires_at, decision').eq('approval_id', id).maybeSingle());
+  const asked = await read(db().from('exchange_approvals').select('approval_id, organization_id, authority_id, subject_ref, instruction, instruction_hash, fields, yes_challenge, no_challenge, expires_at, decision').eq('approval_id', id).maybeSingle());
   if (!asked || Date.parse(asked.expires_at) <= Date.now()) throw new Refusal('approval_not_open');
   if (asked.decision) throw new Refusal('approval_already_answered');
+  // An order that was replaced, taken back or taken by another company needs no answer any more.
+  const order = await read(db().from('exchange_orders').select('order_id').eq('instruction_hash', asked.instruction_hash).maybeSingle());
+  if (order && (await call('exchange_order_state', { p_order_id: order.order_id })).state !== 'waiting') throw new Refusal('approval_not_open');
   const passkeys = await read<any[]>(db().from('company_passkeys').select('credential_id, public_key, counter, ended_at').eq('organization_id', asked.organization_id).eq('subject_ref', asked.subject_ref));
-  return { ...asked, passkey: passkeys.find((p) => !p.ended_at) ?? null };
+  return { ...asked, passkey: passkeys.find((p) => !p.ended_at) ?? null, order };
 }
 
 /** Everything the page shows. The agent signed the details, the total, and which labels it was given for them. */
@@ -81,6 +84,8 @@ export async function question(id: string) {
   ]);
   return {
     person: person.display_name, agent: agent.subject_ref, to: aud, action, means: EXCHANGE_ACTIONS[action], job, total: total ?? null, expires_at: asked.expires_at,
+    // In an order sent as a link the agent also chose the names of the details.
+    names_by: asked.order ? 'agent' : 'receiver',
     details: Object.entries(details as object).map(([name, value]) => ({ label: fields[name].label, value })),
     passkey: asked.passkey ? { rpId: getRpConfig().rpID, credential_id: asked.passkey.credential_id, yes: asked.yes_challenge, no: asked.no_challenge } : null,
   };
