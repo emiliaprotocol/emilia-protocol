@@ -5,6 +5,10 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ## Unreleased
 
+## 0.7.1 (2026-12-23)
+
+- Require @emilia-protocol/require-receipt 0.9.1 or a compatible later patch for approval checks.
+
 ## 0.7.0 (2026-10-06)
 
 ### Added

@@ -50,6 +50,32 @@ export declare function bindExecutorAction(baseAction: string, material: any): s
 /** Bind one concrete tool occurrence to its full argument object. */
 export declare function bindToolAction(toolName: string, args?: any, baseAction?: string, occurrenceId?: string | null): string;
 /**
+ * Decide whether a signed human context authorizes the action in `claim` now.
+ *
+ * A valid WebAuthn assertion proves only that a person signed some context. It
+ * supports an approval only when that context (1) says `approved`, (2) is
+ * inside its own signed validity window, and (3) commits to the exact action
+ * being authorized. Callers verify the signature separately.
+ *
+ * @param {object} context the signed EP authorization context
+ * @param {object} claim   the issuer-signed receipt claim
+ * @param {object} [opts]
+ * @param {()=>number} [opts.now=Date.now] trusted clock
+ * @param {number} [opts.maxFutureSkewSec=60] tolerated issuer clock lead
+ * @param {object} [opts.observedAction] action observed by the executor
+ * @param {string[]} [opts.requiredFields] fields the approved action must carry
+ * @param {boolean} [opts.allowSourceAction=true] accept a recomputable source action
+ */
+export declare function verifyApprovalBinding(context: any, claim: any, opts?: AnyRecord): {
+    ok: true;
+    reason: null;
+    expiresAtMs: number;
+    approvalId: string;
+} | {
+    ok: false;
+    reason: string;
+};
+/**
  * Validate the quorum rule supplied by the relying party. The policy is a trust
  * input, not evidence: a receipt creator's own threshold or roster never
  * establishes the organization's actual two-person rule.

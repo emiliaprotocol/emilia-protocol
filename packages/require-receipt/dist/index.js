@@ -259,6 +259,154 @@ function normalizeApproverKeys(input) {
         return {};
     return input;
 }
+// Claim members that describe the approval or the issuer's envelope rather than
+// the action itself. Everything else in a claim that carries no
+// `canonical_action` is action material the human must have signed.
+const APPROVAL_ENVELOPE_FIELDS = new Set([
+    'outcome', 'approver', 'approver_key_id', 'approver_public_key', 'signoff', 'quorum',
+]);
+// EP-APPROVAL-v1 has the human sign a Trust Receipt action that restates the
+// exact action under its own member names. Only a registered restatement can be
+// compared, so an unregistered action type is refused rather than trusted.
+const SOURCE_ACTION_RESTATEMENTS = Object.freeze({
+    'payment.release': Object.freeze({
+        source_action_type: 'large_payment_release',
+        fields: Object.freeze({
+            payment_instruction_id: 'target_resource_id',
+            amount_usd: 'amount',
+            currency: 'currency',
+            counterparty_name: 'counterparty_name',
+            beneficiary_account_hash: 'payment_destination_hash',
+            action_caid: 'action_caid',
+        }),
+    }),
+});
+function sourceRestatesAction(source, action) {
+    if (typeof action.action_type !== 'string'
+        || !Object.hasOwn(SOURCE_ACTION_RESTATEMENTS, action.action_type))
+        return false;
+    const rule = SOURCE_ACTION_RESTATEMENTS[action.action_type];
+    return source.action_type === rule.source_action_type
+        && Object.entries(rule.fields).every(([exact, restated]) => Object.hasOwn(action, exact) && Object.hasOwn(source, restated)
+            && sameJson(action[exact], source[restated]));
+}
+function normalizeSha256(value) {
+    if (typeof value !== 'string')
+        return null;
+    const hex = value.replace(/^sha256:/, '').toLowerCase();
+    return /^[0-9a-f]{64}$/.test(hex) ? hex : null;
+}
+function actionDigest(action) {
+    return sha256Hex(canonicalizeFiniteJson(action));
+}
+function sameJson(left, right) {
+    return canonicalizeFiniteJson(left) === canonicalizeFiniteJson(right);
+}
+/**
+ * Resolve the exact action object a human signature commits to, or null when no
+ * action the relying party can recompute matches the signed digest. A digest
+ * the issuer merely asserts is never enough: every accepted path hashes an
+ * action object that is present here.
+ */
+function approvedActionFor(claim, signedHash, context, opts) {
+    const canonicalAction = claim.canonical_action;
+    if (canonicalAction !== undefined) {
+        if (!isObject(canonicalAction))
+            return null;
+        const exactHash = actionDigest(canonicalAction);
+        if (claim.action_hash !== undefined && normalizeSha256(claim.action_hash) !== exactHash)
+            return null;
+        if (signedHash === exactHash)
+            return canonicalAction;
+        // EP-APPROVAL-v1: the human signs a source Trust Receipt action whose
+        // acquisition scope commits to the exact action. The source action must
+        // travel with the receipt so this link is recomputed, not trusted.
+        const source = claim.source_receipt_action;
+        if (opts.allowSourceAction === false || !isObject(source)
+            || normalizeSha256(claim.source_receipt_action_hash) !== signedHash
+            || actionDigest(source) !== signedHash
+            || !isObject(source.acquisition_scope)
+            || normalizeSha256(source.acquisition_scope.action_hash) !== exactHash
+            || !sourceRestatesAction(source, canonicalAction)
+            || claim.approver !== context.approver)
+            return null;
+        return canonicalAction;
+    }
+    // A source digest with no recomputable link to an exact action binds nothing.
+    if (claim.source_receipt_action_hash !== undefined || claim.source_receipt_action !== undefined)
+        return null;
+    const material = Object.fromEntries(Object.entries(claim).filter(([key]) => !APPROVAL_ENVELOPE_FIELDS.has(key)));
+    if (actionDigest(material) === signedHash)
+        return material;
+    if (isObject(opts.observedAction) && actionDigest(opts.observedAction) === signedHash) {
+        return opts.observedAction;
+    }
+    return null;
+}
+/**
+ * Decide whether a signed human context authorizes the action in `claim` now.
+ *
+ * A valid WebAuthn assertion proves only that a person signed some context. It
+ * supports an approval only when that context (1) says `approved`, (2) is
+ * inside its own signed validity window, and (3) commits to the exact action
+ * being authorized. Callers verify the signature separately.
+ *
+ * @param {object} context the signed EP authorization context
+ * @param {object} claim   the issuer-signed receipt claim
+ * @param {object} [opts]
+ * @param {()=>number} [opts.now=Date.now] trusted clock
+ * @param {number} [opts.maxFutureSkewSec=60] tolerated issuer clock lead
+ * @param {object} [opts.observedAction] action observed by the executor
+ * @param {string[]} [opts.requiredFields] fields the approved action must carry
+ * @param {boolean} [opts.allowSourceAction=true] accept a recomputable source action
+ */
+export function verifyApprovalBinding(context, claim, opts = {}) {
+    try {
+        if (!isObject(context) || !isObject(claim)) {
+            return { ok: false, reason: 'assurance_context_mismatch' };
+        }
+        // The outer issuer's allow_with_signoff is not the human's decision. Only
+        // the explicit affirmative value inside the signed context approves.
+        if (context.decision !== 'approved') {
+            return { ok: false, reason: 'assurance_decision_not_approved' };
+        }
+        const now = opts.now === undefined ? Date.now : opts.now;
+        const nowMs = typeof now === 'function' ? now() : Number.NaN;
+        const skewMs = (opts.maxFutureSkewSec ?? 60) * 1000;
+        const issuedAtMs = typeof context.issued_at === 'string' ? Date.parse(context.issued_at) : Number.NaN;
+        const expiresAtMs = typeof context.expires_at === 'string' ? Date.parse(context.expires_at) : Number.NaN;
+        if (!Number.isFinite(nowMs) || !Number.isFinite(skewMs) || skewMs < 0
+            || !Number.isFinite(issuedAtMs) || !Number.isFinite(expiresAtMs) || issuedAtMs >= expiresAtMs) {
+            return { ok: false, reason: 'assurance_approval_window_invalid' };
+        }
+        if (nowMs >= expiresAtMs)
+            return { ok: false, reason: 'assurance_approval_expired' };
+        if (nowMs < issuedAtMs - skewMs)
+            return { ok: false, reason: 'assurance_approval_not_yet_valid' };
+        const signedHash = normalizeSha256(context.action_hash);
+        const action = signedHash ? approvedActionFor(claim, signedHash, context, opts) : null;
+        if (!action || typeof action.action_type !== 'string' || action.action_type !== claim.action_type) {
+            return { ok: false, reason: 'assurance_action_mismatch' };
+        }
+        // A claim cannot restate a signed member with a different value, and every
+        // field the relying party treats as material must be one the human signed.
+        for (const [key, value] of Object.entries(claim)) {
+            if (Object.hasOwn(action, key) && !APPROVAL_ENVELOPE_FIELDS.has(key) && !sameJson(action[key], value)) {
+                return { ok: false, reason: 'assurance_action_mismatch' };
+            }
+        }
+        const requiredFields = Array.isArray(opts.requiredFields) ? opts.requiredFields : [];
+        if (requiredFields.some((field) => !Object.hasOwn(action, String(field)))) {
+            return { ok: false, reason: 'assurance_action_mismatch' };
+        }
+        // The approval's own identity: the digest the approver's device signed. A
+        // receipt id is chosen by the issuer, so one-time use must key on this too.
+        return { ok: true, reason: null, expiresAtMs, approvalId: `sha256:${actionDigest(context)}` };
+    }
+    catch {
+        return { ok: false, reason: 'assurance_action_mismatch' };
+    }
+}
 function verifyEmbeddedClassASignoff(doc, opts = {}) {
     const payload = doc?.payload;
     const signoff = payload?.signoff || payload?.claim?.signoff;
@@ -270,24 +418,26 @@ function verifyEmbeddedClassASignoff(doc, opts = {}) {
         return { ok: false, tier: 'software', reason: 'assurance_proof_required' };
     }
     const approver = signoff.context?.approver;
-    const sourceHash = payload?.claim?.source_receipt_action_hash;
     if (typeof approver !== 'string' || approver !== entry.approver_id
-        || payload?.claim?.approver !== approver
-        || typeof sourceHash !== 'string'
-        || signoff.context?.action_hash !== sourceHash) {
+        || payload?.claim?.approver !== approver) {
         return { ok: false, tier: 'software', reason: 'assurance_context_mismatch' };
     }
-    // The outer issuer's allow_with_signoff is not the human's decision.
-    // EP-APPROVAL-v1 binds the terminal decision inside the WebAuthn context;
-    // only its explicit affirmative value can supply approval assurance.
-    if (signoff.context?.decision !== 'approved') {
-        return { ok: false, tier: 'software', reason: 'assurance_decision_not_approved' };
-    }
+    const binding = verifyApprovalBinding(signoff.context, payload.claim, {
+        now: opts.now,
+        maxFutureSkewSec: opts.maxFutureSkewSec,
+        observedAction: opts.observedAction,
+        requiredFields: opts.requiredFields ?? opts.required_fields,
+    });
+    if (!binding.ok)
+        return { ok: false, tier: 'software', reason: binding.reason };
     try {
         const digest = sha256Bytes(canonicalize(signoff.context));
         const valid = verifyWebAuthnDigest(signoff.webauthn, digest, entry.public_key, opts);
         return valid
-            ? { ok: true, tier: 'class_a', reason: 'embedded_class_a_signoff_verified', approvers: [approver] }
+            ? {
+                ok: true, tier: 'class_a', reason: 'embedded_class_a_signoff_verified',
+                approvers: [approver], approvalExpiresAtMs: binding.expiresAtMs, approvalId: binding.approvalId,
+            }
             : { ok: false, tier: 'software', reason: 'assurance_proof_invalid' };
     }
     catch {
@@ -473,6 +623,10 @@ export function evaluateReceiptAssurance(doc, required, opts = {}) {
         need,
         reason: proof.ok === true && !rankOk ? 'assurance_too_low' : (proof.reason || (proof.ok ? 'assurance_ok' : 'assurance_proof_required')),
         approvers: Array.isArray(proof.approvers) ? proof.approvers : [],
+        // Present only when an embedded human approval earned the tier: callers that
+        // wait between this check and the effect must re-check this deadline.
+        ...(typeof proof.approvalExpiresAtMs === 'number' ? { approvalExpiresAtMs: proof.approvalExpiresAtMs } : {}),
+        ...(typeof proof.approvalId === 'string' ? { approvalId: proof.approvalId } : {}),
     };
 }
 function challengeHeaderParams(opts = {}) {

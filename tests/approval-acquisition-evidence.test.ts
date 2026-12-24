@@ -6,13 +6,13 @@ import { contextHashHex } from '../lib/webauthn.ts';
 import { deriveApprovalStatus } from '../lib/approval-acquisition/evidence.ts';
 import type { ApprovalAcquisitionRow } from '../lib/approval-acquisition/store.ts';
 import { buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.ts';
+import { hashCanonicalAction } from '../lib/guard-policies.ts';
 import {
   approvalActionHash,
   evaluateReceiptAssurance,
   verifyEmiliaReceipt,
 } from '@emilia-protocol/require-receipt';
 
-const INNER_HASH = '1'.repeat(64);
 const PAYMENT_MATERIAL = {
   action_type: 'payment.release',
   amount_usd: 200,
@@ -26,6 +26,30 @@ if (!IDENTITY.ok) throw new Error(IDENTITY.detail);
 const CAID = IDENTITY.actionCaid;
 const EXACT_ACTION = { ...PAYMENT_MATERIAL, action_caid: CAID };
 const EXACT_HASH = approvalActionHash(EXACT_ACTION);
+
+function sourceAction(tenantId = 'tenant-a', environment = 'production') {
+  return {
+    action_type: 'large_payment_release',
+    target_resource_id: 'payment:bike:0001',
+    amount: 200,
+    currency: 'USD',
+    counterparty_name: 'Bicycle Shop',
+    payment_destination_hash: `sha256:${'b'.repeat(64)}`,
+    action_caid: CAID,
+    acquisition_scope: {
+      tenant_id: tenantId,
+      environment,
+      request_id: `apr_${'a'.repeat(32)}`,
+      request_digest: `sha256:${'4'.repeat(64)}`,
+      action_hash: EXACT_HASH,
+      action_caid: CAID,
+      challenge_hash: `sha256:${'5'.repeat(64)}`,
+    },
+  };
+}
+// The digest the approver's device signs: the source Trust Receipt action.
+const INNER_HASH = hashCanonicalAction(sourceAction());
+const WINDOW = { issued_at: '2026-07-21T19:05:00.000Z', expires_at: '2026-07-21T19:15:00.000Z' };
 
 function row(overrides: Partial<ApprovalAcquisitionRow> = {}): ApprovalAcquisitionRow {
   return {
@@ -75,6 +99,7 @@ function timeline({
     nonce: 'so_signoff_1',
     approver: 'approver@example.test',
     action_hash: INNER_HASH,
+    ...WINDOW,
     decision: approved ? 'approved' : 'denied',
   };
   const events: any[] = [
@@ -98,24 +123,7 @@ function timeline({
         decision: 'allow_with_signoff',
         enforcement_mode: 'enforce',
         expires_at: '2026-07-21T20:00:00.000Z',
-        canonical_action: {
-          action_type: 'large_payment_release',
-          target_resource_id: 'payment:bike:0001',
-          amount: 200,
-          currency: 'USD',
-          counterparty_name: 'Bicycle Shop',
-          payment_destination_hash: `sha256:${'b'.repeat(64)}`,
-          action_caid: CAID,
-          acquisition_scope: {
-            tenant_id: tenantId,
-            environment,
-            request_id: `apr_${'a'.repeat(32)}`,
-            request_digest: `sha256:${'4'.repeat(64)}`,
-            action_hash: EXACT_HASH,
-            action_caid: CAID,
-            challenge_hash: `sha256:${'5'.repeat(64)}`,
-          },
-        },
+        canonical_action: sourceAction(tenantId, environment),
       },
     },
     {
@@ -189,6 +197,7 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
     expect(result.receipt.payload.claim.action_hash).toBe(EXACT_HASH);
     expect(result.receipt.payload.claim.outcome).toBe('allow_with_signoff');
     expect(result.receipt.payload.claim.source_receipt_action_hash).toBe(INNER_HASH);
+    expect(hashCanonicalAction(result.receipt.payload.claim.source_receipt_action)).toBe(INNER_HASH);
     expect(result.receipt.payload.claim.request_scope).toEqual({
       tenant_id: 'tenant-a',
       environment: 'production',
@@ -211,6 +220,7 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
       nonce: 'so_signoff_1',
       approver: 'approver@example.test',
       action_hash: INNER_HASH,
+      ...WINDOW,
       decision: 'approved',
     };
     const approver = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -260,7 +270,8 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
       caidSelector: { field: 'action_caid' },
       now: () => Date.parse('2026-07-21T19:10:00.000Z'),
     }).ok).toBe(true);
-    expect(evaluateReceiptAssurance(result.receipt, 'class_a', {
+    const assuranceOptions = {
+      now: () => Date.parse('2026-07-21T19:10:00.000Z'),
       approverKeys: {
         'credential-a': {
           public_key: approver.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
@@ -270,7 +281,33 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
       },
       rpId,
       allowedOrigins: [origin],
-    })).toMatchObject({ ok: true, have: 'class_a' });
+    };
+    expect(evaluateReceiptAssurance(result.receipt, 'class_a', assuranceOptions))
+      .toMatchObject({ ok: true, have: 'class_a' });
+
+    // The same genuine approval must not support anything but that action, now.
+    const forge = (change: (claim: any) => void) => {
+      const receipt = structuredClone(result.receipt);
+      change(receipt.payload.claim);
+      return evaluateReceiptAssurance(receipt, 'class_a', assuranceOptions);
+    };
+    const mismatch = { ok: false, reason: 'assurance_action_mismatch' };
+    expect(forge((claim) => { delete claim.source_receipt_action; })).toMatchObject(mismatch);
+    expect(forge((claim) => { claim.source_receipt_action.amount = 999999; })).toMatchObject(mismatch);
+    expect(forge((claim) => {
+      claim.canonical_action = { ...claim.canonical_action, amount_usd: 999999 };
+      claim.action_hash = approvalActionHash(claim.canonical_action);
+    })).toMatchObject(mismatch);
+    expect(evaluateReceiptAssurance(result.receipt, 'class_a', {
+      ...assuranceOptions, now: () => Date.parse(WINDOW.expires_at),
+    })).toMatchObject({ ok: false, reason: 'assurance_approval_expired' });
+  });
+
+  it('refuses to sign when the stored source action no longer hashes to the approved digest', () => {
+    const events = timeline();
+    events[0].after_state.canonical_action.policy_id = 'changed-after-approval';
+    expect(deriveApprovalStatus(row(), events, new Date('2026-07-21T19:10:00.000Z')))
+      .toEqual({ status: 'not_ready', reason: 'receipt_binding_invalid' });
   });
 
   it('binds rotated-resume evidence to the actual producer while retaining requester provenance', () => {

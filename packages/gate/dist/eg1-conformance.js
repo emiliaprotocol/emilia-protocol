@@ -48,9 +48,9 @@ const RP_ORIGIN = `https://www.${RP_ID}`;
  * assertion, not a self-asserted `outcome` string. Used to build the Class-A and
  * quorum evidence the EG-1 harness embeds so the Gate can CRYPTOGRAPHICALLY
  * credit the tier.
- * @param {{ actionHash?: string, approver?: string, issuedAtMs?: number, nonce?: string, prevContextHash?: string }} [opts]
+ * @param {{ actionHash?: string, approver?: string, issuedAtMs?: number, nonce?: string, prevContextHash?: string, decision?: 'approved'|'denied' }} [opts]
  */
-export function mintDeviceSignoff({ actionHash, approver, issuedAtMs = Date.now(), nonce, prevContextHash = undefined, } = {}) {
+export function mintDeviceSignoff({ actionHash, approver, issuedAtMs = Date.now(), nonce, prevContextHash = undefined, decision = 'approved', } = {}) {
     if (typeof actionHash !== 'string' || !/^(?:sha256:)?[0-9a-f]{64}$/i.test(actionHash)) {
         throw new TypeError('EG-1 device signoff requires an exact SHA-256 actionHash');
     }
@@ -64,6 +64,7 @@ export function mintDeviceSignoff({ actionHash, approver, issuedAtMs = Date.now(
         policy: 'policy_eg1',
         nonce: nonce || ('sig_' + crypto.randomBytes(16).toString('hex')),
         approver,
+        decision,
         initiator: 'ent_agent_eg1',
         issued_at: new Date(issuedAtMs).toISOString(),
         expires_at: new Date(issuedAtMs + 5 * 60_000).toISOString(),

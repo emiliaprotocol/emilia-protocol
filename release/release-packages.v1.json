@@ -61,8 +61,8 @@
       "mode": "npm_reusable",
       "registry_dependency_tarballs": [
         {
-          "spec": "@emilia-protocol/require-receipt@0.9.0",
-          "sha256": "b103e5e71fdeb83ee880e627995efdf90388e52ad14b8ed42310037bf47852db"
+          "spec": "@emilia-protocol/require-receipt@0.9.1",
+          "sha256": "af47f732786f95873b2b47f1dbe867d50717b9afde223db40a7cd00019fda51b"
         },
         {
           "spec": "@emilia-protocol/verify@8.0.0",
@@ -98,8 +98,8 @@
       "mode": "npm_reusable",
       "registry_dependency_tarballs": [
         {
-          "spec": "@emilia-protocol/require-receipt@0.9.0",
-          "sha256": "b103e5e71fdeb83ee880e627995efdf90388e52ad14b8ed42310037bf47852db"
+          "spec": "@emilia-protocol/require-receipt@0.9.1",
+          "sha256": "af47f732786f95873b2b47f1dbe867d50717b9afde223db40a7cd00019fda51b"
         }
       ]
     },

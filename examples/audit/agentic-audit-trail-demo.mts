@@ -68,7 +68,8 @@ const canon = (v: unknown): string => (v == null ? JSON.stringify(v)
   : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
     : typeof v === 'object' ? `{${Object.keys(v as Record<string, unknown>).sort().map((k) => JSON.stringify(k) + ':' + canon((v as Record<string, unknown>)[k])).join(',')}}`
       : JSON.stringify(v));
-const HASH_FOR = (actionType: string): string => crypto.createHash('sha256').update(canon({ action_type: actionType }), 'utf8').digest('hex');
+// The approver signs the exact action, including its amount and target, never the action type alone.
+const HASH_FOR = (action: Record<string, any>): string => crypto.createHash('sha256').update(canon(action), 'utf8').digest('hex');
 
 function makeIssuerKey(): { privateKey: crypto.KeyObject; pub: string } {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -152,7 +153,8 @@ async function main() {
    * @param {string} [opts.approver]
    */
   function agentReceipt({ actionType, subject, claimExtra = {}, tier = 'class_a', approver }: any) {
-    const claim: any = { action_type: actionType, ...claimExtra };
+    const action: any = { action_type: actionType, ...claimExtra };
+    const claim: any = { ...action };
     const payload: any = {
       receipt_id: `rcpt_demo_${String(++receiptSeq).padStart(3, '0')}`,
       subject,
@@ -162,11 +164,11 @@ async function main() {
     };
     if (tier === 'quorum') {
       claim.outcome = 'allow';
-      payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(actionType), threshold: 2, issuedAtMs: now() });
+      payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(action), threshold: 2, issuedAtMs: now() });
     } else {
       claim.outcome = 'allow_with_signoff';
       const s = mintDeviceSignoff({
-        actionHash: HASH_FOR(actionType),
+        actionHash: HASH_FOR(action),
         approver,
         issuedAtMs: now(),
         nonce: `sig_demo_${String(receiptSeq).padStart(3, '0')}`,

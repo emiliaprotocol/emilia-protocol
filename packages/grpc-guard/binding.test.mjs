@@ -17,7 +17,7 @@ import {
 
 test('package metadata pins the current receipt gate release line', () => {
   const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.8.1');
+  assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.9.1');
 });
 
 const METHOD = '/emilia.payments.v1.Payments/ReleasePayment';
