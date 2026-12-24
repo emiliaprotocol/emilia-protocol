@@ -125,7 +125,7 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: SCAN_METADATA,
         directory: 'packages/scan',
-        version: '0.6.0',
+        version: '0.6.1',
         expectedPins: [{
           spec: '@emilia-protocol/verify@3.21.0',
           sha256: 'bd9adc23c7d859994ca6532e4104d2d3eb608348a53e81d6b8ebeba6aceb3af4',
