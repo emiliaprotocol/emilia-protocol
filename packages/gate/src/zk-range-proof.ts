@@ -87,7 +87,7 @@ function negateScalar(value) {
 }
 
 /** Derive independent, deterministic Pedersen bases for this proof domain. */
-export function deriveZkRangeBases(domain = ZK_RANGE_RECEIPT_VERSION) {
+export function deriveZkRangeBases(domain = ZK_RANGE_RECEIPT_VERSION): { valBase: Uint8Array<ArrayBuffer>; randBase: Uint8Array<ArrayBuffer> } {
   if (typeof domain !== 'string' || domain.length === 0) throw new TypeError('ZK range domain is required');
   const valBase = ristretto255.Point.BASE.toBytes();
   const randBase = ristretto255_hasher.hashToCurve(TEXT_ENCODER.encode(`${domain}:randomness-base`)).toBytes();
