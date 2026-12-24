@@ -4,7 +4,13 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
-## 0.30.1
+## 0.30.2
+
+- Includes the approval fix below. The 0.30.1 release stopped before publication.
+- Declare the byte array return types explicitly so both workspace and registry
+  installs generate the same declarations.
+
+## 0.30.1 (unpublished)
 
 ### Security: a human signature is credited only to the action it approved
 
