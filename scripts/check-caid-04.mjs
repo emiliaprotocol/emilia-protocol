@@ -1443,7 +1443,7 @@ for (const [anchor, needle, what] of [
     }
     let summary = null;
     try { summary = JSON.parse(r.stdout); } catch { /* reported below */ }
-    check(summary && summary.fail === 0, `the ${language} core and grammar runner fails (exit ${r.status}, signal ${r.signal || "none"}, error ${r.error?.code || "none"}), so Section 13 does not hold`);
+    check(summary && summary.fail === 0, `the ${language} core and grammar runner fails (exit ${r.status}, signal ${r.signal || "none"}), so Section 13 does not hold`);
     const skipped = { core: summary?.per_corpus?.core?.skipped ?? 0, grammar: summary?.per_corpus?.grammar?.skipped ?? 0 };
     check(same(skipped, want), `Section 13 says the ${language} implementation does not implement cbor-sha256 and skips the vectors that apply only to it (${JSON.stringify(want)}); its runner skipped ${JSON.stringify(skipped)}`);
   }
