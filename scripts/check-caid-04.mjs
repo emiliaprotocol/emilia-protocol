@@ -1429,7 +1429,8 @@ for (const [anchor, needle, what] of [
   check(want.core > 0, 'the core corpus has no vector that applies only to a cbor-sha256 implementation, which Section 13 says the ports skip');
   /** @type {[string, string, string[], string][]} */
   const RUNNERS = [
-    ['JavaScript', 'node', ['caid/conformance/runners/run.mjs', '--json'], root],
+    // The full corpus used 4.08 GB resident locally. Leave room for the combined run.
+    ['JavaScript', process.execPath, ['--max-old-space-size=8192', 'caid/conformance/runners/run.mjs', '--json'], root],
     ['Python', process.env.CAID_PYTHON || 'python3', ['caid/conformance/runners/run.py', '--json'], root],
     ['Go', 'go', ['run', '.', '--json'], path.join(root, 'caid/conformance/runners/go')],
   ];
@@ -1442,7 +1443,7 @@ for (const [anchor, needle, what] of [
     }
     let summary = null;
     try { summary = JSON.parse(r.stdout); } catch { /* reported below */ }
-    check(summary && summary.fail === 0, `the ${language} core and grammar runner fails (exit ${r.status}), so Section 13 does not hold`);
+    check(summary && summary.fail === 0, `the ${language} core and grammar runner fails (exit ${r.status}, signal ${r.signal || "none"}, error ${r.error?.code || "none"}), so Section 13 does not hold`);
     const skipped = { core: summary?.per_corpus?.core?.skipped ?? 0, grammar: summary?.per_corpus?.grammar?.skipped ?? 0 };
     check(same(skipped, want), `Section 13 says the ${language} implementation does not implement cbor-sha256 and skips the vectors that apply only to it (${JSON.stringify(want)}); its runner skipped ${JSON.stringify(skipped)}`);
   }
