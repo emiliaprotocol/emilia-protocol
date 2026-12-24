@@ -507,11 +507,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "9747c409b6f6a85da225f38477a48307b7bdb54286a588b2627286baf7ae68a9"
+      "sha256": "c02bb38ba89062ebe947df7617d135ce7e01f5cca4432307be942b465033b35f"
     },
     {
       "path": "package.json",
-      "sha256": "a9e1572111627530b665b9acde2201fedd39ca9b28a3a6d0273c8e021c85824e"
+      "sha256": "cf82365b66b60e5759dcc4b96add7f69a97f724f5f8d51647843e095d9a708af"
     },
     {
       "path": "packages/gate/aec-execution.js",
