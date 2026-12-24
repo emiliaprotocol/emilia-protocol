@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+## 0.6.1 (2026-12-23)
+
+- Generated setup instructions and local checks now require MCP Guard 0.7.1.
+
 ## 0.6.0 (2026-10-06)
 
 ### Changed
