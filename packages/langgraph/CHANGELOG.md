@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## 0.1.4 (2026-12-24)
+
+- Use `@emilia-protocol/require-receipt` 0.9.1 or a compatible patch to check approval against the exact action. The unpublished 0.1.3 candidate had the same change. Its release tag remains unchanged.
+
 ## 0.1.2 (2026-09-13)
 
 - Prepare the first npm publication from the updated release source. The 0.1.1 bootstrap did not complete; its source tag remains unchanged. Adapter behavior is unchanged.
