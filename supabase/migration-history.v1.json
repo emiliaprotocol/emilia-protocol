@@ -1,7 +1,7 @@
 {
   "schema_version": "EP-MIGRATION-HISTORY-v1",
-  "as_of": "2026-10-06",
-  "remote_head": "20261005090000",
+  "as_of": "2026-12-25",
+  "remote_head": "20261225101000",
   "private_remote_versions": [
     "20260723192504",
     "20260809063111",
@@ -257,7 +257,17 @@
     "20260926120000",
     "20260926120100",
     "20260930090000",
-    "20261005090000"
+    "20261005090000",
+    "20261222200000",
+    "20261222210000",
+    "20261222220000",
+    "20261222230000",
+    "20261222233000",
+    "20261223000000",
+    "20261223001000",
+    "20261223100000",
+    "20261225100000",
+    "20261225101000"
   ],
   "public_files": {
     "001_emilia_core_schema.sql": "f5e3c6c40fdaf54fbfc7a986f1b7cb021bfa8bee21a81bac39fe2da15f654060",
@@ -470,6 +480,16 @@
     "20260926035734_schema_gate_ci_role.sql": "4ae0205114c34fd4fc6e8d62d16d383958768e1e6be249e28c7e093b0f23ff6d",
     "20260926120000_agent_record_acl_repair.sql": "469946079cb1f364f04eec23a0618dd35de9ae1a3db88ac8f4f5715314300274",
     "20260926120100_drop_foreign_activation_definers.sql": "d6a84d78797ce7e2f1fcf6166cfae95e10dfab5396d99e5b798cb37c14eb95d5",
-    "20261005090000_canactid_scheme_transition.sql": "01fc0bbaf12af34a50ee6b4fe5b6ef52d30577cb06bcbb8181aefeefa9a66366"
+    "20261005090000_canactid_scheme_transition.sql": "01fc0bbaf12af34a50ee6b4fe5b6ef52d30577cb06bcbb8181aefeefa9a66366",
+    "20261222200000_directory_shutoff_ends_authority.sql": "009f2f34f918e4767f0b2f7cfff34a7a87b65990f166290dbbd64451a8d07dd1",
+    "20261222210000_company_standing_service.sql": "5e9da396c21cf21d679a378152c8a1a10399d062269ea156b52750162ef8df77",
+    "20261222220000_company_standing_fortress_db_security_invariants.sql": "d625396ee502891e6d7abfbb291817f6e39130389a69c57322dfb54f34f457a2",
+    "20261222230000_company_exchange.sql": "cdad4710b32ff17464401bc2e722689e092d6d8ee8428c2b08d10e2b4159c3bd",
+    "20261222233000_company_exchange_fortress_db_security_invariants.sql": "5c584a48694783201ae21d9ddafcb89ce8a8e1f078adf27aae33b019177007ac",
+    "20261223000000_exchange_orders.sql": "d32185a32318965e9df92794d21a1d690a4580da87688f63d718450ee0695b36",
+    "20261223001000_exchange_orders_fortress_db_security_invariants.sql": "3be69454a2deca441e8f5343fe7eaf000bcad60a68c299c51855ab0f31f0080a",
+    "20261223100000_exchange_commitments.sql": "2ef42f88f5d65c2c5af24a30c240efd577db6e54e9a9fba5e79c9efa20add74e",
+    "20261225100000_clearing_entries.sql": "eac05c1dea520aa659661d9d4e4830b4816839a5b4fd5abac201455170772ae8",
+    "20261225101000_clearing_entries_fortress_db_security_invariants.sql": "60972d2e9e7bab10b08466f2dab58735eb00e2b3c643460b16f2004cda45b2ea"
   }
 }

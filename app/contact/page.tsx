@@ -1,3 +1,4 @@
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, color, cta } from '@/lib/tokens';
@@ -9,15 +10,16 @@ export default function ContactPage(): React.JSX.Element {
   return (
     <div style={styles.page}>
       <SiteNav activePage="Contact" />
-      <main style={{ ...styles.section, paddingTop: 100, paddingBottom: 80 }}>
-        <div style={styles.eyebrow}>Contact</div>
-        <h1 style={styles.h1}>What job do you want your agent to do?</h1>
-        <p style={styles.body}>
+      <main>
+      <PageTop>
+        <h1>What job do you want your agent to do?</h1>
+        <p>
           Tell us about one workflow, the person responsible for it, and the action
           the agent needs permission to take. We can assess where EMILIA could fit.
         </p>
-
-        <section id="workforce" style={{ ...styles.card, marginTop: 32, marginBottom: 24, scrollMarginTop: 100 }}>
+      </PageTop>
+      <div style={{ ...styles.section, paddingTop: 64 }}>
+        <section id="workforce" style={{ ...styles.card, marginTop: 0, marginBottom: 24, scrollMarginTop: 100 }}>
           <h2 style={styles.h2}>Discuss your workflow</h2>
           <p style={{ ...styles.body, marginBottom: 20 }}>
             Our first evaluation is a finance team&rsquo;s refunds workflow: one job,
@@ -45,6 +47,7 @@ export default function ContactPage(): React.JSX.Element {
             {' '}For a vulnerability, use our <a href="/security" style={{ color: color.blue }}>security disclosure process</a>.
           </p>
         </section>
+      </div>
       </main>
       <SiteFooter />
     </div>

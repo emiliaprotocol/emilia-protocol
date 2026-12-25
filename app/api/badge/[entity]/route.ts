@@ -56,7 +56,7 @@ import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 // Brand tokens duplicated as literals (SVG must be self-contained — no JS theme
 // vars survive into a cached <img>). Matches lib/tokens.js: ink, gold, green.
 const INK = '#0C0A09';
-const GOLD = '#B08D35';
+const GOLD = '#177650';
 const GREEN = '#16A34A';
 const MUTED = '#78716C';
 

@@ -220,7 +220,7 @@ export default function AaifVideoPitchPage() {
               </div>
             ))}
           </div>
-          <pre style={s.command}>node examples/scitt/ep-receipt-scitt-end-to-end.mjs</pre>
+          <pre tabIndex={0} style={s.command}>node examples/scitt/ep-receipt-scitt-end-to-end.mjs</pre>
           <div style={s.rowLinks}>
             <a href={scittProfileUrl} style={s.secondaryLink} target="_blank" rel="noopener noreferrer">SCITT profile</a>
             <a href={scittHarnessUrl} style={s.secondaryLink} target="_blank" rel="noopener noreferrer">Harness</a>
@@ -256,7 +256,7 @@ export default function AaifVideoPitchPage() {
               </div>
             ))}
           </div>
-          <pre style={s.command}>npx @emilia-protocol/issue demo</pre>
+          <pre tabIndex={0} style={s.command}>npx @emilia-protocol/issue demo</pre>
         </div>
       </section>
 
@@ -485,7 +485,7 @@ const s: Record<string, React.CSSProperties> = {
     border: `1px solid ${color.gold}`,
     borderRadius: radius.base,
     padding: 18,
-    background: 'rgba(176,141,53,0.14)',
+    background: 'rgba(23, 118, 80,0.14)',
     display: 'grid',
     alignContent: 'center',
     gap: 12,
@@ -530,7 +530,7 @@ const s: Record<string, React.CSSProperties> = {
   },
   layerEmilia: {
     borderColor: color.gold,
-    background: 'rgba(176,141,53,0.16)',
+    background: 'rgba(23, 118, 80,0.16)',
     color: '#FAFAF9',
   },
   statement: {

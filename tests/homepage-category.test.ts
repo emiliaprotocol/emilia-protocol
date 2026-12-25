@@ -26,36 +26,54 @@ function compact(value) {
 }
 
 describe('homepage category contract', () => {
-  it('leads with the new-hire gate story and keeps its claim boundaries on the page', () => {
-    const client = read('app/HomePageClient.js');
-    const page = read('components/home/NewHireStory.tsx');
+  it('opens on EMILIA Protocol, introduces the clearinghouse and keeps the claim boundaries of the Gate', () => {
     const route = read('app/page.js');
+    const client = read('app/HomePageClient.js');
+    const page = read('components/home/EmiliaHome.tsx');
 
-    expect(route).toContain('Hire the AI. Keep Your Rules. | EMILIA');
-    expect(route).toContain('checks them at a gate the AI can’t go around');
-    expect(client).toContain("from '@/components/home/NewHireStory'");
-    expect(client).toContain('<NewHireStory />');
-    for (const headline of [
-      'Hire the AI.<br />Keep your rules.',
-      'Rosa pays the bills',
-      'EMILIA is the gate',
-      'The new hire never<br />holds the keys',
-      'Same bill.<br />Wrong account.',
-      'Nobody grades their<br />own homework',
-      'Free blueprint.<br />Running it is our job.',
-    ]) {
-      expect(page).toContain(headline);
+    expect(route).toContain('EMILIA Protocol | Don’t take its word for it.');
+    expect(client).toContain("from '@/components/home/EmiliaHome'");
+    expect(client).toContain('<EmiliaHome />');
+    expect(page).toContain('<span>Don&rsquo;t take </span><span>its word </span><span>for it.</span>');
+    expect(page).toContain('Introducing the EMILIA Clearinghouse');
+    for (const href of ['/clearinghouse', '/check', '/protocol', '/gate', '/gate/story', '/try', '/verify', '/proof', '/docs', '/workforce', '/products', '/contact']) {
+      expect(page, href).toContain(`href="${href}"`);
     }
-    expect(page).toContain('An illustrative story with AI-generated images. Rosa, her company and every amount in it are made up.');
     expect(page).toContain('This covers the payment paths a company connects through EMILIA.');
-    expect(page).toContain('A check shows a receipt is genuine and unchanged. Which signers to trust stays the accountant&apos;s call.');
-    expect(page).toContain('Each payment the gate allows gets a signed receipt');
-    expect(page).toContain('never from the AI&apos;s say-so');
-    expect(page).toContain('$3,046,598,558');
-    expect(page).toContain('href="/try"');
-    expect(page).toContain('href="/gate"');
-    expect(page).toContain('href="/verify"');
-    expect(page).not.toMatch(/\bindependent|certified|approved by|guarantee/i);
+    expect(page).toContain('A check shows a receipt is genuine and unchanged. Which signers to trust stays your accountant&rsquo;s call.');
+    expect(page).toContain('Those are engineering results, not customer adoption or proof of a complete deployment.');
+    expect(page).toContain('proposals, not RFCs or an IETF endorsement');
+    expect(page).toContain('A made-up company.');
+    expect(page).not.toMatch(/\bindependent|certified|approved by|guarantee|insured|risk-free|bank-grade|unhackable/i);
+
+    // The story that used to be the home page has a page of its own.
+    expect(read('app/gate/story/page.tsx')).toContain('<NewHireStory />');
+    expect(read('components/home/NewHireStory.tsx')).toContain('An illustrative story with AI-generated images. Rosa, her company and every amount in it are made up.');
+  });
+
+  it('gives the clearinghouse its own page and keeps its claim boundaries there', () => {
+    const page = read('components/home/ClearinghouseHome.tsx');
+    const demo = read('components/home/OrderDemo.tsx');
+    const route = read('app/clearinghouse/page.tsx');
+
+    expect(route).toContain('EMILIA Clearinghouse | If it’s really from you, it clears.');
+    expect(route).toContain("alternates: { canonical: '/clearinghouse' }");
+    expect(route).toContain('<ClearinghouseHome />');
+    expect(page).toContain('<span>If it&rsquo;s really </span><span>from you, </span><span>it clears.</span>');
+    expect(page).toContain('It does not mean the company is honest, will pay, or that goods will arrive.');
+    expect(page).toContain('A look-alike web address can join too.');
+    expect(page).toContain('A company that has not joined cannot be checked here.');
+    expect(page).toContain('Two made-up examples');
+    expect(page).toContain("BEC_LOSSES_2025 = '$3.05 billion'");
+    expect(page).toContain('https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf');
+    expect(demo).toContain('Try it with a made-up order');
+    // The example runs the real check, not a comparison of its own.
+    expect(demo).toContain("from '@/lib/clearing/verdict'");
+    expect(demo).toContain('await decide(example, facts)');
+    expect(demo).not.toContain('fetch(');
+    for (const surface of [page, demo, read('app/clearinghouse/how-it-works/page.tsx'), read('app/clearinghouse/ai-agents/page.tsx'), read('app/clearinghouse/pricing/page.tsx')]) {
+      expect(surface).not.toMatch(/guarantee|insured|risk-free|trusted company|verified company|bank-grade|unhackable/i);
+    }
 
     const workforceRoute = read('app/workforce/page.tsx');
     const story = read('components/workforce/WorkforceStory.tsx');
@@ -70,13 +88,8 @@ describe('homepage category contract', () => {
     expect(story).toContain('Workforce workspace: private local alpha.');
     expect(story).toContain('href="/contact#workforce"');
     expect(story).toContain('href="/scan#run-local"');
-    expect(page).toContain('href="/workforce"');
-    expect(page).toContain('href="/products"');
-    expect(page).toContain('href="/proof"');
-    expect(page).toContain('Those are engineering results, not customer adoption or proof of a complete deployment.');
-    expect(page).toContain('No customer savings or ROI are claimed.');
-    expect(page).not.toContain('<CrashTestDemo />');
-    expect(page).not.toContain('emilia-sequence.mp4');
+    const footer = read('components/SiteFooter.tsx');
+    for (const href of ['/workforce', '/products', '/proof']) expect(footer).toContain(`['${href}', `);
   });
 
   it('binds public proof counts to generated repo evidence instead of stale literals', () => {
@@ -87,7 +100,7 @@ describe('homepage category contract', () => {
     const proofStats = JSON.parse(read('lib/proof-stats.json'));
     const derived = deriveSourceProofStats(ROOT);
     const securityCase = JSON.parse(read('security/security-case.json'));
-    const page = read('components/home/NewHireStory.tsx');
+    const page = read('components/home/EmiliaHome.tsx');
     const proofBlock = read('components/ProofBlock.js');
 
     expect(proofStats.tests.total).toBeGreaterThan(4500);
@@ -125,7 +138,7 @@ describe('homepage category contract', () => {
   it('keeps the technical composition hierarchy off the buyer homepage and bounded on diligence surfaces', () => {
     const hierarchy =
       'AgentROA governs calls. ORPRG proves policy permitted the effect. EMILIA verifies the exact authority and any required approver evidence under the relying party’s pinned rules, then controls admission at covered consequence boundaries.';
-    const homepage = compact(read('app/HomePageClient.js') + read('components/home/NewHireStory.tsx'));
+    const homepage = compact(read('app/HomePageClient.js') + read('components/home/EmiliaHome.tsx') + read('components/home/ClearinghouseHome.tsx'));
     const productStories = compact(read('lib/product-stories.ts'));
     const gate = compact(read('app/gate/page.js'));
     const investors = compact(read('app/investors/page.js'));

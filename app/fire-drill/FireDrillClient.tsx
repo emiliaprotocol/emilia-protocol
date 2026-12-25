@@ -102,6 +102,7 @@ export default function FireDrillClient() {
               <button onClick={() => setText(EXAMPLE_SAFE)} style={{ ...cta.secondary, cursor: 'pointer' }}>Example: declared evidence</button>
             </div>
             <textarea
+              aria-label="The tools to test"
               value={text}
               onChange={(e) => setText(e.target.value)}
               spellCheck={false}

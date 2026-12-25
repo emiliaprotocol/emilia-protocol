@@ -115,6 +115,7 @@
 
 @media (max-width: 900px) {
   .split { grid-template-columns: 1fr; min-height: 0; }
+  .split > * { min-width: 0; width: 100%; box-sizing: border-box; }
   .media { min-height: 300px; aspect-ratio: 16 / 10; }
   .reverse .media { order: 0; }
   .bandInner { grid-template-columns: 1fr; align-items: start; }

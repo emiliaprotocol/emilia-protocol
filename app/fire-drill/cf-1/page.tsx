@@ -78,7 +78,7 @@ export default function CF1Page() {
             <p style={{ ...styles.body, fontSize: 13, color: color.t3, marginTop: 12 }}>
               Earn it, then add the badge to your README:
             </p>
-            <pre style={{
+            <pre tabIndex={0} style={{
               fontFamily: font.mono, fontSize: 12.5, color: '#D6D3D1', background: '#0b0e14',
               border: `1px solid ${color.border}`, borderRadius: 8, padding: '12px 14px', overflowX: 'auto', marginTop: 6,
             }}>{BADGE_MD}</pre>
@@ -131,7 +131,7 @@ export default function CF1Page() {
             <h2 style={{ ...styles.h2, color: '#FAFAF9', marginTop: 12, maxWidth: 760 }}>
               The reference Gate earns CF-1 by passing EG-1 plus the wrong-authority negative test.
             </h2>
-            <pre style={{
+            <pre tabIndex={0} style={{
               fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.8, color: '#D6D3D1',
               background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)',
               borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre',

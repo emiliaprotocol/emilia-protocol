@@ -57,7 +57,7 @@ export default function CompareHumanInTheLoopPage() {
 
       <section className="ep-reveal" style={{ ...styles.section, paddingTop: 0, paddingBottom: 72 }}>
         <h2 style={styles.h2}>Side by side</h2>
-        <div style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
+        <div tabIndex={0} style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: font.sans }}>
             <thead>
               <tr>

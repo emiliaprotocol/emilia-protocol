@@ -3,7 +3,7 @@
   overflow: hidden;
   background: #fafaf9;
   color: #0c0a09;
-  font-family: 'IBM Plex Sans', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 .shell {
@@ -16,7 +16,7 @@
   padding: 94px 0 0;
   border-bottom: 1px solid #d6d3d1;
   background:
-    radial-gradient(circle at 78% 19%, rgba(176, 141, 53, 0.17), transparent 27rem),
+    radial-gradient(circle at 78% 19%, rgba(23, 118, 80, 0.17), transparent 27rem),
     linear-gradient(rgba(12, 10, 9, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(12, 10, 9, 0.035) 1px, transparent 1px),
     #f5f5f4;
@@ -36,7 +36,7 @@
   align-items: center;
   gap: 10px;
   color: #765a13;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.7px;
   text-transform: uppercase;
 }
@@ -44,7 +44,7 @@
 .eyebrow::before {
   width: 28px;
   height: 1px;
-  background: #b08d35;
+  background: #177650;
   content: '';
 }
 
@@ -69,7 +69,7 @@
   max-width: 650px;
   margin: 22px 0 0;
   padding-left: 17px;
-  border-left: 3px solid #b08d35;
+  border-left: 3px solid #177650;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.65;
@@ -124,14 +124,14 @@
 .secondaryDark:focus-visible,
 .textLink:focus-visible,
 .faqList summary:focus-visible {
-  outline: 3px solid #b08d35;
+  outline: 3px solid #177650;
   outline-offset: 3px;
 }
 
 .availability {
   margin: 16px 0 0;
   color: #78716c;
-  font: 500 11px/1.6 'IBM Plex Mono', monospace;
+  font: 500 11px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .heroVisual {
@@ -159,7 +159,7 @@
   padding: 15px 18px;
   border-bottom: 1px solid rgba(250, 250, 249, 0.12);
   color: rgba(250, 250, 249, 0.62);
-  font: 600 9px/1.4 'IBM Plex Mono', monospace;
+  font: 600 9px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.4px;
   text-transform: uppercase;
 }
@@ -175,7 +175,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #b08d35;
+  background: #177650;
   box-shadow: 0 0 14px rgba(242, 213, 138, 0.68);
   content: '';
 }
@@ -197,7 +197,7 @@
 .agentNode span,
 .providerNode span {
   color: rgba(250, 250, 249, 0.52);
-  font: 600 9px/1.4 'IBM Plex Mono', monospace;
+  font: 600 9px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.3px;
   text-transform: uppercase;
 }
@@ -216,15 +216,15 @@
 
 .arrow {
   padding: 8px 0;
-  color: #b08d35;
+  color: #177650;
   text-align: center;
 }
 
 .hostNode {
   overflow: hidden;
-  border: 1px solid #b08d35;
+  border: 1px solid #177650;
   border-radius: 7px;
-  background: rgba(176, 141, 53, 0.08);
+  background: rgba(23, 118, 80, 0.08);
 }
 
 .hostNodeTop {
@@ -232,9 +232,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid rgba(176, 141, 53, 0.42);
+  border-bottom: 1px solid rgba(23, 118, 80, 0.42);
   color: #f2d58a;
-  font: 600 9px/1.4 'IBM Plex Mono', monospace;
+  font: 600 9px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.2px;
 }
 
@@ -248,8 +248,8 @@
 }
 
 .checkLine span {
-  color: #b08d35;
-  font-family: 'IBM Plex Mono', monospace;
+  color: #177650;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .refusalLine {
@@ -261,7 +261,7 @@
 
 .refusalLine code {
   color: #f5a3a3;
-  font: 600 11px/1.5 'IBM Plex Mono', monospace;
+  font: 600 11px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .refusalLine span {
@@ -293,7 +293,7 @@
 
 .statusStrip strong {
   color: #765a13;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.4px;
 }
 
@@ -349,7 +349,7 @@
 .problemCopy p:last-child {
   margin-bottom: 0;
   padding: 19px 21px;
-  border-left: 3px solid #b08d35;
+  border-left: 3px solid #177650;
   background: #f5f5f4;
   color: #292524;
 }
@@ -408,8 +408,8 @@
 .flowNumber {
   display: block;
   margin-bottom: 68px;
-  color: #b08d35;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .flow strong {
@@ -440,7 +440,7 @@
   flex-direction: column;
   padding: 25px;
   border: 1px solid #d6d3d1;
-  border-top: 4px solid #b08d35;
+  border-top: 4px solid #177650;
   border-radius: 8px;
   background: #fff;
 }
@@ -455,7 +455,7 @@
 
 .outcomeState {
   color: #765a13;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.6px;
 }
 
@@ -477,7 +477,7 @@
   padding-top: 15px;
   border-top: 1px solid #e7e5e4;
   color: #78716c;
-  font: 500 10px/1.5 'IBM Plex Mono', monospace;
+  font: 500 10px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   text-transform: uppercase;
 }
 
@@ -501,7 +501,7 @@
   font-size: 14px;
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: #b08d35;
+  text-decoration-color: #177650;
   text-underline-offset: 5px;
 }
 
@@ -529,7 +529,7 @@
 .deploymentTitle span {
   flex-shrink: 0;
   color: #765a13;
-  font: 600 9px/1.5 'IBM Plex Mono', monospace;
+  font: 600 9px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.1px;
   text-transform: uppercase;
 }
@@ -552,7 +552,7 @@
   gap: clamp(48px, 8vw, 100px);
   padding: 48px;
   border: 1px solid rgba(250, 250, 249, 0.17);
-  border-top: 4px solid #b08d35;
+  border-top: 4px solid #177650;
   border-radius: 9px;
 }
 
@@ -612,7 +612,7 @@
 .faqList summary::after {
   color: #765a13;
   content: '+';
-  font: 500 22px/1 'IBM Plex Mono', monospace;
+  font: 500 22px/1 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .faqList details[open] summary::after {
@@ -640,7 +640,7 @@
   padding: 54px;
   border-radius: 10px;
   background:
-    radial-gradient(circle at 86% 18%, rgba(176, 141, 53, 0.25), transparent 21rem),
+    radial-gradient(circle at 86% 18%, rgba(23, 118, 80, 0.25), transparent 21rem),
     #1c1917;
   color: #fafaf9;
 }
@@ -833,4 +833,8 @@
   .secondaryDark {
     transition: none;
   }
+}
+
+.boundaryCard .eyebrow {
+  color: #8fd0ae;
 }

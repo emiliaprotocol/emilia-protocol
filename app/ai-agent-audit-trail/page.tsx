@@ -84,7 +84,7 @@ export default function AiAgentAuditTrailPage(): React.ReactElement {
 
       <section className="ep-reveal" style={{ ...styles.section, paddingTop: 0, paddingBottom: 72 }}>
         <h2 style={styles.h2}>What the record must carry</h2>
-        <div style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
+        <div tabIndex={0} style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: font.sans }}>
             <thead>
               <tr>
@@ -145,7 +145,7 @@ export default function AiAgentAuditTrailPage(): React.ReactElement {
           <p className="ep-reveal" style={styles.body}>
             EMILIA records the third answer. Once the executor has been entered, a thrown error is an <em>indeterminate effect</em>, not proof that nothing happened. The authorization is burned rather than reopened, a blind retry on the same operation is refused before the provider can be re-entered, and the reserved budget is not silently restored. The entry stays indeterminate until authenticated provider evidence resolves it: signed by a pinned provider key, bound to the same operation identifier and the same canonical action digest. Evidence for a different destination, or with a broken signature, does not reconcile and never enters the ledger.
           </p>
-          <pre className="ep-reveal" style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.8, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '20px 22px', margin: '0 0 24px', overflowX: 'auto', whiteSpace: 'pre' }}>{`$ node examples/indeterminate-effect-reconciliation/demo.mjs
+          <pre tabIndex={0} className="ep-reveal" style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.8, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '20px 22px', margin: '0 0 24px', overflowX: 'auto', whiteSpace: 'pre' }}>{`$ node examples/indeterminate-effect-reconciliation/demo.mjs
 
 1  PROVIDER COMMITTED     effects=1
 2  RESPONSE LOST          effect_indeterminate

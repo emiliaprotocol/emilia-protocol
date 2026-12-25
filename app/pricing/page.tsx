@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import ClearinghouseBand from '@/components/home/ClearinghouseBand';
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { GATE_IMPLEMENTATION, GATE_QUALIFICATION, PRODUCTION_GATE, PROTECTED_WORKFLOW_PILOT } from '@/lib/commercial-offer';
@@ -152,37 +154,27 @@ export default function PricingPage(): React.ReactElement {
     <div style={{ minHeight: '100vh', background: color.bg, color: color.t1, fontFamily: font.sans }}>
       <SiteNav activePage="Pricing" />
       <main>
-      <section aria-labelledby="workforce-evaluation-title" style={{ padding: '56px 0', background: '#f0f2eb', color: '#17251f' }}>
-        <C>
-          <h2 id="workforce-evaluation-title" style={{ fontSize: 'clamp(28px, 4vw, 42px)', lineHeight: 1.2, margin: '0 0 20px' }}>Evaluating the AI workforce workspace?</h2>
-          <p style={{ fontSize: 19, lineHeight: 1.65, maxWidth: 800 }}>Start with one refunds job, a named owner and an agreed acceptance test. The workforce product is a private local alpha. Evaluation terms are not yet set; the existing Gate offers below do not price this evaluation.</p>
-          <Link href="/contact#workforce" style={{ ...cta.primary, marginTop: 16 }}>Discuss your workflow</Link>
-        </C>
-      </section>
-
       {/* HERO */}
-      <section style={{ paddingTop: 120, paddingBottom: 56 }}>
-        <C>
-          <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 500, letterSpacing: 2.5, textTransform: 'uppercase', color: color.gold, marginBottom: 24 }}>
-            Pricing
-          </div>
-          <h1 style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 'clamp(38px, 5vw, 64px)', letterSpacing: -2.2, lineHeight: 1.0, color: color.t1, margin: '0 0 24px', maxWidth: 780 }}>
+      <PageTop>
+          <h1>
             Open tools. Scoped implementation. Agreed operating support.
           </h1>
-          <p style={{ fontSize: 18, color: color.t2, maxWidth: 620, lineHeight: 1.7, margin: 0 }}>
+          <p>
             The open protocol is free. The one public pilot is {PROTECTED_WORKFLOW_PILOT.shortPriceLabel} for{' '}
             {PROTECTED_WORKFLOW_PILOT.durationLabel} and {PROTECTED_WORKFLOW_PILOT.workflowLabel}. Gate Qualification
             can carry accepted evaluation evidence into that decision when needed. It is not identity, certification,
             or authority. Implementation is scoped; Operated Gate is quoted only for a customer-specific deployment.
           </p>
-          <p style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 600, color: color.gold, lineHeight: 1.65, margin: '18px 0 0' }}>
+          <p>
             {GATE_QUALIFICATION.boundaryLine}
           </p>
-        </C>
-      </section>
+      </PageTop>
+      <ClearinghouseBand title="Clearinghouse: checking is free" href="/clearinghouse/pricing" link="See Clearinghouse pricing">
+        Anyone can check an order or a bank account for free. Putting in your own starts free too. The prices below are for the Gate.
+      </ClearinghouseBand>
 
       {/* FOUR DOORS */}
-      <section style={{ paddingBottom: 80 }}>
+      <section style={{ paddingTop: 80, paddingBottom: 80 }}>
         <C>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, alignItems: 'stretch' }}>
             {TIERS.map((t) => (
@@ -193,7 +185,7 @@ export default function PricingPage(): React.ReactElement {
                 borderTop: `3px solid ${t.accent}`,
                 borderRadius: radius.base,
                 padding: '32px 28px',
-                boxShadow: t.highlight ? '0 8px 30px rgba(176,141,53,0.10)' : 'none',
+                boxShadow: t.highlight ? '0 8px 30px rgba(14,31,26,0.10)' : 'none',
               }}>
                 <div style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 18, color: color.t1, marginBottom: 8 }}>{t.name}</div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
@@ -252,11 +244,19 @@ export default function PricingPage(): React.ReactElement {
         </C>
       </section>
 
+      <section aria-labelledby="workforce-evaluation-title" style={{ padding: '56px 0', background: color.cardHover, color: color.t1 }}>
+        <C>
+          <h2 id="workforce-evaluation-title" style={{ fontSize: 'clamp(28px, 4vw, 42px)', lineHeight: 1.2, margin: '0 0 20px' }}>Evaluating the AI workforce workspace?</h2>
+          <p style={{ fontSize: 19, lineHeight: 1.65, maxWidth: 800 }}>Start with one refunds job, a named owner and an agreed acceptance test. The workforce product is a private local alpha. Evaluation terms are not yet set; the existing Gate offers below do not price this evaluation.</p>
+          <Link href="/contact#workforce" style={{ ...cta.primary, marginTop: 16 }}>Discuss your workflow</Link>
+        </C>
+      </section>
+
       {/* START WITH THE CANONICAL PILOT — the commercial front door */}
-      <section style={{ padding: '76px 0', background: '#1C1917', borderTop: `3px solid ${color.gold}` }}>
+      <section style={{ padding: '76px 0', background: '#0e1f1a', borderTop: `3px solid ${color.gold}` }}>
         <C>
           <div style={{ maxWidth: 720 }}>
-            <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: color.gold, marginBottom: 16 }}>
+            <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: '#8fd0ae', marginBottom: 16 }}>
               Start here &middot; one protected workflow
             </div>
             <h2 style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 'clamp(26px, 3.2vw, 42px)', letterSpacing: -1.4, lineHeight: 1.08, color: '#FAFAF9', marginBottom: 18 }}>
@@ -279,7 +279,7 @@ export default function PricingPage(): React.ReactElement {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <Link href="/pilot" className="ep-cta" style={{ ...cta.primary, background: color.gold, color: '#1C1917' }}>Scope the protected-workflow pilot &rarr;</Link>
+              <Link href="/pilot" className="ep-cta" style={{ ...cta.primary, background: '#8fd0ae', color: '#0e1f1a' }}>Scope the protected-workflow pilot &rarr;</Link>
               <Link href="/arena" className="ep-cta-secondary" style={{ ...cta.secondary, color: 'rgba(250,250,249,0.8)', borderColor: 'rgba(255,255,255,0.15)' }}>Create a factual synthetic record</Link>
             </div>
           </div>
@@ -287,7 +287,7 @@ export default function PricingPage(): React.ReactElement {
       </section>
 
       {/* OPEN-CORE LINE */}
-      <section style={{ padding: '80px 0', background: 'rgba(245,244,240,0.45)', borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
+      <section style={{ padding: '80px 0', background: color.card, borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
         <C>
           <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: color.gold, marginBottom: 16 }}>
             Open verification, paid operation
@@ -295,8 +295,8 @@ export default function PricingPage(): React.ReactElement {
           <h2 style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 'clamp(24px, 2.8vw, 34px)', letterSpacing: -1, lineHeight: 1.15, color: color.t1, maxWidth: 520, marginBottom: 36 }}>
             Protocol proves. Gate prevents.
           </h2>
-          <div className="ep-pricing-table" style={{ background: color.card, border: `1px solid ${color.border}`, borderRadius: radius.base, overflowX: 'auto' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 110px 110px 110px', alignItems: 'center', padding: '14px 24px', borderBottom: `1px solid ${color.borderHover}`, background: 'rgba(245,244,240,0.6)' }}>
+          <div tabIndex={0} className="ep-pricing-table" style={{ background: color.card, border: `1px solid ${color.border}`, borderRadius: radius.base, overflowX: 'auto' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 110px 110px 110px', alignItems: 'center', padding: '14px 24px', borderBottom: `1px solid ${color.borderHover}`, background: color.cardHover }}>
               <span style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: color.t1, fontWeight: 700 }}>Capability</span>
               {['Open', 'Diagnose', 'Implement', 'Operate'].map((h) => (
                 <span key={h} style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: color.t1, fontWeight: 700, textAlign: 'center' }}>{h}</span>

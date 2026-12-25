@@ -214,6 +214,8 @@ export default function ConformancePage() {
                   Run from your project
                 </div>
                 <div
+                  role="group"
+                  tabIndex={0}
                   aria-label={`Command: ${COMMAND}`}
                   style={{
                     padding: '16px 0',
@@ -490,7 +492,7 @@ export default function ConformancePage() {
               <div style={{ fontFamily: font.mono, fontSize: 10, color: color.gold, letterSpacing: 1.4, textTransform: 'uppercase' }}>
                 Run AEB-1 now
               </div>
-              <code
+              <code tabIndex={0}
                 style={{
                   display: 'block',
                   marginTop: 12,

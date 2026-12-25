@@ -1,0 +1,936 @@
+{
+  "note": "TEST ONLY. The keys below are made from a fixed, public seed. Never put them in a web domain.",
+  "company": "northwind.example",
+  "keys": {
+    "people": {
+      "public": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+      "test_private_seed": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "dns_name": "_emilia.northwind.example",
+      "dns_value": "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+    },
+    "agents": {
+      "public": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+      "test_private_seed": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "dns_name": "_emilia.northwind.example",
+      "dns_value": "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+    }
+  },
+  "fingerprints": [
+    {
+      "written": {
+        "number": "PO-001042",
+        "total": "18400.00",
+        "currency": "USD",
+        "postcode": "02138-1234"
+      },
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "method": "SHA-256",
+      "text": "[\"emilia-entry-v1\",\"northwind.example\",\"order\",\"1042\",\"18400\",\"USD\",\"02138\"]",
+      "fingerprint": "BXl7P7fDis6QHZwm9k8wOzpTXpL92NClFdArqR6cHi8"
+    },
+    {
+      "written": {
+        "number": "1043",
+        "total": "250.50",
+        "currency": "USD",
+        "postcode": ""
+      },
+      "facts": {
+        "kind": "order",
+        "number": "1043",
+        "total": {
+          "amount": "250.5",
+          "currency": "USD"
+        },
+        "postcode": null
+      },
+      "method": "SHA-256",
+      "text": "[\"emilia-entry-v1\",\"northwind.example\",\"order\",\"1043\",\"250.5\",\"USD\",null]",
+      "fingerprint": "xcAHqpa7lCjLL1ghMZXA734KhXECwJ493eXMJ2vZfpg"
+    },
+    {
+      "written": {
+        "account": "GB82 WEST 1234 5698 7654 32",
+        "bank": ""
+      },
+      "facts": {
+        "kind": "account",
+        "account": "GB82WEST12345698765432",
+        "bank": null
+      },
+      "method": "PBKDF2-SHA-256",
+      "rounds": 200000,
+      "salt": "[\"emilia-entry-v1\",\"northwind.example\",\"account\"]",
+      "text": "[\"GB82WEST12345698765432\",null]",
+      "fingerprint": "NAE5fhFWp9J67Di2FN_-Kfv4Z7aTj_YoDSoaAx0K0Mc"
+    },
+    {
+      "written": {
+        "account": "000123456789",
+        "bank": "021000021"
+      },
+      "facts": {
+        "kind": "account",
+        "account": "000123456789",
+        "bank": "021000021"
+      },
+      "method": "PBKDF2-SHA-256",
+      "rounds": 200000,
+      "salt": "[\"emilia-entry-v1\",\"northwind.example\",\"account\"]",
+      "text": "[\"000123456789\",\"021000021\"]",
+      "fingerprint": "ddWYsO4wQxOIFl7q47MXjoDz7yzeHMHudtEsF1zsbFo"
+    }
+  ],
+  "entry": {
+    "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA",
+    "header": {
+      "alg": "EdDSA",
+      "typ": "emilia-entry+jwt",
+      "kid": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+    },
+    "payload": {
+      "iss": "northwind.example",
+      "iat": 1799571600,
+      "exp": 1807347600,
+      "kind": "order",
+      "print": "BXl7P7fDis6QHZwm9k8wOzpTXpL92NClFdArqR6cHi8",
+      "says": "northwind.example, signed 2027-01-10 09:00 UTC. We placed the order that has this fingerprint. This holds until 2027-04-10 09:00 UTC, unless we take it back before."
+    }
+  },
+  "take_back": {
+    "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.YYQ6z98PwP042xydPef1w_P0mAG65HyFo7YMPu4ZGTii7lchCUY0iTW3SLefBXC5CTfkvgSgIPc6421Z2GBMAA",
+    "header": {
+      "alg": "EdDSA",
+      "typ": "emilia-take-back+jwt",
+      "kid": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+    },
+    "payload": {
+      "iss": "northwind.example",
+      "iat": 1799658000,
+      "kind": "order",
+      "print": "BXl7P7fDis6QHZwm9k8wOzpTXpL92NClFdArqR6cHi8"
+    }
+  },
+  "cases": [
+    {
+      "name": "The order as signed",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "A total one cent off",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400.01",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": false
+    },
+    {
+      "name": "Another ZIP",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "10001"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": false
+    },
+    {
+      "name": "Signed without a place, checked with a ZIP",
+      "facts": {
+        "kind": "order",
+        "number": "1043",
+        "total": {
+          "amount": "250.5",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6InhjQUhxcGE3bENqTEwxZ2hNWlhBNzM0S2hYRUN3SjQ5M2VYTUoydlpmcGciLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.7ZmoWCrXD7brCZWdwkT_OynuquvYsDJkAM91q6a7KslLbKQ9Enpv1F9XLj-sQSyEJSzw5XFRyVpY6SJ93vEzDw"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": true
+    },
+    {
+      "name": "Taken back",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.YYQ6z98PwP042xydPef1w_P0mAG65HyFo7YMPu4ZGTii7lchCUY0iTW3SLefBXC5CTfkvgSgIPc6421Z2GBMAA",
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.YYQ6z98PwP042xydPef1w_P0mAG65HyFo7YMPu4ZGTii7lchCUY0iTW3SLefBXC5CTfkvgSgIPc6421Z2GBMAA"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "A take-back of the form without the ZIP ends the form with it",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJoYjNQdDJxRzRtTlpEZDhya29ZZjBDWVNRSE9yU3NvZU9PRVdieGR0NkxVIn0.EoJm6Sph3fBvRq7Mi2iN6Xb5x2j02p7gMQR5ATOkzsO_TkcmgDb86eKkpXiAFLdyyniD_E4-GXnXrqO_i-8LCQ"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "A take-back of the form with the ZIP ends the form without it",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImhiM1B0MnFHNG1OWkRkOHJrb1lmMENZU1FIT3JTc29lT09FV2J4ZHQ2TFUiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.zFjaJqpgZyyUvOJAJezGa4vU9k_QHYiwGYO4LTOBiqxLM6Xm9CHZqTFIIkr-vUWPfC9QcxovwAWh9_qqWox4Bg"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.YYQ6z98PwP042xydPef1w_P0mAG65HyFo7YMPu4ZGTii7lchCUY0iTW3SLefBXC5CTfkvgSgIPc6421Z2GBMAA"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "After the signature has run out",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-04-11T09:00:00.000Z",
+      "verdict": "ran_out"
+    },
+    {
+      "name": "The key line is gone from the web domain",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": false
+    },
+    {
+      "name": "The web domain shows no key",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [],
+      "take_backs": [],
+      "keys": [],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "not_here"
+    },
+    {
+      "name": "Nothing signed, and the company answers for nothing else",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": "all",
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": true
+    },
+    {
+      "name": "Joined, and nothing of this kind put in",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": false,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "nothing_in"
+    },
+    {
+      "name": "An order from an AI agent within the limit",
+      "facts": {
+        "kind": "order",
+        "number": "A7",
+        "total": {
+          "amount": "900",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiJfUmNrT0ZxZ3gxdGstM2pOWUMtaDJaSDk2X2RyRThXTzF3THF5RFhwOWhnIn0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODAyMTYzNjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImlFNkhPUXJRQTEyYWlRUktyZVNzXy1YWGFCOHk1ckdZWDdfTkNtckxxc2siLCJhZ2VudCI6IkJ1eWluZyBhZ2VudCIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTAgMDk6MDAgVVRDLiBXZSBwbGFjZWQgdGhlIG9yZGVyIHRoYXQgaGFzIHRoaXMgZmluZ2VycHJpbnQuIFRoaXMgaG9sZHMgdW50aWwgMjAyNy0wMi0wOSAwOTowMCBVVEMsIHVubGVzcyB3ZSB0YWtlIGl0IGJhY2sgYmVmb3JlLiJ9.d-Jb3b02HQArr9nAI-Zo1Uyd6D7NlzvUfSLtuZKk3LsxOwbcqMkIBlIQyqdo8UlWCTLVTGgCESzxv3sFV7n5Cw"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "An order from an AI agent over the limit",
+      "facts": {
+        "kind": "order",
+        "number": "A8",
+        "total": {
+          "amount": "5000.01",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiJfUmNrT0ZxZ3gxdGstM2pOWUMtaDJaSDk2X2RyRThXTzF3THF5RFhwOWhnIn0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODAyMTYzNjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkR3NWdPbV9UbnltZ0tHa0lZVXp6dWxXRWNjUkViTDk0YXIzdWk5SG5DeEEiLCJhZ2VudCI6IkJ1eWluZyBhZ2VudCIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTAgMDk6MDAgVVRDLiBXZSBwbGFjZWQgdGhlIG9yZGVyIHRoYXQgaGFzIHRoaXMgZmluZ2VycHJpbnQuIFRoaXMgaG9sZHMgdW50aWwgMjAyNy0wMi0wOSAwOTowMCBVVEMsIHVubGVzcyB3ZSB0YWtlIGl0IGJhY2sgYmVmb3JlLiJ9.FhME4_WZWu3K-aFw42HpRmeT2zOn5lg_X7xhspZrU9FWuh1BudqfpVdc2UyrAQkyvCC25O4A9CZcnsOI2g71Cw"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": false
+    },
+    {
+      "name": "An AI agent cannot undo a take-back",
+      "facts": {
+        "kind": "order",
+        "number": "A7",
+        "total": {
+          "amount": "900",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiJfUmNrT0ZxZ3gxdGstM2pOWUMtaDJaSDk2X2RyRThXTzF3THF5RFhwOWhnIn0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODA2MCwiZXhwIjoxODAyMjUwMDYwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImlFNkhPUXJRQTEyYWlRUktyZVNzXy1YWGFCOHk1ckdZWDdfTkNtckxxc2siLCJhZ2VudCI6IkJ1eWluZyBhZ2VudCIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTEgMDk6MDEgVVRDLiBXZSBwbGFjZWQgdGhlIG9yZGVyIHRoYXQgaGFzIHRoaXMgZmluZ2VycHJpbnQuIFRoaXMgaG9sZHMgdW50aWwgMjAyNy0wMi0xMCAwOTowMSBVVEMsIHVubGVzcyB3ZSB0YWtlIGl0IGJhY2sgYmVmb3JlLiJ9.NDgKy-MPHDOODbmN2fMo4Mdv36lweq9dYdj7isqPIETEqHCtA6rpUC-8qdl0VmKjNzxGEvCfp9x3WMsE1fSrDw"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJpRTZIT1FyUUExMmFpUVJLcmVTc18tWFhhQjh5NXJHWVg3X05DbXJMcXNrIn0.NO1cS18zSh2x1IybjUHfnzwuFORpLvGCRcLX3-7V8RCnpc_lp6r-7dpKZX_ghEJqBMWmavCVbdEmJqRJecbwDQ"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:02:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "The key that signed the take-back is gone",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiWnI1LU15eDZSVE15dlowS2YzMndWZlhGN3hvR3JhWnRtTE9mdG9FTVJ6byJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.BnyWJ_4WsR9SN8HsbFQCOaux7LOtXf6XAah-PclbHnMDVR_5UEIt_WsRcCXlFB4U78u2y0hHXv-DGPqKhaxCBg"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "Another version took its place",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4IiwicmVwbGFjZWQiOnRydWV9.8qsbd-AcpM39mHrnyX4MFjBfltj0inzYQvSw3I54mk1remOpijq5eGL6EUmSWIJRSzJF7zGt9o_CNfuuLmBqBg",
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4IiwicmVwbGFjZWQiOnRydWV9.8qsbd-AcpM39mHrnyX4MFjBfltj0inzYQvSw3I54mk1remOpijq5eGL6EUmSWIJRSzJF7zGt9o_CNfuuLmBqBg"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:01:00.000Z",
+      "verdict": "taken_back",
+      "replaced": true
+    },
+    {
+      "name": "The version that took its place",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "19000",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMSwiZXhwIjoxODA3NDM0MDAxLCJraW5kIjoib3JkZXIiLCJwcmludCI6IksycTM2YmJqSjhVakd1YVdVREhOS3l1cWJmb2MtMl8zX25GRm1vSTdqdjgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTExIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTEgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.fpB4EKZ7zXJmX9fQCGWfhqdbfFm5-6JXFzKCp5cYfdibC7u3HNNUwbX-ICzUkBWRuI-m5ygabGZg6GqVco0IAQ"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:01:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "Replacing the form without a ZIP does not end the form with it",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "60607"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IjNUNDlNRjZfTmRCNERfektMMjdQQWoyTnlpTVhDa3owODZuRVdlNm80cUkiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.GY7ohJrV328T1ozHpX8L1AjAXZ72DSqPq477i1e5StJMlQlC4m4KhTQDK0QdwaQ-wtMDYOcEKXhbf3dxGtHEDg"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJoYjNQdDJxRzRtTlpEZDhya29ZZjBDWVNRSE9yU3NvZU9PRVdieGR0NkxVIiwicmVwbGFjZWQiOnRydWV9.G5BAUhsJPdzNQ4zpS5ObFKe-J2pkB3bXwnufJrOKZ4w3H54tbKXNiG5QM5Kzjila-US4kxN5RouJrnfHk73vDw"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "Nor what an AI agent placed with a ZIP",
+      "facts": {
+        "kind": "order",
+        "number": "A7",
+        "total": {
+          "amount": "900",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiJfUmNrT0ZxZ3gxdGstM2pOWUMtaDJaSDk2X2RyRThXTzF3THF5RFhwOWhnIn0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODAyMTYzNjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImlFNkhPUXJRQTEyYWlRUktyZVNzXy1YWGFCOHk1ckdZWDdfTkNtckxxc2siLCJhZ2VudCI6IkJ1eWluZyBhZ2VudCIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTAgMDk6MDAgVVRDLiBXZSBwbGFjZWQgdGhlIG9yZGVyIHRoYXQgaGFzIHRoaXMgZmluZ2VycHJpbnQuIFRoaXMgaG9sZHMgdW50aWwgMjAyNy0wMi0wOSAwOTowMCBVVEMsIHVubGVzcyB3ZSB0YWtlIGl0IGJhY2sgYmVmb3JlLiJ9.d-Jb3b02HQArr9nAI-Zo1Uyd6D7NlzvUfSLtuZKk3LsxOwbcqMkIBlIQyqdo8UlWCTLVTGgCESzxv3sFV7n5Cw"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJrV0xpckxsaWRzNkVZNV9wRENJMFFJNHdrSUlTY1poWm8yRVhzQU1VeWVzIiwicmVwbGFjZWQiOnRydWV9.2XwfJTS7mBimfANNJB4ndJ8KktBr0ICcm4GShx-qkYooqt-vlj0MAgNpjWvMQgJSZCc7p_pWnqluyMBVD2ZbDg"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "Replacing the form with a ZIP does not end the form without it",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImhiM1B0MnFHNG1OWkRkOHJrb1lmMENZU1FIT3JTc29lT09FV2J4ZHQ2TFUiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.zFjaJqpgZyyUvOJAJezGa4vU9k_QHYiwGYO4LTOBiqxLM6Xm9CHZqTFIIkr-vUWPfC9QcxovwAWh9_qqWox4Bg"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4IiwicmVwbGFjZWQiOnRydWV9.8qsbd-AcpM39mHrnyX4MFjBfltj0inzYQvSw3I54mk1remOpijq5eGL6EUmSWIJRSzJF7zGt9o_CNfuuLmBqBg"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": true
+    },
+    {
+      "name": "Replaced, then canceled",
+      "facts": {
+        "kind": "order",
+        "number": "1042",
+        "total": {
+          "amount": "18400",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODA3MzQ3NjAwLCJraW5kIjoib3JkZXIiLCJwcmludCI6IkJYbDdQN2ZEaXM2UUhad205azh3T3pwVFhwTDkyTkNsRmRBcnFSNmNIaTgiLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTEwIDA5OjAwIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDQtMTAgMDk6MDAgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.N5iEPVyrIwfGTxVEWHsPaMYqeLs4G5lWGB-4l818IOPHmVkkNe2L0T03p9gtsZbWZNtN_0kO0VgYMnz942zsBA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODA2MCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4In0.jaDaZ_7BQ_5P_L3sQhAKUWHs3Y5iYjq3BKxuuUfOVFvAEt8Fc52eXURvMnR70BdG5Z4JnqUrHNTahF6Q5zrBBA",
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJCWGw3UDdmRGlzNlFIWndtOWs4d096cFRYcEw5Mk5DbEZkQXJxUjZjSGk4IiwicmVwbGFjZWQiOnRydWV9.8qsbd-AcpM39mHrnyX4MFjBfltj0inzYQvSw3I54mk1remOpijq5eGL6EUmSWIJRSzJF7zGt9o_CNfuuLmBqBg"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:02:00.000Z",
+      "verdict": "taken_back",
+      "replaced": false
+    },
+    {
+      "name": "A person can put an order in again after a take-back",
+      "facts": {
+        "kind": "order",
+        "number": "A7",
+        "total": {
+          "amount": "900",
+          "currency": "USD"
+        },
+        "postcode": "02138"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODA2MCwiZXhwIjoxODAyMjUwMDYwLCJraW5kIjoib3JkZXIiLCJwcmludCI6ImlFNkhPUXJRQTEyYWlRUktyZVNzXy1YWGFCOHk1ckdZWDdfTkNtckxxc2siLCJzYXlzIjoibm9ydGh3aW5kLmV4YW1wbGUsIHNpZ25lZCAyMDI3LTAxLTExIDA5OjAxIFVUQy4gV2UgcGxhY2VkIHRoZSBvcmRlciB0aGF0IGhhcyB0aGlzIGZpbmdlcnByaW50LiBUaGlzIGhvbGRzIHVudGlsIDIwMjctMDItMTAgMDk6MDEgVVRDLCB1bmxlc3Mgd2UgdGFrZSBpdCBiYWNrIGJlZm9yZS4ifQ.BlaAYDskJSYucPhZKsUzLlb-POt-cCAgwaA-jYQH_MkHd3FyeYanFS2cVRwY8FBnNqZ1GRDIuneSFJOfXUykCA"
+        }
+      ],
+      "take_backs": [
+        "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS10YWtlLWJhY2srand0Iiwia2lkIjoiNmtwc1ktS2NVZ3EtOVZCN0V5N0YtWlZIZHE2LXZudVNRaDdxYVJSRzBpdyJ9.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTY1ODAwMCwia2luZCI6Im9yZGVyIiwicHJpbnQiOiJpRTZIT1FyUUExMmFpUVJLcmVTc18tWFhhQjh5NXJHWVg3X05DbXJMcXNrIn0.NO1cS18zSh2x1IybjUHfnzwuFORpLvGCRcLX3-7V8RCnpc_lp6r-7dpKZX_ghEJqBMWmavCVbdEmJqRJecbwDQ"
+      ],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": false
+      },
+      "now": "2027-01-11T09:02:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "A bank account as signed",
+      "facts": {
+        "kind": "account",
+        "account": "GB82WEST12345698765432",
+        "bank": null
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODMxMTA3NjAwLCJraW5kIjoiYWNjb3VudCIsInByaW50IjoiTkFFNWZoRldwOUo2N0RpMkZOXy1LZnY0WjdhVGpfWW9EU29hQXgwSzBNYyIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTAgMDk6MDAgVVRDLiBXZSB0YWtlIHBheW1lbnRzIGluIHRoZSBiYW5rIGFjY291bnQgdGhhdCBoYXMgdGhpcyBmaW5nZXJwcmludC4gVGhpcyBob2xkcyB1bnRpbCAyMDI4LTAxLTEwIDA5OjAwIFVUQywgdW5sZXNzIHdlIHRha2UgaXQgYmFjayBiZWZvcmUuIn0.lXLfDlhKh0hNC0SiFbodJ3_sxzuJOUGoPun6lEwFLABGEls6ZcbvPib3eYTuHwsrynvSJ5lToYrb11JoEhLuCg"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": true
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "clears",
+      "address_open": false
+    },
+    {
+      "name": "Another bank account",
+      "facts": {
+        "kind": "account",
+        "account": "000123456789",
+        "bank": "021000021"
+      },
+      "entries": [
+        {
+          "taken_back": null,
+          "put_in": "2027-01-10T09:00:00.000Z",
+          "key_since": "2027-01-10T09:00:00.000Z",
+          "signed": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVtaWxpYS1lbnRyeStqd3QiLCJraWQiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3In0.eyJpc3MiOiJub3J0aHdpbmQuZXhhbXBsZSIsImlhdCI6MTc5OTU3MTYwMCwiZXhwIjoxODMxMTA3NjAwLCJraW5kIjoiYWNjb3VudCIsInByaW50IjoiTkFFNWZoRldwOUo2N0RpMkZOXy1LZnY0WjdhVGpfWW9EU29hQXgwSzBNYyIsInNheXMiOiJub3J0aHdpbmQuZXhhbXBsZSwgc2lnbmVkIDIwMjctMDEtMTAgMDk6MDAgVVRDLiBXZSB0YWtlIHBheW1lbnRzIGluIHRoZSBiYW5rIGFjY291bnQgdGhhdCBoYXMgdGhpcyBmaW5nZXJwcmludC4gVGhpcyBob2xkcyB1bnRpbCAyMDI4LTAxLTEwIDA5OjAwIFVUQywgdW5sZXNzIHdlIHRha2UgaXQgYmFjayBiZWZvcmUuIn0.lXLfDlhKh0hNC0SiFbodJ3_sxzuJOUGoPun6lEwFLABGEls6ZcbvPib3eYTuHwsrynvSJ5lToYrb11JoEhLuCg"
+        }
+      ],
+      "take_backs": [],
+      "keys": [
+        "emilia-key=6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "emilia-key=_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg;by=agents;max=5000USD"
+      ],
+      "rule": null,
+      "has": {
+        "order": true,
+        "account": true
+      },
+      "now": "2027-01-11T09:00:00.000Z",
+      "verdict": "does_not_clear",
+      "firm": true
+    }
+  ]
+}

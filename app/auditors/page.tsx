@@ -94,7 +94,7 @@ export default function AuditorsPage() {
             <strong style={{ color: color.t1 }}>Re-verify it independently.</strong> Two equivalent paths:
             in the browser at <a href="/verify" style={lnk}>emiliaprotocol.ai/verify</a> (the check runs locally in your
             tab — open the network panel and observe that nothing uploads), or fully offline in a terminal:
-            <pre style={preStyle}>npx @emilia-protocol/verify receipt.json</pre>
+            <pre tabIndex={0} style={preStyle}>npx @emilia-protocol/verify receipt.json</pre>
             The verifier is open source (Apache-2.0, published on npm) — your firm can pin and review the exact code it ran.
             Firms standardizing on Python or Go can use the equivalent reference verifiers
             (<a href="https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/python-verify" style={lnk} target="_blank" rel="noopener noreferrer">Python</a>,{' '}

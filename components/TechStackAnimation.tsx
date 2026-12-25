@@ -14,8 +14,8 @@ import { AbsoluteFill, useCurrentFrame, useVideoConfig, interpolate, spring } fr
   Layout: step progress bar | phase panel | event log
 */
 
-const FONT_SANS  = "'IBM Plex Sans', -apple-system, sans-serif";
-const FONT_MONO  = "'IBM Plex Mono', 'Menlo', monospace";
+const FONT_SANS  = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif";
+const FONT_MONO  = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Menlo', monospace";
 
 type ColorPalette = {
   bg: string;
@@ -35,7 +35,7 @@ const COLOR: ColorPalette = {
   t1:     '#0C0A09',
   t2:     '#57534E',
   t3:     '#A8A29E',
-  gold:   '#B08D35',
+  gold:   '#177650',
   blue:   '#3B82F6',
   green:  '#16A34A',
   stone:  '#78716C',
@@ -248,10 +248,10 @@ function EyePanel({ frame, fps }: PanelProps) {
 
       {/* Risk assessment */}
       <div style={{
-        border: `1px solid rgba(176,141,53,0.3)`,
+        border: `1px solid rgba(23, 118, 80,0.3)`,
         borderRadius: 4,
         padding: '10px 16px',
-        background: 'rgba(176,141,53,0.06)',
+        background: 'rgba(23, 118, 80,0.06)',
         display: 'flex', alignItems: 'center', gap: 10,
         opacity: riskProgress,
         transform: `translateY(${interpolate(riskProgress, [0, 1], [6, 0])}px)`,
@@ -437,7 +437,7 @@ function SignoffPanel({ frame, fps }: PanelProps) {
           display: 'flex', alignItems: 'center', gap: 10,
           padding: '8px 12px',
           border: `1px solid ${COLOR.gold}25`,
-          borderRadius: 3, background: 'rgba(176,141,53,0.04)',
+          borderRadius: 3, background: 'rgba(23, 118, 80,0.04)',
           opacity: waitingProgress,
         }}>
           <div style={{

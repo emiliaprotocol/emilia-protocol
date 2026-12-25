@@ -9,7 +9,7 @@
   --arena-green: #165f48;
   --arena-green-bright: #2ea37b;
   --arena-green-soft: #e6f2eb;
-  --arena-brass: #a36c15;
+  --arena-brass: #7f5410;
   --arena-brass-bright: #dfb44f;
   --arena-brass-soft: #fbf1db;
   --arena-rust: #9b382d;
@@ -20,7 +20,7 @@
     radial-gradient(circle at 82% 4%, rgba(44, 151, 115, .08), transparent 28rem),
     var(--arena-paper);
   color: var(--arena-ink);
-  font-family: var(--font-sans, "IBM Plex Sans", Inter, system-ui, sans-serif);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, system-ui, sans-serif);
 }
 
 .page,
@@ -88,7 +88,7 @@
 .statusEyebrow,
 .sectionKicker {
   color: var(--arena-green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.55px;
@@ -128,7 +128,7 @@
   border: 1px solid #cfd6ce;
   background: rgba(255, 255, 255, .7);
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   line-height: 1.55;
 }
@@ -169,7 +169,7 @@
   display: block;
   margin-bottom: 10px;
   color: #aebbb4;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -231,7 +231,7 @@
 .claimCard p {
   margin-top: 14px;
   color: #93a29a;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   line-height: 1.55;
 }
@@ -254,7 +254,7 @@
   min-height: 72px;
   padding: 15px 18px;
   border-right: 1px solid var(--arena-line);
-  color: #8b918a;
+  color: #5b645e;
 }
 
 .stage:last-child { border-right: 0; }
@@ -266,7 +266,7 @@
   place-items: center;
   border: 1px solid #cfd3cd;
   border-radius: 999px;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -349,7 +349,7 @@
 .balanceRow > div:first-child small {
   display: block;
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -379,7 +379,7 @@
 
 .ring span {
   display: block;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 12px;
   font-weight: 700;
 }
@@ -417,7 +417,7 @@
 
 .constraints dt {
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: .8px;
   text-transform: uppercase;
@@ -499,14 +499,14 @@
 .actionGrid small {
   margin-top: 5px;
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
 .actionGrid b {
   flex: none;
   color: var(--arena-green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 11px;
 }
 
@@ -578,7 +578,7 @@
   justify-content: space-between;
   gap: 14px;
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: .9px;
 }
@@ -604,7 +604,7 @@
   margin-top: 12px;
   overflow-wrap: anywhere;
   color: #506058;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -642,7 +642,7 @@
 .technicalDetails {
   margin-top: 12px;
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -674,7 +674,7 @@
 
 .howItWorks span {
   color: var(--arena-brass);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 700;
 }
@@ -746,7 +746,7 @@
   display: grid;
   gap: 5px;
   color: #c5d0ca;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: .7px;
@@ -808,7 +808,7 @@
   --arena-green: #165f48;
   --arena-green-bright: #2ea37b;
   --arena-green-soft: #e6f2eb;
-  --arena-brass: #a36c15;
+  --arena-brass: #7f5410;
   --arena-brass-bright: #dfb44f;
   --arena-brass-soft: #fbf1db;
   --arena-rust: #9b382d;
@@ -821,7 +821,7 @@
     var(--arena-paper);
   background-size: 46px 46px;
   color: var(--arena-ink);
-  font-family: var(--font-sans, "IBM Plex Sans", Inter, system-ui, sans-serif);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, system-ui, sans-serif);
 }
 
 .shareShell { max-width: 1080px; }
@@ -837,7 +837,7 @@
 
 .shareBrand {
   color: var(--arena-green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.4px;
@@ -846,7 +846,7 @@
 
 .shareProfile {
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: .8px;
 }
@@ -952,7 +952,7 @@
   border-radius: 3px;
   background: var(--arena-rust-soft);
   color: var(--arena-rust);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: .8px;
@@ -970,7 +970,7 @@
 
 .factList dt {
   color: var(--arena-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: .8px;
   text-transform: uppercase;
@@ -985,7 +985,7 @@
 }
 
 .factList dd.mono {
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 500;
 }
@@ -1005,7 +1005,7 @@
   border-radius: 3px;
   background: var(--arena-paper);
   color: #4f5b54;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1094,7 +1094,7 @@
   border-radius: 999px;
   background: var(--arena-rust-soft);
   color: var(--arena-rust);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-weight: 700;
 }
 

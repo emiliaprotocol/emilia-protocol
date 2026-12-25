@@ -223,7 +223,7 @@ export default async function McpPage() {
             Action Risk Manifest and shows the whole loop: 428 refused &rarr; a named human signs
             the exact action &rarr; the tool runs &rarr; replay refused &rarr; forged receipt rejected.
           </p>
-          <pre style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.9, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: radius.base, padding: '20px 22px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{`node examples/mcp/payment-server.mjs    # release_payment   — refuses without a receipt
+          <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.9, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: radius.base, padding: '20px 22px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{`node examples/mcp/payment-server.mjs    # release_payment   — refuses without a receipt
 node examples/mcp/github-admin.mjs      # delete_repo       — refuses without a receipt
 node examples/mcp/prod-deploy.mjs       # deploy_production — refuses without a receipt
 node examples/mcp/supabase-admin.mjs    # run_destructive_sql — refuses without a receipt
@@ -248,7 +248,7 @@ node examples/mcp/linear-export.mjs     # export_customer_data — refuses witho
                 need no key; set <code style={{ fontFamily: font.mono, fontSize: 13 }}>EP_API_KEY</code> for write operations.
               </p>
             </div>
-            <pre style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.7, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{INSTALL}</pre>
+            <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.7, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{INSTALL}</pre>
           </div>
         </C>
       </section>
@@ -263,7 +263,7 @@ node examples/mcp/linear-export.mjs     # export_customer_data — refuses witho
           <div style={{ borderTop: `1px solid ${color.border}` }}>
             {FLOW.map(([title, sub], i) => (
               <div key={i} style={{ display: 'grid', gridTemplateColumns: '48px 1fr', gap: 24, alignItems: 'start', padding: '24px 0', borderBottom: `1px solid ${color.border}` }}>
-                <div style={{ fontFamily: font.mono, fontSize: 20, fontWeight: 700, color: 'rgba(12,10,9,0.15)' }}>{`0${i + 1}`}</div>
+                <div style={{ fontFamily: font.mono, fontSize: 20, fontWeight: 700, color: '#6f8f80' }}>{`0${i + 1}`}</div>
                 <div>
                   <div style={{ fontFamily: font.sans, fontWeight: 600, fontSize: 16, color: color.t1 }}>{title}</div>
                   <div style={{ fontSize: 14, color: color.t3, marginTop: 4 }}>{sub}</div>

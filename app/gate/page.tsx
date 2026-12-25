@@ -139,8 +139,8 @@ export default function GatePage() {
     <>
       <SiteNav activePage="Gate" />
       <main style={styles.page}>
-        <WorkforceEntry />
         <ProductStoryHero product="gate" />
+        <WorkforceEntry />
 
         {/* The one line */}
         <section style={styles.section}>
@@ -240,7 +240,7 @@ export default function GatePage() {
         </section>
 
         {/* Run it */}
-        <section style={{ ...styles.section, background: '#1C1917', color: '#FAFAF9', borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
+        <section style={{ ...styles.section, background: '#04110d', color: '#FAFAF9', borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
           <div style={styles.container}>
             <div style={{ ...styles.eyebrow, color: color.gold }}>PROOF IN ONE COMMAND</div>
             <h2 style={{ ...styles.h2, marginTop: 12, color: '#FAFAF9', maxWidth: 760 }}>The product is the refusal sequence.</h2>
@@ -250,7 +250,7 @@ export default function GatePage() {
               locally with generated keys; no EMILIA server is trusted.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 24, marginTop: 32, alignItems: 'start' }}>
-              <pre style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.8, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{RUN}</pre>
+              <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.8, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{RUN}</pre>
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.14)' }}>
                 {DEMO.map(([a, b]) => (
                   <div key={a} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 16, padding: '13px 0', borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
@@ -400,7 +400,7 @@ export default function GatePage() {
               separately authorized action. Remote compensation is a reserved-capacity building
               block, not a guarantee that an external effect can be reversed.
             </p>
-            <pre style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{CODE}</pre>
+            <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#04110d', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{CODE}</pre>
             <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
               {[
                 ['428 challenge', 'Missing or bad receipt never reaches the mutation.'],
@@ -479,7 +479,7 @@ export default function GatePage() {
               Gate outcome without claiming complete proof.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 24, marginTop: 28, alignItems: 'start' }}>
-              <pre style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{RECEIPT_PROGRAM_RUN}</pre>
+              <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#04110d', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{RECEIPT_PROGRAM_RUN}</pre>
               <div style={{ ...styles.card, padding: 24 }}>
                 <div style={{ ...styles.h3, fontSize: 17 }}>What the certificate proves</div>
                 <p style={{ ...styles.body, fontSize: 14, color: color.t2, marginTop: 10 }}>
@@ -521,7 +521,7 @@ export default function GatePage() {
         </section>
 
         {/* CF-1 / EG-1 conformance */}
-        <section id="eg1" style={{ ...styles.section, background: '#1C1917', color: '#FAFAF9', borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
+        <section id="eg1" style={{ ...styles.section, background: '#04110d', color: '#FAFAF9', borderTop: `1px solid ${color.border}`, borderBottom: `1px solid ${color.border}` }}>
           <div style={styles.container}>
             <div style={{ ...styles.eyebrow, color: color.gold }}>CF-1 / EG-1 CONFORMANCE</div>
             <h2 style={{ ...styles.h2, marginTop: 12, color: '#FAFAF9', maxWidth: 820 }}>
@@ -543,7 +543,7 @@ export default function GatePage() {
                 ))}
               </div>
               <div>
-                <pre style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12, lineHeight: 1.7, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{EG1_RUN}</pre>
+                <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12, lineHeight: 1.7, color: '#D6D3D1', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 22, margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{EG1_RUN}</pre>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginTop: 20, padding: '10px 16px', border: `1px solid ${color.gold}`, borderRadius: 999 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 999, background: color.green, display: 'inline-block' }} />
                   <span style={{ fontFamily: font.mono, fontSize: 12, color: color.gold, letterSpacing: 1, textTransform: 'uppercase' }}>EG-1 Enforced</span>

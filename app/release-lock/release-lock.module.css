@@ -330,7 +330,7 @@
 .field textarea:focus-visible,
 .field select:focus-visible {
   border-color: var(--rl-gold);
-  box-shadow: 0 0 0 3px rgba(176, 141, 53, 0.14);
+  box-shadow: 0 0 0 3px rgba(23, 118, 80, 0.14);
 }
 
 .field small {

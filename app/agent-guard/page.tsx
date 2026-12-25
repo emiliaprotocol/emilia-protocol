@@ -198,8 +198,8 @@ export default function AgentGuardPage() {
               </p>
             </div>
             <div style={{ display: 'grid', gap: 16 }}>
-              <pre style={codeBox}>{HTTP_SNIPPET}</pre>
-              <pre style={codeBox}>{GUARD_SNIPPET}</pre>
+              <pre tabIndex={0} style={codeBox}>{HTTP_SNIPPET}</pre>
+              <pre tabIndex={0} style={codeBox}>{GUARD_SNIPPET}</pre>
             </div>
           </div>
         </C>
@@ -209,7 +209,7 @@ export default function AgentGuardPage() {
       <section style={{ padding: '88px 0', borderBottom: `1px solid ${color.border}` }}>
         <C>
           <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: 56, alignItems: 'center' }}>
-            <pre style={codeBox}>{REQUIRE_SNIPPET}</pre>
+            <pre tabIndex={0} style={codeBox}>{REQUIRE_SNIPPET}</pre>
             <div>
               <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: color.gold, marginBottom: 16 }}>
                 The demand side
@@ -312,7 +312,7 @@ export default function AgentGuardPage() {
 
       {/* CTA */}
       <section style={{ position: 'relative', overflow: 'hidden', padding: '96px 0', background: '#1C1917', borderTop: `3px solid ${color.gold}` }}>
-        <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: 'radial-gradient(circle, rgba(176,141,53,0.06) 1px, transparent 1px)', backgroundSize: '36px 36px' }} />
+        <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', backgroundImage: 'radial-gradient(circle, rgba(23, 118, 80,0.06) 1px, transparent 1px)', backgroundSize: '36px 36px' }} />
         <C>
           <div style={{ maxWidth: 640, position: 'relative' }}>
             <h2 style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 'clamp(30px, 4vw, 52px)', letterSpacing: -2, lineHeight: 1.0, color: '#FAFAF9', marginBottom: 24 }}>

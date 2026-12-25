@@ -22,7 +22,7 @@
     radial-gradient(circle at 86% 3%, rgba(36, 137, 100, .09), transparent 30rem),
     linear-gradient(180deg, #f6f7f2 0, var(--adopt-paper) 34rem);
   color: var(--adopt-ink);
-  font-family: var(--font-sans, "IBM Plex Sans", Inter, system-ui, sans-serif);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, system-ui, sans-serif);
 }
 
 .page,
@@ -108,7 +108,7 @@
 .eyebrow,
 .panelLabel {
   color: var(--adopt-green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.55px;
@@ -143,7 +143,7 @@
   border: 1px solid #cbd4ca;
   background: rgba(255, 255, 255, .72);
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   line-height: 1.55;
 }
@@ -185,7 +185,7 @@
   justify-content: space-between;
   align-items: center;
   color: #aab9b0;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 1.25px;
@@ -231,7 +231,7 @@
   border: 1px solid #597165;
   border-radius: 50%;
   color: #e5c978;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -252,7 +252,7 @@
   padding-top: 15px;
   border-top: 1px solid rgba(221, 233, 225, .13);
   color: #8fa299;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -304,7 +304,7 @@
   place-items: center;
   border: 1px solid #c8cec6;
   border-radius: 50%;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -360,7 +360,7 @@
   border-left: 1px solid var(--adopt-line);
   background: #f8f9f5;
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   line-height: 1.55;
 }
@@ -569,7 +569,7 @@
   border-radius: 5px;
   background: #f4f7f3;
   color: var(--adopt-green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: .5px;
@@ -602,7 +602,7 @@
   margin-top: auto;
   padding-top: 17px;
   color: var(--adopt-brass);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 600;
   line-height: 1.5;
@@ -640,7 +640,7 @@
 .stageActions > p {
   margin-right: auto;
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   line-height: 1.55;
 }
@@ -813,7 +813,7 @@
 .attemptRefuse {
   padding: 5px 7px;
   border-radius: 3px;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -844,7 +844,7 @@
 .attemptGrid small {
   margin-top: 14px;
   color: #7b817b;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
   line-height: 1.5;
 }
@@ -874,7 +874,7 @@
 
 .decisionTopline > span {
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
 }
 
@@ -933,7 +933,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
   letter-spacing: 1px;
 }
@@ -965,7 +965,7 @@
   display: block;
   margin-top: 9px;
   color: #6e756f;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
 }
 
@@ -1064,7 +1064,7 @@
   display: flex;
   justify-content: space-between;
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
   letter-spacing: 1px;
 }
@@ -1126,7 +1126,7 @@
 }
 
 .refusalRecord code {
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
 }
 
@@ -1194,7 +1194,7 @@
 .publicationNote {
   margin-top: 11px !important;
   color: var(--adopt-muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -1363,7 +1363,7 @@
 .statusRevoked {
   padding: 5px 7px;
   border-radius: 3px;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -1371,7 +1371,7 @@
 
 .statusDraft {
   background: #e0e3dc;
-  color: #6a736c;
+  color: #535c56;
 }
 
 .statusAsserted {
@@ -1507,7 +1507,7 @@
 .envelopeFinePrint {
   margin-top: 22px !important;
   color: #78817a;
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 12px;
   line-height: 1.6;
 }

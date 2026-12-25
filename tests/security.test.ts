@@ -119,15 +119,17 @@ describe('TRUST_TABLES list', () => {
     expect(tableMatch).not.toBeNull();
   });
 
-  it('contains the expected number of trust tables (44)', () => {
+  it('contains the expected number of trust tables (63)', () => {
     // Bumped when adding SCIM users and groups: directory membership can grant
     // or revoke identity-backed authority and therefore belongs behind the
     // same guarded write discipline as other trust-bearing state.
+    // Then for the company_* and exchange_* tables, which decide who can act for a
+    // company and hold the jobs already done.
     // Update both the count and the in-source TRUST_TABLES list together
     // when a new trust-bearing table is introduced.
     const entries = tableMatch[1].match(/'[^']+'/g);
     expect(entries).not.toBeNull();
-    expect(entries.length).toBe(44);
+    expect(entries.length).toBe(63);
   });
 
   const expectedCoreTables = [

@@ -127,11 +127,11 @@ export default function AuthorityScanPage(): React.ReactElement {
             <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.6, color: color.t3, marginBottom: 8 }}>
               STEP 0 · INSTALL THE EXACT LOCAL RUNTIME
             </div>
-            <pre aria-label="Gate Starter runtime install command" style={{ ...codeBox, maxWidth: 900, margin: '0 0 18px' }}>{INSTALL_COMMAND}</pre>
+            <pre tabIndex={0} aria-label="Gate Starter runtime install command" style={{ ...codeBox, maxWidth: 900, margin: '0 0 18px' }}>{INSTALL_COMMAND}</pre>
             <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.6, color: color.t3, marginBottom: 8 }}>
               CREATE THE STARTER AND RUN ITS LOCAL CHECK
             </div>
-            <pre aria-label="Gate Starter command" style={{ ...codeBox, maxWidth: 900 }}>{PROTECT_COMMAND}</pre>
+            <pre tabIndex={0} aria-label="Gate Starter command" style={{ ...codeBox, maxWidth: 900 }}>{PROTECT_COMMAND}</pre>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
               <a
                 href="https://www.npmjs.com/package/@emilia-protocol/scan"
@@ -195,7 +195,7 @@ export default function AuthorityScanPage(): React.ReactElement {
                   After the same exact runtime install, this uses a synthetic tool list and writes only local
                   scaffold files. It is a fast way to inspect the shape before pointing the command at your own declaration.
                 </p>
-                <pre aria-label="Gate Starter sample command" style={codeBox}>{SAMPLE_COMMAND}</pre>
+                <pre tabIndex={0} aria-label="Gate Starter sample command" style={codeBox}>{SAMPLE_COMMAND}</pre>
               </div>
 
               <div>
@@ -215,7 +215,7 @@ export default function AuthorityScanPage(): React.ReactElement {
                     Read the generated Authority Map and manifest first. Then this separate command
                     revalidates the existing pack and creates an owner-only handoff. It does not activate Gate.
                   </p>
-                  <pre aria-label="Reviewed Gate Starter handoff command" style={{ ...codeBox, padding: '15px 16px', fontSize: 11.5 }}>{REVIEW_COMMAND}</pre>
+                  <pre tabIndex={0} aria-label="Reviewed Gate Starter handoff command" style={{ ...codeBox, padding: '15px 16px', fontSize: 11.5 }}>{REVIEW_COMMAND}</pre>
                 </div>
               </div>
             </div>

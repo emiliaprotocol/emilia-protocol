@@ -191,7 +191,7 @@ export default function ExplorerPage() {
 
             {/* Body */}
             <div style={{ padding: '20px' }}>
-              <pre style={{
+              <pre tabIndex={0} style={{
                 fontFamily: font.mono, fontSize: 12, lineHeight: 1.6,
                 color: color.t2, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
                 margin: 0,

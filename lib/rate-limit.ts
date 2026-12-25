@@ -45,6 +45,31 @@ export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   mobile_pairing: { window: 60, max: 10 },      // 10 native pairing attempts per minute per IP
   mobile_runtime_ip: { window: 60, max: 120 },  // Bound unauthenticated work before token lookup
   mobile_write: { window: 60, max: 60 },        // Bound ceremonies/attestation per paired session
+  // Hosted standing service, per company and not per address. One question
+  // costs the supplier two requests to its own directory, so one asking company
+  // cannot use up what a supplier allows for all of them.
+  standing_ask: { window: 60, max: 60 },
+  standing_directory: { window: 60, max: 240 },
+  standing_setup: { window: 3600, max: 60 },
+  // Clearings that reach a sending company's directory, for one receiving domain.
+  exchange_pair: { window: 60, max: 60 },
+  // New questions to a person, for one agent and one receiving company.
+  exchange_approval: { window: 60, max: 30 },
+  // Questions that really reach a person, for one agent.
+  exchange_question: { window: 60, max: 60 },
+  // Tries to accept one order. Each can reach the buying company's directory.
+  exchange_order: { window: 60, max: 10 },
+  // The clearinghouse. The open calls and reports are counted per address, a
+  // signed call also per company once its signature holds.
+  clearing_check: { window: 60, max: 60 },
+  clearing_company: { window: 60, max: 60 },
+  clearing_dns: { window: 60, max: 60 },
+  clearing_report: { window: 3600, max: 10 },
+  clearing_report_company: { window: 86400, max: 3 }, // From one address to one company.
+  clearing_signed: { window: 60, max: 240 },
+  clearing_company_signed: { window: 60, max: 120 },
+  // Okta and Microsoft fetch many companies' keys from few addresses.
+  standing_keys: { window: 60, max: 1200 },
   // Every mutating route is expected to be named in middleware's ROUTE_POLICIES
   // (tests/route-rate-limit-coverage.test.ts fails CI if one is not). This tier
   // is what an unnamed one gets in the window between shipping and noticing:
@@ -113,6 +138,10 @@ const FAIL_CLOSED_CATEGORIES = new Set([
   // An unclassified mutating route is unreviewed by definition; a rate-limiter
   // outage must not be the moment it runs unthrottled.
   'unclassified_write',
+  // Writes to the clearinghouse. Checking an order stays up when the limiter is down.
+  'clearing_report',
+  'clearing_report_company',
+  'clearing_signed',
   // Unauthenticated CPU work. Failing open here during a Redis outage hands an
   // attacker free signature verification at whatever rate they can dial.
   'mcp_tool_call',

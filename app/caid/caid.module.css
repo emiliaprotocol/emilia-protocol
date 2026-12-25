@@ -4,7 +4,7 @@
   min-height: 100vh;
   background: #fafaf9;
   color: #0c0a09;
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .page * {
@@ -16,7 +16,7 @@
 .page button,
 .sectionLabel,
 .kicker {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .hero {
@@ -26,7 +26,7 @@
   min-height: 620px;
   padding: 126px max(24px, calc((100vw - 1120px) / 2)) 104px;
   background:
-    radial-gradient(circle at 78% 35%, rgba(176, 141, 53, 0.16), transparent 21%),
+    radial-gradient(circle at 78% 35%, rgba(23, 118, 80, 0.16), transparent 21%),
     linear-gradient(120deg, #fafaf9 0%, #f6f0e6 56%, #ece4d6 100%);
   border-bottom: 1px solid #d6d3d1;
 }
@@ -120,7 +120,7 @@
 
 .heroProof i {
   height: 1px;
-  background: linear-gradient(90deg, #a8a29e, #b08d35);
+  background: linear-gradient(90deg, #a8a29e, #177650);
 }
 
 .lab {
@@ -185,7 +185,7 @@
 .approvedStamp {
   margin-bottom: 32px;
   padding: 18px 19px;
-  border-left: 3px solid #b08d35;
+  border-left: 3px solid #177650;
   background: #fff;
 }
 
@@ -200,7 +200,7 @@
 .mutations > span,
 .identifierPair > div > span,
 .verdict span {
-  color: #78716c;
+  color: #625c57;
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.1em;
@@ -216,7 +216,7 @@
 
 .approvedStamp small {
   margin-top: 5px;
-  color: #78716c;
+  color: #625c57;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -235,7 +235,7 @@
 .controls label > small {
   display: block;
   margin-top: 8px;
-  color: #78716c;
+  color: #625c57;
   font-size: 11px;
   line-height: 1.55;
 }
@@ -252,12 +252,12 @@
 .inputFrame:focus-within,
 .textInput:focus {
   border-color: #8a6d28;
-  box-shadow: 0 0 0 3px rgba(176, 141, 53, 0.14);
+  box-shadow: 0 0 0 3px rgba(23, 118, 80, 0.14);
 }
 
 .inputFrame b,
 .inputFrame em {
-  color: #78716c;
+  color: #625c57;
   font-size: 13px;
   font-style: normal;
   font-weight: 500;
@@ -310,7 +310,7 @@
 .compareButton:disabled {
   border-color: #d6d3d1;
   background: #e7e5e4;
-  color: #78716c;
+  color: #625c57;
   cursor: default;
 }
 
@@ -346,7 +346,7 @@
 .mutations .resetButton {
   border-color: transparent;
   background: transparent;
-  color: #78716c;
+  color: #625c57;
 }
 
 .result {
@@ -548,10 +548,10 @@
   aspect-ratio: 1;
   display: grid;
   place-items: center;
-  border: 1px solid #b08d35;
+  border: 1px solid #177650;
   border-radius: 50%;
   color: #806220;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
   font-size: 24px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -576,7 +576,7 @@
   border: 1px solid #d6d3d1;
   border-radius: 4px;
   color: #654c18;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
   font-size: 11px;
   font-weight: 600;
   text-decoration: none;

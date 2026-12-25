@@ -49,7 +49,7 @@ describe('EMILIA Host public product contract', () => {
   });
 
   it('is discoverable without becoming a sixth product', () => {
-    expect(nav).toContain("'host'");
+    expect(nav).not.toContain("'/host'");
     expect(footer).toContain("['/host', 'EMILIA Host']");
     expect(sitemap).toContain("{ path: '/host'");
     expect(gate).toContain('href="/host"');

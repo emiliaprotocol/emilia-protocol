@@ -13,15 +13,13 @@ test.describe('Homepage', () => {
     // Hero heading exists
     const h1 = page.locator('h1').first();
     await expect(h1).toBeVisible();
-    await expect(h1).toHaveText('Hire the AI.Keep your rules.');
+    await expect(h1).toHaveText('Don’t take its word for it.');
 
     // Navigation bar is present
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await expect(nav).toBeVisible();
 
-    // Protocol link in nav. Use .first() — the homepage has multiple
-    // /protocol links (nav, hero CTA, footer, etc.); the smoke test just
-    // needs to confirm at least one is rendered and visible.
+    // The protocol has its own tab.
     const protocolLink = page.locator('a[href="/protocol"]').first();
     await expect(protocolLink).toBeVisible();
   });
@@ -34,10 +32,26 @@ test.describe('Homepage', () => {
     await expect(page).toHaveURL(/\/protocol/);
   });
 
-  test('homepage tells the gate story and the workforce story keeps its own route', async ({ page }) => {
+  test('homepage introduces the clearinghouse, which has a tab, a page and a bar of its own', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#homework-title')).toHaveText('Nobody grades theirown homework');
-    await expect(page.getByRole('link', { name: 'Try it with Face ID' }).first()).toHaveAttribute('href', '/try');
+    await expect(page.getByRole('heading', { name: 'Introducing the EMILIA Clearinghouse' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Clearinghouse' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Clearinghouse', exact: true }).click();
+    await expect(page).toHaveURL(/\/clearinghouse$/);
+    await expect(page.locator('h1')).toHaveText('If it’s really from you, it clears.');
+    await expect(page.getByRole('navigation', { name: 'Clearinghouse' }).getByRole('link', { name: 'Check an order' })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Clearinghouse' }).getByRole('link', { name: 'Pricing' }).click();
+    await expect(page).toHaveURL(/\/clearinghouse\/pricing$/);
+  });
+
+  test('the clearinghouse page runs the example check and the workforce story keeps its own route', async ({ page }) => {
+    await page.goto('/clearinghouse');
+    const answer = page.getByRole('status').filter({ hasText: 'northwind.example' });
+    await expect(answer).toContainText('Order details match');
+    await page.getByRole('button', { name: 'Try what a thief would change' }).click();
+    await expect(answer).toContainText('Does not clear');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.goto('/workforce');
@@ -73,7 +87,7 @@ test.describe('Homepage', () => {
       await page.screenshot({ path: `test-results/workforce-handover-${width}.png` });
       if (width === 375) {
         await page.getByRole('button', { name: 'Open menu' }).click();
-        await expect(page.getByRole('navigation', { name: 'Mobile primary' }).getByRole('link', { name: 'Workforce', exact: true })).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Mobile primary' }).getByRole('link', { name: 'Clearinghouse', exact: true })).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
       }

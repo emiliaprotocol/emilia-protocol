@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, color, font, radius } from '@/lib/tokens';
@@ -86,13 +87,15 @@ export default function UseCasesPage() {
     <div style={styles.page}>
       <SiteNav activePage="Solutions" />
 
-      <section style={{ ...styles.section, paddingTop: 100, paddingBottom: 80 }}>
-        <div className="ep-tag ep-hero-badge">EMILIA Gate solution profiles</div>
-        <h1 className="ep-hero-text" style={styles.h1}>One consequence firewall, adapted to the action boundary</h1>
-        <p className="ep-hero-text" style={{ ...styles.body, maxWidth: 620, marginBottom: 48 }}>
-          These profiles package action schemas, policy templates, and integration guidance around Gate. They are
+      <PageTop>
+        <h1>One consequence firewall, adapted to the action boundary</h1>
+        <p>
+          These EMILIA Gate solution profiles package action schemas, policy templates, and integration guidance around it. They are
           not separate products, and they protect only the paths integrated through the relevant executor.
         </p>
+      </PageTop>
+
+      <section style={{ ...styles.sectionWide, paddingTop: 72, paddingBottom: 80 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
           {USE_CASES.map((uc, i) => (
             <a key={uc.href} href={uc.href}

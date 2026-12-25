@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import Link from 'next/link';
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { GATE_QUALIFICATION } from '@/lib/commercial-offer';
@@ -98,7 +99,7 @@ const FORMAL_BADGE_STYLES: Record<FormalCoverage, { color: string; background: s
   'bounded-runtime-traced': { color: '#1D4ED8', background: '#DBEAFE' },
   'bounded-formal-evidence': { color: '#0F766E', background: '#CCFBF1' },
   'partial-symbolic-coverage': { color: '#92400E', background: '#FEF3C7' },
-  'executable-operational-evidence': { color: color.t3, background: '#F5F5F4' },
+  'executable-operational-evidence': { color: color.t3, background: color.card },
 };
 
 const EVIDENCE = [
@@ -230,35 +231,19 @@ export default async function ProofPage() {
       <SiteNav activePage="Proof" />
 
       <main>
-        <section style={{ ...styles.sectionWide, paddingTop: 72, paddingBottom: 36 }}>
-          <div style={{ ...styles.eyebrow, color: color.gold }}>EMILIA Engineering Evidence</div>
-          <h1 style={{ ...styles.h1Large, maxWidth: 840, lineHeight: 1.02 }}>Security claims you can execute, not architecture you have to trust.</h1>
-          <p
-            style={{
-              ...styles.body,
-              fontSize: 18,
-              maxWidth: 780,
-              marginTop: 26,
-            }}
-          >
+        <PageTop>
+          <h1>Security claims you can execute, not architecture you have to trust.</h1>
+          <p>
             EMILIA is implemented security infrastructure. This snapshot joins an executable claim-to-code case, a composed symbolic attacker model, TLA+ and Alloy checking, selected same-team scenarios that exercise public runtime entry points and compare hand-authored projections, cross-language negative vectors, external Rust interoperability, and durable fault tests.
           </p>
-          <p
-            style={{
-              fontFamily: font.mono,
-              fontSize: 11,
-              color: color.t3,
-              lineHeight: 1.6,
-              margin: 0,
-            }}
-          >
+          <p data-fine="">
             Test-count snapshot: <time dateTime={proofStats.generatedAt}>{proofStats.generatedAt}</time>
             {' · '}Source revision: {SOURCE_REVISION === 'main' ? 'local/main preview' : SOURCE_REVISION.slice(0, 12)}
             {' · '}Generated from repository manifests. CI requires the security case, formal traces and conformance
             manifest to be current for this revision; the test counts are refreshed after merge and may lag it by one
             refresh cycle.
           </p>
-        </section>
+        </PageTop>
 
         <section
           style={{
@@ -788,6 +773,7 @@ export default async function ProofPage() {
               <div style={{ ...styles.eyebrow, color: color.gold }}>Run it yourself</div>
               <h2 style={{ ...styles.h2, fontSize: 30 }}>The review path is one command at a time.</h2>
               <pre
+                tabIndex={0}
                 style={{
                   margin: '24px 0 0',
                   padding: 24,
@@ -907,7 +893,7 @@ npm run check:llm-context`}
                 style={{
                   ...cta.primary,
                   background: color.gold,
-                  color: color.t1,
+                  color: '#ffffff',
                 }}
               >
                 Try to break the gate

@@ -98,7 +98,7 @@ export default async function FireDrillReportPage({ params }: PageParams) {
             <p style={{ ...styles.body, maxWidth: 760, marginTop: 10 }}>
               <code style={{ fontFamily: font.mono, color: color.t1 }}>{r.dangerous_tool}</code> — {r.dangerous_summary}
             </p>
-            <pre style={{
+            <pre tabIndex={0} style={{
               fontFamily: font.mono, fontSize: 12.5, color: color.t1, background: '#0b0e14',
               border: `1px solid ${color.border}`, borderRadius: 8, padding: '12px 14px', overflowX: 'auto', marginTop: 12,
             }}>{`// ${r.handler_file}  ·  ${r.handler_symbol}\n${r.handler_quote}`}</pre>

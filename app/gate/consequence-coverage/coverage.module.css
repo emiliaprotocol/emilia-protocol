@@ -4,7 +4,7 @@
   --line: #dcd8d0;
   --paper: #f5f3ee;
   --white: #fff;
-  --brass: #9a6a18;
+  --brass: #7d540d;
   --red: #a43b2e;
   --red-soft: #faece8;
   --teal: #17675f;
@@ -20,7 +20,7 @@
 .hero { padding-bottom: 34px; border-bottom: 1px solid var(--line); }
 .kicker, .sourceRail article span, .resultsHeading span, .verdictLabel span {
   color: var(--brass);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.5px;

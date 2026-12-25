@@ -1,10 +1,5 @@
-.hero {
-  border-bottom: 1px solid #e7e5e4;
-  background:
-    radial-gradient(circle at 86% 12%, rgba(176, 141, 53, 0.13), transparent 27rem),
-    #fafaf9;
-  padding: 96px 32px 76px;
-}
+.hero > div { width: 100%; max-width: none; }
+.hero .name { font: 500 24px/1.2 var(--cl-display) !important; color: #8fe0ba !important; }
 
 .shell {
   width: min(1120px, 100%);
@@ -23,8 +18,8 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 20px;
-  color: #765a13;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.8px;
   text-transform: uppercase;
 }
@@ -32,22 +27,14 @@
 .chapter::before {
   width: 30px;
   height: 1px;
-  background: #b08d35;
+  background: #177650;
   content: '';
-}
-
-.hero h1 {
-  max-width: 760px;
-  margin: 0;
-  color: #0c0a09;
-  font: 700 clamp(42px, 6.4vw, 72px)/0.98 'IBM Plex Sans', sans-serif;
-  letter-spacing: -2.6px;
 }
 
 .lead {
   max-width: 700px;
   margin: 24px 0 0;
-  color: #44403c;
+  color: #2f423a;
   font-size: 18px;
   line-height: 1.72;
 }
@@ -56,8 +43,8 @@
   max-width: 700px;
   margin: 22px 0 0;
   padding-left: 18px;
-  border-left: 3px solid #b08d35;
-  color: #0c0a09;
+  border-left: 3px solid #177650;
+  color: #0a1a14;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.65;
@@ -79,21 +66,21 @@
   justify-content: center;
   border-radius: 4px;
   padding: 12px 18px;
-  font: 600 13px/1.2 'IBM Plex Sans', sans-serif;
+  font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   text-decoration: none;
   transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
 }
 
 .primary {
-  border: 1px solid #0c0a09;
-  background: #0c0a09;
-  color: #fafaf9;
+  border: 1px solid #0a1a14;
+  background: #0a1a14;
+  color: #ffffff;
 }
 
 .secondary {
-  border: 1px solid #d6d3d1;
+  border: 1px solid #a9c0b3;
   background: #fff;
-  color: #0c0a09;
+  color: #0a1a14;
 }
 
 .primary:hover,
@@ -105,15 +92,22 @@
 .secondary:focus-visible,
 .journeyLink:focus-visible,
 .productCard:focus-visible {
-  outline: 3px solid #b08d35;
+  outline: 3px solid #177650;
   outline-offset: 3px;
 }
+
+/* On the dark opening */
+.hero .job { border-left-color: #8fe0ba; color: #fff !important; font-weight: 600; }
+.hero .actions a { min-height: 48px; padding: 0 24px; border: 1px solid #fff; border-radius: 6px; background: transparent; color: #fff; font-size: 16px; }
+.hero .actions a:first-child { background: #fff; color: var(--cl-night); }
+.hero .scene { border: 0; border-radius: 6px; color: var(--cl-ink); }
+.hero .scene p { font-size: 15px !important; color: var(--cl-soft) !important; }
 
 .scene {
   position: relative;
   overflow: hidden;
-  border: 1px solid #d6d3d1;
-  border-top: 4px solid #b08d35;
+  border: 1px solid #a9c0b3;
+  border-top: 4px solid #177650;
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 24px 70px rgba(12, 10, 9, 0.1);
@@ -124,9 +118,9 @@
   justify-content: space-between;
   gap: 18px;
   padding: 18px 20px;
-  border-bottom: 1px solid #e7e5e4;
-  color: #78716c;
-  font: 600 9px/1.5 'IBM Plex Mono', monospace;
+  border-bottom: 1px solid #d3dfd7;
+  color: #47584f;
+  font: 600 9px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.3px;
   text-transform: uppercase;
 }
@@ -138,7 +132,7 @@
 .sceneBody h2,
 .sceneBody h3 {
   margin: 0 0 14px;
-  color: #0c0a09;
+  color: #0a1a14;
   font-size: 20px;
   font-weight: 700;
   line-height: 1.25;
@@ -146,7 +140,7 @@
 
 .sceneBody p {
   margin: 0;
-  color: #57534e;
+  color: #43544b;
   font-size: 14px;
   line-height: 1.65;
 }
@@ -156,31 +150,31 @@
   margin-top: 20px;
   padding: 12px 14px;
   border-radius: 4px;
-  background: #1c1917;
+  background: #04110d;
   color: #f2d58a;
-  font: 600 12px/1.5 'IBM Plex Mono', monospace;
+  font: 600 12px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
 }
 
 .materialChange {
   margin-top: 10px;
-  color: #44403c;
-  font: 500 11px/1.6 'IBM Plex Mono', monospace;
+  color: #2f423a;
+  font: 500 11px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .moment {
   margin: 22px -24px -24px;
   padding: 20px 24px;
-  border-top: 1px solid #e7e5e4;
-  background: #f5f5f4;
+  border-top: 1px solid #d3dfd7;
+  background: #f0f5f1;
 }
 
 .moment span,
 .output span {
   display: block;
   margin-bottom: 7px;
-  color: #765a13;
-  font: 600 9px/1.4 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 9px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
@@ -188,15 +182,15 @@
 .moment strong,
 .output strong {
   display: block;
-  color: #0c0a09;
+  color: #0a1a14;
   font-size: 14px;
   line-height: 1.55;
 }
 
 .boundary {
   padding: 22px 32px;
-  border-bottom: 1px solid #e7e5e4;
-  background: #1c1917;
+  border-bottom: 1px solid #d3dfd7;
+  background: #04110d;
   color: rgba(250, 250, 249, 0.74);
   font-size: 13px;
   line-height: 1.65;
@@ -207,7 +201,7 @@
 }
 
 .journey {
-  border-bottom: 1px solid #e7e5e4;
+  border-bottom: 1px solid #d3dfd7;
   background: #fff;
   padding: 22px 32px;
 }
@@ -228,24 +222,24 @@
   gap: 10px;
   align-items: center;
   padding: 10px 14px;
-  border-left: 1px solid #e7e5e4;
-  color: #57534e;
+  border-left: 1px solid #d3dfd7;
+  color: #43544b;
   text-decoration: none;
 }
 
 .journeyList li:last-child .journeyLink {
-  border-right: 1px solid #e7e5e4;
+  border-right: 1px solid #d3dfd7;
 }
 
 .journeyLink[data-active='true'] {
-  background: #f5f5f4;
-  box-shadow: inset 0 -3px 0 #b08d35;
-  color: #0c0a09;
+  background: #f0f5f1;
+  box-shadow: inset 0 -3px 0 #177650;
+  color: #0a1a14;
 }
 
 .journeyNumber {
-  color: #765a13;
-  font: 600 10px/1.2 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 10px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .journeyName {
@@ -257,34 +251,9 @@
   white-space: nowrap;
 }
 
-.hubHero {
-  padding: 100px 32px 72px;
-  border-bottom: 1px solid #e7e5e4;
-  background:
-    radial-gradient(circle at 75% 20%, rgba(59, 130, 246, 0.09), transparent 22rem),
-    radial-gradient(circle at 88% 45%, rgba(176, 141, 53, 0.13), transparent 26rem),
-    #fafaf9;
-}
-
-.hubHero h1 {
-  max-width: 900px;
-  margin: 0;
-  color: #0c0a09;
-  font: 700 clamp(46px, 7.4vw, 86px)/0.94 'IBM Plex Sans', sans-serif;
-  letter-spacing: -3.2px;
-}
-
-.hubHero p {
-  max-width: 720px;
-  margin: 26px 0 0;
-  color: #44403c;
-  font-size: 19px;
-  line-height: 1.7;
-}
-
 .hubScenario {
   padding: 80px 32px;
-  border-bottom: 1px solid #e7e5e4;
+  border-bottom: 1px solid #d3dfd7;
 }
 
 .scenarioGrid {
@@ -296,13 +265,13 @@
 
 .scenarioCopy h2 {
   margin: 14px 0 18px;
-  color: #0c0a09;
-  font: 700 clamp(30px, 4vw, 48px)/1.06 'IBM Plex Sans', sans-serif;
+  color: #0a1a14;
+  font: 700 clamp(30px, 4vw, 48px)/1.06 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   letter-spacing: -1.4px;
 }
 
 .scenarioCopy p {
-  color: #57534e;
+  color: #43544b;
   font-size: 16px;
   line-height: 1.72;
 }
@@ -310,7 +279,7 @@
 .productStack {
   margin: 0;
   padding: 0;
-  border-top: 1px solid #d6d3d1;
+  border-top: 1px solid #a9c0b3;
   list-style: none;
 }
 
@@ -320,8 +289,8 @@
   gap: 20px;
   align-items: center;
   padding: 22px 8px;
-  border-bottom: 1px solid #d6d3d1;
-  color: #0c0a09;
+  border-bottom: 1px solid #a9c0b3;
+  color: #0a1a14;
   text-decoration: none;
   transition: background 160ms ease, padding 160ms ease;
 }
@@ -329,12 +298,12 @@
 .productCard:hover {
   padding-right: 14px;
   padding-left: 14px;
-  background: #f5f5f4;
+  background: #f0f5f1;
 }
 
 .productCard span:first-child {
-  color: #765a13;
-  font: 600 10px/1.4 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.3px;
 }
 
@@ -343,7 +312,7 @@
 }
 
 .productCard em {
-  color: #57534e;
+  color: #43544b;
   font-size: 14px;
   font-style: normal;
   line-height: 1.58;
@@ -358,41 +327,41 @@
 
 .comparison > div {
   padding: 20px;
-  border: 1px solid #e7e5e4;
+  border: 1px solid #d3dfd7;
   border-radius: 8px;
   background: #fff;
 }
 
 .comparison > div:last-child {
-  border-top: 3px solid #b08d35;
+  border-top: 3px solid #177650;
 }
 
 .comparison span {
   display: block;
   margin-bottom: 8px;
-  color: #765a13;
-  font: 600 9px/1.4 'IBM Plex Mono', monospace;
+  color: #177650;
+  font: 600 9px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
 
 .comparison p {
   margin: 0;
-  color: #57534e;
+  color: #43544b;
   font-size: 13px;
   line-height: 1.6;
 }
 
 .serviceSection {
   padding: 72px 32px;
-  border-bottom: 1px solid #e7e5e4;
-  background: #1c1917;
+  border-bottom: 1px solid #d3dfd7;
+  background: #04110d;
 }
 
 .hostDeployment {
   padding: 76px 32px;
-  border-bottom: 1px solid #e7e5e4;
-  background: #f5f5f4;
+  border-bottom: 1px solid #d3dfd7;
+  background: #f0f5f1;
 }
 
 .hostDeploymentGrid {
@@ -404,13 +373,13 @@
 
 .hostDeployment h2 {
   margin: 14px 0 18px;
-  color: #0c0a09;
-  font: 700 clamp(30px, 4vw, 48px)/1.06 'IBM Plex Sans', sans-serif;
+  color: #0a1a14;
+  font: 700 clamp(30px, 4vw, 48px)/1.06 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   letter-spacing: -1.4px;
 }
 
 .hostDeployment p {
-  color: #57534e;
+  color: #43544b;
   font-size: 15px;
   line-height: 1.72;
 }
@@ -418,16 +387,16 @@
 .hostDeploymentCard {
   padding: 28px;
   border: 1px solid #292524;
-  border-top: 4px solid #b08d35;
+  border-top: 4px solid #177650;
   border-radius: 8px;
-  background: #1c1917;
+  background: #04110d;
   box-shadow: 0 24px 65px rgba(12, 10, 9, 0.16);
-  color: #fafaf9;
+  color: #ffffff;
 }
 
 .hostDeploymentCard > span {
   color: #f2d58a;
-  font: 600 9px/1.5 'IBM Plex Mono', monospace;
+  font: 600 9px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 1.3px;
 }
 
@@ -485,9 +454,9 @@
   gap: 7px;
   padding: 20px 22px;
   border: 1px solid rgba(250, 250, 249, 0.17);
-  border-left: 3px solid #b08d35;
+  border-left: 3px solid #177650;
   border-radius: 6px;
-  color: #fafaf9;
+  color: #ffffff;
   text-decoration: none;
 }
 
@@ -512,7 +481,7 @@
 
 .chapterCallout {
   padding: 58px 32px;
-  border-bottom: 1px solid #e7e5e4;
+  border-bottom: 1px solid #d3dfd7;
   background: #fff;
 }
 
@@ -525,24 +494,24 @@
 
 .chapterCallout h2 {
   margin: 4px 0 14px;
-  color: #0c0a09;
-  font: 700 clamp(27px, 3.6vw, 42px)/1.06 'IBM Plex Sans', sans-serif;
+  color: #0a1a14;
+  font: 700 clamp(27px, 3.6vw, 42px)/1.06 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   letter-spacing: -1.2px;
 }
 
 .chapterCallout p {
   margin: 0;
-  color: #57534e;
+  color: #43544b;
   font-size: 15px;
   line-height: 1.7;
 }
 
 .calloutMoment {
   padding: 22px;
-  border: 1px solid #d6d3d1;
-  border-top: 3px solid #b08d35;
+  border: 1px solid #a9c0b3;
+  border-top: 3px solid #177650;
   border-radius: 8px;
-  background: #fafaf9;
+  background: #ffffff;
 }
 
 .calloutMoment .actionCode {
@@ -556,15 +525,15 @@
 
 .calloutMoment strong {
   margin-top: 18px;
-  color: #0c0a09;
+  color: #0a1a14;
   font-size: 14px;
   line-height: 1.6;
 }
 
 .calloutMoment span {
   margin-top: 12px;
-  color: #78716c;
-  font: 500 10px/1.5 'IBM Plex Mono', monospace;
+  color: #47584f;
+  font: 500 10px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 @media (max-width: 900px) {
@@ -581,12 +550,12 @@
 
   .journeyLink,
   .journeyList li:last-child .journeyLink {
-    border-right: 1px solid #e7e5e4;
-    border-bottom: 1px solid #e7e5e4;
+    border-right: 1px solid #d3dfd7;
+    border-bottom: 1px solid #d3dfd7;
   }
 
   .journeyLink[data-active='true'] {
-    box-shadow: inset 3px 0 0 #b08d35;
+    box-shadow: inset 3px 0 0 #177650;
   }
 }
 
@@ -597,8 +566,6 @@
 }
 
 @media (max-width: 640px) {
-  .hero,
-  .hubHero,
   .hubScenario,
   .serviceSection,
   .chapterCallout {
@@ -606,23 +573,7 @@
     padding-left: 20px;
   }
 
-  .hero {
-    padding-top: 64px;
-    padding-bottom: 56px;
-  }
-
-  .hubHero {
-    padding-top: 64px;
-    padding-bottom: 56px;
-  }
-
-  .hero h1,
-  .hubHero h1 {
-    letter-spacing: -1.7px;
-  }
-
-  .lead,
-  .hubHero p {
+  .lead {
     font-size: 17px;
   }
 

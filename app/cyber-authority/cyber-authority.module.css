@@ -3,7 +3,7 @@
   overflow: hidden;
   background: #fafaf9;
   color: #0c0a09;
-  font-family: 'IBM Plex Sans', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 .shell {
@@ -14,7 +14,7 @@
 .eyebrow {
   margin: 0 0 17px;
   color: #876a24;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 2px;
@@ -26,7 +26,7 @@
   padding: 96px 0 84px;
   border-bottom: 1px solid #d6d3d1;
   background:
-    radial-gradient(circle at 80% 25%, rgba(176, 141, 53, 0.16), transparent 25rem),
+    radial-gradient(circle at 80% 25%, rgba(23, 118, 80, 0.16), transparent 25rem),
     linear-gradient(rgba(12, 10, 9, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(12, 10, 9, 0.035) 1px, transparent 1px),
     #f5f5f4;
@@ -60,9 +60,9 @@
   max-width: 650px;
   margin: 0;
   padding-left: 17px;
-  border-left: 2px solid #b08d35;
+  border-left: 2px solid #177650;
   color: #292524;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.65;
 }
@@ -84,7 +84,7 @@
   justify-content: center;
   padding: 12px 22px;
   border-radius: 4px;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -128,7 +128,7 @@
   padding: 12px 16px;
   border-bottom: 1px solid #d6d3d1;
   color: #78716c;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 1px;
 }
@@ -148,7 +148,7 @@
   border-bottom: 1px solid #d6cdbc;
   background: rgba(250, 250, 249, 0.82);
   color: #765a13;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.8px;
@@ -195,9 +195,9 @@
   height: 24px;
   place-items: center;
   border-radius: 50%;
-  background: #b08d35;
+  background: #177650;
   color: #0c0a09;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11px;
   font-weight: 700;
 }
@@ -241,7 +241,7 @@
 .storyReceipt span {
   flex: 0 0 auto;
   color: #d6b75d;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.7px;
@@ -295,7 +295,7 @@
 .sourceLinks a {
   width: fit-content;
   color: #765a13;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11px;
   text-underline-offset: 4px;
 }
@@ -331,14 +331,14 @@
   min-height: 224px;
   padding: 27px;
   border: 1px solid #d6d3d1;
-  border-top: 2px solid #b08d35;
+  border-top: 2px solid #177650;
   border-radius: 8px;
   background: #fafaf9;
 }
 
 .buyerCard > span {
   color: #876a24;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 1.4px;
   text-transform: uppercase;
@@ -398,7 +398,7 @@
 .scenarioButton > span {
   grid-row: 1 / span 2;
   color: #a8a29e;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -413,7 +413,7 @@
 }
 
 .scenarioButton[data-selected='true'] {
-  border-bottom-color: #b08d35;
+  border-bottom-color: #177650;
   background: #0c0a09;
   color: #fafaf9;
 }
@@ -450,7 +450,7 @@
 .consoleLabel {
   margin: 0 0 24px;
   color: #d6b75d;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
   letter-spacing: 1.2px;
   text-transform: uppercase;
@@ -470,7 +470,7 @@
 
 .requestPanel dt {
   color: #a8a29e;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -485,7 +485,7 @@
 
 .requestPanel code {
   color: #fafaf9;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .decisionPanel {
@@ -502,13 +502,13 @@
 .verdict span {
   display: block;
   margin-bottom: 8px;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 1.2px;
 }
 
 .verdict strong {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: clamp(22px, 3vw, 31px);
   letter-spacing: -1px;
 }
@@ -527,7 +527,7 @@
 
 .verdictIndeterminate {
   border-color: #876a24;
-  background: rgba(176, 141, 53, 0.11);
+  background: rgba(23, 118, 80, 0.11);
   color: #e4c66e;
 }
 
@@ -542,7 +542,7 @@
   display: block;
   margin-bottom: 6px;
   color: #a8a29e;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -562,6 +562,7 @@
 
 .consoleBottom {
   border-top: 1px solid #44403c;
+  color: #b7c9bf;
   border-bottom: 0;
 }
 
@@ -585,7 +586,7 @@
   border-bottom: 1px solid #d6d3d1;
   background: #e7e5e4;
   color: #57534e;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -634,7 +635,7 @@
 
 .steps li > span {
   color: #876a24;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 13px;
 }
 
@@ -721,12 +722,12 @@
 
 .finalCta {
   padding: 96px 0;
-  background: #b08d35;
-  color: #0c0a09;
+  background: #177650;
+  color: #ffffff;
 }
 
 .finalCta .eyebrow {
-  color: #3f310f;
+  color: #e6f3ec;
 }
 
 .finalCta h2 {
@@ -734,7 +735,7 @@
 }
 
 .finalCta > .shell > p:not(.eyebrow) {
-  color: #3f310f;
+  color: #e6f3ec;
 }
 
 .lightButton {
@@ -850,7 +851,7 @@
   .sectorRow span::before {
     content: 'First action · ';
     color: #876a24;
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     font-size: 9px;
     text-transform: uppercase;
   }
@@ -858,7 +859,7 @@
   .sectorRow small::before {
     content: 'Outside · ';
     color: #876a24;
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     font-size: 9px;
     text-transform: uppercase;
   }

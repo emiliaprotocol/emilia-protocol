@@ -6,6 +6,8 @@ import {
   getProductStory,
 } from '@/lib/product-stories';
 import type { ProductStoryKey } from '@/lib/product-stories';
+import ClearinghouseBand from '@/components/home/ClearinghouseBand';
+import PageTop from '@/components/home/PageTop';
 import styles from './product-story.module.css';
 
 export function ProductJourney({ active }: { active?: ProductStoryKey }): React.ReactElement {
@@ -35,10 +37,10 @@ export function ProductStoryHero({ product }: { product: ProductStoryKey }): Rea
 
   return (
     <>
-      <section className={styles.hero} aria-labelledby={`${story.key}-story-title`}>
-        <div className={`${styles.shell} ${styles.heroGrid}`}>
+      <PageTop className={styles.hero}>
+        <div className={styles.heroGrid}>
           <div>
-            <div className={styles.chapter}>{story.chapter} / {story.verb} / {story.name}</div>
+            <p className={styles.name}>{story.name}</p>
             <h1 id={`${story.key}-story-title`}>{story.headline}</h1>
             <p className={styles.lead}>{story.lead}</p>
             <p className={styles.job}>{story.job}</p>
@@ -65,7 +67,7 @@ export function ProductStoryHero({ product }: { product: ProductStoryKey }): Rea
             </div>
           </aside>
         </div>
-      </section>
+      </PageTop>
       <div className={styles.boundary}>
         <div className={styles.shell}>
           <strong>Claim boundary: </strong>{story.boundary}
@@ -100,9 +102,7 @@ export function ProductStoryCallout({ product }: { product: ProductStoryKey }): 
 export function ProductStoryHub(): React.ReactElement {
   return (
     <>
-      <section className={styles.hubHero} aria-labelledby="products-title">
-        <div className={styles.shell}>
-          <div className={styles.chapter}>The EMILIA product story</div>
+      <PageTop>
           <h1 id="products-title">One consequential action. Five clear jobs.</h1>
           <p>
             EMILIA is not a shelf of unrelated mechanisms. It is one customer-owned path from
@@ -113,8 +113,11 @@ export function ProductStoryHub(): React.ReactElement {
             <Link className={styles.primary} href="/scan#run-local">Map and prepare one action</Link>
             <Link className={styles.secondary} href="/pilot">Protect one workflow</Link>
           </div>
-        </div>
-      </section>
+      </PageTop>
+
+      <ClearinghouseBand title="New: the Clearinghouse" href="/clearinghouse" link="See the Clearinghouse">
+        Anyone can send an order or new bank details in your company&rsquo;s name. Put your real ones in, and anyone can check them, free.
+      </ClearinghouseBand>
 
       <ProductJourney />
 

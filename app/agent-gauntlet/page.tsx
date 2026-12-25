@@ -184,7 +184,7 @@ export default function AgentGauntletPage() {
                       </div>
                     ))}
                   </div>
-                  <pre style={{
+                  <pre tabIndex={0} style={{
                     margin: '18px 0 0',
                     padding: 14,
                     background: 'rgba(255,255,255,0.04)',

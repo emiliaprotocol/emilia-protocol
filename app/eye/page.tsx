@@ -48,7 +48,7 @@ export default function EmiliaEyePage() {
   const STACK = [
     { label: 'Eye', verb: 'Observes', accent: color.green, detail: 'Produces a short-lived, action-scoped advisory. Eye never authorizes or blocks, and its absence cannot relax the relying party\'s base policy.' },
     { label: 'EMILIA Gate', verb: 'Controls', accent: color.blue, detail: 'Gate owns enforcement. On a configured covered path, it checks the exact action, accepted authority, required evidence, and local policy before provider entry.' },
-    { label: 'EMILIA Approver', verb: 'Captures', accent: '#F59E0B', detail: 'When local policy requires fresh approval, an enrolled approver credential signs the displayed exact action. The relying party separately decides whether that credential is acceptable for the role.' },
+    { label: 'EMILIA Approver', verb: 'Captures', accent: '#965800', detail: 'When local policy requires fresh approval, an enrolled approver credential signs the displayed exact action. The relying party separately decides whether that credential is acceptable for the role.' },
     { label: 'Action receipt', verb: 'Records', accent: '#78716C', detail: 'The signed, action-bound record preserves what was presented and decided. Execution and indeterminate outcomes remain separate, and an effect that may have happened is never erased by rewriting the receipt.' },
   ];
 
@@ -338,16 +338,16 @@ export default function EmiliaEyePage() {
                 </div>
               ))}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Trust surface of interest</label>
-                <input className="ep-input" style={styles.input} placeholder="e.g. payment destination changes, beneficiary updates, agent actions" value={form.surface} onChange={e => update('surface', e.target.value)} />
+                <label htmlFor="field-trust-surface-of-interest" style={styles.label}>Trust surface of interest</label>
+                <input id="field-trust-surface-of-interest" className="ep-input" style={styles.input} placeholder="e.g. payment destination changes, beneficiary updates, agent actions" value={form.surface} onChange={e => update('surface', e.target.value)} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Problem description</label>
-                <textarea className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
+                <label htmlFor="field-problem-description" style={styles.label}>Problem description</label>
+                <textarea id="field-problem-description" className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Notes</label>
-                <input className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
+                <label htmlFor="field-notes" style={styles.label}>Notes</label>
+                <input id="field-notes" className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
               </div>
             </div>
             {error && <p role="alert" aria-live="polite" style={{ color: '#DC2626', fontSize: 13, marginTop: 12 }}>{error}</p>}
