@@ -13,6 +13,7 @@
  *
  * Runs in Node and in a browser. The only thing it uses is WebCrypto.
  */
+import { destinationText, type DestinationOrder } from './destination.js';
 import { companyKeys, fromBase64url, minute, parts, signedWith, signParts, toBase64url } from '../exchange/commitment.js';
 import { cleanText, isMoney, isZero, within, type Money } from '../exchange/details.js';
 import { normalizeDomain } from '../standing/domain-name.js';
@@ -34,7 +35,7 @@ const CLOCK_SKEW_SECONDS = 300;
 
 export interface OrderFacts { kind: 'order'; number: string; total: Money; postcode: string | null }
 export interface AccountFacts { kind: 'account'; account: string; bank: string | null }
-export type Facts = OrderFacts | AccountFacts;
+export type Facts = OrderFacts | DestinationOrder | AccountFacts;
 
 /** Capital letters and digits only. Null when it holds anything besides those and the usual separators. */
 const squeeze = (value: string): string | null => {
@@ -88,6 +89,7 @@ async function slowly(text: string, salt: string): Promise<string> {
 /** The fingerprint of these facts for this company. The same facts for another company give another one. */
 export function entryPrint(company: string, facts: Facts): Promise<string> {
   if (facts.kind === 'account') return slowly(JSON.stringify([facts.account, facts.bank]), JSON.stringify(['emilia-entry-v1', company, 'account']));
+  if ('destination' in facts) return sha256(destinationText(company, facts));
   return sha256(JSON.stringify(['emilia-entry-v1', company, 'order', facts.number, facts.total.amount, facts.total.currency, facts.postcode]));
 }
 

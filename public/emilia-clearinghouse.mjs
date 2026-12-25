@@ -21,12 +21,14 @@ function normalizeDomain(value) {
 var recordHost = (domain) => `_emilia.${domain}`;
 
 // lib/exchange/details.ts
+var JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 var AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/;
 var HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
 var SHOWN = /[^\s\p{Default_Ignorable_Code_Point}\u2800]/u;
 var plain = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var only = (value, keys) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
 var cleanText = (value, max) => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value) && SHOWN.test(value);
+var isJob = (value) => typeof value === "string" && JOB.test(value);
 var isMoney = (value) => plain(value) && only(value, ["amount", "currency"]) && typeof value.amount === "string" && AMOUNT.test(value.amount) && typeof value.currency === "string" && /^[A-Z]{3}$/.test(value.currency);
 var isZero = ({ amount }) => /^[0.]+$/.test(amount);
 function typedMoney(amount, currency) {
@@ -523,6 +525,32 @@ function givenOutBy(company) {
   return registrable === company || vetted(company) ? null : registrable;
 }
 
+// lib/clearing/destination.ts
+var fields = ["revision", "supplier", "recipient", "street", "unit", "city", "region", "country"];
+var line = (s) => cleanText(s, 160) && s === s.normalize("NFC");
+function destinationText(company, order) {
+  const d = order.destination;
+  if (!plain(order) || !only(order, ["kind", "number", "total", "postcode", "destination"]) || order.kind !== "order" || !isJob(order.number) || !isMoney(order.total) || isZero(order.total) || !cleanText(order.postcode, 24) || !line(order.postcode) || !plain(d) || !only(d, fields) || !isJob(d.revision) || !cleanText(d.supplier, 253) || normalizeDomain(d.supplier) !== d.supplier || !line(d.recipient) || !line(d.street) || d.unit !== "" && !line(d.unit) || !line(d.city) || !line(d.region) || !cleanText(d.country, 2) || !/^[A-Z]{2}$/.test(d.country)) {
+    throw new Error("Incomplete or invalid destination order");
+  }
+  return JSON.stringify([
+    "emilia-order-destination-v1",
+    company,
+    order.number,
+    d.revision,
+    d.supplier,
+    order.total.amount,
+    order.total.currency,
+    d.recipient,
+    d.street,
+    d.unit,
+    d.city,
+    d.region,
+    order.postcode,
+    d.country
+  ]);
+}
+
 // lib/clearing/entry.ts
 var ENTRY_TYPE = "emilia-entry+jwt";
 var TAKE_BACK_TYPE = "emilia-take-back+jwt";
@@ -575,6 +603,7 @@ async function slowly(text, salt) {
 }
 function entryPrint(company, facts) {
   if (facts.kind === "account") return slowly(JSON.stringify([facts.account, facts.bank]), JSON.stringify(["emilia-entry-v1", company, "account"]));
+  if ("destination" in facts) return sha256(destinationText(company, facts));
   return sha256(JSON.stringify(["emilia-entry-v1", company, "order", facts.number, facts.total.amount, facts.total.currency, facts.postcode]));
 }
 var SAYS2 = Object.freeze({
@@ -655,9 +684,9 @@ function saidTakeBack(signed2, from) {
 
 // lib/clearing/verdict.ts
 var withoutPlace = (facts) => ({ ...facts, postcode: null });
-var placelessPrint = (company, facts) => entryPrint(company, facts.kind === "order" ? withoutPlace(facts) : facts);
+var placelessPrint = (company, facts) => entryPrint(company, facts.kind === "order" && !("destination" in facts) ? withoutPlace(facts) : facts);
 async function printsFor(company, facts) {
-  const every = facts.kind === "order" && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
+  const every = facts.kind === "order" && !("destination" in facts) && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
   return Promise.all(every.map((each) => entryPrint(company, each)));
 }
 var endsOf = (answer, from, kind, prints) => [...answer.take_backs, ...answer.entries.flatMap(({ taken_back: ended }) => ended ?? [])].flatMap((signed2) => saidTakeBack(signed2, from) ?? []).filter((end) => end.kind === kind && prints.includes(end.print));
@@ -665,7 +694,7 @@ var endedAt = (ends, print) => Math.max(-Infinity, ...ends.flatMap((end) => !end
 async function decide(answer, facts, now2 = Date.now, keys = answer.keys) {
   const from = answer.company;
   const ways = [{ facts, addressOpen: facts.kind === "order" && !facts.postcode }];
-  if (facts.kind === "order" && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
+  if (facts.kind === "order" && !("destination" in facts) && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
   const prints = await printsFor(from, facts);
   const ends = endsOf(answer, from, facts.kind, prints);
   let back = Math.max(-Infinity, ...ends.map(({ at }) => at));
@@ -737,7 +766,7 @@ async function dnsLines({ local }, company) {
     } catch {
       throw new Stop("The test DNS file could not be read.");
     }
-    return (map[host] ?? []).map((line) => line.trim());
+    return (map[host] ?? []).map((line2) => line2.trim());
   }
   try {
     return (await new Resolver({ timeout: 3e3, tries: 3 }).resolveTxt(host)).map((chunks) => chunks.join("").trim());
@@ -837,8 +866,8 @@ async function look(at, company, facts, what, allowNew = false) {
   const time = () => Date.now() + (at.careful ? 0 : at.behind);
   if (answer.company !== company || !Array.isArray(answer.entries) || !Array.isArray(answer.keys) || !Array.isArray(answer.take_backs)) throw new Stop("The server did not answer the way we expect. We could not find out. Get the newest version of this file.");
   const records = await dnsLines(at, company);
-  const keys = records.filter((line) => line.startsWith("emilia-key="));
-  const set = (lines) => JSON.stringify([...new Set(lines.map((line) => line.trim()))].sort());
+  const keys = records.filter((line2) => line2.startsWith("emilia-key="));
+  const set = (lines) => JSON.stringify([...new Set(lines.map((line2) => line2.trim()))].sort());
   if (set(keys) !== set(answer.keys)) {
     throw new Stop(`UNKNOWN. The key lines that ${company} shows in DNS are not the ones that the server sent. A change can take a while to reach everyone. Try again later. Until it clears, do not act on it.`);
   }
@@ -919,7 +948,7 @@ function readTable(input) {
     const kept = cells.map((cell2) => cell2.trim());
     while (kept.length && !kept.at(-1)) kept.pop();
     return { row: index + 1, cells: kept };
-  }).filter((line) => line.cells.length > 0);
+  }).filter((line2) => line2.cells.length > 0);
   if (lines.length === 0) return { ok: false, why: "There is nothing to read. Paste the rows, or choose a file with rows in it." };
   if (lines.length > MAX_ROWS + 10) return { ok: false, why: `That is more than ${MAX_ROWS.toLocaleString("en-US")} rows. Split the file and put it in in parts.` };
   return { ok: true, lines };
@@ -937,8 +966,8 @@ var HEADINGS = {
 };
 var ORDER_FIELDS = ["number", "total", "currency", "postcode", "supplier"];
 var ACCOUNT_FIELDS = ["account", "bank", "name"];
-function byHeading(cells, fields) {
-  const found = fields.flatMap((field) => cells.map((cell2, column) => ({ field, column, rank: Math.max(0, ...HEADINGS[field].filter(([pattern]) => pattern.test(tidy(cell2))).map(([, rank]) => rank)) })));
+function byHeading(cells, fields2) {
+  const found = fields2.flatMap((field) => cells.map((cell2, column) => ({ field, column, rank: Math.max(0, ...HEADINGS[field].filter(([pattern]) => pattern.test(tidy(cell2))).map(([, rank]) => rank)) })));
   const columns = {};
   const taken = /* @__PURE__ */ new Set();
   for (const { field, column, rank } of found.sort((a, b) => b.rank - a.rank)) {
@@ -959,11 +988,11 @@ var looks = {
 };
 var CODES = new Set("AED ARS AUD BDT BGN BHD BRL CAD CHF CLP CNY COP CZK DKK DOP EGP EUR GBP HKD HUF IDR ILS INR ISK JMD JOD JPY KES KRW KWD LKR MAD MXN MYR NGN NOK NZD OMR PEN PHP PKR PLN QAR RON RSD SAR SEK SGD THB TND TRY TTD TWD UAH USD UYU VND ZAR".split(" "));
 function findColumns(lines, kind) {
-  const fields = kind === "order" ? ORDER_FIELDS : ACCOUNT_FIELDS;
+  const fields2 = kind === "order" ? ORDER_FIELDS : ACCOUNT_FIELDS;
   const main2 = kind === "order" ? ["number", "total"] : ["account", "bank"];
   let header = null, columns = {};
   for (let i = 0; i < Math.min(lines.length, 10) && header === null; i += 1) {
-    const found = byHeading(lines[i].cells, fields);
+    const found = byHeading(lines[i].cells, fields2);
     if (Object.keys(found).length >= 2 && main2.some((field) => found[field] !== void 0)) {
       header = i;
       columns = found;
@@ -971,10 +1000,10 @@ function findColumns(lines, kind) {
   }
   if (header === null && lines[0].cells.every((cell2) => !/\d/.test(cell2))) {
     header = 0;
-    columns = byHeading(lines[0].cells, fields);
+    columns = byHeading(lines[0].cells, fields2);
   }
   const body = lines.slice(header === null ? 0 : header + 1, (header ?? 0) + 51);
-  const width = Math.max(0, ...body.map((line) => line.cells.length));
+  const width = Math.max(0, ...body.map((line2) => line2.cells.length));
   const taken = () => new Set(Object.values(columns));
   const order = kind === "order" ? ["currency", "postcode", "total", "number"] : ["bank", "account"];
   for (const field of order) {
@@ -982,7 +1011,7 @@ function findColumns(lines, kind) {
     let best = -1, score = 0.6;
     for (let column = 0; column < width; column += 1) {
       if (taken().has(column)) continue;
-      const values = body.map((line) => line.cells[column] ?? "").filter(Boolean);
+      const values = body.map((line2) => line2.cells[column] ?? "").filter(Boolean);
       const share = values.filter(looks[field]).length / (values.length || 1) * (values.length / body.length);
       if (share > score) {
         best = column;
@@ -993,7 +1022,7 @@ function findColumns(lines, kind) {
   }
   if (kind === "order" && columns.total === void 0) {
     for (let column = 0; column < width; column += 1) {
-      if (!taken().has(column) && body.length > 0 && body.every((line) => /^[\d,]+(\.\d+)?$/.test(line.cells[column] ?? ""))) {
+      if (!taken().has(column) && body.length > 0 && body.every((line2) => /^[\d,]+(\.\d+)?$/.test(line2.cells[column] ?? ""))) {
         columns.total = column;
         break;
       }
@@ -1050,60 +1079,60 @@ function readAmount(written, column, whole) {
   if (money) return money;
   return { why: /^[0.,]+$/.test(text) ? "The total is zero." : `${written} is not an amount we can read. Write it like 1200.00.` };
 }
-var cell = (line, column) => column === void 0 ? "" : line.cells[column] ?? "";
-function readOrder(line, columns, whole) {
-  const number = cell(line, columns.number);
+var cell = (line2, column) => column === void 0 ? "" : line2.cells[column] ?? "";
+function readOrder(line2, columns, whole) {
+  const number = cell(line2, columns.number);
   if (!number) return { why: "The order number is empty." };
   if (/^\d+(\.\d+)?e\+\d+$/i.test(number)) return { why: `${number} is shortened by the spreadsheet. Format the column as text and copy it again.` };
   if (/^\d+\.0{1,2}$/.test(number)) return { why: `${number} has a decimal point added by the spreadsheet. Write the order number without it.` };
-  const total = readAmount(cell(line, columns.total), cell(line, columns.currency), whole);
+  const total = readAmount(cell(line2, columns.total), cell(line2, columns.currency), whole);
   if ("why" in total) return total;
-  let place2 = cell(line, columns.postcode);
+  let place2 = cell(line2, columns.postcode);
   if (total.currency === "USD" && /^\d{3,4}$/.test(place2)) return { why: `ZIP ${place2} is too short. A spreadsheet often drops the first zero. Write ${place2.padStart(5, "0")} if that is right.` };
   if (total.currency === "USD") place2 = place2.replace(/^(\d{5})\d{4}$/, "$1");
   const facts = orderFacts(number, total, place2);
   if ("wrong" in facts) {
     return { why: facts.wrong === "number" ? `${number} is not an order number. Use letters and digits.` : facts.wrong === "postcode" ? `${place2} is not a ZIP or postal code.` : "The total is not an amount we can read." };
   }
-  const supplier = cell(line, columns.supplier);
+  const supplier = cell(line2, columns.supplier);
   if (number.length > MAX_WRITTEN) return { why: "The order number is too long." };
-  return { good: { row: line.row, number, total, postcode: place2, supplier: supplier.slice(0, MAX_WRITTEN), facts } };
+  return { good: { row: line2.row, number, total, postcode: place2, supplier: supplier.slice(0, MAX_WRITTEN), facts } };
 }
 function collect(lines, found, one) {
   const read = { good: [], problems: [], repeats: [], notes: [] };
   const body = lines.slice(found.header === null ? 0 : found.header + 1);
   const width = found.header === null ? null : lines[found.header].cells.length;
   const seen = /* @__PURE__ */ new Map();
-  for (const line of body) {
-    if (width !== null && line.cells.length > width && line.cells.slice(width).some(Boolean)) {
-      read.problems.push({ row: line.row, why: "This row has more columns than the headings. A comma inside a cell, such as 1,200, needs quote marks around the cell." });
+  for (const line2 of body) {
+    if (width !== null && line2.cells.length > width && line2.cells.slice(width).some(Boolean)) {
+      read.problems.push({ row: line2.row, why: "This row has more columns than the headings. A comma inside a cell, such as 1,200, needs quote marks around the cell." });
       continue;
     }
-    const result = one(line);
+    const result = one(line2);
     if ("why" in result) {
-      read.problems.push({ row: line.row, why: result.why });
+      read.problems.push({ row: line2.row, why: result.why });
       continue;
     }
     const key = JSON.stringify(result.good.facts);
     const first = seen.get(key);
     if (first !== void 0) {
-      read.repeats.push({ row: line.row, why: `Same as row ${first}.` });
+      read.repeats.push({ row: line2.row, why: `Same as row ${first}.` });
       continue;
     }
-    seen.set(key, line.row);
+    seen.set(key, line2.row);
     read.good.push(result.good);
-    if (result.note) read.notes.push({ row: line.row, why: result.note });
+    if (result.note) read.notes.push({ row: line2.row, why: result.note });
   }
   return read;
 }
 function readOrders(lines, found, whole) {
   const numbers = /* @__PURE__ */ new Map();
-  return collect(lines, found, (line) => {
-    const result = readOrder(line, found.columns, whole);
+  return collect(lines, found, (line2) => {
+    const result = readOrder(line2, found.columns, whole);
     if ("why" in result) return result;
     const { number } = result.good.facts;
     const first = numbers.get(number);
-    if (first === void 0) numbers.set(number, line.row);
+    if (first === void 0) numbers.set(number, line2.row);
     const changed = first !== void 0;
     return changed ? { ...result, note: `Order ${result.good.number} is also on row ${first} with a different total or ZIP. Both will clear.` } : result;
   });
