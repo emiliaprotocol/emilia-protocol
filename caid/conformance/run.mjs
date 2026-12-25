@@ -141,7 +141,7 @@ function runLanguage(language, command, args, cwd) {
     return { ok: true, text: `PASS ${language}: ${part(core.vectors.length, skippedCore, 'core')} + ${part(grammar.cases.length, skippedGrammar, 'grammar')}\n` };
   }));
 }
-runLanguage('JavaScript', 'node', ['caid/conformance/runners/run.mjs'], REPO);
+runLanguage('JavaScript', process.execPath, ['--max-old-space-size=8192', 'caid/conformance/runners/run.mjs'], REPO);
 runLanguage('Python', PYTHON, ['caid/conformance/runners/run.py'], REPO);
 runLanguage('Go', 'go', ['run', '.'], path.join(HERE, 'runners/go'));
 run('JavaScript unit tests', 'node', ['--test', 'caid/impl/js/unit-tests.mjs'], REPO);

@@ -1,9 +1,9 @@
 {
   "@version": "EMILIA-REPO-CONTEXT-v1",
-  "evidence_snapshot_at": "2026-10-27T23:48:51.960Z",
+  "evidence_snapshot_at": "2026-12-24T08:17:45.799Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "c64eba941168334fa16de25e3e58adcb99e11229dbc2c894de93f8ce22aa1368",
+    "input_digest_sha256": "de08b9c4e77ed57d943c2d3e3fd949e02124d00e75c670df9752381ec0398ade",
     "generated_from": [
       {
         "path": "docs/ai/context-source.v1.json",
@@ -17,7 +17,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "1735f94bd71deaadb8d3fe1a6dbf4d07c1d116a8758e07405d4118307c34450f",
+        "sha256": "631e51f5307b8ae1b389db29b00d6f59033773cfd3a9eeec873fd1eaac35744b",
         "bytes": 4299
       },
       {
@@ -37,7 +37,7 @@
       },
       {
         "path": "security/security-case.json",
-        "sha256": "267a1fd4998e420bd253c8f022ff8a70feaca149f862cd0ec7f7ee46afd114fd",
+        "sha256": "97975108e5f8fa885d63fb3bee86cc73c52a9e6b3ce288ca47c4efa89e7cab98",
         "bytes": 391520
       },
       {
@@ -308,7 +308,7 @@
   ],
   "current_evidence": {
     "automated_tests": {
-      "total": 11004,
+      "total": 11005,
       "files": 672,
       "policy": "all platform-applicable cases must pass; platform-specific cases may skip"
     },
@@ -350,7 +350,7 @@
         "coveredModelActions": 28,
         "actionCompleteModels": 1,
         "formalMutationOperators": 51,
-        "evidenceSha256": "9164eb517612bc239a2052723f0f84357c83d7acd0ccddddf207aed5490e5287",
+        "evidenceSha256": "43abb3abde21316942999a2f0b17aeda044b274c9f8ceb12261b58bca9f63e0c",
         "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
       },
       "evidence_taxonomy": {
@@ -420,7 +420,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "d0039d710b876028a3789dc208a6780122a8a2fe3bd1d8088faf3e605ef50db4"
+      "evidence_bundle_sha256": "3c8713f4c3f393ddd470a6a6f4e34c32d086c75029030ec8a36524e03c9565a5"
     },
     "caid": {
       "core_vectors": 616,
