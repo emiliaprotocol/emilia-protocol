@@ -100,15 +100,15 @@ describe('a request a company signs itself', () => {
     expect(await why(await raw(good))).toBe('ok');
     const bad = {
       'two totals': good.replace('"total":', '"total":{"amount":"1","currency":"USD"},"total":'),
-      'spaces': good.replace('{', '{ '),
-      'something unknown': good.replace('{', '{"only_if":"paid first",'),
+      'spaces': '{ ' + good.slice(1),
+      'something unknown': '{"only_if":"paid first",' + good.slice(1),
       'words that say something else': good.replace('at most 1200 USD', 'at most 9200 USD'),
       'no name for a detail': good.replace('"details":{', '"details":{"extra":"x",'),
       'hidden characters': good.replace('oak chair', 'oak\\u202Echair'),
       'no total': good.replace(/"total":\{[^}]*\},/, ''),
       'a kind of request we do not know': good.replace('order.place', 'order.pay'),
       'a time that does not exist': good.replace(/"iat":\d+/, '"iat":9007199254000000').replace(/"exp":\d+/, '"exp":9007199254000001'),
-      'a prototype': good.replace('{', '{"__proto__":{"a":1},'),
+      'a prototype': '{"__proto__":{"a":1},' + good.slice(1),
     };
     for (const [name, payload] of Object.entries(bad)) {
       expect(payload, name).not.toBe(good);

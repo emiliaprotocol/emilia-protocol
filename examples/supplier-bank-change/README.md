@@ -23,7 +23,7 @@ From the repository root:
 
 ```sh
 node --import ./scripts/ts-loader/register.mjs examples/supplier-bank-change/demo.mjs
-node --import ./scripts/ts-loader/register.mjs --test examples/supplier-bank-change/supplier-bank-change.test.mjs
+npx vitest run tests/supplier-bank-change.test.mjs
 node examples/supplier-bank-change/browser-check.mjs   # optional, needs Chrome
 ```
 

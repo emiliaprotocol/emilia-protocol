@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
-import { MONDAY, RP, SHUT_OFF, createWorld, softwarePasskey } from './fixture.mjs';
-import { askStanding, newStandingHandle } from '../../lib/authority/standing.js';
-import { createApprovalService, verifyAssertion } from './approvals.mjs';
-import { ACTION, createBuyer } from './buyer.mjs';
+import { test } from 'vitest';
+import { MONDAY, RP, SHUT_OFF, createWorld, softwarePasskey } from '../examples/supplier-bank-change/fixture.mjs';
+import { askStanding, newStandingHandle } from '../lib/authority/standing.js';
+import { createApprovalService, verifyAssertion } from '../examples/supplier-bank-change/approvals.mjs';
+import { ACTION, createBuyer } from '../examples/supplier-bank-change/buyer.mjs';
 
 const account = (world) => world.suppliers.get('sup-42').account;
 async function monday(setup = () => {}, { friday = {}, world: options = {} } = {}) {
@@ -255,7 +255,7 @@ test('the approval service refuses malformed requests', async () => {
 });
 
 test('the example in the draft checks out', async () => {
-  const v = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'));
+  const v = JSON.parse(readFileSync(new URL('../examples/supplier-bank-change/vectors.json', import.meta.url), 'utf8'));
   const credential = { id: v.credential.id, publicKey: new Uint8Array(Buffer.from(v.credential.public_key_cose, 'base64url')), counter: 0 };
   const check = (challenge) => verifyAssertion({ response: v.result.assertion, challenge, credential, ...RP });
   await check(v.response.approve_challenge);

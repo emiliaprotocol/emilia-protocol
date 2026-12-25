@@ -14,7 +14,7 @@ const read = (typed: string): string | null => normalizeDomain(typed.trim().repl
 export default function NameForm() {
   const [typed, setTyped] = useState('');
   const company = read(typed);
-  const go = (event: FormEvent) => { event.preventDefault(); window.location.assign(company ? `/join#${company}` : '/join'); };
+  const go = (event: FormEvent) => { event.preventDefault(); window.location.assign(company ? `/join#${encodeURIComponent(company)}` : '/join'); };
   return (
     <form action="/join" onSubmit={go} className={css.name}>
       <SealShows address={company ?? (typed.trim().toLowerCase() || EXAMPLE)} />
