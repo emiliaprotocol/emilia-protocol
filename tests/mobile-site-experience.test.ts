@@ -28,17 +28,24 @@ describe('mobile public-site experience contract', () => {
     expect(css).toContain('.ep-protocol-detail-row');
   });
 
-  it('keeps the new-hire homepage single-column and readable on phones', () => {
-    const story = read('components/home/NewHireStory.tsx');
-    const css = read('components/home/newhire.module.css');
-    expect(css).toContain('@media (max-width: 900px)');
-    expect(css).toContain('.split { grid-template-columns: 1fr; min-height: 0; }');
-    expect(css).toContain('.flow { grid-template-columns: 1fr; }');
-    expect(css).toContain('.contrast { grid-template-columns: 1fr;');
-    expect(css).toContain('.primary:focus-visible');
-    expect(css).toContain('min-height: 52px');
-    expect(story).toContain('sizes={HALF}');
-    expect(story.match(/ alt="/g)?.length).toBeGreaterThanOrEqual(8);
+  it('keeps the clearinghouse pages single-column and readable on phones', () => {
+    const home = read('components/home/ClearinghouseHome.tsx');
+    const demo = read('components/home/OrderDemo.tsx');
+    const pricing = read('app/clearinghouse/pricing/page.tsx');
+    const css = read('components/home/site.module.css');
+    expect(css).toContain('@media (max-width: 960px)');
+    expect(css).toContain('.hero, .two, .cases, .side { grid-template-columns: minmax(0, 1fr); }');
+    expect(css).toContain('@media (max-width: 640px)');
+    expect(css).toContain('.plans tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));');
+    expect(css).toContain('.page button:focus-visible');
+    expect(css).toContain('min-height: 48px');
+    expect(home).toContain('<OrderDemo />');
+    const front = read('components/home/emilia.module.css');
+    expect(front).toContain('.pair { grid-template-columns: minmax(0, 1fr); gap: 28px; }');
+    expect(front).toContain('.lines > div { grid-template-columns: minmax(0, 1fr);');
+    expect(demo).toContain('<label className={css.field}>');
+    expect(demo).toContain('role="status"');
+    expect(pricing).toContain('role="rowheader"');
   });
 
   it('keeps the workforce story readable and its handover record responsive on phones', () => {

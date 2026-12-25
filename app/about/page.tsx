@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import Image from 'next/image';
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font, radius } from '@/lib/tokens';
@@ -22,17 +23,16 @@ export default function AboutPage() {
     <div style={styles.page}>
       <SiteNav activePage="" />
 
-      <section style={{ ...styles.section, paddingTop: 100, paddingBottom: 56 }}>
-        <div className="ep-tag ep-hero-badge">About</div>
-        <h1 className="ep-hero-text" style={styles.h1}>The company behind the work</h1>
-        <p className="ep-hero-text" style={{ ...styles.body, maxWidth: 620 }}>
+      <PageTop>
+        <h1>The company behind the work</h1>
+        <p>
           Your AI workforce needs management. Someone has to define each job, decide
           what the agent may do, and review its work. EMILIA is building that workspace,
           with authorization infrastructure for agentic AI underneath it.
         </p>
-      </section>
+      </PageTop>
 
-      <section style={{ ...styles.section, paddingTop: 0, paddingBottom: 72 }}>
+      <section style={{ ...styles.section, paddingTop: 72, paddingBottom: 72 }}>
         <h2 className="ep-reveal" style={styles.h2}>The agent can change. The job carries on.</h2>
         <p className="ep-reveal" style={styles.body}>
           Replacing an agent should not reset its allowance or lose track of unfinished

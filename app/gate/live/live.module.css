@@ -4,7 +4,7 @@
   --line: #dedbd5;
   --paper: #f7f6f3;
   --white: #ffffff;
-  --brass: #9a6a18;
+  --brass: #7d540d;
   --green: #176a45;
   --green-soft: #e8f3ed;
   --red: #a2382b;
@@ -44,7 +44,7 @@
 .actionIdentity > span,
 .sectionHeading span {
   color: var(--brass);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 1.4px;
@@ -72,7 +72,7 @@
   gap: 9px;
   min-height: 32px;
   color: var(--muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -163,12 +163,12 @@
 .actionMeta div { min-width: 0; padding-left: 15px; border-left: 1px solid var(--line); }
 .actionMeta dt, .compactFacts dt, .packetFacts dt, .fieldList dt {
   color: var(--muted);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   letter-spacing: .8px;
   text-transform: uppercase;
 }
-.actionMeta dd { margin: 6px 0 0; overflow-wrap: anywhere; font-family: var(--font-mono, "IBM Plex Mono", monospace); font-size: 11px; }
+.actionMeta dd { margin: 6px 0 0; overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace); font-size: 11px; }
 
 .pass,
 .refuse {
@@ -181,7 +181,7 @@
   border: 1px solid #b8d6c6;
   background: var(--green-soft);
   color: var(--green);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: .6px;
@@ -203,16 +203,16 @@
   min-height: 140px;
   padding: 20px;
   border-right: 1px solid var(--line);
-  color: #8b8780;
+  color: #625d56;
   transition: background-color .22s ease, color .22s ease;
 }
 .stage:last-child { border-right: 0; }
 .stageDone { background: var(--white); color: var(--ink); }
 .stageCurrent { background: #fff9e9; box-shadow: inset 0 3px 0 #c4932e; }
 .stageIcon { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid currentColor; margin-bottom: 17px; }
-.stage > span { position: absolute; top: 22px; right: 18px; font-family: var(--font-mono, "IBM Plex Mono", monospace); font-size: 10px; }
+.stage > span { position: absolute; top: 22px; right: 18px; font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace); font-size: 10px; }
 .stage h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: 0; }
-.stage p { margin: 0; min-height: 34px; color: inherit; opacity: .72; font-size: 11px; line-height: 1.45; }
+.stage p { margin: 0; min-height: 34px; color: inherit; opacity: 1; font-size: 11px; line-height: 1.45; }
 
 .workspace {
   display: grid;
@@ -237,7 +237,7 @@
   border-top: 1px solid var(--line);
 }
 .fieldList dd, .compactFacts dd, .packetFacts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 12px; text-align: right; }
-.packetFacts dd { font-family: var(--font-mono, "IBM Plex Mono", monospace); font-size: 10px; }
+.packetFacts dd { font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace); font-size: 10px; }
 
 .boundaryNote,
 .packetFooter {
@@ -253,9 +253,9 @@
 
 .participants { margin-top: 17px; border-top: 1px solid var(--line); }
 .participant { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 65px; border-bottom: 1px solid var(--line); }
-.avatar { width: 30px; height: 30px; display: grid; place-items: center; background: #eeeae0; color: var(--brass); font-family: var(--font-mono, "IBM Plex Mono", monospace); font-size: 10px; font-weight: 700; }
+.avatar { width: 30px; height: 30px; display: grid; place-items: center; background: #eeeae0; color: var(--brass); font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace); font-size: 10px; font-weight: 700; }
 .participant strong { display: block; font-size: 12px; text-transform: capitalize; }
-.participant span { display: block; margin-top: 3px; color: var(--muted); font-family: var(--font-mono, "IBM Plex Mono", monospace); font-size: 9px; overflow-wrap: anywhere; }
+.participant span { display: block; margin-top: 3px; color: var(--muted); font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace); font-size: 9px; overflow-wrap: anywhere; }
 .participant > svg { color: var(--green); }
 .placeholder { min-height: 66px; display: grid; align-items: center; color: var(--muted); font-size: 12px; }
 

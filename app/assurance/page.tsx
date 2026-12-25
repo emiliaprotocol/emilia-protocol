@@ -189,7 +189,7 @@ export default function AssurancePage() {
                   Inspect the open Protocol <ArrowRight size={13} style={{ verticalAlign: 'middle' }} aria-hidden="true" />
                 </Link>
               </div>
-              <pre style={{
+              <pre tabIndex={0} style={{
                 fontFamily: font.mono,
                 fontSize: 13,
                 lineHeight: 1.75,

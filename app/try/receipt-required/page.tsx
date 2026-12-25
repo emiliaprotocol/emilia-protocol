@@ -449,7 +449,7 @@ export default function ReceiptRequiredTryPage(): React.ReactElement {
                     animate={{ opacity: 1, y: 0 }}
                     style={{ ...s.feedLine, color: feedColor(item.kind) }}
                   >
-                    <span>{item.at}</span>
+                    <span suppressHydrationWarning>{item.at}</span>
                     <code>{item.text}</code>
                   </motion.div>
                 ))}
@@ -466,7 +466,7 @@ export default function ReceiptRequiredTryPage(): React.ReactElement {
                   {evidence ? 'VERIFY OFFLINE' : 'SEALED'}
                 </div>
               </div>
-              <pre style={s.json}>{evidence ? safeJson(evidence) : 'A valid receipt creates a packet here. Replay and forgery never do.'}</pre>
+              <pre tabIndex={0} style={s.json}>{evidence ? safeJson(evidence) : 'A valid receipt creates a packet here. Replay and forgery never do.'}</pre>
               <div style={s.vaultButtons}>
                 <button type="button" onClick={copyEvidence} disabled={!evidence} style={{ ...s.lightBtn, opacity: evidence ? 1 : 0.45 }}>
                   {copied ? 'Copied' : 'Copy packet'}
@@ -509,7 +509,7 @@ function PanelTop({ label, value }: { label: string; value: string }): React.Rea
 
 function Line({ children, muted, danger }: { children: React.ReactNode; muted?: boolean; danger?: boolean }): React.ReactElement {
   return (
-    <div style={{ color: danger ? '#FCA5A5' : muted ? 'rgba(245,245,244,0.42)' : '#E7E5E4' }}>
+    <div style={{ color: danger ? '#FCA5A5' : muted ? 'rgba(245,245,244,0.62)' : '#E7E5E4' }}>
       {children}
     </div>
   );
@@ -556,7 +556,7 @@ function gateShadow(kind: string): React.CSSProperties {
 function ringTone(kind: string): React.CSSProperties {
   if (kind === 'safe') return { borderColor: '#86EFAC', borderTopColor: '#16A34A' };
   if (kind === 'danger') return { borderColor: '#FCA5A5', borderTopColor: '#DC2626' };
-  if (kind === 'warn') return { borderColor: '#FBBF24', borderTopColor: '#B08D35' };
+  if (kind === 'warn') return { borderColor: '#FBBF24', borderTopColor: '#177650' };
   if (kind === 'blue') return { borderColor: '#93C5FD', borderTopColor: '#3B82F6' };
   return { borderColor: '#78716C', borderTopColor: '#E7E5E4' };
 }
@@ -653,7 +653,7 @@ const s: Record<string, React.CSSProperties> = {
   },
   attackPathNum: {
     fontSize: 10,
-    color: 'rgba(250,250,249,0.46)',
+    color: 'rgba(250,250,249,0.64)',
   },
   attackPathLabel: {
     fontSize: 12,
@@ -686,7 +686,7 @@ const s: Record<string, React.CSSProperties> = {
   selectorLabel: {
     fontFamily: font.mono,
     fontSize: 10,
-    color: 'rgba(250,250,249,0.5)',
+    color: 'rgba(250,250,249,0.64)',
     letterSpacing: 1.5,
     textTransform: 'uppercase',
     marginBottom: 12,
@@ -711,7 +711,7 @@ const s: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
   },
   actionTabActive: {
-    background: 'rgba(176,141,53,0.18)',
+    background: 'rgba(23, 118, 80,0.18)',
     borderColor: color.gold,
   },
   bay: {
@@ -733,7 +733,7 @@ const s: Record<string, React.CSSProperties> = {
     fontSize: 10,
     letterSpacing: 1.7,
     textTransform: 'uppercase',
-    color: 'rgba(250,250,249,0.48)',
+    color: 'rgba(250,250,249,0.64)',
   },
   sceneTitle: {
     margin: '6px 0 0',
@@ -796,7 +796,7 @@ const s: Record<string, React.CSSProperties> = {
     fontSize: 10,
     letterSpacing: 1.4,
     textTransform: 'uppercase',
-    color: 'rgba(250,250,249,0.5)',
+    color: 'rgba(250,250,249,0.64)',
   },
   terminal: {
     marginTop: 28,

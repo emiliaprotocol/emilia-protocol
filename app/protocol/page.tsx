@@ -8,7 +8,7 @@ import EmailCapture from '@/components/EmailCapture';
 import { styles, cta, color, font, radius } from '@/lib/tokens';
 import standardsStatus from '@/standards/STATUS.json';
 
-const goldText = '#765A13';
+const goldText = '#177650';
 
 const CANONICAL_DOCUMENT_DETAILS: Record<string, {
   question: string;

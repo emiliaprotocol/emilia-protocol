@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, color, font, cta } from '@/lib/tokens';
@@ -106,18 +107,20 @@ export default function DocsPage(): React.JSX.Element {
   return (
     <div style={styles.page}>
       <SiteNav activePage="Docs" />
-      <div style={{ ...styles.sectionWide, paddingTop: 100, paddingBottom: 80, maxWidth: 900 }}>
-        <div style={styles.eyebrow}>Documentation</div>
-        <h1 style={styles.h1}>Deploy Gate first. Inspect every proof underneath it.</h1>
-        <p style={{ ...styles.body, maxWidth: 690 }}>
+      <PageTop>
+        <h1>Deploy Gate first. Inspect every proof underneath it.</h1>
+        <p>
           Start at the system that can create the consequence. Gate decides whether the configured action may
           proceed, Approver apps capture human decisions, the open Protocol makes the evidence portable, and
           Assurance re-performs the result.
         </p>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 48 }}>
+        <div>
           <Link href="/quickstart" className="ep-cta" style={cta.primary}>Deploy Gate &rarr;</Link>
           <Link href="/protocol" className="ep-cta-secondary" style={cta.secondary}>Read the Protocol</Link>
+          <Link href="/docs/clearinghouse" className="ep-cta-secondary" style={cta.secondary}>Use the Clearinghouse API</Link>
         </div>
+      </PageTop>
+      <div style={{ ...styles.sectionWide, paddingTop: 56, paddingBottom: 80 }}>
 
         <div style={{ borderTop: `1px solid ${color.border}`, marginBottom: 48 }}>
           {SYSTEM.map(([name, desc, href]) => (
@@ -163,8 +166,8 @@ export default function DocsPage(): React.JSX.Element {
               <div key={p.profile} style={{ ...styles.card }}>
                 <div style={{ fontFamily: font.mono, fontSize: 9, letterSpacing: 1.5, textTransform: 'uppercase', color: color.gold, marginBottom: 8 }}>Experimental · {p.pip} (Draft)</div>
                 <div style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 600, color: color.t1, marginBottom: 12, wordBreak: 'break-word' }}>{p.profile}</div>
-                <a href={p.spec} target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 13, color: color.blue, textDecoration: 'none', marginBottom: 6 }}>Spec proposal &#8594;</a>
-                <a href={p.vectors} target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 13, color: color.blue, textDecoration: 'none' }}>Conformance vectors &#8594;</a>
+                <a href={p.spec} target="_blank" rel="noopener noreferrer" style={{ display: 'block', lineHeight: '26px', fontSize: 14, color: color.blue, textDecoration: 'none', marginBottom: 6 }}>Spec proposal &#8594;</a>
+                <a href={p.vectors} target="_blank" rel="noopener noreferrer" style={{ display: 'block', lineHeight: '26px', fontSize: 14, color: color.blue, textDecoration: 'none' }}>Conformance vectors &#8594;</a>
               </div>
             ))}
           </div>
@@ -172,9 +175,9 @@ export default function DocsPage(): React.JSX.Element {
 
         <div style={{ padding: '32px 0', borderTop: `1px solid ${color.border}` }}>
           <div style={{ ...styles.h3, fontSize: 18 }}>Additional Resources</div>
-          <a href="https://github.com/emiliaprotocol/emilia-protocol" target="_blank" rel="noopener noreferrer" style={{ display: 'block', fontSize: 14, color: color.blue, textDecoration: 'none', marginBottom: 8 }}>GitHub Repository</a>
-          <a href="/quickstart" style={{ display: 'block', fontSize: 14, color: color.blue, textDecoration: 'none', marginBottom: 8 }}>Quickstart Guide</a>
-          <a href="/governance" style={{ display: 'block', fontSize: 14, color: color.blue, textDecoration: 'none', marginBottom: 8 }}>Governance</a>
+          <a href="https://github.com/emiliaprotocol/emilia-protocol" target="_blank" rel="noopener noreferrer" style={{ display: 'block', lineHeight: '26px', fontSize: 15, color: color.blue, textDecoration: 'none', marginBottom: 6 }}>GitHub Repository</a>
+          <a href="/quickstart" style={{ display: 'block', lineHeight: '26px', fontSize: 15, color: color.blue, textDecoration: 'none', marginBottom: 6 }}>Quickstart Guide</a>
+          <a href="/governance" style={{ display: 'block', lineHeight: '26px', fontSize: 15, color: color.blue, textDecoration: 'none', marginBottom: 6 }}>Governance</a>
         </div>
       </div>
 

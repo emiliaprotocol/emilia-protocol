@@ -11,8 +11,8 @@
 import { motion } from 'motion/react';
 import { color } from '@/lib/tokens';
 
-const FONT_SANS = "'IBM Plex Sans', -apple-system, sans-serif";
-const FONT_MONO = "'IBM Plex Mono', 'Menlo', monospace";
+const FONT_SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif";
+const FONT_MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Menlo', monospace";
 const EASE: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
 const PHASES = [

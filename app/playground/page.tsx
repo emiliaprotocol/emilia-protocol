@@ -58,7 +58,7 @@ function ResultPanel({ title, data, status }: { title: string; data: any; status
           isOk ? 'rgba(22,163,74,0.2)' : 'rgba(220,38,38,0.2)',
         )}>{isOk ? 'SUCCESS' : 'ERROR'}</span>
       </div>
-      <pre style={{ ...mono, padding: 16, margin: 0, color: color.t2, whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>
+      <pre tabIndex={0} style={{ ...mono, padding: 16, margin: 0, color: color.t2, whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>
         {typeof displayData === 'string' ? displayData : JSON.stringify(displayData, null, 2)}
       </pre>
     </div>
@@ -188,7 +188,7 @@ export default function PlaygroundPage(): React.ReactElement {
                 <div key={i} style={{
                   ...styles.card,
                   padding: '16px 20px',
-                  opacity: s.enabled ? 1 : 0.4,
+                  opacity: 1,
                   borderColor: step === i ? color.gold : color.border,
                   transition: 'border-color 0.2s',
                 }}>
@@ -205,7 +205,7 @@ export default function PlaygroundPage(): React.ReactElement {
                       style={{
                         ...cta.primary,
                         padding: '6px 14px', fontSize: 11,
-                        opacity: s.enabled && !loading ? 1 : 0.4,
+                        opacity: s.enabled && !loading ? 1 : 0.6,
                       }}
                     >{loading ? '...' : s.action}</button>
                   </div>

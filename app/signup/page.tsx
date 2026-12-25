@@ -25,8 +25,8 @@ interface FieldProps {
 function Field({ label, children, hint }: FieldProps) {
   return (
     <div style={{ marginBottom: 16 }}>
-      <label style={styles.label}>{label}</label>
-      {children}
+      <label><span style={styles.label}>{label}</span>
+      {children}</label>
       {hint && <div style={{ fontSize: 12, color: color.t3, marginTop: 4 }}>{hint}</div>}
     </div>
   );
@@ -46,7 +46,7 @@ function CopyRow({ label, value }: CopyRowProps) {
     <div style={{ marginBottom: 14 }}>
       <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: color.t3, marginBottom: 6 }}>{label}</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
-        <code style={{ flex: 1, fontFamily: font.mono, fontSize: 12.5, background: '#1C1917', color: '#D6D3D1', padding: '12px 14px', borderRadius: radius.sm, overflowX: 'auto', whiteSpace: 'nowrap' }}>{value}</code>
+        <code tabIndex={0} style={{ flex: 1, fontFamily: font.mono, fontSize: 12.5, background: '#1C1917', color: '#D6D3D1', padding: '12px 14px', borderRadius: radius.sm, overflowX: 'auto', whiteSpace: 'nowrap' }}>{value}</code>
         <button onClick={copy} className="ep-cta-secondary" style={{ ...cta.secondary, padding: '0 16px' }}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
     </div>

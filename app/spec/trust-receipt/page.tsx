@@ -43,7 +43,7 @@ const C = ({ children, style }: ContainerProps) => (
 );
 
 const Pre = ({ children }: { children: React.ReactNode }) => (
-  <pre style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.65, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '20px 22px', margin: '0 0 20px', overflowX: 'auto', whiteSpace: 'pre' }}>{children}</pre>
+  <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.65, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '20px 22px', margin: '0 0 20px', overflowX: 'auto', whiteSpace: 'pre' }}>{children}</pre>
 );
 
 const H2 = ({ children }: { children: React.ReactNode }) => (

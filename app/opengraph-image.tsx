@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { ImageResponse } from 'next/og';
-import SocialCard from './_social/SocialCard';
+import socialCard from './_social/card';
 
-export const alt = 'EMILIA: Hire the AI. Keep your rules. The gate checks every payment against your rules before any money moves.';
+export const alt = 'EMILIA Protocol: Don’t take its word for it. A seal of fine green and gold lines.';
 export const size = { width: 1200, height: 630 };
-export const contentType = 'image/png';
+export const contentType = 'image/jpeg';
 
-export default function OpenGraphImage(): ImageResponse {
-  return new ImageResponse(<SocialCard />, size);
+export default function OpenGraphImage(): Promise<Response> {
+  return socialCard('protocol');
 }

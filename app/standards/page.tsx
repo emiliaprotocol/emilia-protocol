@@ -105,7 +105,7 @@ interface ComplementTableProps {
 
 function ComplementTable({ rows }: ComplementTableProps) {
   return (
-    <div style={{ overflowX: 'auto', marginTop: 14 }}>
+    <div tabIndex={0} style={{ overflowX: 'auto', marginTop: 14 }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
         <thead>
           <tr>

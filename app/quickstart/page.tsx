@@ -38,7 +38,7 @@ const C = ({ children, style }: { children: React.ReactNode; style?: React.CSSPr
   <div style={{ maxWidth: 880, margin: '0 auto', padding: '0 32px', ...style }}>{children}</div>
 );
 const Pre = ({ children }: { children: React.ReactNode }): React.ReactElement => (
-  <pre style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.65, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '18px 20px', margin: '10px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{children}</pre>
+  <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.65, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '18px 20px', margin: '10px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{children}</pre>
 );
 const H2 = ({ children }: { children: React.ReactNode }): React.ReactElement => (
   <h2 style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 'clamp(20px, 2.4vw, 28px)', letterSpacing: -0.6, color: color.t1, margin: '56px 0 8px' }}>{children}</h2>

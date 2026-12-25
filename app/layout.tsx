@@ -3,21 +3,25 @@ import { headers } from 'next/headers';
 import EuAiActBanner from '@/components/EuAiActBanner';
 import { ENTITY } from '@/lib/site-config';
 import './ep.css';
+import './clearing.css';
 
 // Site-wide SEO metadata. Per-page `export const metadata` overrides the
 // fields it sets and inherits the rest. Open Graph + Twitter defaults give
 // every share a consistent card; per-page metadata overrides title and
 // description for shares of specific routes.
+const TITLE = 'EMILIA Protocol | Don’t take its word for it.';
+const DESCRIPTION =
+  'EMILIA is an open protocol for checking who approved something, and exactly what they approved, before an order ships, a payment leaves or an AI agent acts.';
+const CARD_ALT = 'EMILIA Protocol: Don’t take its word for it. A seal of fine green and gold lines.';
+
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.emiliaprotocol.ai'),
   title: {
-    default: 'EMILIA | Hire the AI. Keep Your Rules.',
+    default: TITLE,
     template: '%s',
   },
-  description:
-    'EMILIA gives AI the rules every new hire gets, and checks them at a gate the AI can’t go around. '
-    + 'The protocol and a reference Gate are open source.',
-  applicationName: 'EMILIA',
+  description: DESCRIPTION,
+  applicationName: 'EMILIA Protocol',
   authors: [{ name: 'EMILIA', url: 'https://www.emiliaprotocol.ai' }],
   creator: 'EMILIA',
   publisher: 'EMILIA',
@@ -25,24 +29,22 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: 'https://www.emiliaprotocol.ai',
-    siteName: 'EMILIA',
-    title: 'EMILIA | Hire the AI. Keep Your Rules.',
-    description:
-      'EMILIA gives AI the rules every new hire gets, and checks them at a gate the AI can’t go around, before any money moves.',
+    siteName: 'EMILIA Protocol',
+    title: TITLE,
+    description: DESCRIPTION,
     images: [
       {
         url: '/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'EMILIA: Hire the AI. Keep your rules. The gate checks every payment against your rules before any money moves.',
+        alt: CARD_ALT,
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'EMILIA | Hire the AI. Keep Your Rules.',
-    description:
-      'EMILIA gives AI the rules every new hire gets, and checks them at a gate the AI can’t go around, before any money moves.',
+    title: TITLE,
+    description: DESCRIPTION,
     images: ['/twitter-image'],
   },
   robots: {
@@ -59,7 +61,7 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: '/favicon.svg', type: 'image/svg+xml', sizes: 'any' },
-      { url: '/favicon.ico', sizes: '16x16 32x32 48x48' },
+      { url: '/favicon.ico', sizes: '48x48' },
     ],
   },
   category: 'technology',
@@ -84,8 +86,8 @@ const ORGANIZATION_JSONLD = {
   },
   email: ENTITY.email,
   description:
-    'EMILIA builds the gate between AI agents and the systems that move money: it checks each exact action against the company’s own rules before it runs, '
-    + 'and each allowed action gets a signed receipt that can be checked offline. Gate enforces customer authority on configured execution paths; EMILIA Protocol is its open foundation.',
+    'EMILIA maintains the open source EMILIA Protocol and Gate, which check each exact action against the company’s own rules before it runs. '
+    + 'It also runs the EMILIA Clearinghouse, where a company signs its own orders and bank details so anyone can check them.',
   foundingDate: '2026-06-03',
   sameAs: [
     'https://github.com/emiliaprotocol',
@@ -102,7 +104,7 @@ const WEBSITE_JSONLD = {
   '@context': 'https://schema.org',
   '@type': 'WebSite',
   '@id': 'https://www.emiliaprotocol.ai/#website',
-  name: 'EMILIA',
+  name: 'EMILIA Protocol',
   alternateName: ['EMILIA', 'emiliaprotocol.ai'],
   url: 'https://www.emiliaprotocol.ai',
   publisher: { '@id': 'https://www.emiliaprotocol.ai/#organization' },
@@ -145,7 +147,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           nonce={nonce}
         />
       </head>
-      <body style={{ margin: 0, padding: 0, background: '#FAFAF9', overflowX: 'hidden' }}>
+      <body style={{ margin: 0, padding: 0, background: 'var(--cl-paper)', color: 'var(--cl-ink)', fontFamily: 'var(--cl-text)', overflowX: 'hidden' }}>
         <a className="ep-skip-link" href="#main-content">Skip to main content</a>
         <EuAiActBanner />
         <div id="main-content" tabIndex={-1}>{children}</div>

@@ -4,7 +4,7 @@
   --paper-muted: #f5f5f4;
   --ink: #0c0a09;
   --body: #44403c;
-  --quiet: #78716c;
+  --quiet: #625c57;
   --paper-line: #e7e5e4;
   --night: #080d12;
   --night-raised: #0e151b;
@@ -22,7 +22,7 @@
   min-height: 100vh;
   color: var(--ink);
   background: var(--paper);
-  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .page,
@@ -92,7 +92,7 @@
 .syntheticLabel,
 .mapHeader,
 .commandHeader {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 1.45px;
@@ -157,7 +157,7 @@
   gap: 9px;
   padding: 0 19px;
   border-radius: 4px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -191,7 +191,7 @@
   gap: 10px;
   margin-top: 28px;
   color: var(--amber);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
 }
 
@@ -227,7 +227,7 @@
   padding: 0 16px;
   color: var(--night-muted);
   border-bottom: 1px solid var(--night-line);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 1.25px;
@@ -262,7 +262,7 @@
 .brainOutputs > span {
   min-height: 30px;
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
   line-height: 1.4;
   text-transform: uppercase;
@@ -341,7 +341,7 @@
 .brainEyeLeft text,
 .brainEyeRight text,
 .brainGate text {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.2px;
@@ -382,7 +382,7 @@
 
 .brainRoles span {
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -456,7 +456,7 @@
 .mapNodeRisk text,
 .mapNodeGate text {
   fill: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
   letter-spacing: 0.5px;
 }
@@ -476,7 +476,7 @@
 
 .mapCore text {
   fill: var(--amber);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 1.6px;
@@ -488,7 +488,7 @@
   gap: 18px;
   padding: 0 16px 18px;
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -555,7 +555,7 @@
   top: 24px;
   right: 24px;
   color: var(--quiet);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -616,7 +616,7 @@
   gap: 10px;
   flex: 0 0 auto;
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
 }
 
@@ -642,7 +642,7 @@
 .metricGrid > div:last-child { border-right: 0; }
 .metricGrid span { color: var(--night-muted); font-size: 12px; }
 .metricGrid strong { grid-row: 1 / 3; grid-column: 2; color: var(--blue); font-size: 32px; font-weight: 500; }
-.metricGrid small { color: var(--night-muted); font-family: "IBM Plex Mono", monospace; font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; }
+.metricGrid small { color: var(--night-muted); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; }
 .metricGrid [data-tone="red"] strong { color: var(--red); }
 
 .dashboard {
@@ -705,7 +705,7 @@
   color: var(--night-muted);
   background: transparent;
   border: 1px solid var(--night-line);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
 }
 
@@ -768,7 +768,7 @@
   justify-content: center;
   padding: 0 8px;
   border: 1px solid;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 8px;
   font-weight: 600;
   letter-spacing: 0.45px;
@@ -817,7 +817,7 @@
 
 .detailFacts dt {
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 8px;
   letter-spacing: 0.8px;
   text-transform: uppercase;
@@ -916,7 +916,7 @@
   color: var(--night-muted);
   background: transparent;
   border: 1px solid var(--night-line);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
 }
 
@@ -935,7 +935,7 @@
 .pathUnavailable {
   max-width: 320px;
   color: var(--red);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
   line-height: 1.45;
   text-align: right;
@@ -971,7 +971,7 @@
   place-items: center;
   color: currentColor;
   border: 1px solid currentColor;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
 }
 
@@ -1021,7 +1021,7 @@
 }
 
 .readoutIcon[data-step="evidence"] { color: var(--blue); background: var(--blue-soft); border-color: #294a63; }
-.proofReadout span { color: var(--night-muted); font-family: "IBM Plex Mono", monospace; font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; }
+.proofReadout span { color: var(--night-muted); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; }
 .proofReadout strong { display: block; margin-top: 8px; font-size: 18px; }
 .proofReadout p { margin: 10px 0 0; color: var(--night-muted); font-size: 11px; line-height: 1.6; }
 
@@ -1030,7 +1030,7 @@
   align-items: center;
   gap: 8px;
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 0.7px;
   text-transform: uppercase;
@@ -1043,7 +1043,7 @@
   color: #7d909c;
   background: #070b0e;
   border: 1px solid #1e2930;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
   line-height: 1.7;
 }
@@ -1098,7 +1098,7 @@
   align-items: center;
 }
 
-.runCopy > p code { font-family: "IBM Plex Mono", monospace; font-size: 0.9em; }
+.runCopy > p code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
 
 .commandCard {
   color: var(--night-text);
@@ -1128,8 +1128,8 @@
   padding: 22px;
 }
 
-.commandLine > span { color: var(--blue); font-family: "IBM Plex Mono", monospace; }
-.commandLine code { min-width: 0; overflow-x: auto; color: var(--night-text); font-family: "IBM Plex Mono", monospace; font-size: 13px; white-space: nowrap; scrollbar-width: thin; }
+.commandLine > span { color: var(--blue); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.commandLine code { min-width: 0; overflow-x: auto; color: var(--night-text); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; white-space: nowrap; scrollbar-width: thin; }
 
 .commandLine button {
   min-height: 34px;
@@ -1140,7 +1140,7 @@
   color: var(--night-muted);
   background: transparent;
   border: 1px solid var(--night-line);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 9px;
 }
 
@@ -1167,7 +1167,7 @@
   gap: 12px;
   padding: 0 18px;
   color: var(--night-muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;
   text-decoration: none;
 }

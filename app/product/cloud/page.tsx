@@ -131,16 +131,16 @@ export default function CloudPage() {
                   </div>
                 ))}
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={styles.label}>Trust surface of interest</label>
-                  <input className="ep-input" style={styles.input} placeholder="e.g. payment authorization, agent governance, API access control" value={form.surface} onChange={e => update('surface', e.target.value)} />
+                  <label htmlFor="field-trust-surface-of-interest" style={styles.label}>Trust surface of interest</label>
+                  <input id="field-trust-surface-of-interest" className="ep-input" style={styles.input} placeholder="e.g. payment authorization, agent governance, API access control" value={form.surface} onChange={e => update('surface', e.target.value)} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={styles.label}>Problem description</label>
-                  <textarea className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
+                  <label htmlFor="field-problem-description" style={styles.label}>Problem description</label>
+                  <textarea id="field-problem-description" className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={styles.label}>Notes</label>
-                  <input className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
+                  <label htmlFor="field-notes" style={styles.label}>Notes</label>
+                  <input id="field-notes" className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
                 </div>
               </div>
               {error && <p role="alert" aria-live="polite" style={{ color: color.red, fontSize: 13, marginTop: 12 }}>{error}</p>}

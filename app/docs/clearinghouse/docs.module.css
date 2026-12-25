@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.page { min-height: 100vh; background: #fff; color: var(--cl-ink); }
+.main { max-width: 1304px; margin: 0 auto; padding: 64px 32px 128px; font: 17px/1.55 var(--cl-text); }
+.main, .main * { box-sizing: border-box; }
+.main h1 { margin: 0 0 16px; font: 500 clamp(36px, 5vw, 60px)/1 var(--cl-display); letter-spacing: -.005em; text-wrap: balance; }
+.main > :is(pre, table, p, ul, ol, div) { max-width: 860px; }
+.main h2 { margin: 88px 0 16px; font: 500 clamp(32px, 3.6vw, 48px)/1.02 var(--cl-display); letter-spacing: -.025em; scroll-margin-top: 90px; }
+.main h3 { margin: 28px 0 8px; font-size: 18px; line-height: 1.35; }
+.main p, .main ul, .main ol { margin: 0 0 14px; max-width: 64ch; }
+.main ul, .main ol { padding-left: 22px; }
+.main li { margin-bottom: 6px; }
+.main a { color: var(--cl-green); text-decoration: underline; text-underline-offset: 3px; }
+.main a:focus-visible, .main pre:focus-visible, .wide:focus-visible { outline: 3px solid var(--cl-green); outline-offset: 2px; }
+.main code { font-family: var(--cl-mono); font-size: .9em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.promise { font-weight: 600; }
+.note { padding: 12px 16px; border: 1px solid var(--cl-line-strong); border-radius: 4px; background: var(--cl-card); }
+.toc { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 24px 0 0; padding: 14px 0 0 !important; border-top: 1px solid var(--cl-line-strong); list-style: none; }
+.main pre { margin: 0 0 20px; padding: 22px 24px; overflow-x: auto; border-radius: 8px; background: var(--cl-night); color: #dff1e7; font: 14px/1.6 var(--cl-mono); }
+.main pre code { font-size: 1em; overflow-wrap: normal; }
+.wide { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--cl-line-strong); border-radius: 4px; background: var(--cl-card); }
+.main table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.45; }
+.main th, .main td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--cl-line); }
+.main tr:last-child td { border-bottom: 0; }
+.main th { font-weight: 600; background: var(--cl-paper); }
+.main td:first-child > code { overflow-wrap: normal; white-space: nowrap; }
+@media (max-width: 560px) { .main { padding: 48px 16px 72px; } .main th, .main td { padding: 8px; } .main pre { font-size: 13px; } }

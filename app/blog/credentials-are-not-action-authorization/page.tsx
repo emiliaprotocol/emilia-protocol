@@ -137,7 +137,7 @@ export default function CredentialsPostPage(): React.ReactElement {
             reports what it could not see. It does not test credentials, inspect live server tools, or
             claim that anything is protected.
           </p>
-          <pre style={{
+          <pre tabIndex={0} style={{
             fontFamily: font.mono,
             fontSize: 14,
             color: '#ECFEFF',

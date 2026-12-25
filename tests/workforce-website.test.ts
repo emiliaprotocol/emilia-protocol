@@ -92,9 +92,10 @@ describe('workforce website story and public claim boundaries', () => {
 
   it('keeps private fundraising assumptions and unsupported service promises out of workforce copy', () => {
     const surfaces = [
-      'components/workforce/WorkforceStory.tsx', 'app/HomePageClient.tsx', 'components/home/NewHireStory.tsx',
+      'components/workforce/WorkforceStory.tsx', 'app/HomePageClient.tsx', 'components/home/EmiliaHome.tsx', 'components/home/ClearinghouseHome.tsx', 'components/home/OrderDemo.tsx',
+      'app/clearinghouse/how-it-works/page.tsx', 'app/clearinghouse/ai-agents/page.tsx', 'app/clearinghouse/pricing/page.tsx',
       'app/workforce/page.tsx', 'app/about/page.tsx', 'app/contact/page.tsx',
-      'app/_social/SocialCard.tsx', '.agents/product-marketing-context.md',
+      'app/_social/card.ts', '.agents/product-marketing-context.md',
     ].map(read).join('\n');
     expect(surfaces).not.toMatch(/\$(?:8\s*(?:M|million)|1\.1\s*M|25\s*K)|25_000|24.month runway/i);
     expect(surfaces).not.toMatch(/https?:\/\/(?:localhost|127\.0\.0\.1)/i);
@@ -102,16 +103,15 @@ describe('workforce website story and public claim boundaries', () => {
     expect(surfaces).not.toMatch(/insured by EMILIA|certified compliant|guaranteed savings/i);
   });
 
-  it('publishes a canonical workforce route linked from the homepage, navigation and sitemap', () => {
+  it('publishes a canonical workforce route linked from the footer and sitemap', () => {
     const route = read('app/workforce/page.tsx');
-    const home = read('components/home/NewHireStory.tsx');
+    expect(read('components/home/EmiliaHome.tsx')).toContain('href="/workforce"');
     expect(route).toContain("alternates: { canonical: '/workforce' }");
     expect(route).toContain('activePage="workforce"');
     expect(route).toContain('<main>');
-    expect(home).toContain('href="/workforce"');
     expect(route).toContain('<WorkforceIntroduction />');
     expect(route).toContain('<WorkforceNextStep />');
-    expect(read('components/SiteNav.tsx')).toContain("['/workforce', 'Workforce']");
+    expect(read('components/SiteFooter.tsx')).toContain("['/workforce', 'AI Workforce']");
     expect(sitemap().some(entry => new URL(entry.url).pathname === '/workforce')).toBe(true);
   });
 

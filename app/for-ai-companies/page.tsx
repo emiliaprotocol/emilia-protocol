@@ -110,11 +110,11 @@ export default async function ForAiCompaniesPage() {
             EMILIA ships as an MCP server, so any MCP-capable client — Claude, GPT, Gemini, Cursor, Windsurf —
             can experiment with accountable actions in one line. No partnership meeting required.
           </p>
-          <pre style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '0 0 18px', overflowX: 'auto' }}>npx -y @emilia-protocol/mcp-server</pre>
+          <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '0 0 18px', overflowX: 'auto' }}>npx -y @emilia-protocol/mcp-server</pre>
           <p style={{ fontSize: 16, color: color.t2, lineHeight: 1.7, maxWidth: 640, margin: '0 0 14px' }}>
             Or guard an existing OpenAI-compatible agent &mdash; OpenAI, xAI Grok, Together &mdash; so every irreversible tool call routes through EMILIA before it runs:
           </p>
-          <pre style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '0 0 14px', overflowX: 'auto' }}>npm install @emilia-protocol/openai-guard</pre>
+          <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '0 0 14px', overflowX: 'auto' }}>npm install @emilia-protocol/openai-guard</pre>
           <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, maxWidth: 640, margin: '0 0 14px' }}>
             For production: a <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/examples/async-signoff.mjs" style={{ color: color.gold, textDecoration: 'none' }}>high-volume async signoff example</a> (the gate is selective &mdash; the agent loop never blocks on a human), and an <a href="https://github.com/xai-org/xai-cookbook/pull/42" style={{ color: color.gold, textDecoration: 'none' }}>open recipe PR</a> on xAI&rsquo;s cookbook.
           </p>
@@ -162,7 +162,7 @@ export default async function ForAiCompaniesPage() {
           <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, maxWidth: 660, margin: 0 }}>
             Don&rsquo;t take our word for it &mdash; the harness is open. Reproduce it, or point it at your own model:
           </p>
-          <pre style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '12px 0 0', overflowX: 'auto' }}>BENCH_API_KEY=sk-... node bench/run.mjs</pre>
+          <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '12px 0 0', overflowX: 'auto' }}>BENCH_API_KEY=sk-... node bench/run.mjs</pre>
         </C>
       </section>
 

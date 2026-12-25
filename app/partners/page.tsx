@@ -261,20 +261,20 @@ export default function PartnersPage(): React.ReactElement {
             <div style={grid.cols2}>
               {[['name','Name'],['org','Company / Organization'],['title','Title'],['email','Work email'],['website','Website']].map(([k,label]) => (
                 <div key={k} style={k === 'website' ? { gridColumn: '1 / -1' } : {}}>
-                  <label style={styles.label}>{label}</label>
-                  <input className="ep-input" style={styles.input} value={form[k]} onChange={e => update(k, e.target.value)} />
+                  <label htmlFor={`field-${k}`} style={styles.label}>{label}</label>
+                  <input id={`field-${k}`} className="ep-input" style={styles.input} value={form[k]} onChange={e => update(k, e.target.value)} />
                 </div>
               ))}
               <div>
-                <label style={styles.label}>Partner type</label>
-                <select className="ep-input" style={{ ...styles.input, cursor: 'pointer' }} value={form.partnerType} onChange={e => update('partnerType', e.target.value)}>
+                <label htmlFor="field-partner-type" style={styles.label}>Partner type</label>
+                <select id="field-partner-type" className="ep-input" style={{ ...styles.input, cursor: 'pointer' }} value={form.partnerType} onChange={e => update('partnerType', e.target.value)}>
                   <option value="">Select...</option>
                   {['Pilot deployment partner','Regulated workflow design partner','Control architecture integration partner','Technical reviewer','Other'].map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
               </div>
               <div>
-                <label style={styles.label}>Workflow to control</label>
-                <select className="ep-input" style={{ ...styles.input, cursor: 'pointer' }} value={form.trustSurface} onChange={e => update('trustSurface', e.target.value)}>
+                <label htmlFor="field-workflow-to-control" style={styles.label}>Workflow to control</label>
+                <select id="field-workflow-to-control" className="ep-input" style={{ ...styles.input, cursor: 'pointer' }} value={form.trustSurface} onChange={e => update('trustSurface', e.target.value)}>
                   <option value="">Select...</option>
                   {[
                     'Vendor bank-account change',
@@ -289,16 +289,16 @@ export default function PartnersPage(): React.ReactElement {
                 </select>
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>What are you trying to solve?</label>
-                <textarea className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
+                <label htmlFor="field-what-are-you-trying-to-solve" style={styles.label}>What are you trying to solve?</label>
+                <textarea id="field-what-are-you-trying-to-solve" className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
               </div>
               <div>
-                <label style={styles.label}>Timeline</label>
-                <input className="ep-input" style={styles.input} value={form.timeline} onChange={e => update('timeline', e.target.value)} placeholder="e.g. Q2 2026" />
+                <label htmlFor="field-timeline" style={styles.label}>Timeline</label>
+                <input id="field-timeline" className="ep-input" style={styles.input} value={form.timeline} onChange={e => update('timeline', e.target.value)} placeholder="e.g. Q2 2026" />
               </div>
               <div>
-                <label style={styles.label}>Optional notes</label>
-                <input className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
+                <label htmlFor="field-optional-notes" style={styles.label}>Optional notes</label>
+                <input id="field-optional-notes" className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
               </div>
             </div>
             {error && <p style={{ color: '#DC2626', fontSize: 13, marginTop: 12 }}>{error}</p>}

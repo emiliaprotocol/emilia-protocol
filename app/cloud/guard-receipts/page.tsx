@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 function statusBadge(status) {
   const colors = {
     issued: { bg: 'rgba(34,197,94,0.12)', fg: '#22C55E' },
-    pending_signoff: { bg: 'rgba(176,141,53,0.14)', fg: '#B08D35' },
+    pending_signoff: { bg: 'rgba(23, 118, 80,0.14)', fg: '#177650' },
     approved_pending_consume: { bg: 'rgba(59,130,246,0.14)', fg: '#3B82F6' },
     consumed: { bg: 'rgba(122,128,154,0.14)', fg: '#7a809a' },
     rejected: { bg: 'rgba(248,113,113,0.14)', fg: '#f87171' },
@@ -44,7 +44,7 @@ function statusBadge(status) {
       fontWeight: 600,
       letterSpacing: 1,
       textTransform: 'uppercase',
-      fontFamily: "'IBM Plex Mono', monospace",
+      fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
       background: c.bg,
       color: c.fg,
     }}>{status}</span>
@@ -53,9 +53,9 @@ function statusBadge(status) {
 
 function SignInRequired() {
   return (
-    <div style={{ minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "'IBM Plex Sans', -apple-system, sans-serif" }}>
+    <div style={{ minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif" }}>
       <div style={{ maxWidth: 720, margin: '0 auto', padding: '120px 24px', textAlign: 'center' }}>
-        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#7a809a', marginBottom: 16 }}>
+        <div style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#7a809a', marginBottom: 16 }}>
           Authentication required
         </div>
         <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.5, marginBottom: 16 }}>Guard Receipts</h1>
@@ -64,14 +64,14 @@ function SignInRequired() {
           action-type, and amount metadata. Provide an EP operator API key to view
           recent activity:
         </p>
-        <div style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '16px 20px', textAlign: 'left', fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: '#7a809a', maxWidth: 540, margin: '0 auto' }}>
-          <div style={{ color: '#B08D35', marginBottom: 6 }}># Programmatic (curl):</div>
+        <div style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '16px 20px', textAlign: 'left', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 12, color: '#7a809a', maxWidth: 540, margin: '0 auto' }}>
+          <div style={{ color: '#177650', marginBottom: 6 }}># Programmatic (curl):</div>
           <div>curl -H &quot;Authorization: Bearer ep_live_...&quot; \</div>
           <div style={{ marginLeft: 12 }}>https://emiliaprotocol.ai/cloud/guard-receipts</div>
-          <div style={{ color: '#B08D35', marginTop: 16, marginBottom: 6 }}># Or query the API directly:</div>
+          <div style={{ color: '#177650', marginTop: 16, marginBottom: 6 }}># Or query the API directly:</div>
           <div>GET /api/v1/trust-receipts/&#123;id&#125;/evidence</div>
         </div>
-        <p style={{ fontSize: 12, color: '#4a4f6a', marginTop: 32, fontFamily: "'IBM Plex Mono', monospace" }}>
+        <p style={{ fontSize: 12, color: '#4a4f6a', marginTop: 32, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>
           Browser-cookie authentication for /cloud/* lands in v1.1. Until then,
           this dashboard is API-key gated.
         </p>
@@ -118,16 +118,16 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
   const denied = receipts.filter(r => r.status === 'rejected' || r.status === 'denied').length;
 
   return (
-    <div style={{ minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "'IBM Plex Sans', -apple-system, sans-serif" }}>
+    <div style={{ minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif" }}>
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '40px 24px' }}>
-        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 }}>
+        <div style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 }}>
           GovGuard · FinGuard
         </div>
         <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.5, marginBottom: 8 }}>Guard Receipts</h1>
         <p style={{ fontSize: 14, color: '#7a809a', marginBottom: 32, maxWidth: 640 }}>
-          Recent v1 trust receipts created via <code style={{ fontFamily: "'IBM Plex Mono', monospace", color: '#B08D35' }}>/api/v1/trust-receipts</code> or
+          Recent v1 trust receipts created via <code style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", color: '#177650' }}>/api/v1/trust-receipts</code> or
           a domain adapter. Status replays the audit-event stream — every transition
-          is durably recorded in <code style={{ fontFamily: "'IBM Plex Mono', monospace" }}>audit_events</code>.
+          is durably recorded in <code style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>audit_events</code>.
         </p>
 
         {error && (
@@ -140,12 +140,12 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 32 }}>
           {[
             { label: 'Total (recent)', value: total, color: '#e8eaf0' },
-            { label: 'Pending', value: pending, color: '#B08D35' },
+            { label: 'Pending', value: pending, color: '#177650' },
             { label: 'Consumed', value: consumed, color: '#22C55E' },
             { label: 'Rejected/Denied', value: denied, color: '#f87171' },
           ].map((s) => (
             <div key={s.label} style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '20px 24px' }}>
-              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, letterSpacing: 1.5, textTransform: 'uppercase', color: '#7a809a', marginBottom: 8 }}>
+              <div style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 10, letterSpacing: 1.5, textTransform: 'uppercase', color: '#7a809a', marginBottom: 8 }}>
                 {s.label}
               </div>
               <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: -1, color: s.color }}>{s.value}</div>
@@ -159,22 +159,22 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
             <thead>
               <tr>
                 {['Receipt ID', 'Action type', 'Status', 'Mode', 'Adapter', 'Created', 'Evidence'].map((h) => (
-                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 600, color: '#4a4f6a', fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 1.5, textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
+                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 600, color: '#4a4f6a', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", letterSpacing: 1.5, textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {receipts.length === 0 && !error && (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 60, color: '#4a4f6a', fontFamily: "'IBM Plex Mono', monospace", fontSize: 13 }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 60, color: '#4a4f6a', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13 }}>
                     No guard receipts in the last {RECENT_EVENT_LIMIT} audit events. Create one with{' '}
-                    <code style={{ color: '#B08D35' }}>POST /api/v1/trust-receipts</code> or via an adapter.
+                    <code style={{ color: '#177650' }}>POST /api/v1/trust-receipts</code> or via an adapter.
                   </td>
                 </tr>
               )}
               {receipts.map((r) => (
                 <tr key={r.receipt_id}>
-                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "'IBM Plex Mono', monospace", borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {r.receipt_id.slice(0, 14)}…
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
@@ -183,17 +183,17 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
                   <td style={{ padding: '12px 14px', fontSize: 13, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {statusBadge(r.status)}
                   </td>
-                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "'IBM Plex Mono', monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {r.enforcement_mode}
                   </td>
-                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "'IBM Plex Mono', monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {r.adapter || '—'}
                   </td>
-                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "'IBM Plex Mono', monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                  <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {new Date(r.created_at).toISOString().slice(0, 19).replace('T', ' ')}
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 12, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                    <Link href={`/api/v1/trust-receipts/${r.receipt_id}/evidence`} style={{ color: '#3B82F6', textDecoration: 'none', fontFamily: "'IBM Plex Mono', monospace" }}>
+                    <Link href={`/api/v1/trust-receipts/${r.receipt_id}/evidence`} style={{ color: '#3B82F6', textDecoration: 'none', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>
                       packet →
                     </Link>
                   </td>
@@ -203,7 +203,7 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
           </table>
         </div>
 
-        <p style={{ fontSize: 12, color: '#4a4f6a', marginTop: 24, fontFamily: "'IBM Plex Mono', monospace" }}>
+        <p style={{ fontSize: 12, color: '#4a4f6a', marginTop: 24, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>
           Showing the most recent {RECENT_EVENT_LIMIT} guard.* audit events grouped by receipt_id.
           For a deeper query window, hit <code>/api/v1/trust-receipts/&#123;id&#125;/evidence</code> directly.
         </p>

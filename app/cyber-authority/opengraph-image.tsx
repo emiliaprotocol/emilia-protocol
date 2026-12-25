@@ -19,7 +19,7 @@ export default function CyberAuthorityOpenGraphImage(): ImageResponse {
     }}>
       <div style={{ width: '59%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 18, letterSpacing: 3, color: '#765a13' }}>
-          <div style={{ width: 20, height: 20, borderRadius: 3, background: '#b08d35' }} />
+          <div style={{ width: 20, height: 20, borderRadius: 3, background: '#177650' }} />
           EMILIA / AUTHORITY FOR AI DEFENDERS
         </div>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -42,7 +42,7 @@ export default function CyberAuthorityOpenGraphImage(): ImageResponse {
             <div style={{ marginTop: 8, fontSize: 22, fontWeight: 700 }}>Disable svc-billing-prod</div>
           </div>
           <div style={{ fontSize: 26, color: '#a8a29e' }}>↓</div>
-          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 22, border: '2px solid #b08d35', borderRadius: 8, background: '#1c1917', color: '#fafaf9' }}>
+          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 22, border: '2px solid #177650', borderRadius: 8, background: '#1c1917', color: '#fafaf9' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d6b75d', fontSize: 13, letterSpacing: 2 }}>
               <span>EMILIA GATE</span><span>EXACT ACTION</span>
             </div>

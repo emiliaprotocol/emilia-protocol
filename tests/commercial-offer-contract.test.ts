@@ -14,7 +14,9 @@ const navigation = readFileSync(resolve(ROOT, 'components/SiteNav.tsx'), 'utf8')
 const govGuard = readFileSync(resolve(ROOT, 'app/govguard/page.tsx'), 'utf8');
 const finGuard = readFileSync(resolve(ROOT, 'app/finguard/page.tsx'), 'utf8');
 const home = readFileSync(resolve(ROOT, 'app/HomePageClient.tsx'), 'utf8')
-  + readFileSync(resolve(ROOT, 'components/home/NewHireStory.tsx'), 'utf8');
+  + readFileSync(resolve(ROOT, 'components/home/EmiliaHome.tsx'), 'utf8')
+  + readFileSync(resolve(ROOT, 'components/home/ClearinghouseHome.tsx'), 'utf8')
+  + readFileSync(resolve(ROOT, 'components/home/OrderDemo.tsx'), 'utf8');
 const workforceRoute = readFileSync(resolve(ROOT, 'app/workforce/page.tsx'), 'utf8');
 const workforce = readFileSync(resolve(ROOT, 'components/workforce/WorkforceStory.tsx'), 'utf8');
 const assuranceBrief = readFileSync(resolve(ROOT, 'docs/EMILIA-ASSURANCE-PRODUCT-BRIEF.md'), 'utf8');
@@ -109,5 +111,17 @@ describe('commercial offer contract', () => {
     expect(home).not.toContain('Payer adverse medical-necessity determinations contain');
     expect(assuranceBrief).toContain('Finance Operations Assurance');
     expect(assuranceBrief).not.toContain('Adverse Determination Assurance');
+  });
+
+  it('prices the clearinghouse from one file and keeps checking free', () => {
+    const read = (path: string): string => readFileSync(resolve(ROOT, path), 'utf8');
+    const plans = read('lib/clearing/plans.ts');
+    const page = read('app/clearinghouse/pricing/page.tsx');
+    expect(plans).toContain("free: { name: 'Free', monthlyUsd: 0, openOrders: 25, bankAccounts: 5 }");
+    expect(plans).toContain("business: { name: 'Business', monthlyUsd: 500, openOrders: 100_000, bankAccounts: 100_000 }");
+    expect(page).toContain("from '@/lib/clearing/plans'");
+    expect(page).toContain('Checking: free for everyone, always.');
+    expect(page).toContain('href="/pricing"');
+    expect(page).not.toMatch(/\$500|\$25K|100,000|from '@\/lib\/commercial-offer'/);
   });
 });

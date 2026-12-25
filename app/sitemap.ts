@@ -15,6 +15,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // Top-level marketing surfaces — highest crawl priority.
   const marketing = [
     { path: '/',                      priority: 1.0, changeFrequency: 'weekly' },
+    // The clearinghouse. /desk is a signed-in page and stays out.
+    { path: '/clearinghouse',         priority: 0.99, changeFrequency: 'weekly' },
+    { path: '/check',                 priority: 0.99, changeFrequency: 'weekly' },
+    { path: '/join',                  priority: 0.99, changeFrequency: 'weekly' },
+    { path: '/clearinghouse/how-it-works',          priority: 0.95, changeFrequency: 'monthly' },
+    { path: '/clearinghouse/ai-agents',         priority: 0.95, changeFrequency: 'monthly' },
+    { path: '/docs/clearinghouse',    priority: 0.9,  changeFrequency: 'monthly' },
+    { path: '/clearinghouse/pricing', priority: 0.9,  changeFrequency: 'monthly' },
+    { path: '/gate/story',            priority: 0.7,  changeFrequency: 'monthly' },
     { path: '/workforce',              priority: 0.99, changeFrequency: 'weekly' },
     { path: '/adopt',                 priority: 0.99, changeFrequency: 'weekly' },
     { path: '/signal',                priority: 0.98, changeFrequency: 'weekly' },

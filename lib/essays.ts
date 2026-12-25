@@ -109,7 +109,7 @@ export function essayMdToHtml(md) {
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
         out.push(
-          `<pre class="essay-code"><code class="lang-${codeLang || 'text'}">${escaped}</code></pre>`
+          `<pre class="essay-code" tabindex="0"><code class="lang-${codeLang || 'text'}">${escaped}</code></pre>`
         );
         inCode = false;
       }

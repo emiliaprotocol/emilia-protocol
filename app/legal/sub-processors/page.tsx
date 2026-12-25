@@ -27,7 +27,7 @@ export default function SubProcessorsPage() {
       </section>
 
       <section style={{ ...styles.sectionWide, paddingTop: 0, paddingBottom: 72 }}>
-        <div style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
+        <div tabIndex={0} style={{ overflowX: 'auto', border: `1px solid ${color.border}`, borderRadius: radius.base }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: font.sans }}>
             <thead>
               <tr>

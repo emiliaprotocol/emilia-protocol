@@ -58,6 +58,13 @@ tags:
     description: EP Handshake — structured identity exchange between parties before trust decisions
   - name: Policies
     description: Trust policy registry
+  - name: Company Standing
+    description: Whether a person or AI agent can act for another company right now
+  - name: Exchange
+    description: One agent does one job at another company, once, and both companies can show it
+  - name: Clearinghouse
+    description: >-
+      A company says which orders and bank accounts are its own, signed with a key in its own web domain. Whoever receives an order checks it free and without an account.
   - name: Operations
     description: Secondary governance and inquiry surfaces
   - name: System
@@ -7385,6 +7392,1279 @@ paths:
         '403': { description: 'Exact same-origin browser mutation required' }
         '404': { description: 'Record or owner credential unavailable' }
         '503': { description: 'Agent Record runtime readiness, revocation, or durable rate-limit store unavailable; no dependency detail is disclosed' }
+
+  /api/v1/standing/companies:
+    post:
+      operationId: openCompanyAccount
+      tags: [Company Standing]
+      summary: Start or finish opening a company account by proving a web domain
+      description: >-
+        Without a proof the answer says which DNS TXT record to publish. With the record in place, the same call and its secret opens the account and returns the company key once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                domain: { type: string }
+                secret: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+    get:
+      operationId: readCompanyAccount
+      tags: [Company Standing]
+      summary: Read your own company account
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/keys:
+    post:
+      operationId: replaceCompanyKey
+      tags: [Company Standing]
+      summary: Replace a company or payment system key
+      description: >-
+        The earlier key of that kind stops working. The new key is returned once.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/directories:
+    post:
+      operationId: addCompanyDirectory
+      tags: [Company Standing]
+      summary: Start connecting Okta or Microsoft Entra ID
+      description: >-
+        Returns what to enter in the directory and the DNS TXT record that names it.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider: { type: string }
+                host: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/directories/connect:
+    post:
+      operationId: connectCompanyDirectory
+      tags: [Company Standing]
+      summary: Test a directory connection and turn it on
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                directory_id: { type: string }
+                client_id: { type: string }
+                test_email: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/directories/{id}/jwks:
+    get:
+      operationId: readDirectoryConnectionKeys
+      tags: [Company Standing]
+      summary: Public key of one directory connection
+      description: >-
+        Fetched by the company directory itself. Contains no private key.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/directories/{id}/.well-known/openid-configuration:
+    get:
+      operationId: readDirectoryConnectionIssuer
+      tags: [Company Standing]
+      summary: Issuer metadata of one directory connection
+      description: >-
+        Fetched by Microsoft Entra ID when it checks a federated credential.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/people:
+    post:
+      operationId: nameCompanyPerson
+      tags: [Company Standing]
+      summary: Name a person who can act for your company
+      description: >-
+        The person must be enabled in the connected directory at that moment.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string }
+                action: { type: string }
+                directory_id: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/people/end:
+    post:
+      operationId: endCompanyAuthority
+      tags: [Company Standing]
+      summary: End what a person or agent can do
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authority_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/agents:
+    post:
+      operationId: nameCompanyAgent
+      tags: [Company Standing]
+      summary: Let an AI agent act for a person who already can
+      description: >-
+        The agent's authority ends when the person's does.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                person_authority_id: { type: string }
+                agent: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/links:
+    post:
+      operationId: createCompanyLink
+      tags: [Company Standing]
+      summary: Make a one-time link for one customer
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authority_id: { type: string }
+                asker_domain: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/links/accept:
+    post:
+      operationId: acceptCompanyLink
+      tags: [Company Standing]
+      summary: Accept a link and receive the settings for asking
+      description: >-
+        The supplier domain comes from your own records and must match the link.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                supplier_domain: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/links/end:
+    post:
+      operationId: endCompanyLink
+      tags: [Company Standing]
+      summary: End a link
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/introspect:
+    post:
+      operationId: askCompanyStanding
+      tags: [Company Standing]
+      summary: Ask whether a person or agent can still act for their company
+      description: >-
+        RFC 7662 token introspection with the signed response of RFC 9701. 503 means the answer is not known, and is never a yes.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/token-introspection+jwt:
+              schema: { type: string }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/standing/jwks:
+    get:
+      operationId: readStandingKeys
+      tags: [Company Standing]
+      summary: Public key that signs the answers
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/terms:
+    get:
+      operationId: readExchangeTerms
+      tags: [Exchange]
+      summary: What a company accepts from other companies' agents
+      description: >-
+        Add ?company= and its web domain. Says which fields to give, when a person must approve, and how to sign. The agent copies `terms` into its instruction, which ties the instruction to these exact fields and labels.
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+    post:
+      operationId: setExchangeTerms
+      tags: [Exchange]
+      summary: Say what you accept from agents, for one kind of action
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                fields: { type: object }
+                person: {}
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/terms/end:
+    post:
+      operationId: endExchangeTerms
+      tags: [Exchange]
+      summary: Stop accepting one kind of action from agents
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/agents:
+    post:
+      operationId: addExchangeAgent
+      tags: [Exchange]
+      summary: Register an agent with the public half of its own key
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                person_authority_id: { type: string }
+                agent: { type: string }
+                public_key: { type: object }
+                person: {}
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders:
+    post:
+      operationId: offerOrder
+      tags: [Exchange]
+      summary: Offer an order to a company that has no account
+      description: >-
+        The agent signs an order.place instruction with a total and `link: true`, and sends the fields it signed for. The answer's `state` is person_must_approve with a page for that person, waiting with the link to send, or accepted, declined or expired. It can also be taken (the job number has gone, and where to if the same account sent it there), given_back (the number was given back after this order was signed, which ended it; sign a new one if it is still wanted), withdrawn (its own company took it back) or replaced (a newer offer to the same company for the same number took its place). What is under `typed` was typed by whoever opened the link. Send the same instruction again to find out, also after it has run out. Offer one job to several companies and the first to accept has it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+                fields: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/show:
+    post:
+      operationId: showOrder
+      tags: [Exchange]
+      summary: What an order behind a link says
+      description: >-
+        `link` is the part after the # and `company` the buying company's web domain, as the reader has it in their own records. When another company sent the order the answer is different_buyer, and says no more.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                company: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/answer:
+    post:
+      operationId: answerOrder
+      tags: [Exchange]
+      summary: Accept or decline an order through its link
+      description: >-
+        Accepting asks the buying company's directory at that moment and takes the job number in the same step. Sending it again finds the same acceptance, then with `before: true`: somebody accepted it earlier, and that need not have been this reader. The name is what the reader typed; nobody checks it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                company: { type: string }
+                answer: { type: string }
+                name: { type: string }
+                reference: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'The order is no longer open' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/withdraw:
+    post:
+      operationId: withdrawOrder
+      tags: [Exchange]
+      summary: Take back an order that nobody has accepted
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'There is no such order' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'The order is no longer open' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/orders/rule:
+    get:
+      operationId: readOrderRule
+      tags: [Exchange]
+      summary: What a company says in its own domain about orders in its name
+      description: >-
+        Add ?company= and its web domain. Read from the TXT records emilia-orders= and emilia-key= at _emilia.<domain>, so you can also look them up yourself. `confirmed_only` is all, agents or null: which orders count only when they are signed with one of its keys or confirmed here. `keys` holds the key lines as they stand there.
+      security: []
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/signed:
+    post:
+      operationId: acceptSignedRequest
+      tags: [Exchange]
+      summary: Accept a request that a company signed itself
+      description: >-
+        For a request signed with a key in the signing company's own domain. You can check it without us; see examples/signed-orders. Here one number is accepted once, and you get a record that still holds after the company replaced its key. Neither company needs an account. Without `name` nothing is accepted and the answer is the state. When your company accepted this number before and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same. Bank details and agreements are not taken; see /api/v1/exchange/signed/seen. The `typed_name` in the record is what somebody typed. Nobody checked who that was.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                commitment: { type: string }
+                company: { type: string }
+                name: { type: string }
+                reference: { type: string }
+                again: { type: boolean }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/signed/seen:
+    post:
+      operationId: recordKeySeen
+      tags: [Exchange]
+      summary: Get a signed statement that a company shows this key in its own domain now
+      description: >-
+        For a request that you do not want to show us. Send the company, the key and the SHA-256 fingerprint of the signed text. We keep nothing, and we do not say that the request is good. The statement holds what the domain says about the key, so the same limits count later. With the signed text the statement still shows who signed it after the company replaced its key.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                company: { type: string }
+                key: { type: string }
+                fingerprint: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/clear:
+    post:
+      operationId: clearInstruction
+      tags: [Exchange]
+      summary: Clear another company's agent to do one job, once
+      description: >-
+        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way. When your company accepted this number before, from a signed file, and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+                accept_account: { type: string }
+                again: { type: boolean }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/outcome:
+    post:
+      operationId: reportOutcome
+      tags: [Exchange]
+      summary: Say what happened to a job you had cleared
+      description: >-
+        done, not_done or unknown. Only not_done gives the job number back.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clearing_id: { type: string }
+                outcome: { type: string }
+                reference: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/record:
+    post:
+      operationId: readJobRecord
+      tags: [Exchange]
+      summary: The signed record of one job, for either company
+      description: >-
+        With clearing_id the answer has one `record`. With order it has `records`, one for each company that confirmed an order with that number. That is one, unless a company reported it done after the number had been given back. `freed` holds acceptances whose number your company freed; when there are only those the answer is order_freed.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.ask]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clearing_id: { type: string }
+                order: { type: string, description: "Instead of clearing_id: the sending company's own order number" }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/jobs/release:
+    post:
+      operationId: releaseJob
+      tags: [Exchange]
+      summary: Free a job number that never got an answer
+      description: >-
+        Also frees a number that was accepted with a key from your own domain, after you deleted that key there. While the domain still shows the key the answer is key_still_shown, and for an account less than a day old it is account_too_new. What the other company accepted stays in its record.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                job: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Not found' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/account:
+    get:
+      operationId: readExchangeAccount
+      tags: [Exchange]
+      summary: Your terms, agents, passkeys, approvals and jobs
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/approvals:
+    post:
+      operationId: askForApproval
+      tags: [Exchange]
+      summary: An agent asks its own person to approve one exact instruction
+      description: >-
+        The signature on the instruction is what lets the agent ask. Asking again returns the answer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                instruction: { type: string }
+                from: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/approvals/show:
+    post:
+      operationId: showApproval
+      tags: [Exchange]
+      summary: What the approval page shows
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/approvals/answer:
+    post:
+      operationId: answerApproval
+      tags: [Exchange]
+      summary: A yes or no signed with a passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval_id: { type: string }
+                decision: { type: string }
+                response: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/passkeys/invite:
+    post:
+      operationId: invitePasskey
+      tags: [Exchange]
+      summary: A one-time link for a person to set up their passkey
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string }
+      responses:
+        '201':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '409': { description: 'Refused; the code says why' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/passkeys/show:
+    post:
+      operationId: showPasskeyInvite
+      tags: [Exchange]
+      summary: Who a passkey link is for
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/passkeys/register:
+    post:
+      operationId: registerPasskey
+      tags: [Exchange]
+      summary: Store a new passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite: { type: string }
+                response: { type: object }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/clearing/company:
+    get:
+      operationId: clearingCompany
+      tags: [Clearinghouse]
+      summary: What anybody may know about a company
+      description: >-
+        The key lines in its own DNS, what it says there about unsigned orders, since when it is here, whether it has orders or bank accounts that hold, when its web address was first registered and which address that date is for (address_name: the one asked, or acme.com for orders.acme.com; both null is ordinary, many registries give no date) and companies here whose web address looks like it and is not clearly younger. Only entries whose key is in the domain now count.
+      security: []
+      parameters:
+        - { name: company, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/check:
+    post:
+      operationId: clearingCheck
+      tags: [Clearinghouse]
+      summary: Check an order or a bank account
+      description: >-
+        Send company, kind and one or two fingerprints, and decide the answer yourself from the signed entries and the keys (lib/clearing/verdict.ts). Or send what stands on the order or the account, and the answer also holds `verdict`. Fingerprints keep what you type on your own computer. `entries` are {signed, taken_back, put_in, key_since}: put_in is when it first came in and key_since when we first saw the key that signed it, both by our clock; entries that ran out in the last 400 days are included and do not clear. `take_backs` holds the signed take-backs for the fingerprints, also without an entry: the last that canceled and the last that says `replaced`, when another version took its place.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                company: { type: string }
+                kind: { type: string, enum: [order, account] }
+                prints: { type: array, minItems: 1, maxItems: 2, items: { type: string } }
+                number: { type: string }
+                total: { type: string }
+                currency: { type: string }
+                postcode: { type: string }
+                account: { type: string }
+                bank: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/dns:
+    get:
+      operationId: clearingDns
+      tags: [Clearinghouse]
+      summary: The lines a domain shows now, and who runs its DNS
+      description: >-
+        For setting up: every emilia- TXT line at _emilia.<domain>, and the DNS host told by its name servers, or null. With more than 50 such lines it gives none and `too_many: true`.
+      security: []
+      parameters:
+        - { name: company, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/reports:
+    post:
+      operationId: clearingReport
+      tags: [Clearinghouse]
+      summary: Tell a company that somebody used its name
+      description: >-
+        Only that company reads it, signed in with its key. It is kept sealed for 180 days. At most 3 a day from one address to one company.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                company: { type: string }
+                kind: { type: string, enum: [order, account] }
+                what: { type: string, maxLength: 2000 }
+                contact: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/reports/seen:
+    post:
+      operationId: clearingReportsSeen
+      tags: [Clearinghouse]
+      summary: Mark reports as read
+      description: >-
+        A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, maxItems: 200, items: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/join:
+    post:
+      operationId: clearingJoin
+      tags: [Clearinghouse]
+      summary: Join with a key in your domain
+      description: >-
+        There is nothing to fill in. Asking again says since when. On every signed call: a new key counts as the same company only while a key used here before is still in the domain; otherwise its entries, take-backs, reports and counts are dropped and `since` starts again. A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/entries:
+    get:
+      operationId: clearingList
+      tags: [Clearinghouse]
+      summary: Your orders and bank accounts, newest first
+      description: >-
+        A key gets what it signed itself and what came in after it first signed in here. Up to 200. Pass `next` back as `after` for the ones before them. A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: string } }
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+    post:
+      operationId: clearingAdd
+      tags: [Clearinghouse]
+      summary: Put signed orders and bank accounts in
+      description: >-
+        Up to 200. All are checked first; one that is not valid stops all. Send `placeless` with every order: the fingerprint of the same order without its ZIP or postal code, so that a cancellation in either form counts. `take_backs` are the signed take-backs of the versions that these replace, each signed with `replaced: true`, in one step with them. Each ends only that version, which must hold still (else `out_of_date`). When an entry was canceled or replaced before, nothing is done and `taken_back` names it. The answer is {kept, already, taken_back}, with `ended` and `still` when something is replaced: taken_back lists the positions in the request that were skipped because those facts were canceled, or replaced by another version; `again: true` from a person's key puts them in again, an agent's key cannot. A person's entry takes the place of an agent's for the same facts, never the reverse. Only entries whose key is in the domain now take room in the plan. A key that only AI agents may use can add the orders it signed itself, within the limits in your domain, and can do nothing else. A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entries: { type: array, minItems: 1, maxItems: 200, items: { type: object, required: [signed], properties: { signed: { type: string }, placeless: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }, note: { type: string, maxLength: 1024 } } } }
+                take_backs: { type: array, minItems: 1, maxItems: 200, items: { type: string } }
+                again: { type: boolean }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/entries/take-back:
+    post:
+      operationId: clearingTakeBack
+      tags: [Clearinghouse]
+      summary: Take entries back
+      description: >-
+        To cancel. Each take-back is signed when it is sent, not more than a day before and without `replaced`, and ends what was signed with the same facts until then, also when it comes in later. One without a ZIP or postal code ends the order with any. The answer is {ended, still}, counting only what your key may see: still counts those that hold all the same, for instance because they were signed after the take-back. A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                take_backs: { type: array, minItems: 1, maxItems: 200, items: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'Something in the request is not valid' }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/desk:
+    get:
+      operationId: clearingDesk
+      tags: [Clearinghouse]
+      summary: Your plan, what holds, the keys seen for you, how often you were asked about, and reports
+      description: >-
+        `earlier` is how many entries that hold this key is not shown; reports and counts start when the key first signed in. A company has no password here. Send x-emilia-signed: an EdDSA token made with a key that is in your domain now, over the method, the path without the query and the exact body (lib/clearing/entry.ts, signRequest). It is of no use after two minutes.
+      security: []
+      parameters:
+        - { name: x-emilia-signed, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'The call is not signed with a key that is in the domain now' }
+        '409': { description: 'Refused; the code says why' }
+        '429': { description: 'Too many requests' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
+  /api/v1/clearing/billing/events:
+    post:
+      operationId: clearingBillingEvents
+      tags: [Clearinghouse]
+      summary: Webhook for payments
+      description: >-
+        Called by Stripe. The Stripe-Signature header is checked against EP_CLEARING_WEBHOOK_SECRET. A checkout counts only for a subscription through the link EP_CLEARING_PAYMENT_LINK_ID; older news about a subscription than we already have changes nothing. 503 while payments are not switched on.
+      security: []
+      parameters:
+        - { name: stripe-signature, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: 'The signature does not hold' }
+        '503': { description: 'Not known or not available just now. This is no answer about the order' }
+
 components:
   securitySchemes:
     BearerAuth:

@@ -121,7 +121,7 @@ async function loadReceipt(receiptId) {
 const STATUS_COLORS = {
   allow:                    { bg: 'rgba(34,197,94,0.10)',   fg: '#16a34a' },
   observe:                  { bg: 'rgba(59,130,246,0.10)',  fg: '#3b82f6' },
-  allow_with_signoff:       { bg: 'rgba(176,141,53,0.14)',  fg: '#B08D35' },
+  allow_with_signoff:       { bg: 'rgba(23, 118, 80,0.14)',  fg: '#177650' },
   deny:                     { bg: 'rgba(248,113,113,0.14)', fg: '#dc2626' },
 };
 
@@ -178,10 +178,10 @@ export default async function ReceiptPage({ params }: PageParams) {
       <main style={{ maxWidth: 920, margin: '0 auto', padding: '64px 24px 96px' }}>
         {r.is_demo && (
           <div style={{
-            background: 'rgba(176,141,53,0.08)',
-            border: `1px solid rgba(176,141,53,0.25)`,
+            background: 'rgba(23, 118, 80,0.08)',
+            border: `1px solid rgba(23, 118, 80,0.25)`,
             borderRadius: radius.base, padding: '12px 16px',
-            fontFamily: font.mono, fontSize: 12, color: '#B08D35',
+            fontFamily: font.mono, fontSize: 12, color: '#177650',
             marginBottom: 32,
           }}>
             DEMO RECEIPT — synthetic vendor scenario, signed with a stable Ed25519 demo keypair. The full document and public key are returned unauthenticated by <code style={{ margin: '0 4px' }}>GET /api/demo/trust-receipts/tr_example/evidence</code>. The signature below verifies via the &ldquo;Verify it yourself&rdquo; block. Production receipts come from <code style={{ marginLeft: 4 }}>POST /api/v1/trust-receipts</code>.
@@ -353,7 +353,7 @@ export default async function ReceiptPage({ params }: PageParams) {
           <p style={{ fontSize: 14, color: color.t2, lineHeight: 1.7, marginBottom: 16 }}>
             This receipt&apos;s signature and signed fields are verifiable offline — zero EP infrastructure required at verification time. The public key below proves cryptographic integrity; establish issuer identity or acceptance by pinning that key through your own trust configuration.
           </p>
-          <pre style={{
+          <pre tabIndex={0} style={{
             background: '#0F172A', color: '#E8EAF0',
             fontFamily: font.mono, fontSize: 12, lineHeight: 1.6,
             padding: 20, borderRadius: radius.base,

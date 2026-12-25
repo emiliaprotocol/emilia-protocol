@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.seal { display: block; color: var(--cl-green); }
+.band { display: block; height: 24px; color: var(--cl-line-strong); }
+.slip { background: #fff; color: var(--cl-ink); border: 1px solid var(--cl-line-strong); border-radius: 6px; overflow: clip; box-shadow: 0 40px 80px -40px rgb(4 17 13 / .5); }
+.slipHead { display: flex; justify-content: space-between; gap: 16px; padding: 16px 28px 0; font-size: 14px; color: var(--cl-soft); }
+.no { font-family: var(--cl-mono); font-variant-numeric: tabular-nums; }
+.slipBody { padding: 18px 28px 28px; }
+.yes { border-color: var(--cl-green); background: var(--cl-yes); }
+.yes .band { color: var(--cl-green); opacity: .5; }
+.no .band, .unsure .band { opacity: .6; }
+section.no { font-family: inherit; border-color: var(--cl-red); background: var(--cl-no); }
+section.no .band { color: var(--cl-red); }
+section.unsure { border-color: var(--cl-amber); background: var(--cl-unsure); }
+section.unsure .band { color: var(--cl-amber); }
+.stamp { display: inline-block; margin: 0; padding: 4px 14px 6px; border: 3px solid currentColor; border-radius: 4px; font: 700 40px/1.05 var(--cl-stamp); letter-spacing: .01em; transform: rotate(-2.5deg); transform-origin: left center; }
+.yesStamp { color: var(--cl-green); }
+.noStamp { color: var(--cl-red); }
+.unsureStamp { color: var(--cl-amber); }
+@media (prefers-reduced-motion: no-preference) {
+  .stamp { animation: press .22s cubic-bezier(.2, .9, .3, 1.2); }
+  @keyframes press { from { transform: rotate(-2.5deg) scale(1.35); opacity: 0; } }
+}
+@media (max-width: 560px) { .slipBody { padding: 14px 16px 18px; } .slipHead { padding: 12px 16px 0; } .stamp { font-size: 28px; } }

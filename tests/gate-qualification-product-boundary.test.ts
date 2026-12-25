@@ -26,11 +26,12 @@ describe('Gate Qualification v2 public product boundary', () => {
       expect(surface).toContain('GATE_QUALIFICATION.disclaimer');
     }
 
-    const homepage = read('app/HomePageClient.tsx') + read('components/home/NewHireStory.tsx');
+    const homepage = read('app/HomePageClient.tsx') + read('components/home/EmiliaHome.tsx');
     const workforce = read('components/workforce/WorkforceStory.tsx');
     expect(read('app/workforce/page.tsx')).toContain('<WorkforceFoundation />');
     expect(homepage).toContain('href="/proof"');
     expect(homepage).toContain('Those are engineering results, not customer adoption or proof of a complete deployment.');
+    expect(read('components/SiteFooter.tsx')).toContain("['/proof', 'Engineering Evidence']");
     expect(workforce).toContain('using synthetic refunds');
     expect(workforce).toContain('href="/gate"');
     expect(workforce).toContain('Enforcement requires completely mediated paths through the credential-owning Gate.');
@@ -58,7 +59,7 @@ describe('Gate Qualification v2 public product boundary', () => {
 
   it('presents Operated Gate only as a deployment-specific quote', () => {
     const commercialOffer = read('lib/commercial-offer.ts');
-    const homepage = read('app/HomePageClient.tsx') + read('components/home/NewHireStory.tsx');
+    const homepage = read('app/HomePageClient.tsx') + read('components/home/EmiliaHome.tsx');
     const gate = read('app/gate/page.tsx');
     const pricing = read('app/pricing/page.tsx');
     const investors = read('app/investors/page.tsx');
