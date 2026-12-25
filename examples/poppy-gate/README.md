@@ -1,8 +1,40 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Poppy Operations with EMILIA Gate
 
-Let a personal agent propose the work. Apply the company's authority at the
-system that performs it. Keep evidence that a reviewer can check.
+## Start here with Operations v3
+
+A manager approves a $25,000 vendor payment. By the time it reaches the bank,
+the manager has lost signing authority. Should the company release the money?
+
+Run this offline example after installing the repository dependencies.
+
+```sh
+node examples/poppy-gate/vendor-v3.mjs
+node --test examples/poppy-gate/vendor-v3.test.mjs
+```
+
+Expect one simulated payment with active authority and zero when the company
+revokes it or cannot confirm it. A reply lost after dispatch leaves the
+operation unresolved. Repeating the request cannot make a second payment
+within this instance. A completed payment keeps its original result.
+
+The example covers the MCP tool arguments and result shapes in the
+[Operations v3 draft](https://github.com/personal-agent-protocol/personal-agent-protocol/blob/main/content/versions/1.1/extensions/operations.mdx),
+sections 4, 6 and 7. It assumes one authenticated session and one fixed order.
+The tool returns a proposed operation. The same arguments come back with
+`personalagentprotocol.org/approval` under `_meta`. The company binds the
+opaque revision to its internal signed terms. The agent's statement alone
+cannot satisfy the company policy. An internal fixture supplies separate
+approval evidence to the verifier. Gate runs a synchronous company staff
+check in the provider callback immediately before the mock payment.
+
+The signed evidence and staff policy are local choices. The demo has no
+live directory, network server, OTP flow, persistent store or reconciliation
+service. A production deployment must couple its authority check to the
+payment reservation and retain outcomes across restarts. The static clock,
+keys, people and provider are synthetic. This is a single implementation.
+
+## Earlier Operations v1 refund example
 
 This is an **EMILIA-authored integration candidate** for Personal Agent Protocol
 Draft 0.1 and its Operations v1 extension, both read on October 12, 2026.
