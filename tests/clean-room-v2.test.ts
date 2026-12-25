@@ -17,6 +17,7 @@ import {
   validateSourceManifestV2,
   verifyCleanRoomSubmissionV2,
   verifyIndependentAttestationV2,
+  verifyReproductionReport,
   verifyRunnerArtifactV2,
   verifySubmissionManifestV2,
 } from '../scripts/verify-clean-room-submission-v2.mts';
@@ -366,7 +367,10 @@ describe('current-bundle clean-room v2', () => {
       expect(report.acceptance).toMatchObject({
         accepted: true,
         status: 'independent_attestation_verified',
+        statement: attestation.claim.statement,
       });
+      expect(JSON.parse(fs.readFileSync(reportPath, 'utf8')).acceptance.statement)
+        .toBe(attestation.claim.statement);
       expect(JSON.parse(fs.readFileSync(reportPath, 'utf8')).report_sha256)
         .toBe(report.report_sha256);
     } finally {
@@ -393,4 +397,30 @@ describe('current-bundle clean-room v2', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('keeps a signed reproduction separate from clean-room independence', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const bytes = Buffer.from('fixture');
+  const hash = sha256V2(bytes);
+  const evaluation = { '@version': 'EP-CLEAN-ROOM-EVALUATION-v2', runner: { artifact_sha256: hash } };
+  const run = { ...evaluation, report_sha256: sha256V2(canonicalizeV2(evaluation)) };
+  const signed = {
+    '@version': 'EP-REPRODUCTION-v1', runner_artifact_sha256: hash,
+    evaluation_sha256: run.report_sha256, statement: 'Build matched. Source access unknown.',
+    relationships: 'We previously coauthored a report.',
+  };
+  const signature = crypto.sign(null, Buffer.from(canonicalizeV2(signed)), privateKey).toString('base64url');
+  const report = { ...signed, signature };
+  expect(verifyReproductionReport(report, run, bytes, publicKey)).toMatchObject({
+    accepted: false, status: 'reproduction_only', statement: signed.statement, relationships: signed.relationships,
+  });
+  expect(() => verifyIndependentAttestationV2({}, report, {})).toThrow();
+  for (const edit of [{ statement: 'changed' }, { relationships: 'none' }, { relationships: '' },
+    { reference_source_access: 'none' }, { emilia_affiliation: 'none' }, { accepted: true }]) {
+    expect(() => verifyReproductionReport({ ...report, ...edit }, run, bytes, publicKey)).toThrow();
+  }
+  expect(() => verifyReproductionReport(report, { ...run, changed: true }, bytes, publicKey)).toThrow();
+  expect(() => verifyReproductionReport(report, run, Buffer.from('different'), publicKey)).toThrow();
+  expect(() => verifyReproductionReport(report, run, bytes, crypto.generateKeyPairSync('ed25519').publicKey)).toThrow();
 });
