@@ -10,16 +10,18 @@
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
-import { describe, expect, vi } from 'vitest';
+import { inject, describe, expect, vi } from 'vitest';
 import { pretendDirectories, type PretendPerson } from './pretend-directories.js';
 
-const connection = {
+declare module 'vitest' { interface ProvidedContext { orderTestSocket?: string } }
+const socket = inject('orderTestSocket');
+const connection = socket ? { host: socket, port: 54829, user: 'ep_test' } : {
   host: process.env.PGHOST ?? 'localhost', port: Number.parseInt(process.env.PGPORT ?? '5433', 10),
   user: process.env.PGUSER ?? 'ep_test', password: process.env.PGPASSWORD ?? 'ep_test',
 };
-const controlDatabase = process.env.PGDATABASE ?? 'ep_test';
-const preloaded = process.env.EP_SCHEMA_PRELOADED === '1';
-export const suite = process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
+const controlDatabase = socket ? 'postgres' : process.env.PGDATABASE ?? 'ep_test';
+const preloaded = !socket && process.env.EP_SCHEMA_PRELOADED === '1';
+export const suite = socket || process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
 
 let client: pg.Client;
 let queue: Promise<unknown> = Promise.resolve();

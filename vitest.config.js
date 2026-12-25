@@ -65,6 +65,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    globalSetup: ['./tests/helpers/coverage-postgres.mjs'],
     // Vitest 5 enables clearMocks by default. Preserve the established
     // cross-test mock-call behavior for this toolchain-only upgrade.
     clearMocks: false,
@@ -190,6 +191,10 @@ export default defineConfig({
         // app/trust-desk/) are not reachable by vitest unit tests. They get
         // their own coverage discipline tracked outside the protocol-kernel
         // threshold.
+        // These two entry points run in a child process and a browser.
+        // Keep the imported order, signature and payment logic under coverage.
+        'lib/clearing/tool.ts',
+        'lib/exchange/check-page.ts',
         'lib/trust-desk/**',   // AI Trust Desk product (server-component-only paths)
         'lib/policy-sdk/**',   // Policy authoring SDK (own suite: tests/policy-sdk.test.js)
         'lib/anomaly/**',      // Anomaly reference layer (own suite: tests/anomaly.test.js)

@@ -417,14 +417,14 @@ describe('the tool', () => {
     } finally { ({ kept, backs } = before); room = Infinity; }
   }, 90_000);
 
-  describe('the check before a payment', () => {
+  describe.each(['source', 'bundle'])('the check before a payment (%s)', (target) => {
     const account = '000123456789', bank = '021000021', thief = '000999888777';
     const beneficiary = (details: object, more: object = {}) => ({
       beneficiary: { type: 'BANK_ACCOUNT', entity_type: 'COMPANY', company_name: 'Arden Parts', bank_details: { account_currency: 'USD', bank_country_code: 'US', account_name: 'Arden Parts', ...details } },
       transfer_methods: ['LOCAL'], ...more,
     });
     const good = { account_number: account, account_routing_type1: 'aba', account_routing_value1: bank };
-    const load = () => import(/* @vite-ignore */ `file://${path('../public/emilia-pay-check.mjs')}`);
+    const load = () => target === 'source' ? import('../lib/clearing/pay.js') : import(/* @vite-ignore */ `file://${path('../public/emilia-pay-check.mjs')}`);
     const options = () => ({ server: address });
     beforeAll(async () => {
       process.env.EMILIA_TEST_DNS = join(folder, 'dns.json');
