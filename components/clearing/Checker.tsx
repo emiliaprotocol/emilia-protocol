@@ -8,7 +8,7 @@ import { check, clock, type Checked as Answered } from '@/lib/clearing/client';
 import { accountFacts, orderFacts, type Facts, type Kind } from '@/lib/clearing/entry';
 import { typedMoney } from '@/lib/exchange/details';
 import { normalizeDomain } from '@/lib/standing/domain-name';
-import Result, { Question, Stop } from './Result';
+import Result, { Question, standsOut, Stop } from './Result';
 import { SealShows } from './Stage';
 import { Slip } from './ui';
 import css from './check.module.css';
@@ -102,7 +102,8 @@ export default function Checker({ company }: { company?: string }) {
     const asked = version.current;
     void run(async () => {
       if (!await canCheck()) throw new Error('This browser cannot check a company’s signature. Update it, or use another browser.');
-      const answered = await check(asking, facts);
+      // A fake address often has no working name servers, and then we have no answer. What stands out in it is said all the same.
+      const answered = await check(asking, facts).catch((error: Error) => { throw new Error([error.message, standsOut(asking)].filter(Boolean).join(' ')); });
       if (asked !== version.current) return;
       setResult({ ...answered, company: asking, facts, typed, at: clock() });
     });

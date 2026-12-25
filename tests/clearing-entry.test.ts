@@ -269,10 +269,11 @@ describe("the reader's own look into the web domain", () => {
   });
   it('points at an address that is built like a fake, also when the real company is not here', () => {
     expect(oddAddress('harvard-edu.com')).toEqual({ why: 'word', word: 'edu' });
+    for (const glued of ['bayfielduedu.org', 'northernuedu.net']) expect(oddAddress(glued)).toEqual({ why: 'word', word: 'edu' });
     expect(oddAddress('acmepurchasing.com')).toEqual({ why: 'word', word: 'purchasing' });
     expect(oddAddress('acme.com.evil.net')).toEqual({ why: 'inside', name: 'acme.com' });
     expect(oddAddress('acme.com-orders.net')).toEqual({ why: 'inside', name: 'acme.com' });
     expect(oddAddress('xn--cme-7cd.com')).toEqual({ why: 'letters' });
-    for (const plain of ['acme.com', 'orders.acme.com', 'acme.co.uk', 'orders.acme.co.uk', 'johnson-controls.com', 'compass.com', 'paypal.com', 'york.ac.uk', 'gatech.edu']) expect(oddAddress(plain)).toBeNull();
+    for (const plain of ['acme.com', 'orders.acme.com', 'acme.co.uk', 'orders.acme.co.uk', 'johnson-controls.com', 'compass.com', 'paypal.com', 'york.ac.uk', 'gatech.edu', 'schedu.com', 'bayfielduedu.edu', 'bayfielduedu.edu.example', 'education.example', 'bayfieldeducation.com']) expect(oddAddress(plain)).toBeNull();
   });
 });

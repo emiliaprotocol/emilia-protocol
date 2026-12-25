@@ -4,7 +4,7 @@ import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import CheckPage from '../app/check/CheckPage.js';
 import Checker, { webAddress, type Checked } from '../components/clearing/Checker.js';
-import Result, { Question, Stop, total, warnings } from '../components/clearing/Result.js';
+import Result, { Question, standsOut, Stop, total, warnings } from '../components/clearing/Result.js';
 import { accountFacts, orderFacts, type Entry, type OrderFacts } from '../lib/clearing/entry.js';
 import type { CheckAnswer, Verdict } from '../lib/clearing/verdict.js';
 import { keyRecord } from '../lib/exchange/commitment.js';
@@ -79,6 +79,9 @@ describe('before the web address is proven', () => {
   it('points at an address that looks made to pass for another', () => {
     const of = (name: string) => warnings(answer({ company: name }), at).join(' ');
     expect(of('orders-northwind.example')).toContain('This address has “orders” in it. Many fakes are made that way.');
+    for (const school of ['bayfield-edu.org', 'bayfielduedu.org']) expect(of(school)).toContain(standsOut(school));
+    expect(standsOut('bayfielduedu.org')).toContain('does not end in .edu');
+    expect([standsOut('bayfield.edu'), standsOut(company)]).toEqual([null, null]);
     expect(of('acme.com.evil.example')).toContain('This address has acme.com inside it, but it belongs to somebody else.');
     expect(of('xn--nrthwind-x1g.example')).toContain('letters from another alphabet');
   });
