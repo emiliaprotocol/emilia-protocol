@@ -67,7 +67,7 @@ export default function SignedRequest({ text, request: c }: { text: string; requ
         <h1 style={styles.h1}>{accepted.before ? 'This was already accepted' : 'Accepted'}</h1>
         <p style={styles.body} className={css.lead}>{accepted.before
           ? `Someone who gave the name “${accepted.accepted_by}” accepted it on ${moment(accepted.accepted_at)}. If that was not you or a colleague, do not act on it.`
-          : `${c.from} signed this, and nobody else can accept number ${c.job} here now. Tell ${c.from} that you accepted it.`}</p>
+          : `${c.from} signed order ${c.job}. EMILIA has recorded your acceptance and will reject any further acceptance of that number. Tell ${c.from} that you accepted it.`}</p>
         <section className={css.panel}>
           {accepted.released_at && <p role="alert" className={css.error}>{c.from} deleted the key that signed this, and freed the number on {moment(accepted.released_at)}. Somebody else may have used that key. Do not act on this before you have called {c.from} on a number you already have.</p>}
           <Copy label="Confirmation number, for your invoice" value={accepted.confirmation} />
