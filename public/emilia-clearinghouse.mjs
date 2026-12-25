@@ -509,7 +509,7 @@ function oddAddress(domain) {
   if (cut > 0) return { why: "inside", name: before.slice(cut - 1, cut + 1).join(".") };
   const pieces = own.split("-");
   if (before.length && pieces.length > 1 && ENDS.has(pieces[0])) return { why: "inside", name: `${before.at(-1)}.${pieces[0]}` };
-  const word = (pieces.length > 1 ? pieces.find((piece) => DOOR.has(piece)) : void 0) ?? LONG.find((each) => own.length - each.length >= 3 && (own.startsWith(each) || own.endsWith(each)));
+  const word = (pieces.length > 1 ? pieces.find((piece) => DOOR.has(piece)) : void 0) ?? LONG.find((each) => own.length - each.length >= 3 && (own.startsWith(each) || own.endsWith(each))) ?? (own.length >= 8 && own.endsWith("edu") && !labels.slice(-2).includes("edu") ? "edu" : void 0);
   return word ? { why: "word", word } : null;
 }
 var days = (date, now2) => date === null ? 0 : (now2 - Date.parse(date)) / 864e5;

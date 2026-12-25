@@ -40,13 +40,21 @@ const date = (at: number) => day(new Date(at).toISOString());
 const alike = ({ looks_like: names }: CompanyAnswer): string[] => (names.length === 0 ? []
   : [`${names.length === 1 ? 'Another company here has a web address that looks' : 'Other companies here have web addresses that look'} like this one: ${names.join(', ')}.`]);
 
+/** What stands out in the web address itself. It needs no answer from us, so it can also be said when a check fails. */
+export function standsOut(company: string): string | null {
+  const odd = oddAddress(company);
+  if (odd?.why === 'inside') return `This address has ${odd.name} inside it, but it belongs to somebody else.`;
+  if (odd?.why === 'letters') return 'This address uses letters from another alphabet.';
+  if (odd?.word === 'edu' && !company.endsWith('.edu')) return 'This address has “edu” in it, but it does not end in .edu. Nearly every US college has an address that does. Many fakes are made this way.';
+  return odd ? `This address has “${odd.word}” in it. Many fakes are made that way.` : null;
+}
+
 /** What is wrong with the look or the age of a web address itself. These keep a yes from being green. */
 function doubts(answer: CompanyAnswer, now: number): string[] {
   const { company, address_since: registered, address_name: name } = answer;
   const list = established(answer, now) ? [] : alike(answer);
   const odd = oddAddress(company);
-  if (odd?.why === 'inside') list.push(`This address has ${odd.name} inside it, but it belongs to somebody else.`);
-  if (odd?.why === 'letters') list.push('This address uses letters from another alphabet.');
+  if (odd && odd.why !== 'word') list.push(standsOut(company)!);
   const over = givenOutBy(company);
   if (over) list.push(`${company} is a name under ${over}. Whoever runs ${over} gives such names out, so this may be anybody.`);
   if (registered && ago(registered, now) < 90) {
@@ -59,7 +67,7 @@ function doubts(answer: CompanyAnswer, now: number): string[] {
 export function warnings(answer: CompanyAnswer, now: number): string[] {
   const list = [...new Set([...alike(answer), ...doubts(answer, now)])];
   const odd = oddAddress(answer.company);
-  if (odd?.why === 'word') list.push(`This address has “${odd.word}” in it. Many fakes are made that way.`);
+  if (odd?.why === 'word') list.push(standsOut(answer.company)!);
   if (answer.since && ago(answer.since, now) < 14) list.push(`The company joined ${age(ago(answer.since, now))} ago.`);
   return list;
 }

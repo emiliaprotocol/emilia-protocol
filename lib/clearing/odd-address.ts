@@ -22,7 +22,9 @@ export function oddAddress(domain: string): Oddness | null {
   if (cut > 0) return { why: 'inside', name: before.slice(cut - 1, cut + 1).join('.') };
   const pieces = own.split('-');
   if (before.length && pieces.length > 1 && ENDS.has(pieces[0])) return { why: 'inside', name: `${before.at(-1)}.${pieces[0]}` };
-  const word = (pieces.length > 1 ? pieces.find((piece) => DOOR.has(piece)) : undefined) ?? LONG.find((each) => own.length - each.length >= 3 && (own.startsWith(each) || own.endsWith(each)));
+  const word = (pieces.length > 1 ? pieces.find((piece) => DOOR.has(piece)) : undefined) ?? LONG.find((each) => own.length - each.length >= 3 && (own.startsWith(each) || own.endsWith(each)))
+    // northernuedu.org, with no dash. Eight letters or more, so that a short name such as schedu.com stays out.
+    ?? (own.length >= 8 && own.endsWith('edu') && !labels.slice(-2).includes('edu') ? 'edu' : undefined);
   return word ? { why: 'word', word } : null;
 }
 
