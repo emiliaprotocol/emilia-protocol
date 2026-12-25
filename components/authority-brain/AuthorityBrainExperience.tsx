@@ -534,7 +534,7 @@ export default function AuthorityBrainExperience(): React.ReactElement {
                   ? `Step ${demoStep + 1} of ${DEMO_STEPS.length}: ${DEMO_STEPS[demoStep].label}. ${DEMO_STEPS[demoStep].detail}`
                   : 'A protected proof path is not available for the selected action.'}
               </p>
-              <ol className={styles.stageRail}>
+              <ol className={styles.stageRail} tabIndex={0}>
                 {DEMO_STEPS.map((step, index) => {
                   const done = pathAvailable && index < demoStep;
                   const current = pathAvailable && index === demoStep;
@@ -564,7 +564,7 @@ export default function AuthorityBrainExperience(): React.ReactElement {
                 </div>
                 <div className={styles.evidencePreview} data-ready={complete ? 'true' : undefined}>
                   <div><Braces aria-hidden="true" size={15} /><span>Synthetic packet preview</span></div>
-                  <pre>{evidencePacket}</pre>
+                  <pre tabIndex={0}>{evidencePacket}</pre>
                 </div>
               </div>
               <div className={styles.syntheticBoundary}>

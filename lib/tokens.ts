@@ -9,28 +9,28 @@ import type { CSSProperties } from 'react';
 
 // ─── Colors ─────────────────────────────────────────────────
 export const color = {
-  bg:         '#FAFAF9',
-  card:       '#FFFFFF',
-  cardHover:  '#F5F5F4',
+  bg:         '#ffffff',
+  card:       '#f6faf7',
+  cardHover:  '#eaf1ec',
 
-  t1:         '#0C0A09',   // primary text (ink)
-  t2:         '#44403C',   // secondary text / body
-  t3:         '#78716C',   // tertiary text / captions
+  t1:         '#0e1f1a',   // primary text (ink)
+  t2:         '#2f423a',   // secondary text / body
+  t3:         '#47584f',   // tertiary text / captions
 
-  gold:       '#B08D35',   // accent
-  green:      '#16A34A',   // kept for specific UI states (success, active nav)
-  blue:       '#3B82F6',   // kept for specific UI states (protocol endpoints)
-  red:        '#DC2626',   // destructive / error
+  gold:       '#177650',   // accent; a green now, the name stays. Reads on paper and on the dark bands.
+  green:      '#0a5c41',   // success, primary buttons
+  blue:       '#1d5c8f',   // kept for specific UI states (protocol endpoints)
+  red:        '#a8261c',   // destructive / error
 
-  border:     '#E7E5E4',
-  borderHover:'#D6D3D1',
-  inputBorder:'#D6D3D1',
+  border:     '#d3dfd7',
+  borderHover:'#a9c0b3',
+  inputBorder:'#a9c0b3',
 };
 
 // ─── Typography ─────────────────────────────────────────────
 export const font = {
-  sans: "'IBM Plex Sans', -apple-system, sans-serif",
-  mono: "'IBM Plex Mono', monospace",
+  sans: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  mono: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
 };
 
 // ─── Radius ─────────────────────────────────────────────────
@@ -66,7 +66,7 @@ export const styles: Record<string, CSSProperties> = {
     padding: '80px 24px',
   },
   sectionAlt: {
-    background: '#F5F5F4',
+    background: '#eaf1ec',
     borderTop: `1px solid ${color.border}`,
     borderBottom: `1px solid ${color.border}`,
   },
@@ -104,7 +104,7 @@ export const styles: Record<string, CSSProperties> = {
   },
   h2: {
     fontFamily: font.sans,
-    fontSize: 24,
+    fontSize: 'clamp(28px, 3vw, 38px)',
     fontWeight: 700,
     letterSpacing: -0.5,
     marginBottom: 16,
@@ -229,8 +229,8 @@ const ctaBase: CSSProperties = {
 export const cta: Record<string, CSSProperties> = {
   primary: {
     ...ctaBase,
-    background: color.t1,
-    color: color.bg,
+    background: color.green,
+    color: '#ffffff',
   },
   primaryBlue: {
     ...ctaBase,
@@ -258,7 +258,7 @@ export const cta: Record<string, CSSProperties> = {
   },
   disabled: {
     ...ctaBase,
-    background: '#F5F5F4',
+    background: color.border,
     color: color.t3,
     cursor: 'default',
   },

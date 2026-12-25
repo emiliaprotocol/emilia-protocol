@@ -1,42 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
 import type React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
+import SiteNav from '@/components/SiteNav';
+import SiteFooter from '@/components/SiteFooter';
+import Stage, { SealShows } from '@/components/clearing/Stage';
+import css from '@/components/home/site.module.css';
 
-export const metadata = {
-  title: '404 — EMILIA Protocol',
-};
+const SCENES = [{ wide: { x: 0, y: 0, scale: 1.1, tiltX: 0.3, tiltY: 0.15 }, narrow: { x: 0, y: 0, scale: 1.3, tiltX: 0.3, tiltY: 0.15 } }];
+
+export const metadata: Metadata = { title: 'Page not found | EMILIA Clearinghouse' };
 
 export default function NotFound(): React.ReactElement {
   return (
-    <html lang="en">
-      <head>
-        <meta charSet="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <style>{`
-          *{margin:0;padding:0;box-sizing:border-box}
-          body{background:#020617;color:#f0f4ff;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 24px}
-          .logo{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:3px;color:#475569;text-transform:uppercase;margin-bottom:48px}
-          .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:80px;font-weight:700;color:rgba(59,130,246,0.15);line-height:1;margin-bottom:16px}
-          h1{font-size:clamp(22px,4vw,32px);font-weight:700;margin-bottom:12px}
-          p{font-size:15px;color:#64748b;max-width:420px;line-height:1.7;margin-bottom:36px}
-          .links{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-          a{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:1px;text-transform:uppercase;text-decoration:none;padding:10px 20px;border-radius:8px;transition:all .2s}
-          .btn-p{background:rgba(96,165,250,0.1);border:1px solid rgba(96,165,250,0.25);color:#60a5fa}
-          .btn-p:hover{background:rgba(96,165,250,0.18)}
-          .btn-s{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#64748b}
-          .btn-s:hover{color:#f0f4ff;border-color:rgba(255,255,255,0.15)}
-        `}</style>
-      </head>
-      <body>
-        <div className="logo">EMILIA Protocol</div>
-        <div className="code">404</div>
-        <h1>Page not found</h1>
-        <p>This route doesn&rsquo;t exist in the protocol. The entity you&rsquo;re looking for may have moved or never existed.</p>
-        <div className="links">
-          <Link href="/" className="btn-p">Back to Home</Link>
-          <a href="/appeal" className="btn-s">File an Appeal</a>
-          <a href="https://github.com/emiliaprotocol/emilia-protocol" target="_blank" className="btn-s">GitHub</a>
-        </div>
-      </body>
-    </html>
+    <div>
+      <SiteNav activePage="" />
+      <main className={css.page}>
+        <Stage address="nothing.here" scenes={SCENES} className={css.last}><section className={`${css.wrap} ${css.closing}`} aria-labelledby="missing-title">
+          <SealShows tone="no" />
+          <h1 id="missing-title">There is no page here</h1>
+          <p className={css.lead}>The address may be mistyped, or the page may have moved.</p>
+          <div className={css.actions}>
+            <a className={css.primary} href="/check">Check an order</a>
+            <Link className={css.secondary} href="/">Go to the home page</Link>
+          </div>
+        </section></Stage>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

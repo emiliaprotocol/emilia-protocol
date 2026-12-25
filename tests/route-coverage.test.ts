@@ -15,7 +15,7 @@ const OPENAPI_PATH = path.join(ROOT, 'openapi.yaml');
 
 /** Read all `route.js`/`route.ts` files under app/api/ and return their API paths. */
 function discoverRouteFiles() {
-  const files = fg.sync('app/api/**/route.{js,ts}', { cwd: ROOT });
+  const files = fg.sync('app/api/**/route.{js,ts}', { cwd: ROOT, dot: true });
   return files.map((f) => {
     // app/api/disputes/[disputeId]/adjudicate/route.js -> /api/disputes/[disputeId]/adjudicate
     const relative = f
@@ -270,7 +270,7 @@ describe('every mutating route is in ROUTE_POLICIES', () => {
   // single non-empty segment. This mirrors middleware.js semantics without
   // constructing dynamic regexes (which the linter flags as ReDoS-adjacent
   // even when inputs come from a controlled source). Faster too.
-  const PATH_PATTERN_SAFE = /^\/[A-Za-z0-9_/\-*\[\]]+$/;
+  const PATH_PATTERN_SAFE = /^\/[A-Za-z0-9_./\-*\[\]]+$/;
   const compiledPatterns = policies.map(({ method, pathPattern }) => {
     if (!PATH_PATTERN_SAFE.test(pathPattern)) {
       throw new Error(`unsafe path pattern in middleware.js ROUTE_POLICIES: ${JSON.stringify(pathPattern)}`);
@@ -366,7 +366,7 @@ describe('no orphaned ROUTE_POLICIES entries', () => {
   // pathPattern up-front against an allowlist charset, then split on '/' and
   // compare segment-by-segment ('*' matches any single non-empty segment).
   // Avoids constructing dynamic regexes from input — silences ReDoS lints.
-  const PATH_PATTERN_SAFE_ORPHAN = /^\/[A-Za-z0-9_/\-*\[\]]+$/;
+  const PATH_PATTERN_SAFE_ORPHAN = /^\/[A-Za-z0-9_./\-*\[\]]+$/;
 
   function pathMatchesSegmentsOrphan(apiPath, segments) {
     const pathSegs = apiPath.split('/');

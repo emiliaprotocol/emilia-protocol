@@ -35,6 +35,25 @@ const NAMED_POST_CAPABILITIES = new Map<string, string>([
   ['/api/v1/approvers/webauthn/register-verify', 'approver.enroll'],
   ['/api/v1/mobile/pairings', 'approver.enroll'],
   ['/api/identity/continuity/resolve', 'dispute.review'],
+  ['/api/v1/standing/keys', 'company.manage'],
+  ['/api/v1/standing/directories', 'company.manage'],
+  ['/api/v1/standing/directories/connect', 'company.manage'],
+  ['/api/v1/standing/people', 'company.manage'],
+  ['/api/v1/standing/people/end', 'company.manage'],
+  ['/api/v1/standing/agents', 'company.manage'],
+  ['/api/v1/standing/links', 'company.manage'],
+  ['/api/v1/standing/links/accept', 'company.manage'],
+  ['/api/v1/standing/links/end', 'company.manage'],
+  ['/api/v1/standing/introspect', 'company.ask'],
+  ['/api/v1/exchange/terms', 'company.manage'],
+  ['/api/v1/exchange/terms/end', 'company.manage'],
+  ['/api/v1/exchange/agents', 'company.manage'],
+  ['/api/v1/exchange/jobs/release', 'company.manage'],
+  ['/api/v1/exchange/orders/withdraw', 'company.manage'],
+  ['/api/v1/exchange/passkeys/invite', 'company.manage'],
+  ['/api/v1/exchange/clear', 'company.ask'],
+  ['/api/v1/exchange/outcome', 'company.ask'],
+  ['/api/v1/exchange/record', 'company.ask'],
 ]);
 
 const READ_ONLY_POST_PATHS = new Set([
@@ -137,6 +156,13 @@ export function authorizeProtocolRequest(
     return maySubmitObservation || mayReadOwnReport
       ? { allowed: true }
       : denied('observe on an approved pilot precheck route or read the pilot sandbox report');
+  }
+
+  // Anyone who controls a web domain can get a company key. It works for the
+  // standing service and the exchange, and for no other authenticated route, reads included.
+  if (permissions.size > 0 && [...permissions].every((permission) => permission.startsWith('company.'))
+    && !path?.startsWith('/api/v1/standing/') && !path?.startsWith('/api/v1/exchange/')) {
+    return denied('a key for this service. A company key works only under /api/v1/standing and /api/v1/exchange');
   }
 
   if (!MUTATING_METHODS.has(method)) return { allowed: true };

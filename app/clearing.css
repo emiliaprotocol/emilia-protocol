@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The clearinghouse: a banknote. Night green with foil thread, white paper, green ink, a red stamp. */
+@font-face { font-family: 'Newsreader Display'; font-weight: 200 800; font-display: swap; src: url('./fonts/newsreader/Newsreader-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-display: swap; src: url('./fonts/barlow-condensed/BarlowCondensed-SemiBold-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-display: swap; src: url('./fonts/barlow-condensed/BarlowCondensed-Bold-latin.woff2') format('woff2'); }
+:root {
+  --cl-ink: #0a1a14; --cl-soft: #43544b; --cl-paper: #eaf1ec; --cl-card: #fbfdfb; --cl-line: #d3dfd7; --cl-line-strong: #a9c0b3;
+  --cl-green: #0a5c41; --cl-green-deep: #07412e; --cl-yes: #e2f1e8;
+  --cl-red: #a8261c; --cl-no: #faeae7; --cl-amber: #7a5200; --cl-unsure: #faf2df;
+  --cl-night: #04110d; --cl-night-line: #1e3a30; --cl-night-soft: #a9c4b7; --cl-mint: #bfe3d0; --cl-alarm: #b3261b;
+  --cl-foil: linear-gradient(100deg, #2fae80, #f0c46a 38%, #e88a63 62%, #2fae80);
+  --cl-display: 'Newsreader Display', 'Iowan Old Style', Charter, Georgia, serif;
+  --cl-stamp: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --cl-text: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --cl-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Roboto Mono', monospace;
+}

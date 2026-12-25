@@ -20,14 +20,14 @@ const codeBox: React.CSSProperties = {
 };
 
 const PROTECT = `# install the exact local runtime used by the generated check
-npm install --save-exact @emilia-protocol/mcp-guard@0.7.0
+npm install --save-exact @emilia-protocol/mcp-guard@0.7.1
 
 # prepare one selected action and run the bounded local RR-1 check
-npx @emilia-protocol/scan@0.6.0 protect ./tools.json --action release_payment --apply --verify
+npx @emilia-protocol/scan@0.6.1 protect ./tools.json --action release_payment --apply --verify
 
 # only after reading the generated map and manifest, bind the reviewed bytes
 # and initialize one explicitly unsealed Crossing Lab workspace
-npx @emilia-protocol/scan@0.6.0 protect ./tools.json --action release_payment --reviewed \
+npx @emilia-protocol/scan@0.6.1 protect ./tools.json --action release_payment --reviewed \
   --crossing-profile ccs-wang-draft08-v13`;
 
 const MANIFEST = `{
@@ -278,7 +278,7 @@ export default function RequireReceiptGuide() {
             Production still requires a durable provenance ledger, a shared atomic consumption store,
             pinned keys, and a wrapper on every path to the real credential.
           </p>
-          <pre style={codeBox}>{PROTECT}</pre>
+          <pre tabIndex={0} style={codeBox}>{PROTECT}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -289,7 +289,7 @@ export default function RequireReceiptGuide() {
             tool, the exact fields and CAID selector the receipt must bind, the assurance class, and—only
             for profiles your approval service can actually complete—the pinned acquisition endpoint.
           </p>
-          <pre style={codeBox}>{MANIFEST}</pre>
+          <pre tabIndex={0} style={codeBox}>{MANIFEST}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -300,7 +300,7 @@ export default function RequireReceiptGuide() {
             Resolve the tool requirement from the manifest, verify the receipt offline, consume it
             before the write, then call the real tool handler.
           </p>
-          <pre style={codeBox}>{MCP_GATE}</pre>
+          <pre tabIndex={0} style={codeBox}>{MCP_GATE}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -311,7 +311,7 @@ export default function RequireReceiptGuide() {
             human-review URL plus a separate poll capability, waits for a terminal Class-A decision,
             then retries. The manifest never supplies the requester credential and never becomes a trust root.
           </p>
-          <pre style={codeBox}>{ACQUIRE}</pre>
+          <pre tabIndex={0} style={codeBox}>{ACQUIRE}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -321,7 +321,7 @@ export default function RequireReceiptGuide() {
             The repo ships three manifest-driven MCP examples: payment release, repo deletion, and
             production deploy. They exercise the real verifier and the replay check.
           </p>
-          <pre style={codeBox}>{RITUAL}</pre>
+          <pre tabIndex={0} style={codeBox}>{RITUAL}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -332,7 +332,7 @@ export default function RequireReceiptGuide() {
             drives the v1 flow: require receipt, request signoff if needed, consume before mutation,
             run the tool, then emit execution evidence. If consume fails, your handler is never called.
           </p>
-          <pre style={codeBox}>{LIVE_GUARD}</pre>
+          <pre tabIndex={0} style={codeBox}>{LIVE_GUARD}</pre>
         </section>
 
         <section style={styles.sectionWide}>
@@ -343,7 +343,7 @@ export default function RequireReceiptGuide() {
             rail with one middleware. Omit <span style={{ fontFamily: font.mono, color: color.t1 }}>statusCode</span>
             only when you deliberately need legacy 402/x402 compatibility.
           </p>
-          <pre style={codeBox}>{HTTP}</pre>
+          <pre tabIndex={0} style={codeBox}>{HTTP}</pre>
         </section>
 
         <section style={styles.sectionWide}>

@@ -38,7 +38,7 @@ const HALF = '(max-width: 900px) 100vw, 50vw';
 
 export function NewHireStory(): React.ReactElement {
   return (
-    <div className={`${styles.story} ${barlowCondensed.variable} ${newsreader.variable}`}>
+    <div data-own-face="" className={`${styles.story} ${barlowCondensed.variable} ${newsreader.variable}`}>
       <section className={styles.hero} aria-labelledby="newhire-title">
         <Image className={styles.bleed} src="/home-newhire-cover-v1.webp" alt="Toll gates at dusk under orange lamps, with the light trails of traffic passing through." fill priority sizes={WIDE} />
         <div className={styles.heroPanel}>

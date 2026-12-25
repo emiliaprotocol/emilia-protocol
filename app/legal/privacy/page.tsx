@@ -76,6 +76,25 @@ export default function PrivacyPage() {
           <li>Agent Adoption — the user-supplied candidate label and optional source URL, passkey public material, Operating Bond, and synthetic event history are retained for up to 30 days, then removed by a scheduled purge. The source URL is never fetched and is excluded from the public projection. An unlisted public projection can disappear sooner if the creating browser session revokes it.</li>
         </ul>
 
+        <h2 style={styles.h2}>The clearinghouse</h2>
+        <p style={styles.body}>A company joins the EMILIA Clearinghouse with one line in its web domain. Anyone can check an order or bank details without an account.</p>
+        <p style={styles.body}>What we keep:</p>
+        <ul style={styles.list}>
+          <li>The company&rsquo;s web address, the public keys it has used here and since when.</li>
+          <li>Fingerprints of its orders and bank accounts with the company&rsquo;s signatures and their dates, sealed. A fingerprint is a short code worked out from the details.</li>
+          <li>Notes the company locks with its own key. We cannot read them.</li>
+          <li>Daily counts of how many checks about a web address cleared and how many did not, also for some companies that have not joined.</li>
+          <li>Reports people send to a company, with the contact details they choose to give. They are sealed and shown to the company for 180 days. We can read them.</li>
+          <li>For a paid plan, what our payment processor tells us about the subscription.</li>
+        </ul>
+        <p style={styles.body}>
+          We do not keep the contents of orders or account numbers. The check page turns them into fingerprints on your own computer. A program that sends plain details to our API does send them to us, and we use them to answer that check. Somebody who already knows most of an order could test guesses against its fingerprint.
+        </p>
+        <p style={styles.body}>A report goes to the company it is about, and to us as the operator of the service.</p>
+        <p style={styles.body}>
+          To check a company&rsquo;s key, your browser asks public DNS services run by Cloudflare and Google about its web address. They see that address and your network address, and nothing about the order.
+        </p>
+
         <h2 style={styles.h2}>7. Your rights</h2>
         <p style={styles.body}>
           Depending on jurisdiction (including under GDPR, UK GDPR, and CCPA), you may have the right to access, correct, port, delete, or restrict processing of your personal data, object to certain processing, and lodge a complaint with a supervisory authority. Exercise these rights by emailing <a href={`mailto:${ENTITY.privacyEmail}`} style={{ color: color.blue }}>{ENTITY.privacyEmail}</a>. We respond within the timeline required by the applicable law and at most within 30 days.

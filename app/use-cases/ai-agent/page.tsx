@@ -224,7 +224,7 @@ if (d.signoffRequired) await waitForApprover(d);    // enrolled credential signs
         </div>
         <div className="ep-reveal" style={{ marginBottom: 16 }}>
           <div style={{ fontFamily: font.mono, fontSize: 10, color: color.blue, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>The gate — same everywhere</div>
-          <pre style={codeBox as React.CSSProperties}>{GATE_PATTERN}</pre>
+          <pre tabIndex={0} style={codeBox as React.CSSProperties}>{GATE_PATTERN}</pre>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 28 }}>
           {SNIPPETS.map((s, i) => (
@@ -233,7 +233,7 @@ if (d.signoffRequired) await waitForApprover(d);    // enrolled credential signs
                 <div style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 15, color: color.t1 }}>{s.k}</div>
                 <div style={{ fontSize: 12.5, color: color.t3 }}>{s.sub}</div>
               </div>
-              <pre style={{ ...codeBox, fontSize: 11.5 } as React.CSSProperties}>{s.code}</pre>
+              <pre tabIndex={0} style={{ ...codeBox, fontSize: 11.5 } as React.CSSProperties}>{s.code}</pre>
             </div>
           ))}
         </div>
@@ -293,16 +293,16 @@ if (d.signoffRequired) await waitForApprover(d);    // enrolled credential signs
                 </div>
               ))}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Trust surface of interest</label>
-                <input className="ep-input" style={styles.input} placeholder="e.g. MCP tool calls, agent-driven payments, autonomous workflow execution" value={form.surface} onChange={e => update('surface', e.target.value)} />
+                <label htmlFor="field-trust-surface-of-interest" style={styles.label}>Trust surface of interest</label>
+                <input id="field-trust-surface-of-interest" className="ep-input" style={styles.input} placeholder="e.g. MCP tool calls, agent-driven payments, autonomous workflow execution" value={form.surface} onChange={e => update('surface', e.target.value)} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Problem description</label>
-                <textarea className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
+                <label htmlFor="field-problem-description" style={styles.label}>Problem description</label>
+                <textarea id="field-problem-description" className="ep-input" style={{ ...styles.input, minHeight: 80, resize: 'vertical' }} value={form.problem} onChange={e => update('problem', e.target.value)} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={styles.label}>Notes</label>
-                <input className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
+                <label htmlFor="field-notes" style={styles.label}>Notes</label>
+                <input id="field-notes" className="ep-input" style={styles.input} value={form.notes} onChange={e => update('notes', e.target.value)} />
               </div>
             </div>
             {error && <p role="alert" aria-live="polite" style={{ color: '#DC2626', fontSize: 13, marginTop: 12 }}>{error}</p>}

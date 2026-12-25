@@ -134,6 +134,7 @@ function CountdownBlock({ value, label }) {
   return (
     <div style={{ textAlign: 'center', minWidth: 76 }}>
       <div
+        suppressHydrationWarning
         style={{
           fontFamily: font.mono,
           fontSize: 'clamp(32px, 5vw, 48px)',
@@ -209,6 +210,7 @@ export default function EuAiActPage(): React.JSX.Element {
             gap: 12,
             flexWrap: 'wrap',
           }}
+          suppressHydrationWarning
           aria-label={passed
             ? 'EU AI Act Article 113 enforcement has begun.'
             : `Countdown: ${days} days, ${hours} hours, ${minutes} minutes until EU AI Act Article 113 enforcement.`}

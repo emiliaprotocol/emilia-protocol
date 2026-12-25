@@ -277,7 +277,7 @@ export default function GraceLiveConsole(): React.ReactElement {
       <p className={styles.srOnly} role="status">
         {liveStatus}
       </p>
-      <section className={styles.stageRail} data-testid="grace-stage-rail" aria-label="Curtailment evidence sequence">
+      <section tabIndex={0} className={styles.stageRail} data-testid="grace-stage-rail" aria-label="Curtailment evidence sequence">
         {STAGES.map(({ id, label, technical, Icon }, index) => {
           const complete = phase >= index;
           const active = phase === index && !runComplete;

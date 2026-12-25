@@ -53,7 +53,7 @@ export default function BadgePage(): React.ReactElement {
           {SNIPPETS.map((s) => (
             <div key={s.k} className="ep-reveal">
               <div style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 14, color: color.t1 }}>{s.k}</div>
-              <pre style={codeBox}>{s.code}</pre>
+              <pre tabIndex={0} style={codeBox}>{s.code}</pre>
             </div>
           ))}
         </div>

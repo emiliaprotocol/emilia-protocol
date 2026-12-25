@@ -37,7 +37,7 @@
  */
 type AnyRecord = Record<string, any>;
 /** Runtime/package identity used by generated consumers that pin this release. */
-export declare const MCP_GUARD_RUNTIME_VERSION = "0.7.0";
+export declare const MCP_GUARD_RUNTIME_VERSION = "0.7.1";
 /** MCP result metadata key for a server-computed canonical action identifier. */
 export declare const MCP_CANACTID_META_KEY = "ai.emiliaprotocol/canactid";
 /**

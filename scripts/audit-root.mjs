@@ -39,7 +39,8 @@ const REVIEWED_BRACE_EXPANSION = new Set(['2.1.3', '5.0.8']);
 // 10000-character input cap throws RangeError (stack exhaustion). No patched
 // version exists; 3.0.3 is the latest release on npm.
 //
-// Reachability (reviewed 2026-10-03): the only installed copy is a dev-only
+// GitHub withdrew this advisory on 2026-10-23. Keep the narrow guard for stale reports.
+// Reachability (rechecked 2026-12-22 with npm ls and source imports): the only installed copy is a dev-only
 // transitive of the lint preset:
 //   eslint-config-next -> @next/eslint-plugin-next -> fast-glob 3.3.1
 //     -> micromatch 4.0.8 -> braces 3.0.3
@@ -65,7 +66,7 @@ const REVIEWED_BRACE_EXPANSION = new Set(['2.1.3', '5.0.8']);
 // `npm ls braces --all`, repeat the review above, and move the date only if
 // it still holds.
 const BRACES_ADVISORY = 'https://github.com/advisories/GHSA-vfj7-8cjw-p6xm';
-const BRACES_RECHECK_BY = '2026-12-01';
+const BRACES_RECHECK_BY = '2027-02-01';
 const REVIEWED_BRACES_COPIES = new Map([
   ['node_modules/braces', {
     version: '3.0.3',

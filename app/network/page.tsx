@@ -112,7 +112,7 @@ export default async function NetworkPage(): Promise<React.ReactElement> {
           <div style={{ borderTop: `1px solid ${color.border}` }}>
             {COMPOUND.map((item) => (
               <div key={item.num} style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 40, alignItems: 'start', padding: '36px 0', borderBottom: `1px solid ${color.border}` }}>
-                <div style={{ fontFamily: font.mono, fontSize: 22, fontWeight: 700, color: 'rgba(12,10,9,0.12)' }}>{item.num}</div>
+                <div style={{ fontFamily: font.mono, fontSize: 22, fontWeight: 700, color: '#6f8f80' }}>{item.num}</div>
                 <div>
                   <h3 style={{ fontFamily: font.sans, fontWeight: 600, fontSize: 17, color: color.t1, marginBottom: 8 }}>{item.title}</h3>
                   <p style={{ fontSize: 15, color: color.t2, lineHeight: 1.7, margin: 0, maxWidth: 620 }}>{item.body}</p>
@@ -143,7 +143,7 @@ export default async function NetworkPage(): Promise<React.ReactElement> {
                 Get your badge &rarr;
               </Link>
             </div>
-            <pre style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.7, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{EMBED_SNIPPET}</pre>
+            <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.7, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{EMBED_SNIPPET}</pre>
           </div>
         </C>
       </section>

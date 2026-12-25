@@ -1,16 +1,16 @@
 import type { Metadata } from 'next';
 
 const s = {
-  page: { minHeight: '100vh', background: '#020617', color: '#F8FAFC', fontFamily: "'IBM Plex Sans', -apple-system, sans-serif" },
+  page: { minHeight: '100vh', background: '#020617', color: '#F8FAFC', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif" },
   container: { maxWidth: 800, margin: '0 auto', padding: '80px 24px' },
-  eyebrow: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 12 },
+  eyebrow: { fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 12 },
   h1: { fontSize: 36, fontWeight: 700, letterSpacing: -0.5, lineHeight: 1.2, marginBottom: 16 },
   sub: { fontSize: 16, color: '#94A3B8', lineHeight: 1.6, marginBottom: 40 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, marginBottom: 48 },
   card: { background: '#0F172A', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: 24 },
   cardTitle: { fontSize: 15, fontWeight: 600, color: '#F8FAFC', marginBottom: 8 },
   cardBody: { fontSize: 13, color: '#94A3B8', lineHeight: 1.6 },
-  label: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 },
+  label: { fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 },
   section: { marginBottom: 48 },
   h2: { fontSize: 24, fontWeight: 700, marginBottom: 12 },
   body: { fontSize: 15, color: '#94A3B8', lineHeight: 1.7 },

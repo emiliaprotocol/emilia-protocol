@@ -14,7 +14,9 @@ import { readFileSync } from 'node:fs';
 // release of that dependency line outside the range, and the packages npm
 // offers as a fix are a semver-major downgrade of the network-helpers plugin.
 //
-// Reachability (reviewed 2026-10-26): the lockfile marks the zod copy and all
+// Hardhat 3.25.0 still requires zod ^3.23.8. The locked development tools
+// share one copy of 3.25.76. The production audit returned no findings.
+// Reachability (reviewed 2026-12-23): the lockfile marks the zod copy and all
 // of its dependents development-only, and `npm run audit:prod` stays clean, so
 // zod is not part of the shipped contracts or the receipt-program bridge. The
 // exposure is a memory-exhausting input to a local Hardhat compile or test run.
@@ -24,7 +26,7 @@ import { readFileSync } from 'node:fs';
 // and refresh the artifact manifest. The exception fails the gate on
 // ZOD_RECHECK_BY even if nobody has acted.
 const ZOD_ADVISORY = 'https://github.com/advisories/GHSA-mrhx-c7xc-m3w5';
-const ZOD_RECHECK_BY = '2026-11-16';
+const ZOD_RECHECK_BY = '2027-01-13';
 
 const ALLOWED_HIGH_ADVISORIES = new Set([ZOD_ADVISORY]);
 

@@ -30,7 +30,7 @@
 .sectionLabel {
   margin: 0 0 8px;
   color: var(--blue);
-  font: 700 10px/1.3 'IBM Plex Mono', monospace;
+  font: 700 10px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -66,7 +66,7 @@
   display: block;
   margin-bottom: 7px;
   color: #fcd34d;
-  font: 700 10px/1.3 'IBM Plex Mono', monospace;
+  font: 700 10px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -105,7 +105,7 @@
   display: grid;
   gap: 7px;
   color: #aeb7c9;
-  font: 700 10px/1.3 'IBM Plex Mono', monospace;
+  font: 700 10px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -125,7 +125,7 @@
   outline: none;
   background: #050b16;
   color: #f8fafc;
-  font: 500 13px/1.4 'IBM Plex Mono', monospace;
+  font: 500 13px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .keyRow input:focus,
@@ -175,7 +175,7 @@
   display: block;
   overflow: hidden;
   color: var(--muted);
-  font: 600 9px/1.3 'IBM Plex Mono', monospace;
+  font: 600 9px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.08em;
   text-overflow: ellipsis;
   text-transform: uppercase;
@@ -237,7 +237,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font: 600 10px/1.2 'IBM Plex Mono', monospace;
+  font: 600 10px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .filters .filterActive {
@@ -282,7 +282,7 @@
 .refusal {
   grid-column: 1 / -1;
   color: var(--muted);
-  font: 500 10px/1.4 'IBM Plex Mono', monospace;
+  font: 500 10px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .refusal {
@@ -298,7 +298,7 @@
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 4px;
   color: #cbd5e1;
-  font: 700 8px/1.2 'IBM Plex Mono', monospace;
+  font: 700 8px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -331,7 +331,7 @@
 
 .facts dt {
   color: var(--muted);
-  font: 600 9px/1.3 'IBM Plex Mono', monospace;
+  font: 600 9px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -348,7 +348,7 @@
 .facts code,
 .notification,
 .simulationResult code {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .materialChanges,
@@ -399,7 +399,7 @@
 .timelineRow span,
 .timelineRow time {
   color: var(--muted);
-  font: 500 9px/1.3 'IBM Plex Mono', monospace;
+  font: 500 9px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .notificationBlock button {

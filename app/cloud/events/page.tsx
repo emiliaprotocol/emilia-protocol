@@ -3,18 +3,18 @@
 import { useState, useEffect } from 'react';
 
 const s = {
-  page: { minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "'IBM Plex Sans', -apple-system, sans-serif" } as React.CSSProperties,
+  page: { minHeight: '100vh', background: '#020617', color: '#e8eaf0', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif" } as React.CSSProperties,
   container: { maxWidth: 1120, margin: '0 auto', padding: '40px 24px' } as React.CSSProperties,
-  eyebrow: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 } as React.CSSProperties,
+  eyebrow: { fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: '#22C55E', marginBottom: 8 } as React.CSSProperties,
   h1: { fontSize: 28, fontWeight: 700, letterSpacing: -0.5, marginBottom: 8, color: '#e8eaf0' } as React.CSSProperties,
   subtitle: { fontSize: 14, color: '#7a809a', marginBottom: 32 } as React.CSSProperties,
   card: { background: '#0F172A', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: 24, marginBottom: 24 } as React.CSSProperties,
   filterBar: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24, flexWrap: 'wrap' } as React.CSSProperties,
-  searchInput: { flex: 1, minWidth: 200, padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: '#020617', color: '#e8eaf0', fontSize: 13, fontFamily: "'IBM Plex Sans', sans-serif", outline: 'none' } as React.CSSProperties,
-  select: { padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: '#020617', color: '#e8eaf0', fontSize: 13, fontFamily: "'IBM Plex Sans', sans-serif", outline: 'none', appearance: 'none', minWidth: 140 } as React.CSSProperties,
-  btn: { padding: '10px 20px', borderRadius: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', border: 'none', cursor: 'pointer', background: '#3B82F6', color: '#fff' } as React.CSSProperties,
-  mono: { fontFamily: "'IBM Plex Mono', monospace", fontSize: 12 } as React.CSSProperties,
-  th: { padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 600, color: '#4a4f6a', fontFamily: "'IBM Plex Mono', monospace", letterSpacing: 1.5, textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' } as React.CSSProperties,
+  searchInput: { flex: 1, minWidth: 200, padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: '#020617', color: '#e8eaf0', fontSize: 13, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif", outline: 'none' } as React.CSSProperties,
+  select: { padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: '#020617', color: '#e8eaf0', fontSize: 13, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif", outline: 'none', appearance: 'none', minWidth: 140 } as React.CSSProperties,
+  btn: { padding: '10px 20px', borderRadius: 8, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', border: 'none', cursor: 'pointer', background: '#3B82F6', color: '#fff' } as React.CSSProperties,
+  mono: { fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 12 } as React.CSSProperties,
+  th: { padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 600, color: '#4a4f6a', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", letterSpacing: 1.5, textTransform: 'uppercase', borderBottom: '1px solid rgba(255,255,255,0.06)' } as React.CSSProperties,
   td: { padding: '12px 14px', fontSize: 13, borderBottom: '1px solid rgba(255,255,255,0.03)' } as React.CSSProperties,
   dot: (color) => ({ width: 7, height: 7, borderRadius: '50%', background: color, display: 'inline-block', marginRight: 8 } as React.CSSProperties),
   typeBadge: (type) => {
@@ -24,7 +24,7 @@ const s = {
     };
     return map[type] || '#4a4f6a';
   },
-  loading: { textAlign: 'center', padding: 60, color: '#4a4f6a', fontFamily: "'IBM Plex Mono', monospace", fontSize: 13 } as React.CSSProperties,
+  loading: { textAlign: 'center', padding: 60, color: '#4a4f6a', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13 } as React.CSSProperties,
   error: { background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.2)', borderRadius: 8, padding: '12px 16px', color: '#f87171', fontSize: 13, marginBottom: 24 } as React.CSSProperties,
 };
 
@@ -96,7 +96,7 @@ export default function EventsPage(): React.ReactElement {
         </div>
 
         <div style={s.card}>
-          <div style={{ overflowX: 'auto' }}>
+          <div tabIndex={0} style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>

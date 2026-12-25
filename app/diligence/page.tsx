@@ -222,7 +222,7 @@ export default async function DiligencePage(): Promise<React.ReactElement> {
               main after each merge and may lag by one refresh cycle, so the proof-statistics check records that
               lag instead of failing on it; it still fails on every other proof field.
             </p>
-            <pre style={{
+            <pre tabIndex={0} style={{
               marginTop: 22,
               padding: 22,
               overflowX: 'auto',

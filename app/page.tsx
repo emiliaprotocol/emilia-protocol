@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import HomePageClient from './HomePageClient';
 
-const TITLE = 'Hire the AI. Keep Your Rules. | EMILIA';
+const TITLE = 'EMILIA Protocol | Don’t take its word for it.';
 const DESCRIPTION =
-  'EMILIA gives AI the rules every new hire gets, and checks them at a gate the AI can’t go around. Every payment it allows gets a signed receipt your accountant can check offline, without asking the AI company.';
+  'EMILIA is an open protocol for checking who approved something, and exactly what they approved, before an order ships, a payment leaves or an AI agent acts.';
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
         url: '/opengraph-image',
         width: 1200,
         height: 630,
-        alt: 'EMILIA: Hire the AI. Keep your rules. The gate checks every payment against your rules before any money moves.',
+        alt: 'EMILIA Protocol: Don’t take its word for it. A seal of fine green and gold lines.',
       },
     ],
   },

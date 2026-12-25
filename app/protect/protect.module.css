@@ -35,7 +35,7 @@
 .presetCopy small { color: #929e96; font-size: 13px; line-height: 1.55; }
 .selectMark { min-width: 38px; min-height: 28px; padding: 0 8px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.15); color: #aeb8b1; font-family: var(--font-mono, monospace); font-size: 10px; text-transform: uppercase; }
 .presetSelected .selectMark { border-color: #67f69a; color: #061108; background: #67f69a; }
-.connector { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: #6f7b73; font-family: var(--font-mono, monospace); font-size: 10px; text-transform: uppercase; }
+.connector { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: #93a198; font-family: var(--font-mono, monospace); font-size: 10px; text-transform: uppercase; }
 
 .planBar { padding: 24px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border: 1px solid rgba(255,255,255,.13); border-top: 0; background: #0a0d0b; }
 .planBar label { flex: 1; display: flex; flex-direction: column; gap: 9px; }

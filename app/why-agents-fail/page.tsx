@@ -136,7 +136,7 @@ export default async function WhyAgentsFailPage() {
             <Link href="/demo" className="ep-cta-secondary" style={cta.secondary}>Watch an agent get stopped</Link>
             <a href="mailto:team@emiliaprotocol.ai" className="ep-cta-secondary" style={cta.secondary}>Talk to us</a>
           </div>
-          <pre style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '28px 0 0', overflowX: 'auto' }}>npm install @emilia-protocol/openai-guard</pre>
+          <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 13, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '16px 20px', margin: '28px 0 0', overflowX: 'auto' }}>npm install @emilia-protocol/openai-guard</pre>
         </C>
       </section>
 

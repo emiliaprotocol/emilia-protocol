@@ -4,6 +4,38 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## 0.30.2
+
+- Includes the approval fix below. The 0.30.1 release stopped before publication.
+- Declare the byte array return types explicitly so both workspace and registry
+  installs generate the same declarations.
+
+## 0.30.1 (unpublished)
+
+### Security: a human signature is credited only to the action it approved
+
+- Gate accepted a genuine device signoff that was denied, expired or for an
+  unrelated action as `class_a`, and an unrelated EP-QUORUM-v1 document as
+  `quorum`. It checked that the signatures were valid and pinned, but not that
+  they approved the receipt they were attached to. Exploiting it needs an
+  issuer key the relying party trusts, which is the party these tiers are meant
+  to check. The pinned `EP-ASSURANCE-PROOF-v1` path was not affected.
+- Every embedded signoff and quorum member must now say `approved`, be inside
+  its signed validity window, and commit to the exact action, including every
+  manifest-required field. `tier_evidence.*.refusal` names the reason.
+- The approval's signed expiry is checked again at provider entry, so a slow
+  reservation cannot carry an expired approval into an effect.
+- One approval is spent once. Consumption was keyed only on tenant and
+  issuer-chosen `receipt_id`, so the same approval re-wrapped in a second
+  receipt ran twice. Each approval that earns a tier is now reserved, committed
+  and released with its receipt. Allow evidence lists the extra store keys in
+  `approval_consumption_keys`. No store schema change.
+- `mintDeviceSignoff` signs `decision: 'approved'` (or `'denied'` on request).
+- Approvals that sign only the action type no longer earn a tier. Sign the
+  exact action.
+- The exact `@emilia-protocol/require-receipt` dependency moves to 0.9.1.
+  Publish it first.
+
 ## 0.30.0 (2026-10-06)
 
 ### Breaking: current CAID scheme

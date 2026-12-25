@@ -37,6 +37,8 @@ const PUBLIC_AGENT_ADOPTION_SHARE_PAGE = /^\/adopt\/r\/[^/]+$/;
 const PUBLIC_AGENT_RECORD_PAGE = /^\/agent-record\/r\/[^/]+$/;
 const AGENT_RECORD_API = /^\/api\/agent-records\/[^/]+(?:\/revoke)?$/;
 const AGENT_RECORD_CREATE_API = /^\/api\/adopt\/sessions\/[^/]+\/records$/;
+// A company's badge: /badge/<its web address>, so there is always a dot in it.
+const CLEARING_BADGE = /^\/badge\/[^/]+\.[^/]+$/;
 
 const ROUTE_POLICIES = {
   // Public CAID playground. The route performs bounded strict-JSON
@@ -87,6 +89,59 @@ const ROUTE_POLICIES = {
   // protection, so keep the limiter IP-scoped until the separate owner-pinning
   // ceremony exists.
   'POST /api/v1/protection-plans':      { rateCategory: 'register', useAuth: false },
+
+  // Hosted standing service. Opening an account has no key yet; the rest does.
+  'POST /api/v1/standing/companies':           { rateCategory: 'submit', useAuth: false },
+  'GET /api/v1/standing/jwks':                { rateCategory: 'standing_keys', useAuth: false },
+  'GET /api/v1/standing/directories/*/jwks':  { rateCategory: 'standing_keys', useAuth: false },
+  'GET /api/v1/standing/directories/*/.well-known/openid-configuration': { rateCategory: 'standing_keys', useAuth: false },
+  'POST /api/v1/standing/keys':                { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/directories':         { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/directories/connect': { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/people':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/people/end':          { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/agents':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links':               { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links/accept':        { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/links/end':           { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/standing/introspect':          { rateCategory: 'protocol_write', useAuth: true },
+
+  // The exchange. An agent or a person has no key here: a signed instruction,
+  // a one-time link or a passkey is what each of them brings.
+  'POST /api/v1/exchange/terms':               { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/terms/end':           { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/agents':              { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/jobs/release':        { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/passkeys/invite':     { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/clear':               { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/outcome':             { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/record':              { rateCategory: 'protocol_write', useAuth: true },
+  'POST /api/v1/exchange/orders':              { rateCategory: 'protocol_write', useAuth: false },
+  'POST /api/v1/exchange/orders/show':         { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/orders/answer':       { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/signed':              { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/signed/seen':         { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/orders/withdraw':     { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/approvals':           { rateCategory: 'protocol_write', useAuth: false },
+  'POST /api/v1/exchange/approvals/show':      { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/approvals/answer':    { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/passkeys/show':       { rateCategory: 'submit', useAuth: false },
+  'POST /api/v1/exchange/passkeys/register':   { rateCategory: 'submit', useAuth: false },
+
+  // The clearinghouse. Asking is open to anyone. A company signs its own calls,
+  // which the route checks against its DNS. Stripe signs its webhook and calls
+  // from few addresses, so that one is not counted.
+  'GET /api/v1/clearing/company':              { rateCategory: 'clearing_company', useAuth: false },
+  'POST /api/v1/clearing/check':               { rateCategory: 'clearing_check', useAuth: false },
+  'GET /api/v1/clearing/dns':                  { rateCategory: 'clearing_dns', useAuth: false },
+  'POST /api/v1/clearing/reports':             { rateCategory: 'clearing_report', useAuth: false },
+  'POST /api/v1/clearing/reports/seen':        { rateCategory: 'clearing_signed', useAuth: true },
+  'POST /api/v1/clearing/join':                { rateCategory: 'clearing_signed', useAuth: true },
+  'GET /api/v1/clearing/entries':              { rateCategory: 'clearing_signed', useAuth: true },
+  'POST /api/v1/clearing/entries':             { rateCategory: 'clearing_signed', useAuth: true },
+  'POST /api/v1/clearing/entries/take-back':   { rateCategory: 'clearing_signed', useAuth: true },
+  'GET /api/v1/clearing/desk':                 { rateCategory: 'clearing_signed', useAuth: true },
+  'POST /api/v1/clearing/billing/events':      { rateCategory: null, useAuth: false },
 
   // SCIM 2.0 provisioning (RFC 7644). The IdP authenticates with an ep_scim_
   // bearer token; rate-limit per token + IP. Initial directory sync is bursty,
@@ -604,6 +659,12 @@ function buildCSP(nonce) {
   // is a dead button (bit the WebAuthn e2e). Production CSP is unchanged:
   // real builds don't eval. (HIGH-09 posture preserved where it matters.)
   const devEval = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
+  // The clearinghouse check page reads a company's DNS itself, so that our own
+  // word is not all the reader has. Outside production a local stand-in may be named.
+  let localDns = '';
+  if (process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_CLEARING_DNS_JSON) {
+    try { localDns = ` ${new URL(process.env.NEXT_PUBLIC_CLEARING_DNS_JSON).origin}`; } catch { /* no address, nothing to allow */ }
+  }
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'${devEval}`,
@@ -616,7 +677,7 @@ function buildCSP(nonce) {
     // line and lib/blockchain.js BASE_CHAIN/BASE_SEPOLIA constants in
     // lockstep — silently dropping connect-src will block the browser
     // verifier without a console error visible to the operator.
-    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.base.org",
+    `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.base.org https://cloudflare-dns.com https://dns.google${localDns}`,
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
@@ -667,6 +728,15 @@ export async function middleware(request) {
     response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
     response.headers.set('Retry-After', '60');
     return response;
+  }
+
+  // A picture that other sites show. It sets its own policy and is cached, so
+  // the limit only meets the requests that reach us.
+  if ((method === 'GET' || method === 'HEAD') && CLEARING_BADGE.test(pathname)) {
+    const limit = await checkRateLimit(getClientIP(request), 'public_badge');
+    return limit.allowed
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 429, headers: { 'retry-after': String(limit.reset), 'cache-control': NO_STORE_CACHE_CONTROL } });
   }
 
   // Non-API page requests: inject per-request nonce and CSP header. Public

@@ -1,31 +1,32 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { color, cta } from '@/lib/tokens';
+import { CLEARINGHOUSE_LINKS, isClearinghouse } from '@/components/clearing/pages';
+import { Seal } from '@/components/clearing/ui';
 
 type NavLink = [string, string];
 
 const NAV_LINKS: NavLink[] = [
-  ['/workforce', 'Workforce'],
+  ['/clearinghouse', 'Clearinghouse'],
   ['/products', 'Products'],
   ['/use-cases', 'Solutions'],
-  ['/docs', 'Developers'],
-  ['/proof', 'Proof'],
   ['/protocol', 'Protocol'],
+  ['/proof', 'Proof'],
+  ['/docs', 'Developers'],
   ['/pricing', 'Pricing'],
 ];
 
-const PRODUCT_NAV_KEYS = new Set([
-  'products',
-  'brain',
-  'authority-brain',
-  'gate',
-  'host',
-  'approver',
-  'assurance',
-]);
+const ACCOUNT_LINKS = {
+  contact: ['/contact', 'Contact'] as NavLink,
+  check: ['/check', 'Check an order'] as NavLink,
+  desk: ['/desk', 'Your desk'] as NavLink,
+  join: ['/join', 'Protect your name'] as NavLink,
+};
+
+/** Pages that belong to Products in the menu. */
+const PRODUCT_NAV_KEYS = new Set(['products', 'workforce', 'brain', 'authority-brain', 'gate', 'host', 'approver', 'assurance']);
 
 type SiteNavProps = {
   activePage?: string;
@@ -33,14 +34,35 @@ type SiteNavProps = {
 
 export default function SiteNav({ activePage }: SiteNavProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const mobileMenuRef = useRef<HTMLElement>(null);
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const pathname = usePathname();
   const activeKey = activePage?.replace(/^\/+/, '').toLowerCase();
-  const linkIsActive = (href: string, label: string): boolean => (
-    (href === '/products' && Boolean(activeKey && PRODUCT_NAV_KEYS.has(activeKey)))
-    || href.slice(1) === activeKey
-    || label.toLowerCase() === activeKey
+  const product = isClearinghouse(pathname ?? '');
+  const linkIsActive = ([href, label]: NavLink): boolean => (
+    href === pathname
+    || (href === '/clearinghouse' && product)
+    || (href === '/products' && Boolean(activeKey && PRODUCT_NAV_KEYS.has(activeKey)))
+    || (!product && (href.slice(1) === activeKey || label.toLowerCase() === activeKey))
   );
+  const link = ([href, label]: NavLink, className?: string) => (
+    <a
+      key={href}
+      href={href}
+      className={className}
+      data-active={linkIsActive([href, label]) ? 'true' : undefined}
+      aria-current={href === pathname ? 'page' : linkIsActive([href, label]) ? 'true' : undefined}
+      onClick={() => setMobileOpen(false)}
+    >{label}</a>
+  );
+
+  useEffect(() => {
+    const read = (): void => setScrolled(window.scrollY > 24);
+    read();
+    window.addEventListener('scroll', read, { passive: true });
+    return () => window.removeEventListener('scroll', read);
+  }, []);
 
   useEffect(() => {
     if (!mobileOpen) return undefined;
@@ -78,56 +100,26 @@ export default function SiteNav({ activePage }: SiteNavProps) {
   }, [mobileOpen]);
 
   return (
-    <header className="ep-site-header">
-      <nav aria-label="Primary" style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        height: 60,
-        left: 0, right: 0, width: '100%', boxSizing: 'border-box',
-        background: 'rgba(250,250,249,0.85)',
-        backdropFilter: 'blur(16px)',
-        borderBottom: `1px solid ${color.border}`,
-      }}>
-        <div className="ep-nav-shell" style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          width: '100%', maxWidth: 1280, padding: '0 32px', gap: 24, boxSizing: 'border-box',
-        }}>
-          {/* Logo */}
-          <Link href="/" className="ep-logo-link" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', flexShrink: 0 }}>
-            <Image
-              src="/logo-wordmark.png"
-              alt="EMILIA"
-              width={110}
-              height={28}
-              priority
-              style={{ width: 110, height: 'auto', display: 'block' }}
-            />
+    <>
+    <header className="ep-site-header" data-product={product ? '' : undefined} data-scrolled={scrolled || mobileOpen ? '' : undefined}>
+      <nav aria-label="Primary" className="ep-nav">
+        <div className="ep-nav-shell">
+          <Link href="/" className="ep-logo-link">
+            <Seal address="emiliaprotocol.ai" size={28} />
+            <span>EMILIA Protocol</span>
           </Link>
 
-          {/* Desktop links */}
-          <div className="ep-nav-links" style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '0 auto' }}>
-            {NAV_LINKS.map(([href, label]) => (
-              <a
-                key={label}
-                href={href}
-                className="ep-nav-link"
-                data-active={linkIsActive(href, label) ? 'true' : undefined}
-                target={href.startsWith('http') ? '_blank' : undefined}
-                rel={href.startsWith('http') ? 'noopener noreferrer' : undefined}
-              >{label}</a>
-            ))}
+          <div className="ep-nav-links">
+            {NAV_LINKS.map((item) => link(item, 'ep-nav-link'))}
           </div>
 
-          {/* Actions */}
-          <div className="ep-nav-actions" style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
-            <a href="https://github.com/emiliaprotocol/emilia-protocol" target="_blank" rel="noopener noreferrer" className="ep-gh-star">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-              GitHub
-            </a>
-            <a href="/contact#workforce" className="ep-cta-secondary ep-nav-pilot" style={cta.secondary}>Discuss your workflow</a>
+          <div className="ep-nav-actions">
+            {link(ACCOUNT_LINKS.contact, 'ep-nav-desk')}
+            {!product && link(ACCOUNT_LINKS.check, 'ep-nav-join')}
 
-            {/* Mobile toggle */}
             <button
               ref={mobileToggleRef}
+              type="button"
               className="ep-mobile-toggle"
               onClick={() => setMobileOpen(v => !v)}
               aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
@@ -135,16 +127,15 @@ export default function SiteNav({ activePage }: SiteNavProps) {
               aria-controls="ep-mobile-navigation"
             >
               {mobileOpen ? (
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
               ) : (
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
               )}
             </button>
           </div>
         </div>
       </nav>
 
-      {/* Mobile menu */}
       <nav
         ref={mobileMenuRef}
         id="ep-mobile-navigation"
@@ -153,20 +144,30 @@ export default function SiteNav({ activePage }: SiteNavProps) {
         aria-label="Mobile primary"
         aria-hidden={!mobileOpen}
       >
-        {NAV_LINKS.map(([href, label]) => (
-          <a
-            key={label}
-            href={href}
-            data-active={linkIsActive(href, label) ? 'true' : undefined}
-            onClick={() => setMobileOpen(false)}
-          >{label}</a>
-        ))}
-        <a
-          href="/contact#workforce"
-          onClick={() => setMobileOpen(false)}
-          style={{ color: color.gold, borderBottomColor: 'transparent', marginTop: 8 }}
-        >Discuss your workflow</a>
+        {product && (
+          <div className="ep-mobile-product">
+            {[...CLEARINGHOUSE_LINKS, ACCOUNT_LINKS.desk].map((item) => link(item))}
+          </div>
+        )}
+        {NAV_LINKS.map((item) => link(item))}
+        {link(ACCOUNT_LINKS.contact)}
+        {product ? link(ACCOUNT_LINKS.join, 'ep-nav-join') : link(ACCOUNT_LINKS.check, 'ep-nav-join')}
       </nav>
     </header>
+    {product && (
+      <nav aria-label="Clearinghouse" className="ep-product-bar" data-scrolled={scrolled ? '' : undefined}>
+        <div className="ep-nav-shell">
+          <Link href="/clearinghouse" className="ep-product-name" aria-current={pathname === '/clearinghouse' ? 'page' : undefined}>Clearinghouse</Link>
+          <div className="ep-nav-links">
+            {CLEARINGHOUSE_LINKS.map((item) => link(item, 'ep-nav-link'))}
+          </div>
+          <div className="ep-nav-actions">
+            {link(ACCOUNT_LINKS.desk, 'ep-nav-desk')}
+            {link(ACCOUNT_LINKS.join, 'ep-nav-join')}
+          </div>
+        </div>
+      </nav>
+    )}
+    </>
   );
 }

@@ -9,3 +9,50 @@
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:6
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:7
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:8
+
+# Two signed answers from the supplier example use throwaway keys and .example endpoints.
+# Verified each signature against its fixture public key and matched the stored claims.
+52e5d3a553d9ceb28603a6236e4a61d95a88b8c2:examples/supplier-bank-change/vectors.json:jwt-token:67
+9e4a9beffc4746e972e8c635dd99b555013a9682:examples/supplier-bank-change/vectors.json:jwt-token:66
+
+# Fixed public test seeds in generated Northwind vectors and a throwaway supplier example.
+# Each entry applies only to this commit, file, detector and line.
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:examples/supplier-bank-change/vectors.json:jwt-token:67
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:109
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:139
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:172
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:205
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:238
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:268
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:271
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:275
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:306
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:310
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:341
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:345
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:376
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:408
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:513
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:546
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:579
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:583
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:614
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:618
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:646
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:649
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:653
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:684
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:717
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:721
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:752
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:756
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:787
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:791
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:822
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:826
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:827
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:858
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:862
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:889
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:918
+9f3b3a1fbfffb486bccfd4f26086f29eeac00cd1:tests/fixtures/clearing-vectors.json:jwt-token:93

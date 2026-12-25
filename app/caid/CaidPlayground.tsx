@@ -252,7 +252,7 @@ export default function CaidPlayground({
 
               <details className={styles.actionDetail}>
                 <summary>See the typed action used for this identifier</summary>
-                <pre>{JSON.stringify(comparison.canonicalAction, null, 2)}</pre>
+                <pre tabIndex={0}>{JSON.stringify(comparison.canonicalAction, null, 2)}</pre>
               </details>
             </div>
           </div>

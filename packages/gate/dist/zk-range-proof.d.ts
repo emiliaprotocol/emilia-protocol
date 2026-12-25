@@ -3,8 +3,8 @@ export declare const ZK_RANGE_SCHEME = "Bulletproofs-Ristretto255-range-v1";
 export declare const ZK_RANGE_BACKEND_PACKAGE = "@aptos-labs/confidential-asset-bindings@1.1.2";
 /** Derive independent, deterministic Pedersen bases for this proof domain. */
 export declare function deriveZkRangeBases(domain?: string): {
-    valBase: Uint8Array<ArrayBufferLike> & Uint8Array<ArrayBuffer>;
-    randBase: Uint8Array<ArrayBufferLike> & Uint8Array<ArrayBuffer>;
+    valBase: Uint8Array<ArrayBuffer>;
+    randBase: Uint8Array<ArrayBuffer>;
 };
 /** Lazy-load the audited/pinned optional Bulletproof WASM binding. */
 export declare function loadBulletproofBackend(): Promise<any>;

@@ -3,6 +3,12 @@
 
 ## Unreleased
 
+## 0.5.4
+
+- Security: pin `@emilia-protocol/require-receipt` 0.9.1, which credits an
+  embedded human approval only to the exact action it approved, only inside its
+  signed validity window, and only once. Publish require-receipt 0.9.1 first.
+
 ## 0.5.3 (2026-10-06)
 
 - Pin the 0.9.0 `@emilia-protocol/require-receipt` executor-action

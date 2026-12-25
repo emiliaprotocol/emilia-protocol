@@ -137,7 +137,7 @@ export default function DemoPage(): React.JSX.Element {
 
             {phase === 'idle' && (
               <div>
-                <pre style={consolePre}>
+                <pre tabIndex={0} style={consolePre}>
 {`agent> intent: ${s.actionType}
 agent> about to execute…
 EMILIA> evaluating action before it runs`}
@@ -220,7 +220,7 @@ function BlockedCard({ result, onSignoff }) {
           <span key={i} style={{ fontFamily: font.mono, fontSize: 10, color: '#94A3B8' }}>{c}</span>
         ))}
       </div>
-      <pre style={consolePre}>{JSON.stringify(b, null, 2)}</pre>
+      <pre tabIndex={0} style={consolePre}>{JSON.stringify(b, null, 2)}</pre>
       <button onClick={onSignoff} style={{ ...execBtn, background: color.gold }}>
         ✓ Run the human signoff →
       </button>
@@ -262,7 +262,7 @@ function CommittedCard({ result }) {
       <div style={{ fontFamily: font.mono, fontSize: 11, color: '#94A3B8', margin: '14px 0 6px' }}>
         SIGNED RECEIPT (Ed25519) — verify it yourself
       </div>
-      <pre style={consolePre}>{JSON.stringify(result.receipt, null, 2)}</pre>
+      <pre tabIndex={0} style={consolePre}>{JSON.stringify(result.receipt, null, 2)}</pre>
       <div style={{ fontFamily: font.mono, fontSize: 10, color: '#64748B', marginTop: 8, wordBreak: 'break-all' }}>
         public_key: {result.public_key}
       </div>

@@ -310,7 +310,7 @@ export default function AuthorityInboxPage(): React.ReactElement {
                     <button type="button" onClick={previewNotification}>Preview</button>
                   </div>
                   {notification ? (
-                    <pre className={styles.notification}>{JSON.stringify(notification, null, 2)}</pre>
+                    <pre tabIndex={0} className={styles.notification}>{JSON.stringify(notification, null, 2)}</pre>
                   ) : null}
                 </>
               ) : <div className={styles.empty}>Select an action to inspect its evidence.</div>}

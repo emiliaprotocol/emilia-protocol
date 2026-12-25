@@ -60,12 +60,14 @@ describe('font', () => {
     expect(font).toHaveProperty('mono');
   });
 
-  it('sans includes IBM Plex Sans', () => {
-    expect(font.sans).toContain('IBM Plex Sans');
+  it('sans is a system stack, since no web font is loaded for it', () => {
+    expect(font.sans).toContain('-apple-system');
+    expect(font.sans).not.toContain('Plex');
   });
 
-  it('mono includes IBM Plex Mono', () => {
-    expect(font.mono).toContain('IBM Plex Mono');
+  it('mono is a system stack', () => {
+    expect(font.mono).toContain('ui-monospace');
+    expect(font.mono).not.toContain('Plex');
   });
 
   it('sans has a fallback font stack', () => {
@@ -182,8 +184,9 @@ describe('cta', () => {
   });
 
   it('primary has a dark background', () => {
-    // primary background is color.t1 = '#0C0A09'
-    expect(cta.primary.background).toBe(color.t1);
+    // primary buttons are solid green with white text
+    expect(cta.primary.background).toBe(color.green);
+    expect(cta.primary.color).toBe('#ffffff');
   });
 
   it('ghost has no border', () => {

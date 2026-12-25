@@ -157,7 +157,7 @@ export default function ModelToMatterPage(): React.ReactElement {
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 24, padding: 20, background: color.t1, borderRadius: radius.base, fontFamily: font.mono, fontSize: 13.5, color: '#E7E5E4', overflowX: 'auto' }}>
+          <div tabIndex={0} style={{ marginTop: 24, padding: 20, background: color.t1, borderRadius: radius.base, fontFamily: font.mono, fontSize: 13.5, color: '#E7E5E4', overflowX: 'auto' }}>
             <div style={{ color: color.t3, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>Run the real demo locally</div>
             <div>git clone {REPO}</div>
             <div>node examples/model-to-matter/demo.mjs</div>
@@ -242,7 +242,7 @@ export default function ModelToMatterPage(): React.ReactElement {
           <p style={{ ...styles.body, maxWidth: 720 }}>
             Every refusal below is exercised in the public test contract, not asserted.
           </p>
-          <div style={{ marginTop: 20, overflowX: 'auto' }}>
+          <div tabIndex={0} style={{ marginTop: 20, overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 640 }}>
               <thead>
                 <tr>

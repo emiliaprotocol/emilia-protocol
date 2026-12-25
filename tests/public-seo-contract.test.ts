@@ -81,23 +81,33 @@ describe('public SEO source contract', () => {
       return `${ico[offset] || 256}x${ico[offset + 1] || 256}`;
     });
 
-    expect(sizes).toEqual(['16x16', '32x32', '48x48']);
+    expect(sizes).toEqual(['48x48']);
     expect(layout.match(/url:\s*['"]\/favicon\.ico['"]/g)).toHaveLength(1);
     expect(layout.match(/href=['"]\/favicon\.ico['"]/g) ?? []).toHaveLength(0);
-    expect(layout).toContain("sizes: '16x16 32x32 48x48'");
+    expect(layout).toContain("sizes: '48x48'");
     expect(layout.match(/url:\s*['"]\/favicon\.svg['"]/g)).toHaveLength(1);
     expect(layout.match(/href=['"]\/favicon\.svg['"]/g) ?? []).toHaveLength(0);
   });
 
-  it('keeps social metadata dimensions aligned with the generated workforce cards', () => {
+  it('keeps social metadata dimensions aligned with the share cards', () => {
     const { width, height } = { width: 1200, height: 630 };
-    for (const imageRoute of ['app/opengraph-image.tsx', 'app/twitter-image.tsx']) {
+    for (const [imageRoute, card, words] of [
+      ['app/opengraph-image.tsx', 'protocol', 'Don’t take its word for it.'],
+      ['app/twitter-image.tsx', 'protocol', 'Don’t take its word for it.'],
+      ['app/clearinghouse/opengraph-image.tsx', 'clearinghouse', 'If it’s really from you, it clears.'],
+    ]) {
       const imageSource = read(imageRoute);
       expect(imageSource).toContain(`export const size = { width: ${width}, height: ${height} }`);
-      expect(imageSource).toContain("export const contentType = 'image/png'");
-      expect(imageSource).toContain('new ImageResponse(<SocialCard />, size)');
-      expect(imageSource).toContain('Hire the AI. Keep your rules.');
-      expect(read('app/_social/SocialCard.tsx')).toContain('Hire the AI. Keep your rules.');
+      expect(imageSource).toContain("export const contentType = 'image/jpeg'");
+      expect(imageSource).toContain(`return socialCard('${card}');`);
+      expect(imageSource).toContain(words);
+      // The card is a picture, so the file states its words in its first comment.
+      expect(read('app/_social/card.ts')).toContain(words);
+      // Where a JPEG says how large it is.
+      const picture = readFileSync(resolve(ROOT, `app/_social/${card}.jpg`));
+      let at = 2;
+      while (![0xc0, 0xc2].includes(picture[at + 1])) at += 2 + picture.readUInt16BE(at + 2);
+      expect([picture.readUInt16BE(at + 7), picture.readUInt16BE(at + 5)]).toEqual([width, height]);
     }
     for (const relativePath of ['app/layout.tsx', 'app/page.tsx']) {
       const source = read(relativePath);

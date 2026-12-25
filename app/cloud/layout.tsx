@@ -22,7 +22,7 @@ const s = {
     minHeight: '100vh',
     background: '#020617',
     color: '#e8eaf0',
-    fontFamily: "'IBM Plex Sans', -apple-system, sans-serif",
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, -apple-system, sans-serif",
   } as React.CSSProperties,
   sidebar: {
     width: 220,
@@ -45,7 +45,7 @@ const s = {
     gap: 10,
   } as React.CSSProperties,
   logoText: {
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontWeight: 700,
     fontSize: 13,
     letterSpacing: 2,
@@ -53,7 +53,7 @@ const s = {
     textTransform: 'uppercase',
   } as React.CSSProperties,
   cloudBadge: {
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontSize: 9,
     letterSpacing: 2,
     textTransform: 'uppercase',
@@ -104,7 +104,7 @@ const s = {
     borderTop: '1px solid rgba(255,255,255,0.04)',
   } as React.CSSProperties,
   backLink: {
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontSize: 10,
     letterSpacing: 1,
     textTransform: 'uppercase',
@@ -130,13 +130,13 @@ const s = {
     zIndex: 40,
   } as React.CSSProperties,
   breadcrumb: {
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontSize: 11,
     color: '#4a4f6a',
     letterSpacing: 1,
   } as React.CSSProperties,
   envBadge: {
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontSize: 9,
     letterSpacing: 1,
     textTransform: 'uppercase',
@@ -156,7 +156,7 @@ const s = {
     border: '1px solid rgba(245,158,11,0.22)',
     background: 'rgba(245,158,11,0.07)',
     color: '#FCD34D',
-    fontFamily: "'IBM Plex Mono', monospace",
+    fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
     fontSize: 11,
     letterSpacing: 0.4,
   } as React.CSSProperties,

@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The stage starts under the see-through navigation, which is 64px high, or 120px with a product's own bar. */
+.stage { position: relative; margin-top: calc(-1 * var(--ep-head, 64px)); padding-top: var(--ep-head, 64px); background: var(--cl-night); color: #fff; }
+.track { position: absolute; inset: 0; pointer-events: none; }
+/* Keeps the menu readable where the seal runs under it. */
+.track::after { content: ''; position: absolute; inset: 0 0 auto; height: calc(var(--ep-head, 64px) + 68px); background: linear-gradient(180deg, rgb(4 17 13 / .94) 45%, transparent); }
+.scene { height: 100%; overflow: hidden; }
+.pinned { position: sticky; top: 0; height: 100vh; height: 100svh; max-height: 100%; overflow: hidden; }
+.scene canvas, .pinned canvas { display: block; width: 100%; height: 100%; }
+.flat { position: absolute; right: -180px; top: 50%; margin-top: -450px; color: #3f9e78; }
+.front { position: relative; }
+@media (max-width: 900px) {
+  .flat { right: -300px; top: 0; opacity: .5; }
+  /* Here the words stand on the seal instead of beside it. */
+  .form::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(4 17 13 / .84) 25%, rgb(4 17 13 / .5)); }
+}
+@media print { .stage { background: #fff; color: #000; margin-top: 0; padding-top: 0; } .track { display: none; } }

@@ -92,7 +92,7 @@ export default function RfpPage() {
             <p style={{ fontSize: 13, color: color.t3, margin: '0 0 14px' }}>
               <strong style={{ color: color.t2 }}>When to use:</strong> {c.use}
             </p>
-            <pre style={{
+            <pre tabIndex={0} style={{
               background: color.card,
               border: `1px solid ${color.border}`,
               borderRadius: radius.base,

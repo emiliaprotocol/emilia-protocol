@@ -17,8 +17,8 @@ export default function ProductsPage(): React.ReactElement {
     <div>
       <SiteNav activePage="products" />
       <main>
-        <WorkforceEntry />
         <ProductStoryHub />
+        <WorkforceEntry />
       </main>
       <SiteFooter />
     </div>

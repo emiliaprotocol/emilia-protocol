@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://cloudflare-dns.com https://dns.google">
+<title>Check a signed order</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --good: #11734a; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --good: #6fd3a5; --bad: #ff8a80; } }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.2; }
+  label { display: block; margin: 1.1rem 0; font-weight: 600; }
+  label small { display: block; font-weight: 400; opacity: .75; }
+  input, textarea, button { font: inherit; box-sizing: border-box; }
+  input[type=text], textarea { width: 100%; padding: .6rem; margin-top: .3rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+  textarea { height: 6rem; font-family: ui-monospace, monospace; font-size: .8rem; }
+  button { padding: .7rem 1.3rem; border-radius: 8px; border: 0; background: #17324d; color: #fff; cursor: pointer; }
+  #answer:not(:empty) { margin-top: 2rem; padding: 1.2rem; border: 2px solid; border-radius: 12px; }
+  #answer.yes { border-color: var(--good); } #answer.no { border-color: var(--bad); }
+  #answer h3 { margin: 1.4rem 0 .3rem; font-size: 1.05rem; }
+  #answer h2 { margin: 0 0 .5rem; font-size: 1.25rem; } .yes h2 { color: var(--good); } .no h2 { color: var(--bad); }
+  dl { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .35rem 1rem; } dt { opacity: .75; } dd { margin: 0; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Check a signed order</h1>
+<p>This page works on its own, saved on your computer. It looks up the company’s key in the company’s own web domain and checks the signature here. It sends your order to nobody.</p>
+<form id="form">
+  <label>The signed file you got <input type="file" id="file"></label>
+  <label>Or paste its text <textarea id="text" spellcheck="false"></textarea></label>
+  <label>Which company is it from? <input type="text" id="from" placeholder="acme.com" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+    <small>Type its web address from your own records or an old invoice, not from the message you got.</small></label>
+  <label>Your own web address <input type="text" id="to" placeholder="borealis.com" autocapitalize="none" autocomplete="off" spellcheck="false" required></label>
+  <button>Check</button>
+</form>
+<div id="answer" role="status"></div>
+<script type="module">
+// PROGRAM
+</script>
+</body>
+</html>

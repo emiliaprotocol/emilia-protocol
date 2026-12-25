@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Older pages color their words in place, so these have to win over that. */
+.top { overflow: hidden; }
+.top::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(4 17 13 / .94), rgb(4 17 13 / .82) 46%, rgb(4 17 13 / .2) 74%, transparent); }
+.top > * { z-index: 1; }
+.top > div:first-child { z-index: 0; }
+.in { box-sizing: border-box; max-width: 1304px; min-height: min(62vh, 580px); margin: 0 auto; padding: 88px 32px 72px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+.in > * { max-width: 720px; }
+.in h1 { max-width: 15ch !important; margin: 0 0 24px !important; font: 500 clamp(42px, 5.6vw, 84px)/.96 var(--cl-display) !important; letter-spacing: -.035em !important; color: #fff !important; text-wrap: balance; }
+.in p { margin: 0 0 16px !important; color: #dbe9e1 !important; font-size: 19px !important; line-height: 1.5 !important; }
+.in p[data-fine], .in time { font-size: 14px !important; color: var(--cl-night-soft) !important; }
+.in p a { color: #fff !important; }
+.in > p:last-child { margin-bottom: 0 !important; }
+.in > div:has(> a) { margin: 16px 0 0 !important; display: flex; flex-wrap: wrap; gap: 12px; }
+.in > div > a, .in > a { display: inline-flex !important; align-items: center; justify-content: center; min-height: 48px; box-sizing: border-box; padding: 0 24px !important; border: 1px solid #fff !important; border-radius: 6px !important; background: transparent !important; color: #fff !important; font: 600 16px/1.2 var(--cl-text) !important; letter-spacing: 0 !important; text-transform: none !important; text-decoration: none !important; }
+.in > div > a:first-child, .in > a:first-of-type { background: #fff !important; color: var(--cl-night) !important; }
+.in > div > a:hover { background: var(--cl-green) !important; color: #fff !important; }
+.in > div > a:first-child:hover { background: var(--cl-mint) !important; color: var(--cl-night) !important; }
+.in a:focus-visible { outline: 3px solid #8fe0ba !important; outline-offset: 3px; }
+@media (max-aspect-ratio: 17/20) { .top::after { background: linear-gradient(180deg, transparent, rgb(4 17 13 / .84) 42%); } }
+@media (max-width: 640px) { .in { padding: 120px 20px 48px; min-height: 58svh; } .in p { font-size: 17px !important; } .in > div:has(> a) { width: 100%; } .in > div > a { flex: 1 1 100%; } }
+
+/* One line about the Clearinghouse, on the pages about all of EMILIA */
+.band { background: var(--cl-mint); color: var(--cl-ink); font-family: var(--cl-text); }
+.band > div { box-sizing: border-box; max-width: 1304px; margin: 0 auto; padding: 64px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px 48px; }
+.band h2 { margin: 0 0 14px; font: 500 clamp(34px, 4.4vw, 62px)/1 var(--cl-display); letter-spacing: -.03em; }
+.band p { max-width: 38em; margin: 0; font-size: 18px; line-height: 1.5; }
+.band a { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px; border-radius: 6px; background: var(--cl-night); color: #fff; font-weight: 600; text-decoration: none; }
+.band a:hover { background: var(--cl-green); }
+.band a:focus-visible { outline: 3px solid var(--cl-green); outline-offset: 3px; }
+@media (max-width: 640px) { .band > div { padding: 48px 20px; } .band a { width: 100%; box-sizing: border-box; } }

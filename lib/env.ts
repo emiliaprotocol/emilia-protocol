@@ -584,6 +584,30 @@ export function isScimAutoApproverEnabled(): boolean {
 }
 
 /**
+ * Signs the answers of the hosted standing service. Base64 of an Ed25519 key in
+ * PKCS#8 DER; .env.example has the command that makes one.
+ * Without it the service answers 503.
+ */
+export function getStandingSigningKey(): string | null {
+  return process.env.EP_STANDING_SIGNING_KEY || null;
+}
+
+/** The Stripe Payment Link for the clearinghouse's business plan. Without it no company is asked to pay. */
+export function getClearingPaymentLink(): string | null {
+  return process.env.EP_CLEARING_PAYMENT_LINK || null;
+}
+
+/** The id of that link (plink_...). Only a payment made through it counts. */
+export function getClearingPaymentLinkId(): string | null {
+  return process.env.EP_CLEARING_PAYMENT_LINK_ID || null;
+}
+
+/** The signing secret of the Stripe webhook that reports those payments (whsec_…). */
+export function getClearingWebhookSecret(): string | null {
+  return process.env.EP_CLEARING_WEBHOOK_SECRET || null;
+}
+
+/**
  * Canonical public origin (www host, so requests don't 307-redirect). Used by
  * the remote MCP server's read tools to reach EP's own public endpoints.
  */

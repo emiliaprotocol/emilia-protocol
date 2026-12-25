@@ -54,7 +54,7 @@ export default function GoogleCloudReliancePage() {
         <section style={{ ...styles.sectionWide, paddingTop: 46, paddingBottom: 50 }}>
           <div style={styles.eyebrow}>THE ONE-COMMAND RESULT</div>
           <h2 style={{ ...styles.h2, maxWidth: 760 }}>Five refusals. One mutation. No second chance.</h2>
-          <div style={{ marginTop: 24, background: '#171412', color: '#E7E5E4', borderRadius: radius.base, padding: '24px 26px', fontFamily: font.mono, overflowX: 'auto' }}>
+          <div tabIndex={0} style={{ marginTop: 24, background: '#171412', color: '#E7E5E4', borderRadius: radius.base, padding: '24px 26px', fontFamily: font.mono, overflowX: 'auto' }}>
             <div style={{ color: color.gold, fontSize: 11, letterSpacing: 1.2, marginBottom: 14 }}>EXTERNAL RELIANCE LAB</div>
             <div style={{ fontSize: 13, lineHeight: 1.85, whiteSpace: 'pre', minWidth: 650 }}>{`$ node examples/google-cloud-reliance/demo.mjs
 

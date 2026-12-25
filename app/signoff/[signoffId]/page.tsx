@@ -193,7 +193,7 @@ export default async function SignoffPage({ params }: PageParams) {
             <div style={{ color: '#8A857C', fontSize: 12, marginBottom: 8 }}>
               Complete signed action — every extension field the action hash commits to
             </div>
-            <pre style={{ ...mono, fontSize: 11, background: '#16140F', padding: 12, borderRadius: 8, overflowX: 'auto' }}>
+            <pre tabIndex={0} style={{ ...mono, fontSize: 11, background: '#16140F', padding: 12, borderRadius: 8, overflowX: 'auto' }}>
               {JSON.stringify(action, null, 2)}
             </pre>
           </section>
