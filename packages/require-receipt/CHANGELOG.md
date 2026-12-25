@@ -5,6 +5,30 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+## 0.9.1
+
+### Security: an embedded human approval must approve this action, now
+
+- `evaluateReceiptAssurance`, `receiptAssuranceTier` and `makeReceiptGate`
+  accepted an embedded Class-A signoff for a different action, or one that had
+  expired, when the issuer-signed claim named that signoff's digest in
+  `source_receipt_action_hash`. Exploiting it needs an issuer key the relying
+  party trusts, which is the party Class-A assurance is meant to check.
+- A signoff now counts only when its signed context says `approved`, the
+  trusted clock is inside its signed `issued_at` / `expires_at` window, and its
+  `action_hash` recomputes from the action in the claim. New refusal reasons:
+  `assurance_action_mismatch`, `assurance_approval_expired`,
+  `assurance_approval_not_yet_valid`, `assurance_approval_window_invalid`.
+- `source_receipt_action_hash` alone no longer links two actions. The claim
+  must carry `source_receipt_action`, which is hashed and compared field by
+  field with the exact action. EP-APPROVAL-v1 receipts issued before this
+  change lack it and are refused; poll the approval again for a new receipt.
+- One approval is spent once. `makeReceiptGate` keyed one-time use only on the
+  issuer-chosen `receipt_id`, so the same approval re-wrapped in a second
+  receipt ran twice. It now also reserves the digest the approver signed, under
+  the store key `approval:sha256:<digest>`, and commits or releases both.
+- Adds `verifyApprovalBinding`, the shared check, for custom verifiers.
+
 ## 0.9.0 (2026-10-06)
 
 ### Breaking: current CAID selectors

@@ -112,6 +112,9 @@ export function makeReceiptGate(opts = {}) {
         return t === null ? base : `${base}:${t}`;
     };
     const requiredTier = normalizeGateAssuranceClass(assuranceClass);
+    // receiptId -> the approval reserved with it. Losing this map (a restart, or
+    // commit() from another process) leaves the approval reserved, never spendable.
+    const reservedApprovals = new Map();
     const pinnedRequiredFields = requiredFields ?? required_fields;
     const pinnedCaidSelector = caidSelector ?? caid_selector;
     const needsObservedAction = Boolean(authorization || pinnedRequiredFields || pinnedCaidSelector);
@@ -186,6 +189,7 @@ export function makeReceiptGate(opts = {}) {
         }
         const assurance = evaluateReceiptAssurance(receipt, requiredTier, {
             approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy,
+            requiredFields: pinnedRequiredFields,
         });
         if (!assurance.ok || (TIER_RANK[assurance.have] ?? 0) < (TIER_RANK[requiredTier] ?? 0)) {
             return refuse(boundAction, assurance.reason || 'assurance_too_low', observedHash);
@@ -199,16 +203,45 @@ export function makeReceiptGate(opts = {}) {
         }
         if (reserved !== true)
             return refuse(boundAction, 'replay_refused', observedHash);
+        // The issuer picks receipt ids, so an issuer could wrap one human approval
+        // in many receipts. When an embedded approval earned the tier, spend it too.
+        if (requiredTier !== 'software' && typeof assurance.approvalId === 'string') {
+            const approvalKey = `approval:${assurance.approvalId}`;
+            let approvalReserved;
+            try {
+                approvalReserved = await store.reserve(approvalKey);
+                if (approvalReserved !== true)
+                    await store.release(receiptId);
+            }
+            catch {
+                return refuse(boundAction, 'consumption_store_unavailable', observedHash);
+            }
+            if (approvalReserved !== true)
+                return refuse(boundAction, 'replay_refused', observedHash);
+            reservedApprovals.set(receiptId, approvalKey);
+        }
         return { ok: true, receiptId, outcome: v.outcome, signer: v.signer, subject: v.subject, boundAction };
     }
     /** Finalize one-time consumption after an execution attempt begins. */
     async function commit(receiptId) {
+        const approvalKey = reservedApprovals.get(receiptId);
+        if (approvalKey !== undefined) {
+            if (await store.commit(approvalKey) !== true)
+                throw new Error('consumption commit failed closed');
+            reservedApprovals.delete(receiptId);
+        }
         const committed = await store.commit(receiptId);
         if (committed !== true)
             throw new Error('consumption commit failed closed');
     }
     /** Release only when the caller can prove the external effect never began. */
     async function release(receiptId) {
+        const approvalKey = reservedApprovals.get(receiptId);
+        if (approvalKey !== undefined) {
+            if (await store.release(approvalKey) !== true)
+                throw new Error('consumption release failed closed');
+            reservedApprovals.delete(receiptId);
+        }
         const released = await store.release(receiptId);
         if (released !== true)
             throw new Error('consumption release failed closed');

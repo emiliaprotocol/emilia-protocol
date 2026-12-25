@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from approval-binding.test.ts by scripts/build-standalone-runtimes.mjs. Do not edit.
+/* eslint-disable */
+// Gate must never credit a genuine human signature to an action that human did
+// not approve. The issuer key is trusted (and here, dishonest) in every case.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createGate, mintDeviceSignoff, mintQuorumEvidence, canonicalize } from './index.js';
+const SCOPE = { rpId: 'emiliaprotocol.ai', allowedOrigins: ['https://www.emiliaprotocol.ai'] };
+const issuer = crypto.generateKeyPairSync('ed25519');
+const issuerPub = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+const WIRE = { action_type: 'payment.release', amount: '999999', destination: 'attacker' };
+const SELECTOR = { protocol: 'mcp', tool: 'wire' };
+const hash = (action) => crypto.createHash('sha256').update(canonicalize(action), 'utf8').digest('hex');
+const pin = (approver, publicKey) => ({ approver_id: approver, public_key: publicKey, key_class: 'A' });
+function manifest(assurance) {
+    return {
+        '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+        actions: [{
+                id: 'w', match: SELECTOR, action_type: 'payment.release', receipt_required: true, risk: 'critical',
+                assurance_class: assurance, execution_binding: { required_fields: ['amount', 'destination'] },
+            }],
+    };
+}
+let serial = 0;
+function receipt(evidence, claimExtra = {}, now = Date.now()) {
+    const payload = {
+        receipt_id: `r${++serial}`, subject: 'agent', created_at: new Date(now).toISOString(),
+        claim: { ...WIRE, outcome: 'allow_with_signoff', approver: 'alice', ...claimExtra }, ...evidence,
+    };
+    const value = crypto.sign(null, Buffer.from(canonicalize(payload)), issuer.privateKey).toString('base64url');
+    return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
+}
+async function run(doc, options, assurance = 'class_a') {
+    let effects = 0;
+    const gate = createGate({
+        manifest: manifest(assurance), trustedKeys: [issuerPub], allowEphemeralStore: true, ...SCOPE, ...options,
+    });
+    const out = await gate.run({ selector: SELECTOR, receipt: doc, observedAction: WIRE }, async () => { effects += 1; });
+    return { ok: out.ok, effects, authorization: out.authorization };
+}
+function single(actionHash, mintOptions = {}, claimExtra = {}) {
+    const s = mintDeviceSignoff({ actionHash, approver: 'alice', ...mintOptions });
+    return {
+        doc: receipt({ signoff: s.signoff, approver_public_key: s.approver_public_key, approver_key_id: 'k1' }, claimExtra),
+        options: { approverKeys: { k1: pin('alice', s.approver_public_key) } },
+    };
+}
+test('an approval of the exact action runs', async () => {
+    const { doc, options } = single(hash(WIRE));
+    const out = await run(doc, options);
+    assert.equal(out.ok, true, out.authorization?.reason);
+    assert.equal(out.effects, 1);
+});
+const refusals = [
+    ['a DENIED signoff for this exact action', () => single(hash(WIRE), { decision: 'denied' }), 'assurance_decision_not_approved'],
+    ['an approval of an unrelated action', () => single('0'.repeat(64)), 'assurance_action_mismatch'],
+    ['an unrelated approval named as the source digest',
+        () => single('0'.repeat(64), {}, { source_receipt_action_hash: `sha256:${'0'.repeat(64)}` }), 'assurance_action_mismatch'],
+    ['an approval of the action TYPE without its amount', () => single(hash({ action_type: WIRE.action_type })), 'assurance_action_mismatch'],
+    ['an approval of the same action for a smaller amount', () => single(hash({ ...WIRE, amount: '1' })), 'assurance_action_mismatch'],
+    ['an approval that expired years ago',
+        () => single(hash(WIRE), { issuedAtMs: Date.parse('2024-01-01T00:00:00Z') }), 'assurance_approval_expired'],
+];
+for (const [name, build, refusal] of refusals) {
+    test(`REGRESSION: ${name} earns no human assurance`, async () => {
+        const { doc, options } = build();
+        for (const extra of [{}, { allowEmbeddedApproverKeys: true }]) {
+            const out = await run(structuredClone(doc), { ...options, ...extra });
+            assert.equal(out.ok, false);
+            assert.equal(out.effects, 0);
+            assert.equal(out.authorization.reason, 'assurance_too_low');
+            assert.equal(out.authorization.evidence.have_tier, 'software');
+            assert.equal(out.authorization.evidence.tier_evidence.signoff.valid, false);
+            assert.equal(out.authorization.evidence.tier_evidence.signoff.refusal, refusal);
+        }
+    });
+}
+function quorum(actionHash, issuedAtMs = Date.now()) {
+    const q = mintQuorumEvidence({ actionHash, threshold: 2, issuedAtMs });
+    return {
+        doc: receipt({ quorum: q }),
+        options: {
+            quorumPolicy: structuredClone(q.policy),
+            approverKeys: Object.fromEntries(q.members.map((m, i) => [`m${i}`, pin(m.signoff.context.approver, m.approver_public_key)])),
+        },
+    };
+}
+test('a quorum that approved the exact action runs', async () => {
+    const { doc, options } = quorum(hash(WIRE));
+    const out = await run(doc, options, 'quorum');
+    assert.equal(out.ok, true, out.authorization?.reason);
+});
+test('REGRESSION: a quorum for an unrelated or expired action earns no quorum', async () => {
+    for (const [built, refusal] of [
+        [quorum('0'.repeat(64)), 'assurance_action_mismatch'],
+        [quorum(hash(WIRE), Date.parse('2024-01-01T00:00:00Z')), 'assurance_approval_expired'],
+    ]) {
+        const out = await run(built.doc, built.options, 'quorum');
+        assert.equal(out.ok, false);
+        assert.equal(out.effects, 0);
+        assert.equal(out.authorization.evidence.tier_evidence.quorum.refusal, refusal);
+    }
+});
+test('an approval that expires during reservation is refused at provider entry', async () => {
+    const start = Date.now();
+    let clock = start;
+    const s = mintDeviceSignoff({ actionHash: hash(WIRE), approver: 'alice', issuedAtMs: start });
+    const doc = receipt({ signoff: s.signoff, approver_public_key: s.approver_public_key, approver_key_id: 'k1' }, {}, start);
+    const seen = new Set();
+    const store = {
+        durable: true, ownershipFenced: true, permanentConsumption: true,
+        async reserve(key) { clock = start + 6 * 60_000; if (seen.has(key))
+            return false; seen.add(key); return true; },
+        async commit() { return true; },
+        async release(key) { return seen.delete(key); },
+        async consume(key) { return this.reserve(key); },
+    };
+    const out = await run(doc, { approverKeys: { k1: pin('alice', s.approver_public_key) }, now: () => clock, store });
+    assert.equal(out.ok, false);
+    assert.equal(out.effects, 0);
+    assert.match(JSON.stringify(out.authorization), /assurance_approval_expired/);
+});
+test('REGRESSION: one approval re-wrapped under a new receipt id is spent only once', async () => {
+    for (const [assurance, built] of [['class_a', single(hash(WIRE))], ['quorum', quorum(hash(WIRE))]]) {
+        const evidence = built.doc.payload;
+        const gate = createGate({
+            manifest: manifest(assurance), trustedKeys: [issuerPub], allowEphemeralStore: true, ...SCOPE, ...built.options,
+        });
+        let effects = 0;
+        const rewrap = () => receipt({
+            ...(evidence.quorum ? { quorum: evidence.quorum } : {
+                signoff: evidence.signoff, approver_public_key: evidence.approver_public_key, approver_key_id: 'k1',
+            }),
+        });
+        const attempt = (doc) => gate.run({ selector: SELECTOR, receipt: doc, observedAction: WIRE }, async () => { effects += 1; });
+        assert.equal((await attempt(rewrap())).ok, true);
+        const again = await attempt(rewrap());
+        assert.equal(again.ok, false);
+        assert.equal(again.authorization.reason, 'replay_refused');
+        assert.equal(effects, 1);
+        // check() alone consumes too, and must agree.
+        assert.equal((await gate.check({ selector: SELECTOR, receipt: rewrap(), observedAction: WIRE })).reason, 'replay_refused');
+    }
+});
+test('two separate approvals of the same action each run once', async () => {
+    const first = single(hash(WIRE));
+    const second = single(hash(WIRE));
+    const gate = createGate({
+        manifest: manifest('class_a'), trustedKeys: [issuerPub], allowEphemeralStore: true, ...SCOPE,
+        approverKeys: { k1: first.options.approverKeys.k1, k2: second.options.approverKeys.k1 },
+    });
+    for (const [keyId, built] of [['k1', first], ['k2', second]]) {
+        const evidence = built.doc.payload;
+        const fresh = receipt({
+            signoff: evidence.signoff, approver_public_key: evidence.approver_public_key, approver_key_id: keyId,
+        });
+        const out = await gate.run({ selector: SELECTOR, receipt: fresh, observedAction: WIRE }, async () => 'sent');
+        assert.equal(out.ok, true, out.authorization?.reason);
+    }
+});
+test('an approval reservation follows its receipt: released before entry, burned after an attempt', async () => {
+    const calls = [];
+    const held = new Map();
+    const store = {
+        durable: true, ownershipFenced: true, permanentConsumption: true,
+        async reserve(key) { if (held.has(key))
+            return false; held.set(key, 'reserved'); return true; },
+        async commit(key) { calls.push('commit'); held.set(key, 'committed'); return true; },
+        async release(key) { calls.push('release'); return held.delete(key); },
+        async consume(key) { return this.reserve(key); },
+    };
+    const { doc, options } = single(hash(WIRE));
+    const gate = createGate({
+        manifest: manifest('class_a'), trustedKeys: [issuerPub], ...SCOPE, ...options, store,
+    });
+    await assert.rejects(gate.run({ selector: SELECTOR, receipt: doc, observedAction: WIRE }, async () => { throw new Error('timeout'); }));
+    assert.deepEqual([...held.values()], ['committed', 'committed']);
+    const evidence = doc.payload;
+    const rewrapped = receipt({
+        signoff: evidence.signoff, approver_public_key: evidence.approver_public_key, approver_key_id: 'k1',
+    });
+    calls.length = 0;
+    const out = await gate.run({ selector: SELECTOR, receipt: rewrapped, observedAction: WIRE }, async () => 'sent');
+    assert.equal(out.authorization.reason, 'replay_refused');
+    assert.deepEqual(calls, ['release'], 'only the new receipt id is handed back');
+    assert.equal(held.size, 2);
+});

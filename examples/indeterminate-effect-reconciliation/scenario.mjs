@@ -43,7 +43,7 @@ function publicKeyB64u(publicKey) {
 }
 function mintBaseReceipt(privateKey, publicKey) {
     const actionHash = createHash('sha256')
-        .update(canonicalize({ action_type: ACTION.action_type }), 'utf8')
+        .update(canonicalize({ ...ACTION, capability_only: true }), 'utf8')
         .digest('hex');
     const approval = mintDeviceSignoff({
         actionHash,

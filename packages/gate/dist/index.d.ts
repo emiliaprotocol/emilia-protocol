@@ -201,11 +201,16 @@ interface AssuranceSignoffDetail {
     checks: Obj;
     embedded_key_trusted: boolean;
     approver: string | null;
+    refusal: string | null;
 }
 interface AssuranceTierDetail {
     tier: string;
     quorum: AssuranceQuorumDetail | null;
     signoff: AssuranceSignoffDetail | null;
+    /** Earliest signed expiry among the embedded approvals that earned `tier`. */
+    approval_expires_at_ms: number | null;
+    /** Digests of the signed approvals that earned `tier`; each is one-time. */
+    approval_ids: string[];
 }
 interface ReceiptAssuranceOpts {
     approverKeys?: Obj;
@@ -215,6 +220,9 @@ interface ReceiptAssuranceOpts {
     verifyAssurance?: ((...args: any[]) => any) | null;
     rpId?: string | null;
     allowedOrigins?: readonly string[];
+    now?: () => number;
+    observedAction?: Obj | null;
+    requiredFields?: readonly string[];
     detail?: boolean;
 }
 export declare function receiptAssuranceTier(doc: any, opts?: ReceiptAssuranceOpts): string | AssuranceTierDetail;

@@ -37,7 +37,9 @@ function embeddedDecision(decision) {
     const context = {
         nonce: 'signoff-1',
         approver: APPROVER,
-        action_hash: `sha256:${'a'.repeat(64)}`,
+        action_hash: `sha256:${sha256(canonicalizeStrictJson({ action_type: ACTION })).toString('hex')}`,
+        issued_at: new Date(Date.now() - 1000).toISOString(),
+        expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
         ...(decision === undefined ? {} : { decision }),
     };
     const clientData = Buffer.from(JSON.stringify({
@@ -54,7 +56,6 @@ function embeddedDecision(decision) {
             action_type: ACTION,
             outcome: 'allow_with_signoff',
             approver: APPROVER,
-            source_receipt_action_hash: context.action_hash,
         },
         approver_key_id: KEY_ID,
         signoff: {

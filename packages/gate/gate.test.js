@@ -51,7 +51,9 @@ function mint(privateKey, payload) {
     const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
 }
-const HASH_FOR = (action) => crypto.createHash('sha256').update(canon({ action_type: action }), 'utf8').digest('hex');
+// The human signs the exact claim material (type AND amount), not the type alone.
+const HASH_FOR = (action, material = { amount: FIXTURE_AMOUNT }) => crypto.createHash('sha256')
+    .update(canon({ action_type: action, ...material }), 'utf8').digest('hex');
 const WEBAUTHN_SCOPE = {
     rpId: 'emiliaprotocol.ai',
     allowedOrigins: ['https://www.emiliaprotocol.ai'],
@@ -88,10 +90,10 @@ function receipt(privateKey, { action = 'payment.release', outcome = 'allow', ex
         created_at: new Date().toISOString(), claim,
     };
     if (quorum) {
-        payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(action), threshold: 2 });
+        payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(action, { amount: FIXTURE_AMOUNT, ...extra }), threshold: 2 });
     }
     else if (outcome === 'allow_with_signoff') {
-        const s = mintDeviceSignoff({ actionHash: HASH_FOR(action), approver: 'ep:approver:test' });
+        const s = mintDeviceSignoff({ actionHash: HASH_FOR(action, { amount: FIXTURE_AMOUNT, ...extra }), approver: 'ep:approver:test' });
         payload.signoff = s.signoff;
         payload.approver_public_key = s.approver_public_key;
     }
@@ -179,7 +181,10 @@ test('one-time consumption is tenant-scoped: same receipt_id across tenants cann
     const { pub, privateKey } = makeKey();
     const g = createGate(gateOpts({ manifest: MANIFEST, trustedKeys: [pub] }));
     const mintTenantReceipt = (tenant, receiptId = 'rcpt_shared_id') => {
-        const s = mintDeviceSignoff({ actionHash: HASH_FOR('payment.release'), approver: 'ep:approver:test' });
+        const s = mintDeviceSignoff({
+            actionHash: HASH_FOR('payment.release', { amount: FIXTURE_AMOUNT, ...(tenant ? { tenant_id: tenant } : {}) }),
+            approver: 'ep:approver:test',
+        });
         return mint(privateKey, {
             receipt_id: receiptId, subject: 'agent:test', issuer: 'ep:org:test',
             created_at: new Date().toISOString(),
@@ -408,7 +413,8 @@ test('receiptAssuranceTier is cryptographically verified, not payload-inferred (
     // keys) that key does NOT elevate the tier — crediting it would let anyone mint
     // a keypair, self-sign, and launder VERIFIED into ACCEPTED. So it stays software.
     const s = mintDeviceSignoff({ actionHash: HASH_FOR('payment.release'), approver: 'ep:approver:test' });
-    const signoffDoc = { payload: { signoff: s.signoff, approver_public_key: s.approver_public_key } };
+    const claim = { action_type: 'payment.release', amount: FIXTURE_AMOUNT, outcome: 'allow_with_signoff' };
+    const signoffDoc = { payload: { claim, signoff: s.signoff, approver_public_key: s.approver_public_key } };
     assert.equal(receiptAssuranceTier(signoffDoc), 'software');
     // With the explicit self-contained opt-in, the same embedded signoff earns class_a.
     assert.equal(receiptAssuranceTier(signoffDoc, { allowEmbeddedApproverKeys: true, ...WEBAUTHN_SCOPE }), 'class_a');
@@ -418,7 +424,7 @@ test('receiptAssuranceTier is cryptographically verified, not payload-inferred (
     // DEFAULT the embedded member keys do not elevate. A blanket embedded-key
     // opt-in is deliberately insufficient for organizational quorum.
     const q = mintQuorumEvidence({ actionHash: HASH_FOR('payment.release'), threshold: 2 });
-    const quorumDoc = { payload: { quorum: q } };
+    const quorumDoc = { payload: { claim: { ...claim, outcome: 'allow' }, quorum: q } };
     assert.equal(receiptAssuranceTier(quorumDoc), 'software');
     assert.equal(receiptAssuranceTier(quorumDoc, { allowEmbeddedApproverKeys: true, ...WEBAUTHN_SCOPE }), 'software');
     // Quorum requires both identity-bound pinned keys and the RP-pinned policy.
@@ -427,7 +433,7 @@ test('receiptAssuranceTier is cryptographically verified, not payload-inferred (
     // quorum even under the opt-in — the cryptographic check still fails closed.
     const tampered = mintQuorumEvidence({ actionHash: HASH_FOR('payment.release'), threshold: 2 });
     tampered.members[0].signoff.context.approver = 'ep:approver:someone_else'; // breaks challenge binding
-    assert.equal(receiptAssuranceTier({ payload: { quorum: tampered } }, { ...pinnedQuorumInputs(tampered), ...WEBAUTHN_SCOPE }), 'software');
+    assert.equal(receiptAssuranceTier({ payload: { claim: { ...claim, outcome: 'allow' }, quorum: tampered } }, { ...pinnedQuorumInputs(tampered), ...WEBAUTHN_SCOPE }), 'software');
     // The pinned-proof / caller-supplied-verifier path (main) still credits class_a
     // when an explicit verifier attests it — self-assertion alone never does.
     assert.equal(receiptAssuranceTier({ payload: { claim: { outcome: 'allow_with_signoff' } } }, { verifyAssurance: fixtureAssurance }), 'class_a');

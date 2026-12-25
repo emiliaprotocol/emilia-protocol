@@ -9,3 +9,8 @@
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:6
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:7
 9b61615e277f19f3e233cc9e80326636132faea0:conformance/composition/wimse-wpt02-oauth-txn-aeb-v0.1/oauth-txn-challenge-native-fixture.json:jwt-token:8
+
+# Two signed answers from the supplier example use throwaway keys and .example endpoints.
+# Verified each signature against its fixture public key and matched the stored claims.
+52e5d3a553d9ceb28603a6236e4a61d95a88b8c2:examples/supplier-bank-change/vectors.json:jwt-token:67
+9e4a9beffc4746e972e8c635dd99b555013a9682:examples/supplier-bank-change/vectors.json:jwt-token:66
