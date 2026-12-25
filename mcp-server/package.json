@@ -27,7 +27,7 @@
     "@hono/node-server": "2.1.7",
     "body-parser": "2.4.0",
     "fast-uri": "3.1.9",
-    "hono": "4.13.13",
+    "hono": "4.13.26",
     "qs": "6.17.0",
     "ip-address": "10.7.4"
   },

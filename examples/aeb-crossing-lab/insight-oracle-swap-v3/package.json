@@ -9,7 +9,7 @@
     "@noble/curves": "1.9.7",
     "canonicalize": "4.0.0",
     "verify-insight-receipt": "0.2.0",
-    "viem": "2.56.3"
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "esbuild": "0.28.1"
