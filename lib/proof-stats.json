@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-26T00:21:57.634Z",
+  "generatedAt": "2026-12-26T06:48:41.890Z",
   "tests": {
-    "total": 11868,
-    "files": 691,
+    "total": 11910,
+    "files": 693,
     "policy": "all platform-applicable cases must pass; platform-specific cases may skip"
   },
   "tla": {
