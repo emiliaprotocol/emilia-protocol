@@ -169,9 +169,9 @@ describe('registration options: EP pins ES256 independent of the v14 runtime-dep
       userName: 'probe',
     });
     const algs = options.pubKeyCredParams.map((p) => p.alg);
-    // v13 offered [-8, -7, -257]; v14 prepends ML-DSA-44 where WebCrypto can
-    // verify it. EP call sites therefore never rely on this default.
-    expect(algs).toEqual(SettingsService.runtimeSupportsPQC() ? [-48, -8, -7, -257] : [-8, -7, -257]);
+    // SimpleWebAuthn 14.2 adds ES384 to the default list. EP still offers ES256 only.
+    const defaults = [-35, -8, -7, -257];
+    expect(algs).toEqual(SettingsService.runtimeSupportsPQC() ? [-48, ...defaults] : defaults);
   });
 
   it('Release Lock registration options offer ES256 only, with UV required', async () => {

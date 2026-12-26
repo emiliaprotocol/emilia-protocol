@@ -42,10 +42,10 @@ export type Verdict =
 
 const withoutPlace = (facts: OrderFacts): OrderFacts => ({ ...facts, postcode: null });
 /** Sent beside an order, so that taking it back without its address ends this one too. */
-export const placelessPrint = (company: string, facts: Facts): Promise<string> => entryPrint(company, facts.kind === 'order' ? withoutPlace(facts) : facts);
+export const placelessPrint = (company: string, facts: Facts): Promise<string> => entryPrint(company, facts.kind === 'order' && !('destination' in facts) ? withoutPlace(facts) : facts);
 /** The fingerprints to ask for. A company may have left out where the order goes, so that is asked too. */
 export async function printsFor(company: string, facts: Facts): Promise<string[]> {
-  const every: Facts[] = facts.kind === 'order' && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
+  const every: Facts[] = facts.kind === 'order' && !('destination' in facts) && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
   return Promise.all(every.map((each) => entryPrint(company, each)));
 }
 
@@ -64,7 +64,7 @@ export const endedAt = (ends: TakeBack[], print: string): number => Math.max(-In
 export async function decide(answer: CheckAnswer, facts: Facts, now = Date.now, keys = answer.keys): Promise<Verdict> {
   const from = answer.company;
   const ways: { facts: Facts; addressOpen: boolean }[] = [{ facts, addressOpen: facts.kind === 'order' && !facts.postcode }];
-  if (facts.kind === 'order' && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
+  if (facts.kind === 'order' && !('destination' in facts) && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
   const prints = await printsFor(from, facts);
   const ends = endsOf(answer, from, facts.kind, prints);
   let back = Math.max(-Infinity, ...ends.map(({ at }) => at));
