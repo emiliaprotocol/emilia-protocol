@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import { PROTECTION_PRESETS } from '@emilia-protocol/gate/protection-plan';
 import SiteFooter from '@/components/SiteFooter';
@@ -6,11 +7,11 @@ import SiteNav from '@/components/SiteNav';
 import ProtectionBuilder from './ProtectionBuilder';
 import styles from './protect.module.css';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Choose What AI Must Never Do Without Your Authority',
   description: 'Build a local EMILIA Consequence Firewall protection plan for money movement, file deletion, access changes, production code, sensitive data, and machine commands.',
   alternates: { canonical: '/protect' },
-};
+});
 
 export default function ProtectPage(): React.ReactElement {
   const presets = PROTECTION_PRESETS.map((preset) => ({

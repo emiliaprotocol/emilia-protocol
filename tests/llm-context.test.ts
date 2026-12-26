@@ -121,6 +121,15 @@ describe('EMILIA-REPO-CONTEXT-v1', () => {
     expect(llmsFull).toContain('material-action matching');
   });
 
+  it('points suppliers to the current notices and explains the limit of a negative lookup', () => {
+    for (const guide of [llms, llmsFull]) {
+      for (const path of ['/check', '/fake-orders', '/clearinghouse', '/docs/clearinghouse']) {
+        expect(guide).toContain(`](https://www.emiliaprotocol.ai${path})`);
+      }
+      expect(guide).toContain('An unlisted domain may still be fraudulent.');
+    }
+  });
+
   it('exposes both concise and machine-readable discovery targets', () => {
     expect(llms).toContain('/llms-full.txt');
     expect(llms).toContain('/.well-known/emilia-context.json');

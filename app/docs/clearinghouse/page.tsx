@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -11,11 +12,11 @@ import Masthead from '@/components/home/Masthead';
 import site from '@/components/home/site.module.css';
 import css from './docs.module.css';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Clearinghouse for developers',
   description: 'Check an order with one call, put your orders in every night, let an AI agent place orders with a limit for each order, and check a signature without us.',
   alternates: { canonical: '/docs/clearinghouse' },
-};
+});
 
 const SITE = 'https://www.emiliaprotocol.ai';
 const SOURCE = 'https://github.com/emiliaprotocol/emilia-protocol/blob/main';

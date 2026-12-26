@@ -147,6 +147,10 @@ for (const row of pageRows.filter(Boolean)) {
     errors.push(`${path}: canonical ${canonical} does not match sitemap URL`);
   }
 
+  const ogUrl = meta(html, 'og:url', 'property');
+  if (!ogUrl || canonicalUrl(ogUrl) !== canonicalUrl(url)) {
+    errors.push(`${path}: og:url must match the sitemap URL`);
+  }
   const ogTitle = meta(html, 'og:title', 'property');
   const ogDescription = meta(html, 'og:description', 'property');
   const ogImage = meta(html, 'og:image', 'property');
@@ -248,6 +252,14 @@ for (const path of requiredMachineSurfaces) {
     if (!text.trim()) errors.push(`${path}: empty response`);
     if (path.endsWith('.json')) {
       try { JSON.parse(text); } catch (error) { errors.push(`${path}: invalid JSON (${error.message})`); }
+    }
+    if (path === '/llms.txt' || path === '/llms-full.txt') {
+      for (const route of ['/check', '/fake-orders', '/clearinghouse', '/docs/clearinghouse']) {
+        const href = new URL(route, CANONICAL_ORIGIN).href;
+        if (!text.includes(`](${href})`) || !sitemapCanonicalUrls.has(canonicalUrl(href))) {
+          errors.push(`${path}: missing supplier guide or sitemap entry for ${route}`);
+        }
+      }
     }
     if (path === '/robots.txt') {
       if (/Disallow:\s*\/(?:_next|static)\//i.test(text)) errors.push('/robots.txt blocks render-critical static assets');

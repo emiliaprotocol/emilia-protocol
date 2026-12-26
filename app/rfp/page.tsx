@@ -9,17 +9,18 @@
  * the clause plants the spec in a procurement file.
  */
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { color, font, radius, styles } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'RFP Language for AI Accountability',
   description:
     'Copy-paste procurement clauses requiring offline-verifiable, cryptographically bound human approval for autonomous AI actions. Anchored to an open IETF-submitted specification — not to any vendor.',
   alternates: { canonical: '/rfp' },
-};
+});
 
 const CLAUSES = [
   {

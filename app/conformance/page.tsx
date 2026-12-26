@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
@@ -11,12 +12,12 @@ const REFEREE_ACTION_URL = `${REPO}/tree/main/.github/actions/referee`;
 const DRAFT_URL = 'https://datatracker.ietf.org/doc/draft-schrock-action-evidence-boundary/';
 const COMMAND = 'npx @emilia-protocol/verify aeb-conformance --reference';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'AEB-1 Consequence-Admission Conformance Pack',
   description:
     'A free, open reference self-test for exact-action admission, one-time consumption, indeterminate outcomes, and authenticated reconciliation.',
   alternates: { canonical: '/conformance' },
-};
+});
 
 const FORMATS = ['Receipt', 'Permit', 'Token', 'Credential', 'Mandate'];
 

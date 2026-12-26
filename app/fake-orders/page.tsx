@@ -15,7 +15,7 @@ const COUNT = `${PUBLISHED_FAKES.length} fake addresses, published by ${named.le
 
 export const metadata = pageMetadata(
   '/fake-orders',
-  'Fake order addresses, as published | EMILIA Clearinghouse',
+  'Purchase Order Fraud Alerts and Reported Domains | EMILIA',
   `${COUNT} Each links to the organization’s own notice. Check any order free.`,
 );
 
@@ -25,7 +25,7 @@ export default function FakeOrdersPage() {
       <SiteNav activePage="Clearinghouse" />
       <main className={site.page}>
         <Masthead>
-          <h1 className={css.title}>Fake order addresses, as the real organizations published them</h1>
+          <h1 className={css.title}>Purchase order fraud warnings from buyers</h1>
           <p className={site.lead}>Every address here was published as a fake by the organization it copies, on that organization&rsquo;s own website. We link to each notice and say when we read it.</p>
           <LookUp />
         </Masthead>

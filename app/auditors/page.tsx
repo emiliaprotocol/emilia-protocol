@@ -10,17 +10,18 @@
  * honest boundary of what offline verification does and does not prove.
  */
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { color, font, radius, styles } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Verify an Authorization Receipt — A Guide for Auditors',
   description:
     'How SOC 2, ISO 42001, and EU AI Act assessors independently verify EMILIA authorization receipts and Class-A device signoffs: two minutes, offline, no reliance on the auditee or on EMILIA.',
   alternates: { canonical: '/auditors' },
-};
+});
 
 const CHECKS = [
   ['challenge_binding', 'The approval is bound to this exact action. Any altered parameter — amount, payee, target — invalidates it.'],

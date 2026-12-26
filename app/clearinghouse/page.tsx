@@ -4,7 +4,7 @@ import SiteFooter from '@/components/SiteFooter';
 import SiteNav from '@/components/SiteNav';
 import ClearinghouseHome from '@/components/home/ClearinghouseHome';
 
-const TITLE = 'EMILIA Clearinghouse | If it’s really from you, it clears.';
+const TITLE = 'Purchase Order Verification for Suppliers | EMILIA Clearinghouse';
 const DESCRIPTION = 'Anyone can send an order or new bank details in your company’s name. Put your real ones in the clearinghouse, and anyone can check them, free.';
 
 export const metadata: Metadata = {

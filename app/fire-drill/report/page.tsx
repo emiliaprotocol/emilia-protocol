@@ -3,6 +3,7 @@
 // Honest framing: we publish the methodology now; the aggregate figure is
 // populated from real scans, not invented.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
@@ -17,11 +18,11 @@ import REGISTRY from '../../../packages/fire-drill/registry-index.json';
 // Honest scope: a sample, not the whole ecosystem — run `corpus.mjs <dir>` to expand.
 const INDEX = aggregate(REPRESENTATIVE_CORPUS.map((c) => scan(c.manifest)));
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'The Receipt Declaration Report',
   description: 'A static, revision-pinned view of where documented high-risk agent tools declare required receipt evidence.',
   alternates: { canonical: '/fire-drill/report' },
-};
+});
 
 const FAMILIES = [
   ['Money movement', 'pay / payout / refund / transfer / payroll'],

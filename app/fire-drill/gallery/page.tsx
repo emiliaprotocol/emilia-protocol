@@ -2,6 +2,7 @@
 // /fire-drill/gallery — a static declaration index plus separately tested
 // runtime reference implementations.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
@@ -10,11 +11,11 @@ import { styles, cta, color, font } from '@/lib/tokens';
 import { scan } from '../../../packages/fire-drill/index.js';
 import { REPRESENTATIVE_CORPUS } from '../../../packages/fire-drill/corpus.js';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Receipt Declaration Index',
   description: 'Static MCP schema coverage: which detected high-risk tools declare a required receipt input?',
   alternates: { canonical: '/fire-drill/gallery' },
-};
+});
 
 // Score every server in the corpus; worst first (most urgent / most useful).
 const SCANNED = REPRESENTATIVE_CORPUS

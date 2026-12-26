@@ -3,18 +3,19 @@
 // CF-1 sits above RR-1/GG-1/EG-1: a public, earned definition for "this is a
 // real firewall for consequential machine action, not just a logo."
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'CF-1 — Consequence Firewall conformance for AI agents',
   description:
     'CF-1 is the earned conformance badge for a consequence firewall: missing receipt refused, wrong authority refused, weak assurance refused, execution mismatch refused, replay and tamper refused, evidence verifiable offline.',
   alternates: { canonical: '/fire-drill/cf-1' },
-};
+});
 
 const BADGE = 'https://www.emiliaprotocol.ai/badges/cf-1.svg';
 const BADGE_MD = `[![Consequence Firewall: CF-1](${BADGE})](https://www.emiliaprotocol.ai/fire-drill/cf-1)`;

@@ -77,6 +77,7 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      { source: '/llm.txt', destination: '/llms.txt', permanent: true },
       // /api is not a page — the API lives under /api/*. Send humans to the docs.
       { source: '/api', destination: '/docs', permanent: true },
       // Permanent moves (308). These run before routing, so Google consolidates the
