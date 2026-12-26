@@ -22,10 +22,14 @@ function instant(value) {
 
 /** RFC 8785 for the values used here: strings, safe integers, arrays and plain objects. Anything else is refused. */
 export function jcs(v) {
-  if (typeof v === 'string') { if (!v.isWellFormed()) throw new Error('bad string'); return JSON.stringify(v); }
+  if (typeof v === 'string') {
+    // Unicode mode treats a valid surrogate pair as one code point.
+    if (/[\uD800-\uDFFF]/u.test(v)) throw new Error('bad string');
+    return JSON.stringify(v);
+  }
   if (Number.isSafeInteger(v)) return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(jcs).join(',')}]`;
-  if (plain(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(',')}}`;
+  if (plain(v)) return `{${Object.keys(v).sort().map((k) => `${jcs(k)}:${jcs(v[k])}`).join(',')}}`;
   throw new Error('unsupported value');
 }
 export const digest = (v) => `sha256:${createHash('sha256').update(jcs(v)).digest('base64url')}`;

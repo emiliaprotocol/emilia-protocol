@@ -81,3 +81,8 @@ test('one signed order, two decisions as the buyer changes its mind', () => {
   const updated = withStatus({ as_of: '2027-01-10T12:00:10Z', withdrawn: ['2'] });
   assert.equal(check(order, good, updated, later), 'withdrawn');
 });
+test('Unicode pairs survive and isolated surrogates are refused in keys and values', () => {
+  assert.equal(jcs('📦'), '"📦"');
+  assert.throws(() => jcs('\uD800'));
+  assert.throws(() => jcs({ '\uDC00': 'value' }));
+});
