@@ -38,12 +38,12 @@ describe('release-chain coverage', () => {
     const helper = readFileSync('scripts/pin-action-shas.ts', 'utf8');
     for (const [tag, pinned] of Object.entries({
       'actions/checkout@v7': 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1',
-      'actions/setup-node@v7': 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0',
+      'actions/setup-node@v7': 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0',
       'actions/setup-python@v7': 'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0',
       'actions/upload-artifact@v7': 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2',
-      'actions/setup-java@v6': 'actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad  # v6.1.0',
+      'actions/setup-java@v6': 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0',
       'actions/attest@v4': 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2',
-      'github/codeql-action/init@v4': 'github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee  # v4.39.0',
+      'github/codeql-action/init@v4': 'github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6',
       'pypa/gh-action-pypi-publish@release/v1': 'pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3',
     })) {
       expect(helper).toContain(`'${tag}'`);
@@ -53,7 +53,7 @@ describe('release-chain coverage', () => {
 
     const expectedRefs = {
       'actions/checkout': '3d3c42e5aac5ba805825da76410c181273ba90b1',
-      'actions/setup-java': 'b843ebf9b913146b38da2eaa7aeddf76074ae1ad',
+      'actions/setup-java': 'd1374f8ac74474200d16ef8ecee22c7ae7a51880',
       'actions/attest': '1e69f48acb82d1966a394da916b4c1698aa569d6',
       'pypa/gh-action-pypi-publish': '7245906fb61fa33a13554f9d5fb856fe61758086',
     };
@@ -305,7 +305,7 @@ describe('release-chain coverage', () => {
       'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803',
     ))).toThrow(/checkout action/);
     expect(() => validateReusableNpmWorkflowText(npm.replace(
-      'actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad',
+      'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880',
       'actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6',
     ))).toThrow(/TLA\+ execution guard/);
     expect(() => validateReusableNpmWorkflowText(npm.replace(
