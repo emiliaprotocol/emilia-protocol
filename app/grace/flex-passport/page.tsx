@@ -4,17 +4,18 @@
 // in software with simulated actuator and meter adapters; this page must not claim
 // more than lib/grace implements.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'GRACE Flex Passport: verifiable flexible-load evidence for AI datacenters | EMILIA',
   description:
     'Bounded curtailment orders, named-human authorization, separately keyed meter statements, and a signed Proof-of-Curtailment Bundle that verifies offline. The public reference uses simulated actuator and meter adapters; no physical measurement has been run.',
   alternates: { canonical: '/grace/flex-passport' },
-};
+});
 
 const PASSPORT_CONTENTS = [
   { item: 'Bounded curtailment order', body: 'A bounded, reversible grid.curtailment order (target ΔkW, window, hard expiry), digest-bound and checked fail-closed against the season’s human-authorized flex envelope before anything is dispatched.' },

@@ -4,18 +4,19 @@
 // or dashboard (measurement). Out-clarifies the "evidence" category without naming
 // any competitor. Cross-links the broader /human-control thesis + the live demo.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Proof, not measurement — EU AI Act Article 14',
   description:
     'For Article 14 human oversight, a cryptographic authorization receipt proves a named human authorized the exact action — verifiable offline. An oversight score only measures how attentive the reviewer probably was. Proof vs measurement.',
   alternates: { canonical: '/proof-vs-measurement' },
-};
+});
 
 const ROWS = [
   ['Artifact', 'A number or narrative about the review', 'A cryptographic proof of the authorization itself'],

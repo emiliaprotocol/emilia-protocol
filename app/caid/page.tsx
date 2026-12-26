@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     'Compute a canactid URI with the CAID reference implementation. Keep the exact typed action and the identifier stays the same; change a material field and it changes.',
   alternates: { canonical: '/caid' },
   openGraph: {
+    images: ['/opengraph-image'],
     title: 'One exact action. One portable identifier.',
     description:
       'Try the CAID reference implementation and see how a change to a payment amount or destination breaks an exact-action match.',

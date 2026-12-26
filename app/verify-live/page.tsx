@@ -1,3 +1,4 @@
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
@@ -5,11 +6,11 @@ import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font } from '@/lib/tokens';
 import proofStats from '@/lib/proof-stats.json';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Repository Verification Snapshot',
   description: 'The current machine-verification snapshot for the EMILIA Protocol repository, with deployment and pentest limits stated plainly.',
   alternates: { canonical: '/verify-live' },
-};
+});
 
 const number = (value) => Number(value).toLocaleString('en-US');
 const status = proofStats.securityCase.status === 'passed' ? 'Repository checks passed' : 'Attention required';

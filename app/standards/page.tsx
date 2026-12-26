@@ -3,6 +3,7 @@
 // path, followed by the adjacent IETF landscape. Internal links use next/link
 // <Link> (lint rule).
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
@@ -11,12 +12,12 @@ import standardsStatus from '@/standards/STATUS.json';
 
 const goldText = '#765A13';
 
-export const metadata = {
+export const metadata = discoveryMetadata({
   title: 'Let agents act within limits you approve in advance',
   description:
     'EMILIA Gate is designed to control configured action paths when a deployment provides complete mediation. Four individual Internet-Drafts define the portable evidence path beneath that product boundary.',
   alternates: { canonical: '/standards' },
-};
+});
 
 const ADOPTION_ROLES: Record<string, string> = {
   'draft-schrock-ep-authorization-receipts': 'Create the evidence',
@@ -156,6 +157,7 @@ export default function StandardsPage() {
               <h1 style={{ ...styles.h1Large, maxWidth: 760 }}>
                 Let agents act within limits you approve in advance.
               </h1>
+              <p><Link href="/standards/research">Explore the Internet-Drafts, citations and original sources</Link></p>
               <p style={{ ...styles.body, maxWidth: 700, marginTop: 24, marginBottom: 0, fontSize: 18 }}>
                 EMILIA Gate puts a decision point before configured consequential actions. Local policy decides whether
                 the required exact-action authority is present; the open protocol makes the supporting evidence portable

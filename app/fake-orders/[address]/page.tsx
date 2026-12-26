@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
   const { name, real, fakes } = found.notice;
   const path = `/fake-orders/${address}`;
   if (found.fake) {
-    return pageMetadata(path, `${address} is not ${name} — fake order address`, `${name} lists ${address} as a fake used in its name. Its own address is ${real}. Check any order free.`);
+    return pageMetadata(path, `${address} | Purchase order fraud warning from ${name}`, `${name} lists ${address} as a fake used in its name. Its own address is ${real}. Check any order free.`);
   }
   return pageMetadata(path, `Fake order addresses used in the name of ${name}`, fakes.length > 0
     ? `The fake addresses ${name} has published. Its own address is ${real}. Check any order free.`
@@ -68,9 +68,26 @@ export default async function FakeOrderPage({ params }: PageParams) {
   if (!found) notFound();
   const { notice } = found;
   const { name, real, fakes } = notice;
+  const url = `https://www.emiliaprotocol.ai/fake-orders/${address}`;
+  const evidence = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    url,
+    name: found.fake ? `${address} | Purchase order fraud warning from ${name}` : `${name} supplier notice`,
+    citation: notice.source,
+    breadcrumb: {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Purchase order fraud warnings', item: 'https://www.emiliaprotocol.ai/fake-orders' },
+        { '@type': 'ListItem', position: 2, name, item: `https://www.emiliaprotocol.ai/fake-orders/${real}` },
+        ...(found.fake ? [{ '@type': 'ListItem', position: 3, name: address, item: url }] : []),
+      ],
+    },
+  };
   const others = fakes.filter((fake) => fake !== address);
   return (
     <div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(evidence).replace(/</g, '\\u003c') }} />
       <SiteNav activePage="Clearinghouse" />
       <main className={site.page}>
         {found.fake ? (

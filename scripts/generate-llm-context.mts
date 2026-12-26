@@ -51,6 +51,7 @@ if (write === check || (outDir && !write) || (driftReport && !check)) usage();
 const OUTPUT_ROOT = outDir ? path.resolve(outDir) : ROOT;
 
 const PATHS = {
+  references: 'public/ietf-references.json',
   source: 'docs/ai/context-source.v1.json',
   generator: 'scripts/generate-llm-context.mts',
   proofStats: 'lib/proof-stats.json',
@@ -104,6 +105,18 @@ function tableCell(value: unknown): string {
   return String(value).replaceAll('|', '\\|').replaceAll('\n', ' ');
 }
 
+const research = readJson(PATHS.references) as typeof import('../public/ietf-references.json');
+const citations = {
+  snapshot: research.snapshot,
+  corpus: research.corpus,
+  drafts: research.drafts.length,
+  outside_references: research.drafts.reduce((n, d) => n + d.external.length, 0),
+  distinct_outside_drafts: new Set(research.drafts.flatMap(d => d.external)).size,
+  shared_author_references: research.drafts.reduce((n, d) => n + d.shared.length, 0),
+  index: BASE_URL + '/standards/research',
+  data: BASE_URL + '/ietf-references.json',
+  method: research.method,
+};
 const source = readJson(PATHS.source) as any;
 const proofStats = readJson(PATHS.proofStats) as any;
 const conformance = readJson(PATHS.conformance) as any;
@@ -300,6 +313,7 @@ const context: any = {
     url: `https://datatracker.ietf.org/doc/${standard.draft}/`,
     status_rule: 'Check the live IETF Datatracker URL; do not infer status or revision from a local filename.',
   })),
+  research_citations: citations,
   standards_portfolio: {
     updated: standardsStatus.updated,
     decision_vocabulary: standardsStatus.decision_vocabulary,
@@ -340,11 +354,40 @@ function pathLink(relative: string, web: boolean): string {
   return `[${relative}](${web ? repoHref(relative) : relative})`;
 }
 
+function researchGuide(full: boolean): string[] {
+  const lead = research.drafts[0]!;
+  return [
+    '## AI agent authorization research by Iman Schrock and collaborators', '',
+    'What did a person approve, who granted that authority, and what did an agent actually do? EMILIA separates these questions. If the buyer approved 50 units and the supplier receives an order for 500, compare the terms before acting. Check authority separately. A receipt of approval cannot establish that the goods shipped.', '',
+    `- [Internet-Drafts and citations](${citations.index}): In a ${citations.snapshot} snapshot of ${citations.corpus} Internet-Drafts, ${citations.distinct_outside_drafts} outside drafts made ${citations.outside_references} references across ${citations.drafts} Schrock-named drafts. We counted ${citations.shared_author_references} shared-author references separately.`,
+    `- [Reference data and counting method](${citations.data}): ${lead.title} had ${lead.external.length} outside citing drafts by ${lead.firstAuthors} distinct first authors. Count each source once per target. References may concern earlier versions. Neither a reference nor an Internet-Draft establishes adoption, endorsement or IETF consensus.`,
+    `- [Authorization evidence](${BASE_URL}/standards): Start with the four documents on receipts, human authorization, scope and evidence chains.`,
+    `- [Compare exact actions](${BASE_URL}/caid): Test which order terms change the action identifier.`,
+    '- [Buyer approval in UCP](https://github.com/Universal-Commerce-Protocol/ucp/issues/1316): A proposal for suppliers to compare order terms with signed buyer evidence.', '',
+    '- [Outside test report](https://github.com/Universal-Commerce-Protocol/ucp/issues/1316#issuecomment-8087081990): A contributor reported 43 passing tests on fictional orders. Their late-receipt example showed why an old approved change can differ from current order state. The sample does not sign a ship date.', '',
+    ...(full ? research.drafts : research.drafts.slice(0, 5)).map(d =>
+      `- [${d.title}](https://www.ietf.org/archive/id/${d.id}.txt) · ${d.external.length} outside citing drafts · [revision history](https://datatracker.ietf.org/doc/${d.id.slice(0, -3)}/)`),
+    '',
+  ];
+}
+
+function supplierGuide(full = false): string[] {
+  const guide = source.identity.supplier_guide;
+  return [
+    `> ${guide.overview}`, '',
+    ...researchGuide(full),
+    '## Purchase order verification and fraud warnings', '',
+    ...guide.pages.map(([label, path, detail]: string[]) => `- [${label}](${BASE_URL}${path}): ${detail}`),
+    '', guide.limits, '', '## Protocol and evidence', '',
+  ];
+}
+
 function renderFull(web: boolean = false): string {
   const lines: string[] = [];
   lines.push(web ? '# EMILIA Protocol - full reference for language models' : '# EMILIA Protocol: AI Context');
   lines.push('');
-  lines.push(`> ${source.identity.summary}`);
+  if (web) lines.push(...supplierGuide(true));
+  lines.push(web ? source.identity.summary : `> ${source.identity.summary}`);
   lines.push('');
   lines.push(`Generated from repository evidence. Test-count snapshot: ${proofStats.generatedAt}. Input digest: sha256:${inputDigest}.`);
   lines.push(`Do not edit this file directly. Source: ${pathLink('docs/ai/context-source.v1.json', web)}. Freshness check: \`npm run check:llm-context\` (compares these artifacts with their checked-in inputs).`);
@@ -478,7 +521,8 @@ function renderIndex(): string {
   const lines: string[] = [
     '# EMILIA Protocol',
     '',
-    `> ${source.identity.summary}`,
+    ...supplierGuide(),
+    source.identity.summary,
     '',
     `This is a generated discovery index following the llms.txt proposal. Test-count snapshot: ${proofStats.generatedAt}; main refreshes the test counts after each merge, so they may lag the source revision by one refresh cycle. For substantive analysis, load the full or machine-readable context below before drawing conclusions from individual repository files.`,
     '',

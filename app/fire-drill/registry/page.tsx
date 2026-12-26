@@ -3,6 +3,7 @@
 // capability and publish a repo. Registry-level signal (name + description), not
 // a tool-level scan. Each row backlinks to the real repo + its result page.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
@@ -12,11 +13,11 @@ import { REGISTRY_CORPUS } from '../../../packages/fire-drill/registry-corpus.js
 import registryIndex from '../../../packages/fire-drill/registry-index.json';
 import reports from '../../../packages/fire-drill/reports.json';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Agent Action Firewall — MCP registry index (43,800 servers)',
   description: `Scanned the full public MCP registry: ${registryIndex.servers_scanned.toLocaleString()} servers, ${registryIndex.pct_advertise_high_risk}% advertise a high-risk capability. Registry-level signal (name + description), not a tool-level scan.`,
   alternates: { canonical: '/fire-drill/registry' },
-};
+});
 
 const FAMILY_LABEL = {
   money: 'money movement', data: 'data destruction', deploy: 'deploy / infra',

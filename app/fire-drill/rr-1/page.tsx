@@ -4,6 +4,7 @@
 // RR-1") + the make-you-look-good badge ("safer than the default ecosystem"),
 // NOT a shame badge. Drives maintainers to the 10-minute Receipt Required PR kit.
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
@@ -12,12 +13,12 @@ import { styles, cta, color, font } from '@/lib/tokens';
 import registryIndex from '../../../packages/fire-drill/registry-index.json';
 import reports from '../../../packages/fire-drill/reports.json';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'RR-1 — the Receipt Required badge for MCP maintainers',
   description:
     'We are testing the MCP ecosystem for receipt-required dangerous actions. RR-1 means your most dangerous action is safer than the ecosystem default: missing receipt blocked, valid receipt runs once, replay refused, forged refused.',
   alternates: { canonical: '/fire-drill/rr-1' },
-};
+});
 
 const BADGE = 'https://www.emiliaprotocol.ai/badges/rr-1.svg';
 const BADGE_MD = `[![Receipt Required: RR-1](${BADGE})](https://www.emiliaprotocol.ai/fire-drill/rr-1)`;

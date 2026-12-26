@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import Link from 'next/link';
 import InkSeal from '@/components/clearing/InkSeal';
 import Stage from '@/components/clearing/Stage';
 import { Slip, Stamp } from '@/components/clearing/ui';
@@ -41,6 +42,7 @@ export default function ClearinghouseHome() {
         <div className={`${css.wrap} ${css.rule}`}>
           <h2 id="rule-title">Take the web address from your own records, never from the message.</h2>
           <p className={css.lead}>Anyone can join with an address of their own, even a thief. A look-alike address gets another seal, but the seal only helps the eye. It proves nothing.</p>
+          <p><Link href="/fake-orders">Look up domains reported in purchase order scams</Link></p>
           <div className={css.alike}>
             <figure><InkSeal address="northwind.example" /><figcaption>northw<b>i</b>nd.example</figcaption></figure>
             <figure><InkSeal address="northwlnd.example" /><figcaption>northw<b>l</b>nd.example</figcaption></figure>

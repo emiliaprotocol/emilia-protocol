@@ -1,14 +1,15 @@
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, grid, font, radius } from '@/lib/tokens';
 import type { Metadata } from 'next';
 import { PROTECTED_WORKFLOW_PILOT } from '@/lib/commercial-offer';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Government Exact-Action Control',
   description: 'Customer-owned authority control for selected government payment, benefit-routing, operator-override, and high-risk administrative paths.',
   alternates: { canonical: '/government' },
-};
+});
 
 export default function GovernmentPage() {
   const cards = [

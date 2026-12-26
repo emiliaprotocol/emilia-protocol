@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import HomePageClient from './HomePageClient';
 
-const TITLE = 'EMILIA Protocol | Don’t take its word for it.';
+const TITLE = 'EMILIA Protocol | AI Agent Authorization and Order Verification';
 const DESCRIPTION =
   'EMILIA is an open protocol for checking who approved something, and exactly what they approved, before an order ships, a payment leaves or an AI agent acts.';
 

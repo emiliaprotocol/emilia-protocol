@@ -31,7 +31,7 @@ describe('homepage category contract', () => {
     const client = read('app/HomePageClient.js');
     const page = read('components/home/EmiliaHome.tsx');
 
-    expect(route).toContain('EMILIA Protocol | Don’t take its word for it.');
+    expect(route).toContain('EMILIA Protocol | AI Agent Authorization and Order Verification');
     expect(client).toContain("from '@/components/home/EmiliaHome'");
     expect(client).toContain('<EmiliaHome />');
     expect(page).toContain('<span>Don&rsquo;t take </span><span>its word </span><span>for it.</span>');
@@ -56,7 +56,7 @@ describe('homepage category contract', () => {
     const demo = read('components/home/OrderDemo.tsx');
     const route = read('app/clearinghouse/page.tsx');
 
-    expect(route).toContain('EMILIA Clearinghouse | If it’s really from you, it clears.');
+    expect(route).toContain('Purchase Order Verification for Suppliers | EMILIA Clearinghouse');
     expect(route).toContain("alternates: { canonical: '/clearinghouse' }");
     expect(route).toContain('<ClearinghouseHome />');
     expect(page).toContain('<span>If it&rsquo;s really </span><span>from you, </span><span>it clears.</span>');

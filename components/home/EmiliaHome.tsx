@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import Link from 'next/link';
 import Stage from '@/components/clearing/Stage';
 import { Slip, Stamp } from '@/components/clearing/ui';
 import proofStats from '@/lib/proof-stats.json';
@@ -54,6 +55,7 @@ export default function EmiliaHome() {
           <div className={`${css.actions} ${home.actions}`}>
             <a className={css.primary} href="/clearinghouse">Open the Clearinghouse</a>
             <a className={css.secondary} href="/check">Check an order, free</a>
+            <Link className={css.secondary} href="/fake-orders">Purchase order fraud warnings</Link>
           </div>
           <div className={home.pair}>
             <Order zip="02138" clears />

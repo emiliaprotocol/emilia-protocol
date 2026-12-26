@@ -125,6 +125,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <head>
+        <link rel="alternate" href="/llms-full.txt" type="text/plain" title="Full EMILIA reference" />
         <link rel="alternate" href="/llms.txt" type="text/plain" title="EMILIA LLM context index" />
         <link
           rel="alternate"

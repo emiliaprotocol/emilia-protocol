@@ -8,18 +8,19 @@
  * /protocol.
  */
 
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import Link from 'next/link';
 import { color, font, styles } from '@/lib/tokens';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Pre-Execution Accountability Infrastructure',
   description:
     'Audit logs, IAM, and GRC dashboards tell you what happened. EMILIA decides what is allowed to happen — binding identity, authority, policy, exact action, and a named human signoff before an irreversible AI action executes.',
   alternates: { canonical: '/pre-execution-accountability' },
-};
+});
 
 const FAILURES = [
   ['Audit logs', 'Forensic archaeology. They record the action after it executed — the money already left. A log written by the same system whose integrity is in question is testimony, not independent evidence.'],

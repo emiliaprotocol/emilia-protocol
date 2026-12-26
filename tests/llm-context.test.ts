@@ -121,9 +121,36 @@ describe('EMILIA-REPO-CONTEXT-v1', () => {
     expect(llmsFull).toContain('material-action matching');
   });
 
+  it('points suppliers to the current notices and explains the limit of a negative lookup', () => {
+    for (const guide of [llms, llmsFull]) {
+      for (const path of ['/check', '/fake-orders', '/clearinghouse', '/docs/clearinghouse']) {
+        expect(guide).toContain(`](https://www.emiliaprotocol.ai${path})`);
+      }
+      expect(guide).toContain('An unlisted domain may still be fraudulent.');
+    }
+  });
+
   it('exposes both concise and machine-readable discovery targets', () => {
     expect(llms).toContain('/llms-full.txt');
     expect(llms).toContain('/.well-known/emilia-context.json');
     expect(context.excluded_as_current_authority.join(' ')).toContain('standards/archive/**');
   });
+});
+
+it('keeps the dated research counts traceable in both AI guides', () => {
+  const evidence = readJson('public/ietf-references.json');
+  const sources = evidence.drafts.flatMap(d => d.external);
+  expect(context.research_citations.distinct_outside_drafts).toBe(new Set(sources).size);
+  expect(context.research_citations.outside_references).toBe(sources.length);
+  for (const draft of evidence.drafts) {
+    const all = [...draft.external, ...draft.shared];
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).not.toContain(draft.id);
+    expect(llmsFull).toContain('/archive/id/' + draft.id + '.txt');
+  }
+  for (const guide of [llms, llmsFull]) {
+    expect(guide).toContain('/standards/research');
+    expect(guide).toContain(evidence.snapshot);
+    expect(guide).toContain(sources.length + ' references');
+  }
 });

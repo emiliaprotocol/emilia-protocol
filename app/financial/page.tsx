@@ -1,14 +1,15 @@
+import { discoveryMetadata } from '@/lib/discovery-metadata';
 import type { Metadata } from 'next';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, grid, font, radius } from '@/lib/tokens';
 import { PROTECTED_WORKFLOW_PILOT } from '@/lib/commercial-offer';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = discoveryMetadata({
   title: 'Cross-Rail Authority for Agentic Commerce',
   description: 'Payment partners move money. EMILIA Gate checks accepted exact-action authority and required evidence before a covered transaction reaches a configured connector.',
   alternates: { canonical: '/financial' },
-};
+});
 
 export default function FinancialPage() {
   const cards = [

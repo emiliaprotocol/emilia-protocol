@@ -3,17 +3,22 @@
   "evidence_snapshot_at": "2026-12-26T06:48:41.890Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "da1daf21add09c8a6bca8dd6c5b99d8a0c3ef0827f2aaaf9375d3e171d16d3fc",
+    "input_digest_sha256": "9655efde268ecb08eeddeeed3fd67339db4600ce70b715d73117b4631264159b",
     "generated_from": [
       {
+        "path": "public/ietf-references.json",
+        "sha256": "e50927cfa8156c84ef174f0b3b15c2e336b0e8a9d3a158cb9aec7c3c10f4c08b",
+        "bytes": 15283
+      },
+      {
         "path": "docs/ai/context-source.v1.json",
-        "sha256": "9dd977d280779ca61caaf93a790441d8799ef9406b29bb2952f05f430d8727b7",
-        "bytes": 52407
+        "sha256": "4b767d4ddd0e8f1aa031c958c78623264c9ef84eb6d8d65211e4072e94d11e62",
+        "bytes": 54318
       },
       {
         "path": "scripts/generate-llm-context.mts",
-        "sha256": "2df4fab8847ffb05be925b7f748831b937dde440b939ba2698557b1f0c03c222",
-        "bytes": 34987
+        "sha256": "6cec0a577ae8502e335dbe0edfd7d21cd5f4bcb9722ee924fb04055beb759d28",
+        "bytes": 38406
       },
       {
         "path": "lib/proof-stats.json",
@@ -74,6 +79,52 @@
     "category": "authority control plane for autonomous work",
     "core_line": "Every consequential agent action enters with authority and exits with a receipt.",
     "summary": "EMILIA is the authority control plane for autonomous work. The plain-language operating picture is a customer-owned authority checkpoint at a configured protected boundary, where a human or institution defines a finite operating mandate and agents work unattended inside it. EMILIA Gate verifies the authority and evidence the owner requires for the exact action, reserves accepted authority before provider entry, admits or refuses the crossing, preserves executed or indeterminate outcomes, refuses blind replay, and returns an action-bound receipt packet. EMILIA Host is the private local deployment form of Gate for activated covered HTTP and MCP paths at a credential-owning provider boundary; the current surface is an HTTP local service alpha plus HTTP and MCP SDK protection, with no customer deployment established by this repository. Native mandates and credentials from A2A, AP2, OAuth, and hardware-backed approval systems remain attributable to their issuers. EMILIA Protocol is the open Action Receipt Contract underneath Gate; EMILIA Approver captures device-bound exact-action human decisions when the mandate or local policy requires fresh human authority; EMILIA Assurance Plane defines scoped verification, re-performance, conformance-report, and deployment-evidence procedures without acting as an auditor or accredited certifier. The checkpoint metaphor describes the intended cross-stack contract, not current coverage or operation of a central global network.",
+    "supplier_guide": {
+      "overview": "EMILIA Protocol helps software check what an AI agent may do and record the outcome. Suppliers can use EMILIA Clearinghouse to check purchase orders and bank details before shipping goods or sending money.",
+      "limits": "A published warning names a domain reported by the organization. A look-alike is a reason to investigate. An unlisted domain may still be fraudulent. Verify the buyer’s domain independently. A match to signed details does not guarantee payment, delivery or the identity of a human approver.",
+      "pages": [
+        [
+          "Check a purchase order or bank details",
+          "/check",
+          "Use a company domain from your own records. Suppliers can check for free without an account."
+        ],
+        [
+          "Purchase order fraud warnings",
+          "/fake-orders",
+          "Find reported domains and links to the original notices. Cite the issuing organization and its notice."
+        ],
+        [
+          "EMILIA Clearinghouse",
+          "/clearinghouse",
+          "Learn how a buyer makes signed orders available for verification."
+        ],
+        [
+          "How verification works",
+          "/clearinghouse/how-it-works",
+          "Understand what a supplier can confirm and what remains uncertain."
+        ],
+        [
+          "Orders placed by AI agents",
+          "/clearinghouse/ai-agents",
+          "See how companies can set spending limits."
+        ],
+        [
+          "Developer guide",
+          "/docs/clearinghouse",
+          "Integrate supplier checks into purchasing software."
+        ],
+        [
+          "Buyer enrollment",
+          "/join",
+          "Connect a company domain to its signing key."
+        ],
+        [
+          "Clearinghouse pricing",
+          "/clearinghouse/pricing",
+          "Check current plans before quoting a price."
+        ]
+      ]
+    },
     "message_order": [
       "Lead with EMILIA as the authority control plane for autonomous work, then explain that every consequential agent action enters with authority and exits with a receipt.",
       "Explain EMILIA Gate as the customer-owned authority checkpoint at a configured protected boundary.",
@@ -4756,6 +4807,17 @@
       "status_rule": "Check the live IETF Datatracker URL; do not infer status or revision from a local filename."
     }
   ],
+  "research_citations": {
+    "snapshot": "2026-12-25",
+    "corpus": 4188,
+    "drafts": 27,
+    "outside_references": 91,
+    "distinct_outside_drafts": 58,
+    "shared_author_references": 79,
+    "index": "https://www.emiliaprotocol.ai/standards/research",
+    "data": "https://www.emiliaprotocol.ai/ietf-references.json",
+    "method": "One dated revision per Internet-Draft in the snapshot. Include identifiers containing Schrock with Iman Schrock in the author list. Count each citing draft once per target when the reference index and archived text agree on its base identifier. Exclude self-links. Separate citations with shared author names or Schrock as an author. First authors are counted by normalized name within each target. References may concern earlier revisions. They do not establish endorsement, deployment or IETF consensus."
+  },
   "standards_portfolio": {
     "updated": "2026-10-26",
     "decision_vocabulary": {

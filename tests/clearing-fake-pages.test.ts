@@ -70,6 +70,17 @@ describe('one page', () => {
       for (const href of hrefs(html)) expect(fakeHosts.has(href.replace(/^(https?:)?\/\//, '').split('/')[0]), href).toBe(false);
     }
   });
+  it('cites the original notice and uses only EMILIA URLs for breadcrumbs', async () => {
+    for (const { address, notice } of PUBLISHED_FAKES) {
+      const node = documentFor(await page(address)).getElementsByTagName('script')[0];
+      const data = JSON.parse(node.textContent ?? '');
+      expect(data.citation).toBe(notice.source);
+      expect(data.breadcrumb.itemListElement.map((entry: { item: string }) => entry.item)).toEqual(
+        ['', '/' + notice.real, '/' + address].map(path => 'https://www.emiliaprotocol.ai/fake-orders' + path),
+      );
+    }
+  });
+
   it('lists an organization’s fakes on its own page', async () => {
     const html = await page('bath.ac.uk');
     expect(words(html)).toContain('Fake order addresses used in the name of University of Bath');
@@ -84,7 +95,7 @@ describe('one page', () => {
   });
   it('has its own title and canonical address', async () => {
     const data = await generateMetadata({ params: Promise.resolve({ address: 'westernu-edu.org' }) });
-    expect(data.title).toBe('westernu-edu.org is not Western University of Health Sciences — fake order address');
+    expect(data.title).toBe('westernu-edu.org | Purchase order fraud warning from Western University of Health Sciences');
     expect(data.alternates?.canonical).toBe('/fake-orders/westernu-edu.org');
     expect(inWords('2026-12-25')).toBe('25 December 2026');
   });
