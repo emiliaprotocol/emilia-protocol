@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-26T00:21:57.634Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "15f6becfb1b1c25082dc285b06068c06f0a189f406db521e86415f7b4eb62472",
+    "input_digest_sha256": "02881f9d2830028cb8f4e36fb27db016803a1bb6b87035371463c52b2b894fc2",
     "generated_from": [
       {
         "path": "docs/ai/context-source.v1.json",
@@ -17,7 +17,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "a430d7eaafbd3028cdc1dabb102717a0cf42af1cc0e54b0dd0301c91a5f7f2a5",
+        "sha256": "ff4369c175fd6d9c08cd7fc290966c193da44e32126d5c6c3f7c28338840771f",
         "bytes": 4299
       },
       {
@@ -32,12 +32,12 @@
       },
       {
         "path": "security/claims.v1.json",
-        "sha256": "f25546a4ef9f0bb1750b343bcf4853d959f2b90e98a66b52dc1b30654cd7c181",
+        "sha256": "dda01066c16bba3bb81a8722ed15ed6032f54201ee15dea3aa694aff60eea074",
         "bytes": 254274
       },
       {
         "path": "security/security-case.json",
-        "sha256": "19ead5d8a535fdfa987b9baf66f3bbaa79705ca6dbbee0f203407d47da8346a3",
+        "sha256": "0d9788a8bcbb57c5bb33bba990c168f273a605cb655e7072f3a3b5ac5945b369",
         "bytes": 391520
       },
       {
@@ -350,7 +350,7 @@
         "coveredModelActions": 28,
         "actionCompleteModels": 1,
         "formalMutationOperators": 51,
-        "evidenceSha256": "aa6342dd9f1c2d19a2fd64284e983181bac71aa15e8f81444a68fdf11913f213",
+        "evidenceSha256": "1545e1b11187c6fdb42d023dd6cf9f928403353d68232b0bbbe0083c188db5d2",
         "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
       },
       "evidence_taxonomy": {
@@ -420,7 +420,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "915ed19500d6de687e70c2ca10b6910d33881345b19740817a132e82a211c652"
+      "evidence_bundle_sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
     },
     "caid": {
       "core_vectors": 616,

@@ -14,7 +14,7 @@ const SKIP_DIRS = new Set(['.git', '.next', '.venv', 'node_modules', 'release-ar
 const CANONICAL_SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const RELEASE_ACTION_REFS = Object.freeze({
     checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
-    setupJava: 'actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad',
+    setupJava: 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880',
     attest: 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6',
     pypiPublish: 'pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086',
 });

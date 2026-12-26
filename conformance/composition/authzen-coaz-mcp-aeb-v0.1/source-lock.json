@@ -66,7 +66,7 @@
   "local_files": [
     {
       "path": ".github/workflows/authzen-pep-profile.yml",
-      "sha256": "a459b0864e226325bd6a079eb4c7e8497c6c4a7f87a440885830d78d581180ae"
+      "sha256": "4f82c69947b701b49d94d936ba346b8fcc2ab54cfe49af3cece82fd144d90cb5"
     },
     {
       "path": "caid/impl/js/caid.mjs",

@@ -1,8 +1,8 @@
 {
   "@version": "INSIGHT-AEB-PINNED-DEPENDENCY-BUNDLE-v1",
   "bundle": "adapter.mjs",
-  "bundle_digest": "sha256:62c70ae22d16419562bc360f3e58f1d7a57fc8d3e4399446de667aea70b56eb6",
-  "bundle_bytes": 101248,
+  "bundle_digest": "sha256:4800928a8c9b25f65c98adfc7e68efb2c4c1c2870bf9cfe668e269ffe50ccf57",
+  "bundle_bytes": 106713,
   "build": "npm ci && npm run build",
   "lockfile": "package-lock.json",
   "dependencies": {
@@ -15,7 +15,7 @@
   "source_digests": {
     "adapter-src.mjs": "sha256:70b089466d8a85e28b6d158b9d964a52177813773f713b0c8fdaeadd0edbdb62",
     "bundle-primitives.mjs": "sha256:4d67d652bd750d3c26f11cc03cb9e0f91c465d82c77485388e265c4186269a7c",
-    "package.json": "sha256:e315883437b2f3c76900c5ad4e0910dc14843bd4069206097c6a06be39fac9f8",
-    "package-lock.json": "sha256:f853dc4f9f1cdb30f3d21f0e06a62b7c591500e235d681e34769cfe1e148544c"
+    "package.json": "sha256:39b410517e1785aafbba51d919d3b5d037575b6134578f4e8d11877baca5c014",
+    "package-lock.json": "sha256:ef1f7a3a252d7ffc5ffaa9035de4c79f4880beb53673927a5c2b5d11afeac626"
   }
 }

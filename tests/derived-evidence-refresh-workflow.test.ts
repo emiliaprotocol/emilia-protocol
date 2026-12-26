@@ -48,10 +48,10 @@ describe('derived-evidence refresh workflow', () => {
     const steps = workflow.jobs.refresh.steps;
     const uses = steps.map((step: { uses?: string }) => step.uses).filter(Boolean);
     expect(uses).toEqual(expect.arrayContaining([
-      'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
-      'actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad',
+      'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+      'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880',
       'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
-      'actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e',
+      'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5',
     ]));
     expect(source).toContain("node-version: '24'");
     expect(source).toContain("java-version: '17'");

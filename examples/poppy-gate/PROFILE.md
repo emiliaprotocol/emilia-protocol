@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Optional Poppy operation-approval evidence profile
 
+This file covers the older v1 refund example. See the [v3 payment demo](README.md) for the current MCP example.
+
+
 Status: implementation candidate, authored by EMILIA. This profile is not adopted
 by Poppy's maintainers. It composes existing EP verification with Operations v1;
 it does not change Poppy's approval, session, transport or outcome definitions.
