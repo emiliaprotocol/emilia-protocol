@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import CheckPage from '../app/check/CheckPage.js';
-import Checker, { webAddress, type Checked } from '../components/clearing/Checker.js';
+import Checker, { TypedFake, webAddress, type Checked } from '../components/clearing/Checker.js';
 import Result, { Question, standsOut, Stop, total, warnings } from '../components/clearing/Result.js';
 import { accountFacts, orderFacts, type Entry, type OrderFacts } from '../lib/clearing/entry.js';
 import type { CheckAnswer, Verdict } from '../lib/clearing/verdict.js';
@@ -173,6 +173,69 @@ describe('everything that is not a yes', () => {
   });
   it('asks a company that is not here to join', () => {
     expect(read({ says: 'not_here' }, { answer: answer({ since: null, keys: [] }) })).toContain('/join#northwind.example');
+  });
+});
+
+describe('what is published about an address, or built into it', () => {
+  const listed = { address: 'westernu-edu.org', real: 'westernu.edu', name: 'Western University of Health Sciences', source: 'https://www.westernu.edu/notice.pdf', read: '2026-12-25', verify: 'point@westernu.edu' };
+  const notice = { real: 'westernu.edu', name: listed.name, source: listed.source, read: listed.read, verify: listed.verify, fakes: 14 };
+  const absent = (more: Partial<CheckAnswer>) => ({ answer: answer({ since: null, keys: [], ...more }) });
+
+  it('shows a listed fake in red, whatever the signature says and wherever the address is from', () => {
+    for (const from of ['records', 'message', null] as const) {
+      const markup = html(yes, { company: listed.address, answer: answer({ company: listed.address, listed_fake: listed, stands_for: listed.real }) }, from);
+      expect(green(markup)).toBe(false);
+      expect(markup).toContain('noStamp');
+      const text = words(markup);
+      expect(text).toContain('Listed as fake');
+      expect(text).toContain('Western University of Health Sciences lists westernu-edu.org as a fake used in its name. Its own address is westernu.edu. Do not ship or pay.');
+      expect(text).toContain('It asks suppliers to send an order they doubt to point@westernu.edu.');
+      expect(text).toContain('read on December 25, 2026.');
+      expect(text).toContain('See every fake published for westernu.edu');
+      expect(text).toContain('Check westernu.edu instead');
+      expect(text).not.toMatch(/signed that|Where did you get|Order details match/);
+      expect(markup).toContain(`href="${listed.source}"`);
+      expect(markup).toContain('href="/fake-orders/westernu.edu"');
+      expect(markup).toContain('href="/check#westernu.edu"');
+    }
+    expect(read({ says: 'not_here' }, absent({ listed_fake: { ...listed, verify: null } }))).not.toContain('order they doubt');
+  });
+  it('holds back a yes from an address that looks like a real one, and offers that one', () => {
+    const like = { company: 'westernu-edu.org', address_name: 'westernu-edu.org', stands_for: 'westernu.edu' };
+    const more = { company: like.company, answer: answer({ ...like, since: iso(40), address_since: iso(200) }) };
+    const line = 'This address looks like westernu.edu, which is a real address. It is not the same one.';
+    for (const from of ['records', 'message'] as const) {
+      const markup = html(yes, more, from);
+      expect(green(markup)).toBe(false);
+      expect(words(markup)).toContain(line);
+      expect(words(markup)).toContain('Check westernu.edu instead');
+      expect(markup).toContain('href="/check#westernu.edu"');
+    }
+    expect(warnings(more.answer, at)).toContain(line);
+    // An address with a track record is left alone: many honest names read this way too.
+    expect(words(html(yes, { company: like.company, answer: answer(like) }, 'records'))).not.toMatch(/looks like|instead/);
+    expect(read(yes)).not.toContain('instead');
+  });
+  it('says at once that a typed address is a published fake, before any order details', () => {
+    const said = (typed: string) => renderToStaticMarkup(createElement(TypedFake, { typed }));
+    for (const typed of ['westernu-edu.org', 'Buyer <po@WesternU-edu.org>', 'https://mail.westernu-edu.org/order']) {
+      expect(words(said(typed))).toContain('Western University of Health Sciences lists westernu-edu.org as a fake used in its name. Its own address is westernu.edu. Do not ship or pay.');
+      expect(said(typed)).toContain('href="/fake-orders/westernu-edu.org"');
+    }
+    for (const typed of ['', 'westernu.edu', 'northwind.example', 'not an address']) expect(said(typed)).toBe('');
+  });
+  it('still cannot tell about a real organization that has not joined, and says what it published', () => {
+    const markup = html({ says: 'not_here' }, { company: 'westernu.edu', ...absent({ company: 'westernu.edu', notice }) });
+    const text = words(markup);
+    expect(text).toContain('We can’t tell');
+    expect(text).toContain('Western University of Health Sciences asks suppliers to send an order they doubt to point@westernu.edu.');
+    expect(text).toContain('It has published 14 fake addresses used in its name. See them');
+    expect(markup).toContain('href="/fake-orders/westernu.edu"');
+    const none = read({ says: 'not_here' }, absent({ notice: { ...notice, verify: null, fakes: 0 } }));
+    expect(none).not.toMatch(/order they doubt|It has published/);
+    expect(read({ says: 'not_here' }, absent({ notice: { ...notice, fakes: 1 } }))).toContain('1 fake address used');
+    // Joined: the answer is about its signature, not about its notice.
+    expect(read({ says: 'does_not_clear', firm: true }, { answer: answer({ notice }) })).not.toContain('order they doubt');
   });
 });
 

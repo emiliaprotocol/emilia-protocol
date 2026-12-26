@@ -23,6 +23,12 @@ export interface CompanyAnswer {
   address_name: string | null;
   /** Companies here whose web address looks like this one. */
   looks_like: string[];
+  /** The real address this one is built to copy, when that address exists. */
+  stands_for?: string | null;
+  /** The organization this address poses as lists it as a fake. */
+  listed_fake?: { address: string; real: string; name: string; source: string; read: string; verify: string | null } | null;
+  /** This is the organization's own address, and it has a notice about fakes. */
+  notice?: { real: string; name: string; source: string; read: string; verify: string | null; fakes: number } | null;
 }
 /** What we hold for one of the fingerprints. The dates are ours, since a signer writes its own. */
 export interface HeldEntry { signed: string; taken_back: string | null; /** When it first came in. */ put_in: string; /** When we first saw the key that signed it. */ key_since: string | null }

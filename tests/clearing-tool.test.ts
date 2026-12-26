@@ -88,6 +88,8 @@ describe('the tool', () => {
   /** What the stand-in says, when a test wants to see it said. */
   let lie: string[] | null = null;
   let alike: string[] = [];
+  /** What the stand-in says about the address itself. */
+  let said: object = {};
   let since = '2026-01-01T00:00:00Z';
   const long = '2026-01-01T00:00:00Z';
   let cameIn = long;
@@ -114,7 +116,7 @@ describe('the tool', () => {
     if (route === '/check') {
       const found = kept.filter((entry) => input.prints.includes(entry.print));
       return [200, {
-        company: input.company, keys: lie ?? lines(), rule: null, since, has: { order: kept.some((entry) => entry.kind === 'order'), account: kept.some((entry) => entry.kind === 'account') }, address_since: null, address_name: null, looks_like: alike,
+        company: input.company, keys: lie ?? lines(), rule: null, since, has: { order: kept.some((entry) => entry.kind === 'order'), account: kept.some((entry) => entry.kind === 'account') }, address_since: null, address_name: null, looks_like: alike, ...said,
         entries: found.map((entry) => ({ signed: entry.signed, taken_back: ended(entry)?.signed ?? null, put_in: cameIn, key_since: cameIn })),
         take_backs: [...backs.values()].filter(({ print }) => input.prints.includes(print)).map(({ signed }) => signed),
       }];
@@ -243,6 +245,25 @@ describe('the tool', () => {
     expect(await check('PO-1', '100', 'USD', '02138')).toMatchObject({ code: 2, out: expect.stringContaining('not the ones that the server sent') });
     lie = null;
     expect((await tool(['check', company, 'PO-1', '100', 'USD', '--server', 'http://127.0.0.1:1'])).code).toBe(2);
+  }, 60_000);
+
+  it('is never sure about an address listed as a fake, or one that looks like a real one', async () => {
+    const check = (...more: string[]) => tool(['check', company, 'PO-1', '100', 'USD', '02138', ...more]);
+    said = { listed_fake: { address: company, real: 'northwind.edu', name: 'Northwind University', source: 'https://www.northwind.edu/notice', read: '2026-12-25', verify: null }, stands_for: 'northwind.edu' };
+    const listed = await check('--allow-new');
+    expect(listed.code).toBe(2);
+    expect(listed.out).toMatch(/^NOT SURE YET/);
+    expect(listed.out).toContain('Northwind University lists northwind.example as a fake used in its name. Its own address is northwind.edu. Source: https://www.northwind.edu/notice');
+    expect(listed.out).not.toContain('looks like');
+    expect(JSON.parse((await check('--json')).out)).toMatchObject({ sure: false });
+    said = { stands_for: 'northwind.edu' };
+    expect(await check()).toMatchObject({ code: 0 }); // Here for a year: a likeness alone cannot hold back its yes.
+    since = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    expect(await check('--allow-new')).toMatchObject({ code: 2, out: expect.stringContaining('northwind.example looks like northwind.edu, which is a real address and another one.') });
+    since = long;
+    said = { listed_fake: null, stands_for: null, notice: null };
+    expect(await check()).toMatchObject({ code: 0 });
+    said = {};
   }, 60_000);
 
   it('takes back only when asked, never more than half without --yes, and does not bring an order back by itself', async () => {

@@ -47,6 +47,9 @@ const ANSWER = `{
   "address_since": "2015-03-02T00:00:00.000Z",
   "address_name": "northwind.example",
   "looks_like": [],
+  "stands_for": null,
+  "listed_fake": null,
+  "notice": null,
   "entries": [{ "signed": "eyJhbGciOiJFZERTQSIs...", "taken_back": null,
     "put_in": "2027-01-04T15:12:05.000Z", "key_since": "2027-01-04T15:12:05.000Z" }],
   "take_backs": [],
@@ -125,12 +128,14 @@ export default function ClearinghouseDocs() {
         ]} />
         <p>Treat an error or no answer as not cleared. When <code>addressOpen</code> is true, the company did not sign where the order goes, so check the address another way.</p>
         <p>The two dates are <code>address_since</code>, when the web address was first registered (<code>address_name</code> says which name that is, such as <code>acme.com</code> for <code>orders.acme.com</code>), and <code>since</code>, when the company joined the clearinghouse. If either is new, stop and look. So is a new <code>key_since</code> or, for bank details, a new <code>put_in</code>.</p>
+        <p>Three fields speak about the web address, also when the company never joined. <code>listed_fake</code> means that an organization has published this address as a fake used in its name: do not ship or pay. It has <code>address</code>, <code>real</code>, <code>name</code>, <code>source</code>, <code>read</code> and <code>verify</code>. <code>stands_for</code> is a real address that this one looks like. Treat it as a reason to look twice, and only for an address without a track record. <code>notice</code> is there when this is an organization&rsquo;s own address and it has a notice about fakes, with <code>real</code>, <code>name</code>, <code>source</code>, <code>read</code>, <code>verify</code> and the number of <code>fakes</code>. Each is <code>null</code> when there is nothing to say.</p>
         <p>For bank details, send <code>{'{"company":"…","kind":"account","account":"…","bank":"…"}'}</code>. An IBAN needs no <code>bank</code>.</p>
         <p>This short form sends us the facts and takes our word for the answer. The script does not: it keeps the facts on your computer and checks the signature itself. We could still hide an entry or a take-back from it, but we could not make an entry up.</p>
         <Code label="Command that checks an order">{'node emilia-clearinghouse.mjs check northwind.example 1042 18400.00 USD 02138'}</Code>
         <p>It sends only fingerprints, reads the key from the company&rsquo;s own DNS, and ends with <code>0</code> when the order clears, <code>1</code> when it does not, and <code>2</code> when it could not find out or is not sure yet. Add <code>--json</code> for your program: it has <code>verdict</code>, <code>warnings</code> and <code>sure</code>.</p>
         <p>It is not sure yet when a signed order would clear but:</p>
         <ul>
+          <li>an organization lists the web address as a fake, or the address looks like another, real one and has no track record,</li>
           <li>the company joined, or the key or bank account came in, less than 14 days ago,</li>
           <li>the web address was registered less than 90 days ago,</li>
           <li>another web address here looks like it, or the address itself is made to pass for another,</li>

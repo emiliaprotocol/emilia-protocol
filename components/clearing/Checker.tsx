@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Button, formValue, useSend } from '@/app/company/account';
 import { check, clock, type Checked as Answered } from '@/lib/clearing/client';
 import { accountFacts, orderFacts, type Facts, type Kind } from '@/lib/clearing/entry';
+import { publishedFake } from '@/lib/clearing/published-fakes';
 import { typedMoney } from '@/lib/exchange/details';
 import { normalizeDomain } from '@/lib/standing/domain-name';
 import Result, { Question, standsOut, Stop } from './Result';
@@ -52,6 +53,18 @@ async function canCheck(): Promise<boolean> {
 }
 
 /** With `company`, on that company's own page, the reader types its address before anything is sent. */
+/** Said as soon as the address is typed: an organization lists it as a fake. That needs nothing about the order. */
+export function TypedFake({ typed }: { typed: string }) {
+  const asked = webAddress(typed);
+  const fake = asked ? publishedFake(asked) : null;
+  if (!fake) return null;
+  return (
+    <p className={css.wrong} role="alert">
+      {fake.notice.name} lists {fake.address} as a fake used in its name. Its own address is {fake.notice.real}. Do not ship or pay. <a href={`/fake-orders/${fake.address}`}>See where it says so</a>
+    </p>
+  );
+}
+
 export default function Checker({ company }: { company?: string }) {
   const [kind, setKind] = useState<Kind>('order');
   const [currency, setCurrency] = useState('USD');
@@ -69,16 +82,28 @@ export default function Checker({ company }: { company?: string }) {
 
   const changed = () => { version.current += 1; setResult(null); setFrom(null); setOther(null); setWrong(null); };
   const another = () => { changed(); if (address.current) { address.current.value = ''; address.current.focus(); } setShowing(''); };
-  // "Check acme.com instead" comes here with that address after the #.
+  // "Check acme.com instead" comes here with that address after the #, also from a result on this page.
   useEffect(() => {
-    const given = company ? null : webAddress(window.location.hash.slice(1));
-    if (given && address.current) { address.current.value = given; setShowing(given); }
+    if (company) return undefined;
+    const take = () => {
+      const given = webAddress(window.location.hash.slice(1));
+      if (!given || !address.current) return false;
+      address.current.value = given;
+      setShowing(given);
+      return true;
+    };
+    const again = () => { if (take()) { changed(); address.current?.focus(); } };
+    take();
+    window.addEventListener('hashchange', again);
+    return () => window.removeEventListener('hashchange', again);
   }, [company]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     const at = formValue(event);
     const form = event.currentTarget;
     changed();
+    // So that the same "Check instead" link works a second time.
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
     const refuse = (field: FieldName) => { setWrong(field); (form.elements.namedItem(field) as HTMLElement | null)?.focus(); };
     const asking = webAddress(at(company ? 'known' : 'company'));
     if (!asking) return refuse(company ? 'known' : 'company');
@@ -103,7 +128,11 @@ export default function Checker({ company }: { company?: string }) {
     void run(async () => {
       if (!await canCheck()) throw new Error('This browser cannot check a company’s signature. Update it, or use another browser.');
       // A fake address often has no working name servers, and then we have no answer. What stands out in it is said all the same.
-      const answered = await check(asking, facts).catch((error: Error) => { throw new Error([error.message, standsOut(asking)].filter(Boolean).join(' ')); });
+      const answered = await check(asking, facts).catch((error: Error) => {
+        const fake = publishedFake(asking);
+        const listed = fake && `${fake.notice.name} lists ${fake.address} as a fake used in its name. Its own address is ${fake.notice.real}. Do not ship or pay.`;
+        throw new Error([error.message, listed || standsOut(asking)].filter(Boolean).join(' '));
+      });
       if (asked !== version.current) return;
       setResult({ ...answered, company: asking, facts, typed, at: clock() });
     });
@@ -117,6 +146,7 @@ export default function Checker({ company }: { company?: string }) {
         onInput={name === 'company' ? (event) => setShowing(event.currentTarget.value) : undefined} />
       {wrong === name && <p id={`${id}-${name}-wrong`} className={css.wrong} role="alert">{WRONG[name]}</p>}
       {hint && <p id={`${id}-${name}-hint`} className={css.hint}>{hint}</p>}
+      {name === 'company' && <TypedFake typed={showing} />}
     </div>
   );
 
@@ -170,7 +200,7 @@ export default function Checker({ company }: { company?: string }) {
         </form>
       </Slip>
       {company && other && <Stop typed={other} company={company} />}
-      {result && (result.verdict.says === 'clears' && !company && !from
+      {result && (result.verdict.says === 'clears' && !result.answer.listed_fake && !company && !from
         ? <Question key={result.at} {...result} onFrom={setFrom} />
         : <Result key={`${result.at}-${from}`} {...result} from={company ? 'records' : from} onAnother={company ? undefined : another} />)}
     </div>

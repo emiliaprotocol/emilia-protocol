@@ -3,7 +3,7 @@
 // The answer to one check: a stamp, what exactly is known, and what to do now.
 
 import Link from 'next/link';
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button, Copy, day, formValue, useSend } from '@/app/company/account';
 import { report } from '@/lib/clearing/client';
 import type { Facts } from '@/lib/clearing/entry';
@@ -49,10 +49,15 @@ export function standsOut(company: string): string | null {
   return odd ? `This address has “${odd.word}” in it. Many fakes are made that way.` : null;
 }
 
+/** The real address this one looks like. An address with a track record is left alone: many honest names read this way too. */
+export const copies = (answer: CompanyAnswer, now: number): string | null => (answer.listed_fake || established(answer, now) ? null : answer.stands_for ?? null);
+
 /** What is wrong with the look or the age of a web address itself. These keep a yes from being green. */
 function doubts(answer: CompanyAnswer, now: number): string[] {
   const { company, address_since: registered, address_name: name } = answer;
   const list = established(answer, now) ? [] : alike(answer);
+  const copied = copies(answer, now);
+  if (copied) list.unshift(`This address looks like ${copied}, which is a real address. It is not the same one.`);
   const odd = oddAddress(company);
   if (odd && odd.why !== 'word') list.push(standsOut(company)!);
   const over = givenOutBy(company);
@@ -165,6 +170,38 @@ export function AskToJoin({ company, kind }: { company: string; kind: Facts['kin
   );
 }
 
+/** An organization published this address as a fake. That beats everything else, a signature too. */
+function Listed({ fake, company, order, top }: { fake: NonNullable<CompanyAnswer['listed_fake']>; company: string; order: boolean; top: RefObject<HTMLDivElement | null> }) {
+  return (
+    <div ref={top} tabIndex={-1} className={css.result}>
+      <SealShows tone="no" />
+      <Slip tone="no" label={order ? 'Order check' : 'Bank details check'}>
+        <div role="alert">
+          <Stamp tone="no">Listed as fake</Stamp>
+          <div className={css.who}><Seal address={company} size={72} /><div><p className={css.big}><Address of={company} /></p></div></div>
+          <p className={css.known}>{fake.name} lists <Address of={fake.address} /> as a fake used in its name. Its own address is <Address of={fake.real} />.</p>
+          <p className={css.next}>Do not ship or pay.</p>
+          {fake.verify && <p className={css.next}>It asks suppliers to send an order they doubt to {fake.verify}.</p>}
+          {/* Noon, so that the day reads the same in every time zone. */}
+          <p className={css.next}>Source: <a href={fake.source} rel="noreferrer">the notice published by {fake.name}</a>, read on {day(`${fake.read}T12:00:00Z`)}.</p>
+          <p className={css.next}><a href={`/fake-orders/${fake.real}`}>See every fake published for {fake.real}</a></p>
+        </div>
+        <a className={css.secondary} href={`/check#${fake.real}`}>Check {fake.real} instead</a>
+      </Slip>
+    </div>
+  );
+}
+
+/** What a real organization that has not joined says about orders in its name. */
+function Noticed({ notice }: { notice: NonNullable<CompanyAnswer['notice']> }) {
+  return (
+    <>
+      {notice.verify && <p className={css.next}>{notice.name} asks suppliers to send an order they doubt to {notice.verify}.</p>}
+      {notice.fakes > 0 && <p className={css.next}>It has published {notice.fakes} fake {notice.fakes === 1 ? 'address' : 'addresses'} used in its name. <a href={`/fake-orders/${notice.real}`}>See them</a></p>}
+    </>
+  );
+}
+
 function Report({ company, kind }: { company: string; kind: Facts['kind'] }) {
   const { busy, run, problem } = useSend();
   const [saved, setSaved] = useState(false);
@@ -195,6 +232,7 @@ export default function Result({ from, onAnother, ...checked }: Shown) {
   const { company, facts, typed, answer, verdict, seenBy, at } = checked;
   const top = useArrive();
   const order = facts.kind === 'order';
+  if (answer.listed_fake) return <Listed fake={answer.listed_fake} company={company} order={order} top={top} />;
   const act = order ? 'ship' : 'pay';
   const clears = verdict.says === 'clears';
   const unproven = clears && from !== 'records';
@@ -299,13 +337,15 @@ export default function Result({ from, onAnother, ...checked }: Shown) {
             </div>
           </div>
           {/* A yes that is held back gives its reasons as the answer, not twice. */}
-          {!clears && <Warnings list={warnings(answer, at)} />}
+          {(!clears || (unproven && copies(answer, at))) && <Warnings list={warnings(answer, at)} />}
           <p className={css.known}>{known}</p>
           {next.map((text) => <p key={text} className={css.next}>{text}</p>)}
+          {absent && answer.notice && <Noticed notice={answer.notice} />}
           {/* Office networks often block the public DNS services, so this does not hold back a yes. */}
           {clears && !unproven && seenBy === 'us' && <p className={css.next}>Your network did not let your computer read the company’s key itself, so this answer relies on EMILIA for that.</p>}
         </div>
         {unproven && onAnother && <button type="button" className={`${css.secondary} ${css.another} ${css.noPrint}`} onClick={onAnother}>Check another web address</button>}
+        {copies(answer, at) && <a className={`${css.secondary} ${css.noPrint}`} href={`/check#${copies(answer, at)}`}>Check {copies(answer, at)} instead</a>}
         {absent && <AskToJoin company={company} kind={facts.kind} />}
         <dl className={css.facts}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <button type="button" className={`${css.secondary} ${css.noPrint}`} onClick={() => window.print()}>Print or save this result</button>

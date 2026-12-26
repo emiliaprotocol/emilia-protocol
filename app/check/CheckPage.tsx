@@ -13,6 +13,7 @@ export default function CheckPage() {
       <p className={css.lead}>Check an order, or new bank details, against what the company itself signed. If it&rsquo;s really from them, it clears. If it doesn&rsquo;t clear, don&rsquo;t act on it. Free, with no account.</p>
       <Checker />
       <p className={css.under}>Got a signed file or a link? <Link className={css.text} href="/order">Check it here</Link>.</p>
+      <p className={css.under}>Got an order from an odd address? <Link className={css.text} href="/fake-orders">See the fake addresses that organizations have published</Link>.</p>
       </div>
       </Stage>
       <div className={css.plain}>
@@ -23,7 +24,7 @@ export default function CheckPage() {
         <p><strong>It does not mean</strong> that the company is honest, that it will pay, or that goods will arrive. It does not check the street, the items, or which supplier the order was meant for. No bank confirms an account.</p>
         <p><strong>Not sure yet</strong> means something is too new, missing or odd, or the web address is not from your own records. Call the company on a number you already have.</p>
         <p><strong>Check the web address.</strong> A thief can join with a web address of their own. Take the address from your own records, not from the message.</p>
-        <p><strong>Not in the clearinghouse?</strong> Then we can&rsquo;t tell, either way. Call the company on a number you already have.</p>
+        <p><strong>Not in the clearinghouse?</strong> Then nothing can clear. We still say what we know about the address: whether the organization it copies has listed it as a fake, whether it looks like a real one, and how new it is. Call the company on a number you already have.</p>
       </section>
       </div>
     </main>
