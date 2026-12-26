@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { DOMParser } from '@xmldom/xmldom';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,8 +14,9 @@ vi.mock('@/components/SiteNav', () => ({ default: () => null }));
 vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
 vi.mock('@/components/home/Masthead', () => ({ default: ({ children }: { children: ReactNode }) => children }));
 
-const words = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]*>/g, '').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1].replace(/&amp;/g, '&'));
+const documentFor = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+const words = (html: string) => (documentFor(html).documentElement?.textContent ?? '').replace(/\s+/g, ' ');
+const hrefs = (html: string) => Array.from(documentFor(html).getElementsByTagName('a'), (a) => a.getAttribute('href') ?? '');
 const index = () => renderToStaticMarkup(createElement(IndexPage));
 const page = async (address: string) => renderToStaticMarkup(await OnePage({ params: Promise.resolve({ address }) }));
 const fakeHosts = new Set(PUBLISHED_FAKES.map(({ address }) => address));
@@ -30,7 +32,7 @@ describe('the list of published fakes', () => {
     const named = NOTICES.filter((notice) => notice.fakes.length > 0);
     expect(words(html)).toContain(`${PUBLISHED_FAKES.length} fake addresses, published by ${named.length} organizations.`);
     for (const notice of NOTICES) {
-      expect(words(html)).toContain(notice.name.replace(/'/g, "'"));
+      expect(words(html)).toContain(notice.name);
       expect(hrefs(html)).toContain(`/fake-orders/${notice.real}`);
     }
     expect(html.match(/<h1/g)).toHaveLength(1);
