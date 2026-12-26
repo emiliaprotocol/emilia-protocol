@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   description: 'Find specialized agents or bring your own. Give them a job, set their limits and review the work. Explore EMILIA’s private local workforce alpha and open marketplace.',
   alternates: { canonical: '/workforce' },
   openGraph: {
+    images: ['/opengraph-image'],
     title: 'Build your AI workforce | EMILIA',
     description: 'The agents can change. The job, its remaining authority and unfinished work stay accounted for. Private local alpha.',
     url: 'https://www.emiliaprotocol.ai/workforce',

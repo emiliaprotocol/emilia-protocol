@@ -244,7 +244,7 @@ await pool([...imageTargets], async (url) => {
   }
 });
 
-const requiredMachineSurfaces = ['/robots.txt', '/llms.txt', '/llms-full.txt', '/.well-known/emilia-context.json'];
+const requiredMachineSurfaces = ['/ietf-references.json', '/robots.txt', '/llms.txt', '/llms-full.txt', '/.well-known/emilia-context.json'];
 for (const path of requiredMachineSurfaces) {
   try {
     const { response, text } = await fetchText(new URL(path, BASE));
@@ -254,7 +254,7 @@ for (const path of requiredMachineSurfaces) {
       try { JSON.parse(text); } catch (error) { errors.push(`${path}: invalid JSON (${error.message})`); }
     }
     if (path === '/llms.txt' || path === '/llms-full.txt') {
-      for (const route of ['/check', '/fake-orders', '/clearinghouse', '/docs/clearinghouse']) {
+      for (const route of ['/standards/research', '/check', '/fake-orders', '/clearinghouse', '/docs/clearinghouse']) {
         const href = new URL(route, CANONICAL_ORIGIN).href;
         if (!text.includes(`](${href})`) || !sitemapCanonicalUrls.has(canonicalUrl(href))) {
           errors.push(`${path}: missing supplier guide or sitemap entry for ${route}`);

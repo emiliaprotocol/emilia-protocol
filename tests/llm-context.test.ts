@@ -136,3 +136,21 @@ describe('EMILIA-REPO-CONTEXT-v1', () => {
     expect(context.excluded_as_current_authority.join(' ')).toContain('standards/archive/**');
   });
 });
+
+it('keeps the dated research counts traceable in both AI guides', () => {
+  const evidence = readJson('public/ietf-references.json');
+  const sources = evidence.drafts.flatMap(d => d.external);
+  expect(context.research_citations.distinct_outside_drafts).toBe(new Set(sources).size);
+  expect(context.research_citations.outside_references).toBe(sources.length);
+  for (const draft of evidence.drafts) {
+    const all = [...draft.external, ...draft.shared];
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).not.toContain(draft.id);
+    expect(llmsFull).toContain('/archive/id/' + draft.id + '.txt');
+  }
+  for (const guide of [llms, llmsFull]) {
+    expect(guide).toContain('/standards/research');
+    expect(guide).toContain(evidence.snapshot);
+    expect(guide).toContain(sources.length + ' references');
+  }
+});

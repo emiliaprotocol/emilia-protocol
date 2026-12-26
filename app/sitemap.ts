@@ -52,6 +52,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/spec',                  priority: 0.9, changeFrequency: 'monthly' },
     { path: '/evidence-chain',        priority: 0.9, changeFrequency: 'monthly' },
     { path: '/observatory',           priority: 0.95, changeFrequency: 'weekly' },
+    { path: '/standards/research',    priority: 0.85, changeFrequency: 'monthly' },
     { path: '/standards',             priority: 0.85, changeFrequency: 'monthly' },
     { path: '/proof',                 priority: 0.95, changeFrequency: 'weekly' },
     { path: '/conformance',           priority: 0.9, changeFrequency: 'monthly' },

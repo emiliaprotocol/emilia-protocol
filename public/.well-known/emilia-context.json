@@ -3,8 +3,13 @@
   "evidence_snapshot_at": "2026-12-26T00:21:57.634Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "e142278693e88f5dc7afbab18701153d814e6a79d1afe676c83aa37854b215db",
+    "input_digest_sha256": "93277278e2160951f4ddc45e1eae8808b78b03066f678a7a20e1e0c152274d56",
     "generated_from": [
+      {
+        "path": "public/ietf-references.json",
+        "sha256": "e50927cfa8156c84ef174f0b3b15c2e336b0e8a9d3a158cb9aec7c3c10f4c08b",
+        "bytes": 15283
+      },
       {
         "path": "docs/ai/context-source.v1.json",
         "sha256": "4b767d4ddd0e8f1aa031c958c78623264c9ef84eb6d8d65211e4072e94d11e62",
@@ -12,8 +17,8 @@
       },
       {
         "path": "scripts/generate-llm-context.mts",
-        "sha256": "dd291ca6ff08a0893829677e1b265232951d4c0a3ab6d518b46fbd8d63306993",
-        "bytes": 35441
+        "sha256": "6cec0a577ae8502e335dbe0edfd7d21cd5f4bcb9722ee924fb04055beb759d28",
+        "bytes": 38406
       },
       {
         "path": "lib/proof-stats.json",
@@ -4802,6 +4807,17 @@
       "status_rule": "Check the live IETF Datatracker URL; do not infer status or revision from a local filename."
     }
   ],
+  "research_citations": {
+    "snapshot": "2026-12-25",
+    "corpus": 4188,
+    "drafts": 27,
+    "outside_references": 91,
+    "distinct_outside_drafts": 58,
+    "shared_author_references": 79,
+    "index": "https://www.emiliaprotocol.ai/standards/research",
+    "data": "https://www.emiliaprotocol.ai/ietf-references.json",
+    "method": "One dated revision per Internet-Draft in the snapshot. Include identifiers containing Schrock with Iman Schrock in the author list. Count each citing draft once per target when the reference index and archived text agree on its base identifier. Exclude self-links. Separate citations with shared author names or Schrock as an author. First authors are counted by normalized name within each target. References may concern earlier revisions. They do not establish endorsement, deployment or IETF consensus."
+  },
   "standards_portfolio": {
     "updated": "2026-10-26",
     "decision_vocabulary": {

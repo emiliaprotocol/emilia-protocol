@@ -1,0 +1,396 @@
+{
+  "snapshot": "2026-12-25",
+  "corpus": 4188,
+  "method": "One dated revision per Internet-Draft in the snapshot. Include identifiers containing Schrock with Iman Schrock in the author list. Count each citing draft once per target when the reference index and archived text agree on its base identifier. Exclude self-links. Separate citations with shared author names or Schrock as an author. First authors are counted by normalized name within each target. References may concern earlier revisions. They do not establish endorsement, deployment or IETF consensus.",
+  "drafts": [
+    {
+      "id": "draft-schrock-ep-authorization-receipts-14",
+      "title": "Authorization Receipts for High-Risk Agent Actions",
+      "external": [
+        "draft-correctover-ccs-12",
+        "draft-decisium-authorization-disposition-01",
+        "draft-gebauer-iacp-03",
+        "draft-gebauer-iacp-dht-00",
+        "draft-hamr-oauth-agent-delegation-05",
+        "draft-izmaylov-agent-permission-receipts-02",
+        "draft-lemonnier-scitt-decision-provenance-04",
+        "draft-mih-agent-bilateral-attestation-03",
+        "draft-mih-sokolov-scitt-payload-binding-06",
+        "draft-morrison-binding-moment-envelope-05",
+        "draft-munoz-scitt-permit-profile-02",
+        "draft-pinto-agent-authz-contestability-01",
+        "draft-sabey-refusal-transparency-03",
+        "draft-sabey-succession-receipts-06",
+        "draft-sabey-succession-receipts-sd-03",
+        "draft-saha-aadp-04",
+        "draft-saha-aadp-bound-permit-00",
+        "draft-seymour-wimse-connected-flight-09",
+        "draft-templeman-scitt-measurement-capsule-01",
+        "draft-thallapelly-oasnt-03",
+        "draft-wang-ccs-runtime-verification-01",
+        "draft-williams-oauth-poi-core-01"
+      ],
+      "shared": [
+        "draft-mih-sato-agent-accountability-composition-02",
+        "draft-morrison-ot-command-authority-05",
+        "draft-morrison-schrock-identity-evidence-binding-01",
+        "draft-schrock-action-evidence-boundary-07",
+        "draft-schrock-ae-challenge-08",
+        "draft-schrock-canonical-action-identifier-05",
+        "draft-schrock-emilia-eye-01",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authorization-evidence-chain-08",
+        "draft-schrock-ep-evidence-record-01",
+        "draft-schrock-ep-presentation-binding-01",
+        "draft-schrock-ep-quorum-04",
+        "draft-schrock-ep-reliance-agreement-00",
+        "draft-schrock-ep-revocation-statement-01",
+        "draft-schrock-human-authorization-binding-00",
+        "draft-schrock-kintzele-grid-curtailment-00",
+        "draft-schrock-webauthn-action-approval-01"
+      ],
+      "firstAuthors": 16
+    },
+    {
+      "id": "draft-schrock-action-evidence-boundary-07",
+      "title": "The Action Evidence Boundary for Consequential Agent Effects",
+      "external": [
+        "draft-abak-agent-control-delivery-evidence-02",
+        "draft-correctover-ccs-12",
+        "draft-dogru-cedulon-decision-profile-04",
+        "draft-hamr-oauth-agent-delegation-05",
+        "draft-jackson-wimse-evaluation-05",
+        "draft-king-yew-choo-agentic-payments-01",
+        "draft-noa-scitt-ai-agent-receipt-01",
+        "draft-norton-sdlp-interop-profile-04",
+        "draft-sergeev-audit-task-requirements-00",
+        "draft-seymour-wimse-connected-flight-09",
+        "draft-thaha-scitt-agent-execution-evidence-04",
+        "draft-thallapelly-oasnt-03",
+        "draft-thallapelly-oasnt-caid-02",
+        "draft-thallapelly-oasnt-enforce-02",
+        "draft-wang-ccs-runtime-verification-01",
+        "draft-watts-eqr-conformance-06",
+        "draft-wei-capability-language-core-02"
+      ],
+      "shared": [
+        "draft-dunbar-dmsc-gw-scenarios-gap-analysis-04",
+        "draft-mih-sato-agent-accountability-composition-02",
+        "draft-schrock-action-remedy-receipts-00",
+        "draft-schrock-ae-challenge-08",
+        "draft-schrock-agent-operation-continuity-00",
+        "draft-schrock-agent-qualification-statements-00",
+        "draft-schrock-canonical-action-identifier-05",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authorization-evidence-chain-08",
+        "draft-schrock-ep-reliance-agreement-00",
+        "draft-schrock-kintzele-grid-curtailment-00",
+        "draft-schrock-model-to-matter-04",
+        "draft-wei-schrock-clc-evidence-projection-00"
+      ],
+      "firstAuthors": 14
+    },
+    {
+      "id": "draft-schrock-canonical-action-identifier-05",
+      "title": "The Canonical Action Identifier (CAID)",
+      "external": [
+        "draft-correctover-ccs-12",
+        "draft-hillier-scitt-arp-06",
+        "draft-jackson-wimse-evaluation-05",
+        "draft-norton-sdlp-interop-profile-04",
+        "draft-sabey-succession-receipts-06",
+        "draft-seymour-wimse-connected-flight-09",
+        "draft-thallapelly-oasnt-caid-02",
+        "draft-wei-capability-language-core-02"
+      ],
+      "shared": [
+        "draft-dunbar-dmsc-gw-scenarios-gap-analysis-04",
+        "draft-mih-sato-agent-accountability-composition-02",
+        "draft-schrock-action-evidence-boundary-07",
+        "draft-schrock-action-remedy-receipts-00",
+        "draft-schrock-ae-challenge-08",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authorization-evidence-chain-08",
+        "draft-schrock-ep-authorization-receipts-14",
+        "draft-schrock-kintzele-grid-curtailment-00",
+        "draft-schrock-oauth-exact-action-identifiers-00",
+        "draft-wei-schrock-clc-evidence-projection-00"
+      ],
+      "firstAuthors": 8
+    },
+    {
+      "id": "draft-schrock-ep-authorization-evidence-chain-08",
+      "title": "Authorization Evidence Chains: Composing Heterogeneous Agent-Action Evidence (EP-AEC)",
+      "external": [
+        "draft-newton-agreement-evidence-01",
+        "draft-norton-sdlp-interop-profile-04",
+        "draft-pidlisnyi-aps-06",
+        "draft-sergeev-audit-task-requirements-00",
+        "draft-thaha-scitt-agent-execution-evidence-04",
+        "draft-thaha-wimse-agent-evidence-binding-05",
+        "draft-watts-high-assurance-agent-control-envelope-02",
+        "draft-wei-capability-language-core-02"
+      ],
+      "shared": [
+        "draft-dunbar-dmsc-gw-scenarios-gap-analysis-04",
+        "draft-mih-sato-agent-accountability-composition-02",
+        "draft-schrock-action-evidence-boundary-07",
+        "draft-schrock-ae-challenge-08",
+        "draft-schrock-agent-qualification-statements-00",
+        "draft-schrock-canonical-action-identifier-05",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authority-introduction-03",
+        "draft-schrock-ep-evidence-record-01",
+        "draft-schrock-ep-reliance-agreement-00",
+        "draft-schrock-model-to-matter-04",
+        "draft-wei-schrock-clc-evidence-projection-00"
+      ],
+      "firstAuthors": 7
+    },
+    {
+      "id": "draft-schrock-ep-bounded-capability-receipts-06",
+      "title": "Bounded Capability Receipts and Durable Spend Control for Agent Actions",
+      "external": [
+        "draft-ahuja-agent-routing-policy-04",
+        "draft-he-agentproto-verifier-evidence-03",
+        "draft-izmaylov-agent-permission-receipts-02",
+        "draft-konda-agentproto-evaluation-state-03",
+        "draft-newton-agreement-evidence-01",
+        "draft-saha-aadp-bound-permit-00",
+        "draft-wei-capability-language-core-02"
+      ],
+      "shared": [
+        "draft-dunbar-dmsc-gw-scenarios-gap-analysis-04",
+        "draft-schrock-ae-challenge-08",
+        "draft-schrock-agent-operation-continuity-00",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authorization-receipts-14",
+        "draft-wei-schrock-clc-evidence-projection-00"
+      ],
+      "firstAuthors": 7
+    },
+    {
+      "id": "draft-schrock-ep-outcome-binding-00",
+      "title": "Outcome Binding for Authorized Actions and Independently Observed Effects",
+      "external": [
+        "draft-abak-agent-control-delivery-evidence-02",
+        "draft-dogru-cedulon-core-08",
+        "draft-dogru-cedulon-decision-profile-04",
+        "draft-schemacommons-adef-00",
+        "draft-sergeev-claim-boundaries-02",
+        "draft-wright-agent-authority-record-00"
+      ],
+      "shared": [
+        "draft-schrock-kintzele-grid-curtailment-00",
+        "draft-schrock-model-to-matter-04"
+      ],
+      "firstAuthors": 5
+    },
+    {
+      "id": "draft-schrock-human-authorization-binding-00",
+      "title": "Binding Named-Human Authorization Evidence into Agent-Action Records",
+      "external": [
+        "draft-aravind-oauth-decision-subject-00",
+        "draft-decisium-authorization-disposition-01",
+        "draft-ehstand-oversight-acts-00",
+        "draft-pidlisnyi-aps-06",
+        "draft-rampalli-cross-org-delegation-mapping-05",
+        "draft-sato-soos-mjwt-07"
+      ],
+      "shared": [
+        "draft-mih-sato-agent-accountability-composition-02",
+        "draft-morrison-ot-command-authority-05",
+        "draft-schrock-ep-presentation-binding-01"
+      ],
+      "firstAuthors": 6
+    },
+    {
+      "id": "draft-schrock-ep-authority-introduction-03",
+      "title": "Authority Documents and Scoped Authority for Agent-Action Evidence",
+      "external": [
+        "draft-aravind-oauth-decision-subject-00",
+        "draft-okutomi-session-bound-agent-identity-09",
+        "draft-pidlisnyi-aps-06",
+        "draft-rampalli-cross-org-delegation-mapping-05",
+        "draft-sato-soos-mjwt-07"
+      ],
+      "shared": [],
+      "firstAuthors": 5
+    },
+    {
+      "id": "draft-schrock-ae-challenge-08",
+      "title": "An Authorization Evidence Challenge for High-Risk Agent Actions",
+      "external": [
+        "draft-feng-agentproto-session-requirements-02",
+        "draft-watts-agent-evidence-boundary-02",
+        "draft-watts-eqr-conformance-06"
+      ],
+      "shared": [],
+      "firstAuthors": 2
+    },
+    {
+      "id": "draft-schrock-ep-architecture-03",
+      "title": "The EMILIA Protocol: An Evidence Architecture for Consequential Agent Actions",
+      "external": [
+        "draft-norton-sdlp-interop-profile-04",
+        "draft-paxton-aicp-00"
+      ],
+      "shared": [],
+      "firstAuthors": 2
+    },
+    {
+      "id": "draft-schrock-ep-quorum-04",
+      "title": "Multi-Party Quorum Authorization for High-Risk Agent Actions (EP-QUORUM)",
+      "external": [
+        "draft-sabey-succession-receipts-06",
+        "draft-wright-agent-authority-record-00"
+      ],
+      "shared": [
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authorization-evidence-chain-08",
+        "draft-schrock-ep-authorization-receipts-14",
+        "draft-schrock-ep-bounded-capability-receipts-06",
+        "draft-schrock-human-authorization-binding-00",
+        "draft-schrock-kintzele-grid-curtailment-00"
+      ],
+      "firstAuthors": 2
+    },
+    {
+      "id": "draft-schrock-action-remedy-receipts-00",
+      "title": "Action Remedy Receipts for Consequential Agent Effects",
+      "external": [
+        "draft-morrison-recourse-01"
+      ],
+      "shared": [],
+      "firstAuthors": 1
+    },
+    {
+      "id": "draft-schrock-agent-operation-continuity-00",
+      "title": "Agent Operation Continuity Across Executor Replacement",
+      "external": [
+        "draft-chandra-agent-sealed-admission-00"
+      ],
+      "shared": [],
+      "firstAuthors": 1
+    },
+    {
+      "id": "draft-schrock-agent-qualification-statements-00",
+      "title": "Portable Agent Qualification Statements for Consequential Actions",
+      "external": [
+        "draft-marinonimoretto-verification-lease-02"
+      ],
+      "shared": [
+        "draft-schrock-ep-authorization-evidence-chain-08"
+      ],
+      "firstAuthors": 1
+    },
+    {
+      "id": "draft-schrock-ep-evidence-record-01",
+      "title": "Long-Term, Crypto-Agile Preservation of Authorization Evidence (EP-EVIDENCE-RECORD)",
+      "external": [
+        "draft-uppalapati-wimse-pq-agent-identity-02"
+      ],
+      "shared": [],
+      "firstAuthors": 1
+    },
+    {
+      "id": "draft-schrock-ep-revocation-statement-01",
+      "title": "Portable Revocation Statements for Action-Bound Authorization Artifacts",
+      "external": [
+        "draft-abak-agent-control-delivery-evidence-02"
+      ],
+      "shared": [
+        "draft-schrock-action-remedy-receipts-00",
+        "draft-schrock-ep-architecture-03",
+        "draft-schrock-ep-authority-introduction-03"
+      ],
+      "firstAuthors": 1
+    },
+    {
+      "id": "draft-ferro-schrock-memory-projection-record-01",
+      "title": "Signed Memory Projection Records for Verifiable AI Context Delivery",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-morrison-schrock-identity-evidence-binding-01",
+      "title": "Identity Evidence for Approver Enrollment and Payee Destination Binding",
+      "external": [],
+      "shared": [
+        "draft-morrison-identity-attributed-commits-08",
+        "draft-morrison-projection-receipt-01"
+      ],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-emilia-eye-01",
+      "title": "Verifiable, Scope-Bound Advisories for Authorization Posture (EMILIA Eye)",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-ep-bounded-execution-program-00",
+      "title": "Bounded Execution Programs for Consequential Agent Actions",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-ep-presentation-binding-01",
+      "title": "Binding Deterministic Rendering and Display Attestations to Human-Authorization Receipts",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-ep-reliance-agreement-00",
+      "title": "Reliance Agreements: Signed Liability Terms Conditioned on Authorization-Evidence Sufficiency",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-kintzele-grid-curtailment-00",
+      "title": "GRACE: Evidence-Bound Grid Curtailment Admission, Observation, and Single-Use Settlement",
+      "external": [],
+      "shared": [
+        "draft-kintzele-agentproto-lora-idempotent-mailbox-02"
+      ],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-model-to-matter-04",
+      "title": "Model-to-Matter: Authorization and Outcome Evidence for Model-Directed Physical Execution",
+      "external": [],
+      "shared": [
+        "draft-schrock-ep-architecture-03"
+      ],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-oauth-exact-action-identifiers-00",
+      "title": "Exact-Action Identifiers in OAuth Authorization Details",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-schrock-webauthn-action-approval-01",
+      "title": "Passkey Approval and Current Authority for Actions between Companies",
+      "external": [],
+      "shared": [
+        "draft-schrock-ep-authorization-receipts-14"
+      ],
+      "firstAuthors": 0
+    },
+    {
+      "id": "draft-wei-schrock-clc-evidence-projection-00",
+      "title": "Evidence Projection and the EMILIA Binding for the Capability Language Core",
+      "external": [],
+      "shared": [],
+      "firstAuthors": 0
+    }
+  ]
+}

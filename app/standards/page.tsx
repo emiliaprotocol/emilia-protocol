@@ -157,6 +157,7 @@ export default function StandardsPage() {
               <h1 style={{ ...styles.h1Large, maxWidth: 760 }}>
                 Let agents act within limits you approve in advance.
               </h1>
+              <p><Link href="/standards/research">Explore the Internet-Drafts, citations and original sources</Link></p>
               <p style={{ ...styles.body, maxWidth: 700, marginTop: 24, marginBottom: 0, fontSize: 18 }}>
                 EMILIA Gate puts a decision point before configured consequential actions. Local policy decides whether
                 the required exact-action authority is present; the open protocol makes the supporting evidence portable
