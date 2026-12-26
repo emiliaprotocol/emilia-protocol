@@ -381,13 +381,16 @@ function givenOutBy(company) {
 }
 
 // lib/exchange/details.ts
+var JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 var AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/;
 var HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
 var SHOWN = /[^\s\p{Default_Ignorable_Code_Point}\u2800]/u;
 var plain = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var only = (value, keys) => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
 var cleanText = (value, max) => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= max && !HIDDEN.test(value) && SHOWN.test(value);
+var isJob = (value) => typeof value === "string" && JOB.test(value);
 var isMoney = (value) => plain(value) && only(value, ["amount", "currency"]) && typeof value.amount === "string" && AMOUNT.test(value.amount) && typeof value.currency === "string" && /^[A-Z]{3}$/.test(value.currency);
+var isZero = ({ amount }) => /^[0.]+$/.test(amount);
 var THREE_DECIMALS = ["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"];
 var readsOneWay = ({ amount, currency }) => !/^[1-9]\d*\.\d{3}$/.test(amount) || THREE_DECIMALS.includes(currency);
 var units = (amount) => {
@@ -395,6 +398,32 @@ var units = (amount) => {
   return BigInt(whole + part2.padEnd(4, "0"));
 };
 var within = (sum, limit) => sum.currency === limit.currency && units(sum.amount) <= units(limit.amount);
+
+// lib/clearing/destination.ts
+var fields = ["revision", "supplier", "recipient", "street", "unit", "city", "region", "country"];
+var line = (s) => cleanText(s, 160) && s === s.normalize("NFC");
+function destinationText(company, order) {
+  const d = order.destination;
+  if (!plain(order) || !only(order, ["kind", "number", "total", "postcode", "destination"]) || order.kind !== "order" || !isJob(order.number) || !isMoney(order.total) || isZero(order.total) || !cleanText(order.postcode, 24) || !line(order.postcode) || !plain(d) || !only(d, fields) || !isJob(d.revision) || !cleanText(d.supplier, 253) || normalizeDomain(d.supplier) !== d.supplier || !line(d.recipient) || !line(d.street) || d.unit !== "" && !line(d.unit) || !line(d.city) || !line(d.region) || !cleanText(d.country, 2) || !/^[A-Z]{2}$/.test(d.country)) {
+    throw new Error("Incomplete or invalid destination order");
+  }
+  return JSON.stringify([
+    "emilia-order-destination-v1",
+    company,
+    order.number,
+    d.revision,
+    d.supplier,
+    order.total.amount,
+    order.total.currency,
+    d.recipient,
+    d.street,
+    d.unit,
+    d.city,
+    d.region,
+    order.postcode,
+    d.country
+  ]);
+}
 
 // lib/exchange/commitment.ts
 var MAX_LENGTH = 16 * 1024;
@@ -497,6 +526,7 @@ async function slowly(text, salt) {
 }
 function entryPrint(company, facts) {
   if (facts.kind === "account") return slowly(JSON.stringify([facts.account, facts.bank]), JSON.stringify(["emilia-entry-v1", company, "account"]));
+  if ("destination" in facts) return sha256(destinationText(company, facts));
   return sha256(JSON.stringify(["emilia-entry-v1", company, "order", facts.number, facts.total.amount, facts.total.currency, facts.postcode]));
 }
 var SAYS2 = Object.freeze({
@@ -541,7 +571,7 @@ function saidTakeBack(signed, from) {
 // lib/clearing/verdict.ts
 var withoutPlace = (facts) => ({ ...facts, postcode: null });
 async function printsFor(company, facts) {
-  const every = facts.kind === "order" && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
+  const every = facts.kind === "order" && !("destination" in facts) && facts.postcode ? [facts, withoutPlace(facts)] : [facts];
   return Promise.all(every.map((each) => entryPrint(company, each)));
 }
 var endsOf = (answer, from, kind, prints) => [...answer.take_backs, ...answer.entries.flatMap(({ taken_back: ended }) => ended ?? [])].flatMap((signed) => saidTakeBack(signed, from) ?? []).filter((end) => end.kind === kind && prints.includes(end.print));
@@ -549,7 +579,7 @@ var endedAt = (ends, print) => Math.max(-Infinity, ...ends.flatMap((end) => !end
 async function decide(answer, facts, now = Date.now, keys = answer.keys) {
   const from = answer.company;
   const ways = [{ facts, addressOpen: facts.kind === "order" && !facts.postcode }];
-  if (facts.kind === "order" && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
+  if (facts.kind === "order" && !("destination" in facts) && facts.postcode) ways.push({ facts: withoutPlace(facts), addressOpen: true });
   const prints = await printsFor(from, facts);
   const ends = endsOf(answer, from, facts.kind, prints);
   let back = Math.max(-Infinity, ...ends.map(({ at }) => at));
@@ -621,7 +651,7 @@ async function dnsLines({ local }, company) {
     } catch {
       throw new Stop("The test DNS file could not be read.");
     }
-    return (map[host] ?? []).map((line) => line.trim());
+    return (map[host] ?? []).map((line2) => line2.trim());
   }
   try {
     return (await new Resolver({ timeout: 3e3, tries: 3 }).resolveTxt(host)).map((chunks) => chunks.join("").trim());
@@ -719,8 +749,8 @@ async function look(at, company, facts, what, allowNew = false) {
   const time = () => Date.now() + (at.careful ? 0 : at.behind);
   if (answer.company !== company || !Array.isArray(answer.entries) || !Array.isArray(answer.keys) || !Array.isArray(answer.take_backs)) throw new Stop("The server did not answer the way we expect. We could not find out. Get the newest version of this file.");
   const records = await dnsLines(at, company);
-  const keys = records.filter((line) => line.startsWith("emilia-key="));
-  const set = (lines) => JSON.stringify([...new Set(lines.map((line) => line.trim()))].sort());
+  const keys = records.filter((line2) => line2.startsWith("emilia-key="));
+  const set = (lines) => JSON.stringify([...new Set(lines.map((line2) => line2.trim()))].sort());
   if (set(keys) !== set(answer.keys)) {
     throw new Stop(`UNKNOWN. The key lines that ${company} shows in DNS are not the ones that the server sent. A change can take a while to reach everyone. Try again later. Until it clears, do not act on it.`);
   }
