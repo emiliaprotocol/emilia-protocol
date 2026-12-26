@@ -400,6 +400,7 @@ jobs:
             examples/self-modification-gate-v1/run.test.mjs \
             examples/self-modification-gate-v1/scenario.test.mjs \
             examples/supply-chain-authority-v1/scenario.test.mjs \
+            examples/ucp-buyer-approval/buyer-approval.test.mjs \
             examples/trusted-context-multi-provider/run.test.mjs
           node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict --skipLibCheck --allowImportingTsExtensions --module nodenext --moduleResolution nodenext --target es2022 --types node examples/poppy-gate/*.mts
           node examples/external-verification/self-test.mjs
