@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-24T08:17:45.799Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "8668a7c14da866cf7801dea6e5ec3bfb57173667ad59396d465ab0f4e2267c3d",
+    "input_digest_sha256": "d6236d8dcd6ae06a9e72bb023d34ce29cdbbaff7bf15be062c2bbf4817f1e973",
     "generated_from": [
       {
         "path": "docs/ai/context-source.v1.json",
@@ -17,7 +17,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "51715daa46040fc0c6a611708d0fdb80421f82a091e58e65df351740c9c6393c",
+        "sha256": "5e8f071549dc92b3c587f0011d0759f981af0752a1c711a94bd6d9f1ea0c4591",
         "bytes": 4299
       },
       {
@@ -350,7 +350,7 @@
         "coveredModelActions": 28,
         "actionCompleteModels": 1,
         "formalMutationOperators": 51,
-        "evidenceSha256": "aa6342dd9f1c2d19a2fd64284e983181bac71aa15e8f81444a68fdf11913f213",
+        "evidenceSha256": "1545e1b11187c6fdb42d023dd6cf9f928403353d68232b0bbbe0083c188db5d2",
         "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
       },
       "evidence_taxonomy": {
