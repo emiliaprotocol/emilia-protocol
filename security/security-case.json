@@ -1,7 +1,7 @@
 {
   "@version": "EP-SECURITY-CASE-RESOLVED-v2",
   "source": "security/claims.v1.json",
-  "evidence_bundle_sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5",
+  "evidence_bundle_sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0",
   "claim_count": 35,
   "evidence_file_count": 264,
   "execution": {
@@ -1130,7 +1130,7 @@
     "security-evidence": {
       "kind": "content-addressed-evidence-bundle",
       "filename": "security-case-evidence.v1",
-      "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5",
+      "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0",
       "file_count": 264
     },
     "verify-sdk": {
@@ -1315,7 +1315,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -1578,7 +1578,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -1687,7 +1687,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -1853,7 +1853,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -1977,7 +1977,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -2172,7 +2172,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -2533,7 +2533,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -2734,7 +2734,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -2917,7 +2917,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -3137,7 +3137,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -3371,7 +3371,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -3596,7 +3596,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -3705,7 +3705,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -3919,7 +3919,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -4061,7 +4061,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -4520,7 +4520,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -4681,7 +4681,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -4928,7 +4928,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5062,7 +5062,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5185,7 +5185,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5321,7 +5321,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5483,7 +5483,7 @@
             "npm run check:security-case",
             "npm run conformance:manifest:check",
             "verify-reproducible-package.mjs",
-            "actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad",
+            "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
             "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
             "npm publish \"./${TESTED_TARBALL#./}\" --access public --provenance --ignore-scripts",
             "cmp \"$TESTED_TARBALL\" \"registry-copy/$REGISTRY_TARBALL\""
@@ -5493,7 +5493,7 @@
           "file": ".github/workflows/_publish-pypi-package.yml",
           "contains": [
             "verify-reproducible-wheel.mjs",
-            "actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad",
+            "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
             "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
             "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086",
             "cmp \"${{ steps.build.outputs.wheel }}\" \"$REGISTRY_WHEEL\"",
@@ -5552,7 +5552,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5704,7 +5704,7 @@
           "file": ".github/workflows/publish-go-verify.yml",
           "contains": [
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad",
+            "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
             "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
             "ref: ${{ github.sha }}",
             "persist-credentials: false",
@@ -5767,7 +5767,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -5983,7 +5983,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -6287,7 +6287,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -6499,7 +6499,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -6665,7 +6665,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -6844,7 +6844,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -7019,7 +7019,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -7169,7 +7169,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -7310,7 +7310,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -7509,7 +7509,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -7923,7 +7923,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -8304,7 +8304,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     },
@@ -8507,7 +8507,7 @@
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+          "sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
         }
       ]
     }
@@ -8515,15 +8515,15 @@
   "evidence_files": [
     {
       "path": ".github/workflows/_publish-npm-package.yml",
-      "sha256": "74070f47851118c3bf9bde87c9c64ddf0a47a4f064daf13e2a4ede5b6fd066d6"
+      "sha256": "8a7b5ecafad7ba98a0cb2b1271dd22e2b3b10fc7431b3addef9e701c2e378ae7"
     },
     {
       "path": ".github/workflows/_publish-pypi-package.yml",
-      "sha256": "3a313846e7ee084ecea83576e5072fef9bc32fd4bea9c505cc3e4ac8615584e8"
+      "sha256": "fe78d2998aba35ecf67523cbbca9df626cafeeb4ca6c10d7bed6e7e88f13d3f2"
     },
     {
       "path": ".github/workflows/go-verify.yml",
-      "sha256": "a40b25a22d97dea756737fa5b70b77423d6585a7c164032fb8f85cdd38912da7"
+      "sha256": "033dca2be5d566eb837fe62d9c18d03b2004a1561319c6eae4bc24e4b070320e"
     },
     {
       "path": ".github/workflows/publish-gate.yml",
@@ -8531,11 +8531,11 @@
     },
     {
       "path": ".github/workflows/publish-go-verify.yml",
-      "sha256": "298169a9b8d03637c24bb371bed2522ae558c43be3a7f0c971607cb00b205c5e"
+      "sha256": "a946deda552825cbdb10f3ac67616f842d0490c836c7666e86b34470baf0b6c9"
     },
     {
       "path": ".github/workflows/publish-python-verify.yml",
-      "sha256": "558b190937195989a78f39893c92738619e7277ad97e0f416f3817fd3b15ba6f"
+      "sha256": "e5b6e75ab6373f63c2d1f38ea2443717b3550b996147a146debf3c73158860b6"
     },
     {
       "path": ".github/workflows/publish-verify-sdk.yml",
@@ -9411,7 +9411,7 @@
     },
     {
       "path": "scripts/check-release-chain.mjs",
-      "sha256": "159951034890182f85af8add4d4ca4925faa6a1f465e0f0ce4b8be757d26fcfd"
+      "sha256": "3abd45b4380135079b463dc303c91ec5a2067fa4a6aea3415eab78a54821e50b"
     },
     {
       "path": "scripts/python-artifact-integrity.mjs",
@@ -9435,7 +9435,7 @@
     },
     {
       "path": "security/claims.v1.json",
-      "sha256": "f25546a4ef9f0bb1750b343bcf4853d959f2b90e98a66b52dc1b30654cd7c181"
+      "sha256": "dda01066c16bba3bb81a8722ed15ed6032f54201ee15dea3aa694aff60eea074"
     },
     {
       "path": "security/vectors.v1.json",
@@ -9531,7 +9531,7 @@
     },
     {
       "path": "tests/release-chain-coverage.test.ts",
-      "sha256": "7966b1cc05f8add4c46049f8140559518bd6f1d8e6e08449291aaabd2e7194df"
+      "sha256": "4869e342aba3b7e560839dc17ff6a6dee66b4005f063c22317b34b143a83796d"
     },
     {
       "path": "tests/release-reproducibility.test.ts",

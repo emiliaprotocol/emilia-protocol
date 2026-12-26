@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-24T08:17:45.799Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "da018b43f6224b87a90c76d91c21506733770e46d26b11dc3071e317d6361e64",
+    "input_digest_sha256": "8668a7c14da866cf7801dea6e5ec3bfb57173667ad59396d465ab0f4e2267c3d",
     "generated_from": [
       {
         "path": "docs/ai/context-source.v1.json",
@@ -32,12 +32,12 @@
       },
       {
         "path": "security/claims.v1.json",
-        "sha256": "f25546a4ef9f0bb1750b343bcf4853d959f2b90e98a66b52dc1b30654cd7c181",
+        "sha256": "dda01066c16bba3bb81a8722ed15ed6032f54201ee15dea3aa694aff60eea074",
         "bytes": 254274
       },
       {
         "path": "security/security-case.json",
-        "sha256": "c0f38367ed05dc3f9d2d9203d98f8fb195b8edb35cc39713a696aa4a657c044c",
+        "sha256": "0d9788a8bcbb57c5bb33bba990c168f273a605cb655e7072f3a3b5ac5945b369",
         "bytes": 391520
       },
       {
@@ -420,7 +420,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "e604da994c0d6b3f7cac90d173cf6f5799a6cde400eaab79ae66c62c529f81a5"
+      "evidence_bundle_sha256": "8c066f1b0aefa2f628404acf9e5a029a710470951fd21352ae500f91b2356dd0"
     },
     "caid": {
       "core_vectors": 616,
