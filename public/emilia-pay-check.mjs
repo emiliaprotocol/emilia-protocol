@@ -379,6 +379,7 @@ function givenOutBy(company) {
   const { registrable } = registrableName(company);
   return registrable === company || vetted(company) ? null : registrable;
 }
+var GLUED = [...LONG].sort((a, b) => b.length - a.length);
 
 // lib/exchange/details.ts
 var JOB = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
@@ -716,6 +717,9 @@ function warningsFor(answer, verdict, company, facts, now, behind2) {
   if (answer.looks_like?.length && !established(answer, now())) add(`Other web addresses here look like this one: ${shown(answer.looks_like.join(", "))}.`);
   const off = Math.abs(behind2) > DAY ? Math.round(Math.abs(behind2) / DAY) : 0;
   if (off > 0) add(`This computer's clock is ${many(off, "day")} off. Set it, then check again.`);
+  const { listed_fake: fake, stands_for: copied } = answer;
+  if (fake) add(`${shown(fake.name)} lists ${shown(fake.address)} as a fake used in its name. Its own address is ${shown(fake.real)}. Source: ${shown(fake.source)}`);
+  else if (copied && !established(answer, now())) add(`${company} looks like ${shown(copied)}, which is a real address and another one.`);
   const giver = givenOutBy(company);
   if (giver) add(`${company} is a name under ${giver}. Whoever runs ${giver} gives such names out.`);
   const odd = oddAddress(company);

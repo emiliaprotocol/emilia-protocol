@@ -36,6 +36,7 @@ describe('public product naming and navigation contract', () => {
     expect(navigation).toContain('<nav aria-label="Clearinghouse" className="ep-product-bar"');
     expect(CLEARINGHOUSE_LINKS).toEqual([
       ['/check', 'Check an order'],
+      ['/fake-orders', 'Known fakes'],
       ['/clearinghouse/how-it-works', 'How it works'],
       ['/clearinghouse/ai-agents', 'For AI agents'],
       ['/clearinghouse/pricing', 'Pricing'],

@@ -24,7 +24,8 @@ import { payAt } from './billing.js';
 import { dnsHost, type DnsHost } from './dns-host.js';
 import { accountFacts, entryPrint, isPrint, KINDS, MAX_ENTRY_LENGTH, orderFacts, readEntry, readTakeBack, requestFrom, requestHolds, type Facts, type Kind } from './entry.js';
 import { asked, kept, ownName, registrableName, sharedEnding } from './look-alike.js';
-import { vetted } from './odd-address.js';
+import { standsFor, vetted } from './odd-address.js';
+import { noticeOf, publishedFake } from './published-fakes.js';
 import { decide, endedAt, endsOf, printsFor, type CheckAnswer, type CompanyAnswer, type HeldEntry } from './verdict.js';
 
 const REFUSALS: Record<string, [number, string]> = {
@@ -169,16 +170,39 @@ async function looksLike(company: string, alike: { domain: string }[], registere
   return names.filter((_other, index) => !older[index]).slice(0, 5);
 }
 
+type ResolveNs = (name: string) => Promise<string[]>;
+const resolveNs: ResolveNs = (name) => new Resolver({ timeout: 1500, tries: 1 }).resolveNs(name);
+/** The first address this one may copy that has name servers. Not knowing is no error: then there is none. */
+export async function realBehind(company: string, resolve: ResolveNs = resolveNs): Promise<string | null> {
+  const names = standsFor(company);
+  const there = await Promise.all(names.map(async (name) => {
+    try { return (await resolve(registrableName(name).registrable)).length > 0; } catch { return false; }
+  }));
+  return names.find((_name, index) => there[index]) ?? null;
+}
+
+/** What organizations have published themselves about this address. */
+function published(company: string): Pick<CompanyAnswer, 'listed_fake' | 'notice'> {
+  const fake = publishedFake(company);
+  const own = noticeOf(company);
+  return {
+    listed_fake: fake ? { address: fake.address, real: fake.notice.real, name: fake.notice.name, source: fake.notice.source, read: fake.notice.read, verify: fake.notice.verify } : null,
+    notice: own ? { real: own.real, name: own.name, source: own.source, read: own.read, verify: own.verify, fakes: own.fakes.length } : null,
+  };
+}
+
 export async function companyAnswer(company: string): Promise<CompanyAnswer> {
+  const said = published(company);
   const forms = asked(company);
-  const [[says, row], address] = await Promise.all([
+  const [[says, row], address, standing] = await Promise.all([
     companySays(company).then(async (found) => [found, await call('clearing_company', {
       p_domain: company, p_registrable: ownName(company).registrable, p_exact: forms.exact, p_any: forms.any, p_near: forms.near, p_keys: shownKeys(found.keys),
     })] as const),
     age(company),
+    said.listed_fake ? said.listed_fake.real : realBehind(company).catch(() => null),
   ]);
   return { company, keys: says.keys, rule: says.rule, since: iso(row.since), has: { order: row.order, account: row.account }, ...address,
-    looks_like: await looksLike(company, row.alike, address.address_since) };
+    looks_like: await looksLike(company, row.alike, address.address_since), stands_for: standing, ...said };
 }
 export const company = (value: unknown) => answer(() => companyAnswer(domainOf(value)), 'We could not look this company up just now. Try again.');
 

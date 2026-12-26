@@ -40,6 +40,7 @@
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible, .tick input:focus-visible { outline: 3px solid var(--cl-green); outline-offset: 2px; }
 .hint, .wrong { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--cl-soft); }
 .wrong { color: var(--cl-red); font-weight: 600; }
+.wrong a { color: inherit; }
 .money { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: 12px; align-items: start; }
 .tick { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: -6px 0 16px; font-size: 15px; cursor: pointer; }
 

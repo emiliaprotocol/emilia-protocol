@@ -52,3 +52,40 @@ export function givenOutBy(company: string): string | null {
   const { registrable } = registrableName(company);
   return registrable === company || vetted(company) ? null : registrable;
 }
+
+/** Ordering words that are glued to a name, the longest first. */
+const GLUED = [...LONG].sort((a, b) => b.length - a.length);
+const MARKERS = ['ac', 'gov', 'mil', 'edu'] as const;
+/**
+ * The real addresses this one may be built to copy, the most likely first, as
+ * westernu-edu.org copies westernu.edu and bathac.co.uk copies bath.ac.uk. It is
+ * worked out from the form alone, so the caller has to see that one exists.
+ */
+export function standsFor(domain: string): string[] {
+  const { registrable, label } = registrableName(domain);
+  const above = registrable.split('.');
+  // An address under .ac.uk or .gov.au is as hard to get as a vetted one.
+  if (vetted(domain) || label.startsWith('xn--') || (above.length === 3 && (MARKERS as readonly string[]).includes(above[1]))) return [];
+  const country = /\.([a-z]{2})$/.exec(domain)?.[1];
+  const found = new Set<string>();
+  const pieces = label.split('-').flatMap((piece) => {
+    const marker = MARKERS.find((each) => piece.endsWith(each) && (each !== 'ac' || country !== undefined) && (piece === each || each !== 'edu' || label.length >= 8));
+    if (!marker) return [piece];
+    found.add(marker);
+    return piece === marker ? [] : [piece.slice(0, -marker.length)];
+  });
+  const bare = pieces.filter((piece) => !DOOR.has(piece)).map((piece) => {
+    const word = GLUED.find((each) => piece.length - each.length >= 3 && (piece.startsWith(each) || piece.endsWith(each)));
+    return word ? (piece.startsWith(word) ? piece.slice(word.length) : piece.slice(0, -word.length)) : piece;
+  });
+  const names = [...new Set([pieces.join(''), bare.join('')])].filter((name) => name.length >= 3);
+  const local = (kind: string): string[] => (country ? [`${kind}.${country}`] : []);
+  const ends = MARKERS.filter((marker) => found.has(marker)).flatMap((marker) => {
+    if (marker === 'ac') return local('ac');
+    if (marker === 'mil') return ['mil'];
+    if (marker === 'gov') return country === 'us' ? ['gov', 'gov.us'] : [...local('gov'), 'gov'];
+    // .us is an American's ending, and there the school is under .edu itself.
+    return country === 'us' ? ['edu', 'edu.us'] : [...local('ac'), ...local('edu'), 'edu'];
+  });
+  return [...new Set(ends.flatMap((end) => names.map((name) => `${name}.${end}`)))].filter((each) => each !== registrable).slice(0, 4);
+}

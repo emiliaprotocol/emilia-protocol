@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The published fake addresses. Sits inside site.module.css's .page. */
+.title.title { font-size: clamp(36px, 5vw, 72px); line-height: 1.04; overflow-wrap: anywhere; }
+.address { font-family: var(--cl-mono); overflow-wrap: anywhere; }
+.list { margin: 0 0 32px; padding: 0; list-style: none; border-bottom: 1px solid var(--cl-line-strong); }
+.list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; padding: 12px 0; border-top: 1px solid var(--cl-line-strong); }
+.list li > * { min-width: 0; overflow-wrap: anywhere; }
+.box { margin-top: 48px; padding: 18px 20px; border: 1px solid var(--cl-line-strong); border-radius: 6px; }

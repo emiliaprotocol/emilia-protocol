@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { REPRESENTATIVE_CORPUS } from '../packages/fire-drill/corpus.js';
+import { NOTICES, PUBLISHED_FAKES } from '../lib/clearing/published-fakes.js';
 
 // Auto-generated XML sitemap. Next.js's app/sitemap.ts convention serves
 // this file at /sitemap.xml automatically. Regenerated on each request
@@ -199,7 +200,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/fire-drill/registry', priority: 0.8, changeFrequency: 'weekly' as const },
   ];
 
-  const allEntries = [...marketing, ...comparison, ...blog, ...essays, ...product, ...functional, ...corporate, ...legal, ...scans, ...registry];
+  // The fake order addresses organizations have published: the list, one page per
+  // fake and one per organization.
+  const fakeOrders = ['', ...PUBLISHED_FAKES.map((f) => `/${f.address}`), ...NOTICES.map((n) => `/${n.real}`)].map((rest) => ({
+    path: `/fake-orders${rest}` as string, priority: 0.8, changeFrequency: 'monthly' as const,
+  }));
+
+  const allEntries = [...marketing, ...comparison, ...blog, ...essays, ...product, ...functional, ...corporate, ...legal, ...scans, ...registry, ...fakeOrders];
 
   return allEntries.map((entry) => ({
     url: `${BASE}${(entry as any).path}`,
