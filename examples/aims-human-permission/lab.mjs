@@ -74,10 +74,29 @@ const scope = {
   requirement: 'authorization_receipt',
   revocation_required: ['authorization_receipt'],
 }
-let state, received
+let received = {}
+const fresh = (requireProof = true) => ({
+  txn: randomUUID(),
+  requireProof,
+  current: /** @type {boolean | undefined} */ (true),
+  accepted: 0,
+  challenge: '',
+  token: /** @type {string | undefined} */ (undefined),
+  artifact: '',
+  host: '',
+  problem:
+    /** @type {ReturnType<typeof createEvidenceChallengeProblem> | undefined} */ (
+      undefined
+    ),
+  pending:
+    /** @type {ReturnType<typeof parseEvidenceChallengeProblem> | undefined} */ (
+      undefined
+    ),
+})
+let state = fresh()
 const start = (requireProof = true) => {
   received = {}
-  state = { txn: randomUUID(), requireProof, current: true, accepted: 0 }
+  state = fresh(requireProof)
 }
 async function submit(args) {
   const s = state
@@ -92,7 +111,7 @@ async function submit(args) {
   const action = { order: args.order, quantity: args.quantity, desk: args.desk }
   if (s.accepted) return 'already recorded'
   if (!s.token) {
-    s.challenge ??= await sign(supplier, 'txn-authz-challenge+jwt', RS, AS, {
+    s.challenge ||= await sign(supplier, 'txn-authz-challenge+jwt', RS, AS, {
       txn: s.txn,
       authorization_details: details(action),
       reason: 'Approve this exact order',
@@ -117,6 +136,7 @@ async function submit(args) {
       )
       return 'evidence required'
     }
+    assert.ok(s.problem)
     const c = parseEvidenceChallengeProblem(s.problem)
     if (!same(c.present_as, ['example-jws-v1']))
       return 'unsupported presentation'
@@ -187,6 +207,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     if (!e.code?.startsWith('ERR_J')) throw e
     result = 'invalid credential'
   }
+  /** @type {Record<string, unknown>} */
   const meta = {}
   if (result === 'OAuth required')
     meta['example.org/transaction_challenge'] = state.challenge
@@ -206,6 +227,7 @@ assert.equal((await client.listTools()).tools[0].name, 'submit_order')
 const call = (args = original) =>
   client.callTool({ name: 'submit_order', arguments: args }).then((r) => {
     received = r._meta ?? {}
+    assert.ok(Array.isArray(r.content) && r.content[0]?.type === 'text')
     return r.content[0].text
   })
 function form() {
@@ -222,6 +244,7 @@ async function approve(order = original) {
   state.token = (await exchange(form(), true)).access_token
 }
 async function attach(action = original, key = buyer) {
+  assert.ok(state.pending)
   const { nonce, challenge_id } = state.pending
   assert.ok(nonce && challenge_id)
   state.artifact = await sign(key, 'sample-approval+jwt', 'buyer.example', RS, {
@@ -284,6 +307,7 @@ try {
   })
   await expect('Missing desk', 'incomplete', { order: 'PO-84', quantity: 50 })
   await expect('Valid grant, additional evidence policy', 'evidence required')
+  assert.ok(state.problem)
   assert.equal(state.problem.status, 403)
   assert.equal(
     state.problem.body.evidence_challenge.required_evidence[0].type,
@@ -296,7 +320,7 @@ try {
   state.problem.body.evidence_challenge.present_as = ['unsupported']
   await expect('Unrecognized presentation method', 'unsupported presentation')
   state.problem.body.evidence_challenge.present_as = method
-  state.token = null
+  state.token = undefined
   await expect('Approval alone', 'OAuth required')
   state.token = grant
   await attach({ ...original, desk: 'Desk 4' })
