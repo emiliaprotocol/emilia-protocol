@@ -1,9 +1,9 @@
 {
   "@version": "EMILIA-REPO-CONTEXT-v1",
-  "evidence_snapshot_at": "2026-12-26T07:53:26.487Z",
+  "evidence_snapshot_at": "2026-12-27T00:54:18.285Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "89fbd55b4b1709e62c2c04915d51c236f85001d234ece52253d911a356d27d51",
+    "input_digest_sha256": "95cd35b10d04f2f10bedb8192ac3a7bbab0a62a0fae488899e4e72a27dfb88e6",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -22,7 +22,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "fed1ea6cdadcb67f7e33715f343adb4dfbbeffab2b54089220e4019650faacd7",
+        "sha256": "61bd4f5129d8a68de6ce93a84a03e22448175b3363fca267951cb4adaeab6072",
         "bytes": 4299
       },
       {
@@ -359,8 +359,8 @@
   ],
   "current_evidence": {
     "automated_tests": {
-      "total": 11913,
-      "files": 693,
+      "total": 11914,
+      "files": 694,
       "policy": "all platform-applicable cases must pass; platform-specific cases may skip"
     },
     "cross_language_conformance": {
