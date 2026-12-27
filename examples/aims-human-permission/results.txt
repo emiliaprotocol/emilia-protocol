@@ -1,0 +1,20 @@
+OAuth suffices under local policy → recorded
+Repeated request → already recorded
+No grant → OAuth required
+Declined, no token → no order recorded
+Changed quantity → grant mismatch
+Changed desk → grant mismatch
+Missing desk → incomplete
+Valid grant, additional evidence policy → evidence required
+Unrecognized presentation method → unsupported presentation
+Approval alone → OAuth required
+Signed different approval → proof mismatch
+Untrusted approval key → invalid credential
+Wrong evidence reference → wrong reference
+Withdrawn → withdrawn
+Cannot confirm authority → authority unavailable
+New transaction → evidence required
+Previous approval for identical terms → proof mismatch
+Concurrent requests → one simulated record
+New grant for Desk 4 → evidence required
+Fresh Desk 4 approval → recorded
