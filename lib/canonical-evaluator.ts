@@ -456,6 +456,7 @@ export async function canonicalEvaluate(
     && (Date.now() - new Date(entity.trust_materialized_at).getTime()) < SNAPSHOT_TTL_MS;
 
   let profile: any;
+  let establishment: EstablishmentResult | null = null;
   let contextUsed: string | Record<string, unknown>;
 
   // policyProfile: computed with custom weights (only if validatedWeights is set)
@@ -469,14 +470,20 @@ export async function canonicalEvaluate(
     // Full recompute from receipts (context-aware with fallback)
     const fetched = await fetchReceipts(entity.id, context);
 
-    // Fetch active disputes so their receipts receive dampened weight (0.3x).
-    // Statuses that constitute "active dispute": open, under_review, adjudicating.
+    // Both reads follow the receipt fetch. Establishment only reads receipt
+    // history. Custom policies still validate before starting that lookup.
     const supabase = getServiceClient();
-    const { data: activeDisputes } = await supabase
-      .from('disputes')
-      .select('receipt_id')
-      .eq('entity_id', entity.id)
-      .in('status', ['open', 'under_review', 'adjudicating']);
+    const [{ data: activeDisputes }, history] = await Promise.all([
+      supabase
+        .from('disputes')
+        .select('receipt_id')
+        .eq('entity_id', entity.id)
+        .in('status', ['open', 'under_review', 'adjudicating']),
+      includeEstablishment && (!policyInput || policyInput === 'standard')
+        ? fetchEstablishment(entity.id)
+        : null,
+    ]);
+    establishment = history;
     const disputedReceiptIds = new Set((activeDisputes || []).map((d: any) => d.receipt_id));
 
     // Always compute canonical profile (protocol default weights)
@@ -541,9 +548,8 @@ export async function canonicalEvaluate(
     }
   }
 
-  // Historical establishment
-  let establishment: EstablishmentResult | null = null;
-  if (includeEstablishment) {
+  // Materialized profiles and other policies still need the history lookup.
+  if (includeEstablishment && establishment === null) {
     establishment = await fetchEstablishment(entity.id);
   }
 

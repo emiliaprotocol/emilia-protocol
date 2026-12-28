@@ -151,6 +151,59 @@ function setupEntityFlow(entity, extraFromImpl) {
   });
 }
 
+describe('canonicalEvaluate — standard policy read timing', () => {
+  it('waits for both independent reads in one round trip after loading receipts', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const reads: string[] = [];
+      const delay = (name: string, result: unknown) => {
+        reads.push(name);
+        return new Promise(resolve => setTimeout(() => resolve(result), 50));
+      };
+      setupEntityFlow(makeEntity(), (table, _count, chain) => {
+        if (table === 'receipts') {
+          reads.push('receipts');
+          return chain;
+        }
+        if (table === 'disputes') {
+          const disputes = makeChain();
+          disputes.in.mockImplementation(() => delay('disputes', { data: [{ receipt_id: 'r1' }] }));
+          return disputes;
+        }
+        throw new Error('Unexpected table ' + table);
+      });
+      mockSupabase.rpc.mockImplementation(() => delay('establishment', {
+        data: [{ established: true }], error: null,
+      }));
+      const result = canonicalEvaluate('acme-corp', { policy: 'standard', includeDisputes: false });
+      await vi.runAllTimersAsync();
+      expect((await result).establishment).toEqual({ established: true });
+      expect(mockSupabase.rpc).toHaveBeenCalledTimes(1);
+      expect(mockComputeTrustProfile.mock.calls[0][2]).toEqual(new Set(['r1']));
+      expect(reads).toEqual(['receipts', 'disputes', 'establishment']);
+      expect(Date.now() - start).toBe(50);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('propagates an establishment error during a fresh calculation', async () => {
+    setupEntityFlow(makeEntity(), null);
+    mockSupabase.rpc.mockResolvedValue({ error: { message: 'offline' } });
+    await expect(canonicalEvaluate('acme-corp', { policy: 'standard', includeDisputes: false }))
+      .rejects.toMatchObject({ code: 'ESTABLISHMENT_LOOKUP_FAILED' });
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not issue a speculative establishment read for an invalid policy', async () => {
+    setupEntityFlow(makeEntity(), null);
+    const result = await canonicalEvaluate('acme-corp', { policy: 'unknown-policy', includeDisputes: false });
+    expect(result.status).toBe(400);
+    expect(mockSupabase.rpc).not.toHaveBeenCalled();
+  });
+});
+
 // ── max_active_disputes software check (line ~351) ────────────────────────────
 
 describe('canonicalEvaluate — max_active_disputes software check', () => {
