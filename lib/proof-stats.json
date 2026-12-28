@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-27T00:54:18.285Z",
+  "generatedAt": "2026-12-28T17:52:26.207Z",
   "tests": {
-    "total": 11914,
+    "total": 11917,
     "files": 694,
     "policy": "all platform-applicable cases must pass; platform-specific cases may skip"
   },
