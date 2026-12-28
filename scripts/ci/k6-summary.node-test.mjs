@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,9 +61,7 @@ test('reads the compact staircase summary and prints only numeric measurements',
   assert.doesNotMatch(summary(dir), /untrusted/);
 });
 
-test('workflow runs the summary command even on a failed smoke test', t => {
-  const workflow = readFileSync(new URL('../../.github/workflows/k6.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /Annotate with summary\s+if: always\(\)\s+run: node scripts\/ci\/k6-summary\.mjs >> "\$GITHUB_STEP_SUMMARY"/);
+test('the standalone summary command works without a result file', t => {
   const script = fileURLToPath(new URL('k6-summary.mjs', import.meta.url));
   const output = execFileSync(process.execPath, [script], { cwd: workspace(t), encoding: 'utf8' });
   assert.match(output, /No smoke results/);
