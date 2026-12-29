@@ -3,6 +3,12 @@
 
 ## Unreleased
 
+## 0.5.5
+
+- Security: pin `@emilia-protocol/require-receipt` 0.9.2, which refuses
+  malformed receipt members before decoding them. Publish require-receipt 0.9.2
+  first.
+
 ## 0.5.4
 
 - Security: pin `@emilia-protocol/require-receipt` 0.9.1, which credits an

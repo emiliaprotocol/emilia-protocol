@@ -55,6 +55,22 @@ test('an approval of the exact action runs', async () => {
   assert.equal(out.effects, 1);
 });
 
+test('an embedded approver key that is not text is refused without being decoded', async (t) => {
+  const s = mintDeviceSignoff({ actionHash: hash(WIRE), approver: 'alice' });
+  const doc = receipt({
+    signoff: { ...s.signoff, approver_public_key: { length: 64 } },
+    approver_public_key: { length: 64 },
+  });
+  const decode = t.mock.method(Buffer, 'from');
+  const out = await run(doc, { approverKeys: { k1: pin('alice', s.approver_public_key) } });
+  assert.equal(out.ok, false);
+  assert.equal(out.effects, 0);
+  const decodedObjects = decode.mock.calls
+    .map((call: any) => call.arguments[0])
+    .filter((value: any) => value?.constructor === Object);
+  assert.deepEqual(decodedObjects, []);
+});
+
 const refusals: [string, () => ReturnType<typeof single>, string][] = [
   ['a DENIED signoff for this exact action', () => single(hash(WIRE), { decision: 'denied' }), 'assurance_decision_not_approved'],
   ['an approval of an unrelated action', () => single('0'.repeat(64)), 'assurance_action_mismatch'],

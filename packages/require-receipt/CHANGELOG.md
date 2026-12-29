@@ -5,6 +5,26 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+## 0.9.2
+
+### Security: malformed receipt members are refused before they are decoded
+
+Upgrade if you verify receipts from callers you do not trust.
+
+- `signature.value`, and with `allowInlineKey` the receipt's own `public_key`,
+  must now be text of the exact expected length before `verifyEmiliaReceipt`,
+  `requireEmiliaReceipt` or `makeReceiptGate` decodes them: canonical unpadded
+  base64url for a 64-byte signature and a 44-byte Ed25519 key, as
+  `@emilia-protocol/verify` already requires. Any other signature value is
+  refused with `bad_signature_encoding`; any other inline key matches nothing.
+- Keys that arrive with receipts are no longer cached. Configured `trustedKeys`
+  still are.
+- A signed `created_at`, `expires_at`, `claim.action_type` or `claim.outcome`,
+  or the `approver_key_id` of an attached assurance proof, that is not a string
+  is refused with a reason instead of raising an exception.
+- Compatibility: signature text that is padded, contains whitespace or uses the
+  standard base64 alphabet was accepted here and is now refused.
+
 ## 0.9.1
 
 ### Security: an embedded human approval must approve this action, now

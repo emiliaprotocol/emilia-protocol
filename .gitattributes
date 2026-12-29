@@ -742,6 +742,7 @@ packages/require-receipt/approval-binding.test.js linguist-generated=true
 packages/require-receipt/carrier.test.js linguist-generated=true
 packages/require-receipt/gate.test.js linguist-generated=true
 packages/require-receipt/jws.test.js linguist-generated=true
+packages/require-receipt/malformed-receipt.test.js linguist-generated=true
 packages/require-receipt/manifest-assurance.test.js linguist-generated=true
 packages/require-receipt/security-profile.test.js linguist-generated=true
 packages/require-receipt/selector-confusion.test.js linguist-generated=true

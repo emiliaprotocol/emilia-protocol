@@ -115,6 +115,26 @@ describe('HTTP/API Receipt Required conformance', () => {
     }
   });
 
+  it('answers a receipt with members of the wrong type with a refusal, not an error', async () => {
+    const [action] = await catalog();
+    const receipt = mint(action.action);
+    const cases = [
+      [{ ...receipt, signature: { ...receipt.signature, value: { length: 64 } } }, 'bad_signature_encoding'],
+      [{ ...receipt, public_key: { length: 44 } }, 'untrusted_or_invalid_signature'],
+      [mint(action.action, { outcome: { toString: 1 } as any }), 'outcome_not_accepted'],
+    ];
+    for (const [doc, reason] of cases) {
+      for (const presented of [
+        request({ demo: action.id, emilia_receipt: doc }),
+        request({ demo: action.id }, { 'x-emilia-receipt': b64(doc) }),
+      ]) {
+        const res = await POST(presented);
+        expect(res.status).toBe(428);
+        expect((await res.json()).rejected.reason).toBe(reason);
+      }
+    }
+  });
+
   it('accepts the standard X-EMILIA-Receipt header and still exports evidence', async () => {
     const [action] = await catalog();
     const signed = await POST(request({

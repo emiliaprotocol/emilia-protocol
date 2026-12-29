@@ -4,6 +4,14 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## 0.30.3
+
+- Security: the exact `@emilia-protocol/require-receipt` dependency moves to
+  0.9.2, which refuses malformed receipt members before decoding them. Publish
+  it first.
+- An embedded `approver_public_key` that is not a string is ignored before it is
+  decoded. Reaching it needs a receipt signed by a trusted issuer.
+
 ## 0.30.2
 
 - Includes the approval fix below. The 0.30.1 release stopped before publication.
