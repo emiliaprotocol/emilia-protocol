@@ -7,14 +7,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 const hookPath = path.join(root, 'examples/claude-code/receipt-hook.mjs');
 const mintPath = path.join(root, 'examples/claude-code/mint-poc-receipt.mjs');
-const readmePath = path.join(root, 'examples/claude-code/README.md');
 const snippetPath = path.join(root, 'examples/claude-code/settings.snippet.json');
+const readmePath = path.join(root, 'examples/claude-code/README.md');
 
 const COMMAND = 'rm -rf ./build';
 const OTHER_COMMAND = 'git push --force origin main';
@@ -29,7 +30,9 @@ let scratch = '';
 let trustedKey = '';
 
 beforeEach(() => {
-  scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'emilia-receipt-hook-'));
+  // Resolved, because Claude Code reports resolved directories and os.tmpdir()
+  // is a symlink on some systems.
+  scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'emilia-receipt-hook-')));
   trustedKey = '';
 });
 
@@ -37,8 +40,8 @@ afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-const receiptPath = () => path.join(scratch, '.emilia', 'receipt.json');
-const ledgerPath = () => path.join(scratch, '.emilia', 'consumed.json');
+const receiptPath = (dir = scratch) => path.join(dir, '.emilia', 'receipt.json');
+const ledgerPath = (dir = scratch) => path.join(dir, '.emilia', 'consumed');
 const sha256Hex = (text: string) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 const actionFor = (command: string) => `claude-code.bash:${sha256Hex(command)}`;
 
@@ -51,9 +54,16 @@ function environment(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...env, ...extra };
 }
 
+/** A directory other than the one the approval is for. */
+function subdirectory(name = 'sub'): string {
+  const dir = path.join(scratch, name);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** Approve one exact command with the POC approver and pin its key. */
-function mint(command = COMMAND): Json {
-  const result = spawnSync(process.execPath, [mintPath, command], {
+function mint(command = COMMAND, options: string[] = []): Json {
+  const result = spawnSync(process.execPath, [mintPath, ...options, command], {
     cwd: scratch,
     encoding: 'utf8',
     env: environment(),
@@ -61,31 +71,46 @@ function mint(command = COMMAND): Json {
   expect(result.status, result.stderr).toBe(0);
   trustedKey = /EMILIA_TRUSTED_KEYS=(\S+)/.exec(result.stdout)?.[1] ?? '';
   expect(trustedKey).not.toBe('');
-  return readReceipt();
+  return readReceipt(options[0] === '--cwd' ? path.resolve(scratch, options[1]) : scratch);
 }
 
-/** Hand the hook the PreToolUse event Claude Code sends for a Bash command. */
-function runHook(command = COMMAND, extra: Record<string, string> = {}, cwd = scratch): HookResult {
-  const result = spawnSync(process.execPath, [hookPath], {
+/** The PreToolUse event Claude Code sends for a Bash command about to run in `cwd`. */
+const bashEvent = (command: unknown, cwd: unknown = scratch) => JSON.stringify({
+  hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd,
+});
+
+/** Run the hook in the directory `cwd` with exactly `input` on stdin. */
+function runHookWith(input: string, extra: Record<string, string> = {}, cwd = scratch, script = hookPath): HookResult {
+  const result = spawnSync(process.execPath, [script], {
     cwd,
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
+    input,
     encoding: 'utf8',
     env: environment({ EMILIA_TRUSTED_KEYS: trustedKey, ...extra }),
+    // A hook that hangs is killed and reports no status, which fails the test.
     timeout: 20_000,
   });
   return { status: result.status, stderr: result.stderr };
 }
 
-function readReceipt(): Json {
-  return JSON.parse(fs.readFileSync(receiptPath(), 'utf8'));
+/** Claude Code runs a hook in the directory it names in the event. */
+const runHook = (command = COMMAND, extra: Record<string, string> = {}, cwd = scratch): HookResult => (
+  runHookWith(bashEvent(command, cwd), extra, cwd)
+);
+
+function readReceipt(dir = scratch): Json {
+  return JSON.parse(fs.readFileSync(receiptPath(dir), 'utf8'));
 }
 
-function writeReceipt(doc: unknown): void {
-  fs.writeFileSync(receiptPath(), JSON.stringify(doc, null, 2));
+function writeReceipt(doc: unknown, dir = scratch): void {
+  fs.mkdirSync(path.dirname(receiptPath(dir)), { recursive: true });
+  fs.writeFileSync(receiptPath(dir), JSON.stringify(doc, null, 2));
 }
 
-function readLedger(file = ledgerPath()): unknown {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+/** The receipt ids on record in a ledger directory, sorted. */
+function spentIn(ledger = ledgerPath()): string[] {
+  return fs.readdirSync(ledger)
+    .map((name) => JSON.parse(fs.readFileSync(path.join(ledger, name), 'utf8')).receipt_id)
+    .sort();
 }
 
 // The mint script's canonical form: I-JSON with sorted keys.
@@ -149,10 +174,10 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
     it('allows the approved command once and refuses the same receipt again', () => {
       const minted = mint();
       expectAllowed(runHook());
-      expect(readLedger()).toEqual([minted.payload.receipt_id]);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
 
       expectBlocked(runHook(), REPLAY_REFUSED);
-      expect(readLedger()).toEqual([minted.payload.receipt_id]);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
     });
 
     it.each(UNSIGNED_REWRITES)('still refuses a spent receipt presented with %s', (_label, rewrite) => {
@@ -167,7 +192,7 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       // The refusal is the replay refusal: the rewritten file still verifies
       // under the pinned key, so only the consumption record stands in its way.
       expectBlocked(runHook(), REPLAY_REFUSED);
-      expect(readLedger()).toEqual([minted.payload.receipt_id]);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
     });
 
     it('refuses every rewrite in turn and records the approval exactly once', () => {
@@ -178,25 +203,58 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
         writeReceipt(rewrite(structuredClone(minted)));
         expectBlocked(runHook(), REPLAY_REFUSED);
       }
-      expect(readLedger()).toEqual([minted.payload.receipt_id]);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
     });
 
     it('keeps every spent receipt on record, not only the latest', () => {
-      fs.mkdirSync(path.dirname(ledgerPath()), { recursive: true });
-      fs.writeFileSync(ledgerPath(), JSON.stringify(['an-earlier-receipt']));
-
       const first = mint();
       expectAllowed(runHook());
       const second = mint();
       expect(second.payload.receipt_id).not.toBe(first.payload.receipt_id);
       expectAllowed(runHook());
-      expect(readLedger()).toEqual(['an-earlier-receipt', first.payload.receipt_id, second.payload.receipt_id]);
+      expect(spentIn()).toEqual([first.payload.receipt_id, second.payload.receipt_id].sort());
 
       writeReceipt(first);
       expectBlocked(runHook(), REPLAY_REFUSED);
       writeReceipt(second);
       expectBlocked(runHook(), REPLAY_REFUSED);
-      expect(fs.readdirSync(path.dirname(ledgerPath())).sort()).toEqual(['consumed.json', 'poc-key.json', 'receipt.json']);
+      expect(fs.readdirSync(path.dirname(ledgerPath())).sort()).toEqual(['consumed', 'poc-key.json', 'receipt.json']);
+    });
+
+    // Preloaded into every run: stop between preparing the ledger directory and
+    // creating the marker until all the runs have got that far. A hook that
+    // looks for the marker before writing it then lets several runs through.
+    it('allows exactly one of many simultaneous runs', async () => {
+      const RUNS = 8;
+      const rendezvous = path.join(scratch, 'rendezvous.mjs');
+      fs.writeFileSync(rendezvous, `
+        import fs from 'node:fs';
+        const { mkdirSync } = fs;
+        fs.mkdirSync = (...args) => {
+          const made = mkdirSync(...args);
+          fs.writeFileSync(process.env.ARRIVALS + '/' + process.pid, '');
+          while (fs.readdirSync(process.env.ARRIVALS).length < ${RUNS});
+          return made;
+        };
+      `);
+      for (let round = 0; round < 5; round += 1) {
+        const minted = mint();
+        const arrivals = subdirectory(`arrivals-${round}`);
+        const statuses = await Promise.all(Array.from({ length: RUNS }, () => new Promise((resolve) => {
+          const run = spawn(process.execPath, ['--import', pathToFileURL(rendezvous).href, hookPath], {
+            cwd: scratch,
+            env: environment({ EMILIA_TRUSTED_KEYS: trustedKey, ARRIVALS: arrivals }),
+            stdio: ['pipe', 'ignore', 'ignore'],
+            timeout: 20_000,
+          });
+          run.on('close', resolve);
+          run.stdin.end(bashEvent(COMMAND));
+        })));
+
+        expect(fs.readdirSync(arrivals)).toHaveLength(RUNS);
+        expect(statuses.sort()).toEqual([0, ...Array(RUNS - 1).fill(2)]);
+        expect(spentIn()).toContain(minted.payload.receipt_id);
+      }
     });
 
     it('spends the approval when a rewritten copy is presented first', () => {
@@ -206,7 +264,7 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
 
       writeReceipt(minted);
       expectBlocked(runHook(), REPLAY_REFUSED);
-      expect(readLedger()).toEqual([minted.payload.receipt_id]);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
     });
 
     it.each([
@@ -260,6 +318,73 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('the approval binds the directory', () => {
+    it('signs the resolved directory the command was approved for', () => {
+      expect(mint().payload.claim.cwd).toBe(scratch);
+    });
+
+    it('refuses a copy of the receipt in another directory, spent or not', () => {
+      const minted = mint();
+      const elsewhere = subdirectory();
+      writeReceipt(minted, elsewhere);
+
+      expectBlocked(runHook(COMMAND, {}, elsewhere), 'receipt rejected (directory_mismatch');
+      expect(fs.existsSync(ledgerPath(elsewhere))).toBe(false);
+
+      expectAllowed(runHook());
+      expectBlocked(runHook(COMMAND, {}, elsewhere), 'receipt rejected (directory_mismatch');
+      expectBlocked(runHook(COMMAND, { EMILIA_RECEIPT: receiptPath() }, elsewhere), 'receipt rejected (directory_mismatch');
+    });
+
+    // The directory is the one Claude Code names in the event. Where the hook
+    // process runs and where the session started change neither the check nor
+    // the ledger, so they cannot be used to spend a receipt twice.
+    it('keeps one ledger however the hook is started', () => {
+      const minted = mint();
+      const elsewhere = subdirectory();
+      expectAllowed(runHookWith(bashEvent(COMMAND), { CLAUDE_PROJECT_DIR: elsewhere }, elsewhere));
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
+
+      expectBlocked(runHook(), REPLAY_REFUSED);
+      expectBlocked(runHookWith(bashEvent(COMMAND), {}, root), REPLAY_REFUSED);
+    });
+
+    it.skipIf(process.platform === 'win32')('treats two spellings of one directory as the same directory', () => {
+      const minted = mint();
+      const alias = path.join(scratch, 'alias');
+      fs.symlinkSync(scratch, alias);
+
+      expectAllowed(runHook(COMMAND, {}, alias));
+      expectBlocked(runHook(), REPLAY_REFUSED);
+      expect(spentIn()).toEqual([minted.payload.receipt_id]);
+    });
+
+    it.each([
+      ['another directory', (payload: Json) => { payload.claim.cwd = path.dirname(scratch); }],
+      ['no directory', (payload: Json) => { delete payload.claim.cwd; }],
+    ])('refuses a receipt whose signed claim names %s', (_label, change) => {
+      mint();
+      reissue(change);
+
+      expectBlocked(runHook(), 'receipt rejected (directory_mismatch');
+      expect(fs.existsSync(ledgerPath())).toBe(false);
+    });
+
+    it('approves a command for another directory with --cwd, under the same approver key', () => {
+      mint();
+      const firstKey = trustedKey;
+      const elsewhere = subdirectory();
+      const minted = mint(COMMAND, ['--cwd', 'sub']);
+      expect(trustedKey).toBe(firstKey);
+      expect(minted.payload.claim.cwd).toBe(elsewhere);
+      expect(fs.readdirSync(path.join(elsewhere, '.emilia'))).toEqual(['receipt.json']);
+
+      expectAllowed(runHook(COMMAND, {}, elsewhere));
+      expectBlocked(runHook(COMMAND, {}, elsewhere), REPLAY_REFUSED);
+      expectAllowed(runHook());
+    });
+  });
+
   describe('nothing but a verified receipt lets a dangerous command through', () => {
     it('passes a command it does not classify as dangerous without keys or a receipt', () => {
       const result = runHook('ls -la');
@@ -283,6 +408,20 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       expect(challenge.required_evidence).toEqual([
         { type: 'authorization_receipt', action_type: actionFor(COMMAND), max_age_sec: 900 },
       ]);
+      expect(challenge.cwd).toBe(scratch);
+    });
+
+    // allow_with_signoff says a human signoff is still to be verified. The hook
+    // verifies none, so it must not take that outcome for an approval.
+    it.each(['allow_with_signoff', 'deny', undefined])('blocks a signed receipt whose outcome is %s', (outcome) => {
+      mint();
+      reissue((payload) => {
+        if (outcome === undefined) delete payload.claim.outcome;
+        else payload.claim.outcome = outcome;
+      });
+
+      expectBlocked(runHook(), 'receipt rejected (outcome_not_accepted');
+      expect(fs.existsSync(ledgerPath())).toBe(false);
     });
 
     it('blocks a receipt signed by a key that is not pinned', () => {
@@ -322,6 +461,93 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
     });
   });
 
+  // Claude Code blocks on exit 2 only. Any other failure of the hook lets the
+  // command run, so an error must come out as exit 2 like every refusal.
+  describe('an error in the hook blocks', () => {
+    it.each([
+      ['is not JSON', () => 'not json'],
+      ['is empty', () => ''],
+      ['is null', () => 'null'],
+      ['names no tool', () => JSON.stringify({ tool_input: { command: COMMAND }, cwd: scratch })],
+      ['carries a command that is not a string', () => bashEvent(['rm', '-rf', './build'])],
+      ['names a directory that does not exist', () => bashEvent(COMMAND, path.join(scratch, 'missing'))],
+      ['names no directory', () => bashEvent(COMMAND, null)],
+    ])('when its input %s', (_label, input) => {
+      mint();
+      expectBlocked(runHookWith(input()), '');
+      expect(fs.existsSync(ledgerPath())).toBe(false);
+    });
+
+    it('when EMILIA_HOOK_PATTERNS is not a valid expression, whatever the command', () => {
+      expectBlocked(runHook('ls -la', { EMILIA_HOOK_PATTERNS: 'docker||(' }), 'EMILIA_HOOK_PATTERNS cannot be used');
+      expect(runHook('ls -la', { EMILIA_HOOK_PATTERNS: 'docker' }).status).toBe(0);
+      expectBlocked(runHook('docker ps', { EMILIA_HOOK_PATTERNS: 'docker' }), 'no trusted approver keys configured');
+    });
+
+    it('when the verifier cannot be loaded', () => {
+      mint();
+      const alone = path.join(subdirectory('examples/claude-code'), 'receipt-hook.mjs');
+      fs.copyFileSync(hookPath, alone);
+
+      expectBlocked(runHookWith(bashEvent(COMMAND), {}, scratch, alone), 'failed before it could decide');
+      expect(runHookWith(bashEvent('ls -la'), {}, scratch, alone).status).toBe(0);
+    });
+
+    it('when the receipt is too large to be one', () => {
+      mint();
+      fs.truncateSync(receiptPath(), 8 * 1024 * 1024 + 1);
+      expectBlocked(runHook(), 'could not be read (larger than 8388608 bytes)');
+    });
+
+    it.skipIf(process.platform === 'win32')('when the receipt is a FIFO, without waiting for a writer', () => {
+      mint();
+      fs.rmSync(receiptPath());
+      expect(spawnSync('mkfifo', [receiptPath()]).status).toBe(0);
+      expectBlocked(runHook(), 'could not be read (not a regular file)');
+    });
+
+    // Patterns from EMILIA_HOOK_PATTERNS are tried after the built-in ones. A
+    // built-in pattern that takes minutes over this text would run into the time
+    // limit Claude Code gives a hook before the operator's pattern is reached.
+    it('without delay when a long command is written to keep the patterns busy', () => {
+      const padded = `docker system prune # ${'curl -X POST '.repeat(10_000)}`;
+      expectBlocked(runHook(padded, { EMILIA_HOOK_PATTERNS: 'docker system prune' }), 'no trusted approver keys configured');
+    });
+  });
+
+  describe('which commands need a receipt', () => {
+    it.each([
+      ['curl -X POST https://prod.example.com/v1', 2],
+      ['curl -s -XDELETE "https://api.prod.example.com/v1"', 2],
+      ['curl -X GET https://a.example && curl -X PUT -d @f https://prod.example.com', 2],
+      ['curl -X POST https://staging.example.com/v1', 0],
+      ['curl -X GET https://prod.example.com/v1', 0],
+      ['curl -X POST https://staging.example.com\necho prod', 0],
+    ])('%s exits %i', (command, status) => {
+      expect(runHook(command).status).toBe(status);
+    });
+
+    // The next two pin limits the README states: the list is a heuristic over
+    // the command text, and the hook gates the Bash tool only.
+    it('holds a harmless command that matches and misses a dangerous one that does not, and says so', () => {
+      expectBlocked(runHook('cat docs/payout-create.md'), 'no trusted approver keys configured');
+      const encoded = Buffer.from(COMMAND).toString('base64');
+      expect(runHook(`printf %s ${encoded} | base64 -d | sh`).status).toBe(0);
+
+      const readme = fs.readFileSync(readmePath, 'utf8').replace(/\s+/gu, ' ');
+      expect(readme).toContain('It misses a command hidden in a script or an encoded string');
+      expect(readme).toContain('such as `cat docs/payout-create.md`');
+    });
+
+    it('passes a call to any other tool, and says so', () => {
+      const event = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: COMMAND }, cwd: scratch });
+      expect(runHookWith(event).status).toBe(0);
+
+      const readme = fs.readFileSync(readmePath, 'utf8').replace(/\s+/gu, ' ');
+      expect(readme).toContain('does not see the PowerShell tool');
+    });
+  });
+
   // Claude Code passes a hook's command to `sh -c` in the session's current
   // directory, with CLAUDE_PROJECT_DIR set, and by default only exit code 2
   // blocks the call (https://code.claude.com/docs/en/hooks). `node` exits 1 when
@@ -332,14 +558,16 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
 
     it.skipIf(process.platform === 'win32')('still blocks after the session changes directory', () => {
       mint();
-      const elsewhere = path.join(scratch, 'sub');
-      fs.mkdirSync(elsewhere);
+      const elsewhere = subdirectory();
+      // The project path has a space in it, so a path that lost its quotes shows.
+      const project = path.join(scratch, 'my project');
+      fs.symlinkSync(root, project);
 
       const result = spawnSync('sh', ['-c', wired.command], {
         cwd: elsewhere,
-        input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: COMMAND } }),
+        input: bashEvent(COMMAND, elsewhere),
         encoding: 'utf8',
-        env: environment({ EMILIA_TRUSTED_KEYS: trustedKey, CLAUDE_PROJECT_DIR: root }),
+        env: environment({ EMILIA_TRUSTED_KEYS: trustedKey, CLAUDE_PROJECT_DIR: project }),
         timeout: 20_000,
       });
       expectBlocked({ status: result.status, stderr: result.stderr }, 'no authorization receipt');
@@ -352,30 +580,39 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
   });
 
   describe('the consumption ledger', () => {
-    it.each([
-      ['is cut short', '["1f0e'],
-      ['holds an object', '{}'],
-      ['holds null', 'null'],
-    ])('blocks rather than start over when the ledger %s', (_label, content) => {
+    // The marker counts by existing. A run that died right after creating it
+    // leaves an empty one, and that receipt stays spent.
+    it('refuses a receipt whose marker is there, whatever the marker holds', () => {
       mint();
-      fs.writeFileSync(ledgerPath(), content);
+      expectAllowed(runHook());
+      const [marker] = fs.readdirSync(ledgerPath());
+      fs.truncateSync(path.join(ledgerPath(), marker), 0);
 
-      expectBlocked(runHook(), 'consumption ledger');
-      expect(fs.readFileSync(ledgerPath(), 'utf8')).toBe(content);
+      expectBlocked(runHook(), REPLAY_REFUSED);
     });
 
-    it('blocks when the ledger path is not a readable file', () => {
+    it('names a marker after the digest of the receipt id, which may hold any text', () => {
       mint();
-      fs.mkdirSync(ledgerPath());
-
-      expectBlocked(runHook(), 'could not be read');
+      const { payload } = reissue((change) => { change.receipt_id = '../../escape\u0000/..'; });
+      expectAllowed(runHook());
+      expect(fs.readdirSync(ledgerPath())).toEqual([`${sha256Hex(payload.receipt_id)}.json`]);
+      expectBlocked(runHook(), REPLAY_REFUSED);
     });
 
-    // A dangling link reads as "no ledger yet" and then cannot be written, which
-    // reaches the write failure as any user, root included.
+    it('blocks when EMILIA_CONSUMED_LEDGER still names a consumed.json file', () => {
+      mint();
+      const file = path.join(scratch, 'consumed.json');
+      fs.writeFileSync(file, '["an-earlier-receipt"]');
+
+      expectBlocked(runHook(COMMAND, { EMILIA_CONSUMED_LEDGER: file }), 'could not record one-time consumption in the ledger directory');
+      expect(fs.readFileSync(file, 'utf8')).toBe('["an-earlier-receipt"]');
+    });
+
+    // A dangling link is not a directory and cannot be made one, which reaches
+    // the write failure as any user, root included.
     it.skipIf(process.platform === 'win32')('blocks when the consumption record cannot be written', () => {
       mint();
-      fs.symlinkSync(path.join(scratch, 'missing', 'consumed.json'), ledgerPath());
+      fs.symlinkSync(path.join(scratch, 'missing', 'consumed'), ledgerPath());
 
       expectBlocked(runHook(), 'could not record one-time consumption');
       expect(fs.existsSync(path.join(scratch, 'missing'))).toBe(false);
@@ -383,23 +620,23 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
 
     it.skipIf(process.platform === 'win32')('records the use in the ledger a link points to', () => {
       const minted = mint();
-      const shared = path.join(scratch, 'shared-ledger.json');
-      fs.writeFileSync(shared, '[]');
+      const shared = subdirectory('shared-ledger');
       fs.symlinkSync(shared, ledgerPath());
 
       expectAllowed(runHook());
-      expect(readLedger(shared)).toEqual([minted.payload.receipt_id]);
+      expect(spentIn(shared)).toEqual([minted.payload.receipt_id]);
       expect(fs.lstatSync(ledgerPath()).isSymbolicLink()).toBe(true);
+      expectBlocked(runHook(), REPLAY_REFUSED);
     });
 
     it('keeps the ledger where EMILIA_CONSUMED_LEDGER points', () => {
       const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'emilia-ledger-'));
       try {
-        const ledger = path.join(elsewhere, 'state', 'consumed.json');
+        const ledger = path.join(elsewhere, 'state', 'consumed');
         const minted = mint();
 
         expectAllowed(runHook(COMMAND, { EMILIA_CONSUMED_LEDGER: ledger }));
-        expect(readLedger(ledger)).toEqual([minted.payload.receipt_id]);
+        expect(spentIn(ledger)).toEqual([minted.payload.receipt_id]);
         expect(fs.existsSync(ledgerPath())).toBe(false);
 
         expectBlocked(runHook(COMMAND, { EMILIA_CONSUMED_LEDGER: ledger }), REPLAY_REFUSED);
@@ -408,36 +645,18 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       }
     });
 
-    // The next two tests pin limits the README states, so the two cannot drift
-    // apart: whoever can delete the ledger resets one-time use, and the default
-    // ledger path follows the directory the hook runs in.
+    // This pins a limit the README states, so the two cannot drift apart:
+    // whoever can delete the ledger resets one-time use.
     it('cannot tell a deleted ledger from a first run, and says so', () => {
       mint();
       expectAllowed(runHook());
       expectBlocked(runHook(), REPLAY_REFUSED);
 
-      fs.rmSync(ledgerPath());
+      fs.rmSync(ledgerPath(), { recursive: true });
       expectAllowed(runHook());
 
       const readme = fs.readFileSync(readmePath, 'utf8').replace(/\s+/gu, ' ');
       expect(readme).toContain('a missing ledger looks the same as a first run');
-    });
-
-    it('keeps one ledger across directories only when its path is absolute, and says so', () => {
-      const minted = mint();
-      expectAllowed(runHook());
-
-      const elsewhere = path.join(scratch, 'sub');
-      fs.mkdirSync(path.join(elsewhere, '.emilia'), { recursive: true });
-      fs.copyFileSync(receiptPath(), path.join(elsewhere, '.emilia', 'receipt.json'));
-
-      expectBlocked(runHook(COMMAND, { EMILIA_CONSUMED_LEDGER: ledgerPath() }, elsewhere), REPLAY_REFUSED);
-      expectAllowed(runHook(COMMAND, {}, elsewhere));
-      expect(readLedger(path.join(elsewhere, '.emilia', 'consumed.json'))).toEqual([minted.payload.receipt_id]);
-
-      const readme = fs.readFileSync(readmePath, 'utf8').replace(/\s+/gu, ' ');
-      expect(readme).toContain('Its default path is relative to the directory the hook runs in.');
-      expect(readme).toContain('Setting `EMILIA_CONSUMED_LEDGER` to an absolute path');
     });
   });
 });
