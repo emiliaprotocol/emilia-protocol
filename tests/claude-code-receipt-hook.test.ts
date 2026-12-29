@@ -14,6 +14,7 @@ const root = process.cwd();
 const hookPath = path.join(root, 'examples/claude-code/receipt-hook.mjs');
 const mintPath = path.join(root, 'examples/claude-code/mint-poc-receipt.mjs');
 const readmePath = path.join(root, 'examples/claude-code/README.md');
+const snippetPath = path.join(root, 'examples/claude-code/settings.snippet.json');
 
 const COMMAND = 'rm -rf ./build';
 const OTHER_COMMAND = 'git push --force origin main';
@@ -321,6 +322,35 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
     });
   });
 
+  // Claude Code passes a hook's command to `sh -c` in the session's current
+  // directory, with CLAUDE_PROJECT_DIR set, and by default only exit code 2
+  // blocks the call (https://code.claude.com/docs/en/hooks). `node` exits 1 when
+  // it cannot find the script.
+  describe('the wiring in settings.snippet.json', () => {
+    const [entry] = JSON.parse(fs.readFileSync(snippetPath, 'utf8')).hooks.PreToolUse;
+    const [wired] = entry.hooks;
+
+    it.skipIf(process.platform === 'win32')('still blocks after the session changes directory', () => {
+      mint();
+      const elsewhere = path.join(scratch, 'sub');
+      fs.mkdirSync(elsewhere);
+
+      const result = spawnSync('sh', ['-c', wired.command], {
+        cwd: elsewhere,
+        input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: COMMAND } }),
+        encoding: 'utf8',
+        env: environment({ EMILIA_TRUSTED_KEYS: trustedKey, CLAUDE_PROJECT_DIR: root }),
+        timeout: 20_000,
+      });
+      expectBlocked({ status: result.status, stderr: result.stderr }, 'no authorization receipt');
+    });
+
+    it('gates Bash and blocks when the hook itself fails', () => {
+      expect(entry.matcher).toBe('Bash');
+      expect(wired).toMatchObject({ type: 'command', onFailure: 'block' });
+    });
+  });
+
   describe('the consumption ledger', () => {
     it.each([
       ['is cut short', '["1f0e'],
@@ -341,18 +371,25 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       expectBlocked(runHook(), 'could not be read');
     });
 
-    // A ledger under a dangling link reads as "no ledger yet" and then cannot be
-    // created, which reaches the write failure as any user, root included.
+    // A dangling link reads as "no ledger yet" and then cannot be written, which
+    // reaches the write failure as any user, root included.
     it.skipIf(process.platform === 'win32')('blocks when the consumption record cannot be written', () => {
       mint();
-      const dangling = path.join(scratch, 'state');
-      fs.symlinkSync(path.join(scratch, 'missing'), dangling);
+      fs.symlinkSync(path.join(scratch, 'missing', 'consumed.json'), ledgerPath());
 
-      expectBlocked(
-        runHook(COMMAND, { EMILIA_CONSUMED_LEDGER: path.join(dangling, 'consumed.json') }),
-        'could not record one-time consumption',
-      );
+      expectBlocked(runHook(), 'could not record one-time consumption');
       expect(fs.existsSync(path.join(scratch, 'missing'))).toBe(false);
+    });
+
+    it.skipIf(process.platform === 'win32')('records the use in the ledger a link points to', () => {
+      const minted = mint();
+      const shared = path.join(scratch, 'shared-ledger.json');
+      fs.writeFileSync(shared, '[]');
+      fs.symlinkSync(shared, ledgerPath());
+
+      expectAllowed(runHook());
+      expect(readLedger(shared)).toEqual([minted.payload.receipt_id]);
+      expect(fs.lstatSync(ledgerPath()).isSymbolicLink()).toBe(true);
     });
 
     it('keeps the ledger where EMILIA_CONSUMED_LEDGER points', () => {

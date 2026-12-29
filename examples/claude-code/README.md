@@ -54,6 +54,12 @@ tampered — all block.
 - **Recorded first.** The `receipt_id` is written to `.emilia/consumed.json`
   *before* the hook answers "allow". If that write fails, or the ledger
   exists but cannot be read, the command is blocked.
+- **Wired to the project.** Claude Code runs a hook in the session's current
+  directory, and by default lets the command through when a hook cannot start.
+  So `settings.snippet.json` names the hook by `${CLAUDE_PROJECT_DIR}`, which
+  keeps it running after Claude changes directory, and sets
+  `"onFailure": "block"`, which blocks the command if the hook crashes or
+  times out. `onFailure` needs Claude Code 2.1.295 or later.
 
 What the ledger does not protect against:
 

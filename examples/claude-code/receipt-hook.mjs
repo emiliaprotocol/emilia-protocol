@@ -116,15 +116,13 @@ if (consumed.includes(receiptId)) {
     block(`EMILIA: blocked — this receipt was already consumed (replay refused). Mint a fresh approval for this command.\n${challenge}`);
 }
 // Commit consumption BEFORE allowing execution: if writing the ledger fails,
-// fail closed rather than allow an unrecorded (replayable) execution. The new
-// ledger replaces the old one in a single rename, so a write that is cut short
-// leaves the previous ledger in place rather than a truncated one.
+// fail closed rather than allow an unrecorded (replayable) execution. The write
+// goes to the ledger itself, not to a new file renamed over it: a rename would
+// swap a linked ledger for a private copy and leave the shared one unmarked.
 try {
     consumed.push(receiptId);
     fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
-    const pendingPath = `${ledgerPath}.${process.pid}.tmp`;
-    fs.writeFileSync(pendingPath, JSON.stringify(consumed, null, 2));
-    fs.renameSync(pendingPath, ledgerPath);
+    fs.writeFileSync(ledgerPath, JSON.stringify(consumed, null, 2));
 }
 catch (e) {
     block(`EMILIA: blocked — could not record one-time consumption (${e.message}); refusing to allow an unrecorded execution.\n${challenge}`);
