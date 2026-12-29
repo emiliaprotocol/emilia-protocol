@@ -5,6 +5,11 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- `verifyTimestampProof`: a four-octet DER length is read as unsigned, so one
+  of `0x80000000` or more is refused as `unparseable_token`.
+
 ## 8.0.0 (2026-10-06)
 
 Version type: major. Current issuance, parsing, and verification use the

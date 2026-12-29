@@ -137,7 +137,8 @@ function readTLV(buf: Buffer, offset: number): DerNode {
     if (numBytes > 4) throw new DerError('length too large');
     if (p + numBytes > buf.length) throw new DerError('truncated long length');
     len = 0;
-    for (let i = 0; i < numBytes; i++) len = (len << 8) | buf[p++];
+    // Not a shift: `<<` yields a signed 32-bit value.
+    for (let i = 0; i < numBytes; i++) len = len * 256 + buf[p++];
   }
   const contentStart = p;
   const contentEnd = p + len;

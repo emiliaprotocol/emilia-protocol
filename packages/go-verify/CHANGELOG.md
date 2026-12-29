@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- `VerifyTimestampProof`: a four-octet DER length is read as unsigned where
+  `int` is 32 bits, so one of `0x80000000` or more is refused as
+  `unparseable_token`.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

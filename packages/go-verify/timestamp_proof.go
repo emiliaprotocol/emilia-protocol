@@ -144,11 +144,16 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 		if p+numBytes > len(buf) {
 			return nil, &tspDerError{"truncated long length"}
 		}
-		length = 0
+		// uint64, because int is 32 bits on some targets.
+		var long uint64
 		for i := 0; i < numBytes; i++ {
-			length = (length << 8) | int(buf[p])
+			long = long<<8 | uint64(buf[p])
 			p++
 		}
+		if long > uint64(len(buf)-p) {
+			return nil, &tspDerError{"content exceeds buffer"}
+		}
+		length = int(long)
 	}
 	contentStart := p
 	contentEnd := p + length

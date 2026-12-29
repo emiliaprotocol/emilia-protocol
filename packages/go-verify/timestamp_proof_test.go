@@ -11,6 +11,7 @@
 package emiliaverify
 
 import (
+	"encoding/hex"
 	"testing"
 )
 
@@ -151,4 +152,25 @@ func repeatHex(c string, n int) string {
 		out[i] = c[0]
 	}
 	return string(out)
+}
+
+// A four-octet DER length of 0x80000000 or more is longer than any token here.
+// Run with GOARCH=386 as well: int is 32 bits there.
+func TestTimestampProofTopBitLengthRefused(t *testing.T) {
+	for _, token := range []string{
+		"3006028480000000", "30060284ffffff01", "30060284fffffffa", "30060284ffffffff",
+		"30090201000284fffffff7",
+	} {
+		der, err := hex.DecodeString(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, err := tspReadTLV(der, 0)
+		if err != nil {
+			t.Fatalf("%s: outer SEQUENCE: %v", token, err)
+		}
+		if kids, err := tspChildren(node); err == nil {
+			t.Errorf("%s: read %d children, want a refusal", token, len(kids))
+		}
+	}
 }

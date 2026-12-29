@@ -33,6 +33,7 @@
 //   remain covered by code review + the structural refusals, not a mint.
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { verifyTimestampProof, TIMESTAMP_PROOF_ALG } from './timestamp-proof.js';
 
@@ -140,6 +141,26 @@ test('refuses unparseable DER (garbage bytes)', () => {
   const r = verifyTimestampProof('!!!!not base64 at all????', 'sha256:' + V.DIGEST1, V.SIGNER_SPKI);
   assert.strictEqual(r.verified, false);
   assert.strictEqual(r.reason, 'unparseable_token');
+});
+
+test('refuses a four-octet DER length of 0x80000000 or more as longer than the token', () => {
+  // SEQUENCE { INTEGER } with these inner lengths, then SEQUENCE { INTEGER 0, INTEGER }.
+  const tokens = [
+    ...['80000000', 'ffffff01', 'fffffffa', 'ffffffff'].map((length) => `30060284${length}`),
+    '30090201000284fffffff7',
+  ];
+  // In a child process with a small heap: a regression ends there, not here.
+  const script = `
+    import { verifyTimestampProof } from ${JSON.stringify(new URL('./timestamp-proof.js', import.meta.url).href)};
+    const [digest, key, ...tokens] = process.argv.slice(1);
+    const reasons = tokens.map((hex) => verifyTimestampProof(Buffer.from(hex, 'hex'), digest, key).reason);
+    process.stdout.write(JSON.stringify(reasons));
+  `;
+  const run = spawnSync(process.execPath, [
+    '--max-old-space-size=64', '--input-type=module', '--eval', script, V.DIGEST1, V.SIGNER_SPKI, ...tokens,
+  ], { encoding: 'utf8', timeout: 30_000 });
+  assert.strictEqual(run.status, 0, `child ended with status ${run.status}, signal ${run.signal}`);
+  assert.deepStrictEqual(JSON.parse(run.stdout), tokens.map(() => 'unparseable_token'));
 });
 
 test('refuses a well-formed ContentInfo whose contentType OID is not signedData', () => {
