@@ -75,7 +75,7 @@ const payload = {
 const receipt = {
   '@version': 'EP-RECEIPT-v1',
   payload,
-  signature: { alg: 'Ed25519', value: crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), priv).toString('base64url') },
+  signature: { algorithm: 'Ed25519', value: crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), priv).toString('base64url') },
 };
 
 fs.writeFileSync(path.join(dir, 'receipt.json'), JSON.stringify(receipt, null, 2));
