@@ -5,6 +5,12 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- `aeb-mcgraw-delegation-adapter`: a CBOR array or map whose claimed length
+  cannot fit in the remaining bytes is refused when its header is read. The
+  refusal reasons are unchanged.
+
 ## 8.0.0 (2026-10-06)
 
 Version type: major. Current issuance, parsing, and verification use the
