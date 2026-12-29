@@ -314,7 +314,7 @@
     },
     {
       "path": "packages/verify/dist/provenance.js",
-      "sha256": "074c1750ba1fc5aeda927024f47926058c8b7048d839d86db58874c743d8e92a"
+      "sha256": "e46ab882e671d801536bd9a21a6b8681fed8962a96d2626d5ecec125836e83e0"
     },
     {
       "path": "packages/verify/dist/quorum.js",
@@ -566,7 +566,7 @@
     },
     {
       "path": "packages/verify/src/provenance.ts",
-      "sha256": "13962ebedff4fa68c12c2b2785de4f54821f6f0c136644fd6ba12cb18ebd4f19"
+      "sha256": "e70790b8b4432e1e72c6ba9bb9bdbbf3ccd21aa0bbdc9c216ab30b4ec0dff8ce"
     },
     {
       "path": "packages/verify/src/quorum.ts",
