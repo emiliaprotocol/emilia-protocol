@@ -22,12 +22,11 @@ and rules. Keep your existing identity provider, agent framework, and business s
 
 ### Run the payment example
 
-With Node.js 20.19 or newer and npm installed:
+With Node.js 20.19 or newer. This example needs no install step:
 
 ```bash
-git clone https://github.com/emiliaprotocol/emilia-protocol.git
+git clone --depth 1 https://github.com/emiliaprotocol/emilia-protocol.git
 cd emilia-protocol
-npm ci
 FAST=1 node examples/mcp/payment-server.mjs
 ```
 

@@ -430,6 +430,14 @@ export function scanSourceDirectory(rootInput, options = {}) {
         claim_boundary: SOURCE_CLAIM_BOUNDARY,
     };
 }
+function rawSourceEvidence(raw) {
+  if (typeof raw?.file_sha256 !== 'string' || typeof raw?.registration_sha256 !== 'string') return null;
+  return {
+    file: raw.file, line: raw.line, framework: raw.framework, parser_version: raw.parser_version,
+    file_sha256: raw.file_sha256, registration_sha256: raw.registration_sha256,
+  };
+}
+
 function baselineActions(baseline) {
     if (!baseline || typeof baseline !== 'object' || !Array.isArray(baseline.actions)) {
         throw new Error('baseline must contain an actions array');
@@ -443,7 +451,9 @@ function baselineActions(baseline) {
             throw new Error(`baseline contains duplicate action name: ${name}`);
         out.set(name, {
             name,
-            source_evidence: raw.source_evidence ?? null,
+            // A raw source report lists each action's evidence at the top level; a reviewed
+      // baseline nests it. Accept both so `scan diff --baseline <report>` detects edits.
+      source_evidence: raw.source_evidence ?? rawSourceEvidence(raw),
             proposed_control: raw.proposed_control ?? {
                 decision: raw.receipt_required === false ? 'pass_through' : 'review_fail_closed',
                 receipt_required: raw.receipt_required !== false,
