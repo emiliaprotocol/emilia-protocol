@@ -135,6 +135,49 @@ function scopePermits(scope: any, actionType: any): boolean {
   return false;
 }
 
+// Both scopes come from the presenter. Checking every child token against every
+// parent token, and quoting the parent for each one that does not fit, would
+// grow with the product of their sizes, so one hop compares and reports a
+// bounded amount. Real delegations carry a handful of tokens.
+const MAX_SCOPE_TOKENS = 100;
+const MAX_REPORTED_SCOPE_VIOLATIONS = 5;
+const MAX_QUOTED_SCOPE_CHARS = 200;
+
+function quoteScope(scope: any): string {
+  const text = Array.isArray(scope) ? scope.join(', ') : '';
+  return `[${text.length > MAX_QUOTED_SCOPE_CHARS ? `${text.slice(0, MAX_QUOTED_SCOPE_CHARS)}…` : text}]`;
+}
+
+function scopeViolations(parent: any, child: any): string[] {
+  const parentScope = Array.isArray(parent) ? parent : [];
+  const childScope = child || [];
+  if (!Array.isArray(childScope)) return ['child scope is not a list of tokens'];
+  if (childScope.length > MAX_SCOPE_TOKENS || parentScope.length > MAX_SCOPE_TOKENS) {
+    return [`scope has more than ${MAX_SCOPE_TOKENS} tokens, so containment is not established`];
+  }
+  const quoted = quoteScope(parentScope);
+  const violations: string[] = [];
+  for (const token of childScope) {
+    if (!isWellFormedScopeToken(token)) {
+      violations.push(`child scope token ${JSON.stringify(token)} is malformed`);
+      continue;
+    }
+    if (token === '*') {
+      if (!parentScope.includes('*')) violations.push(`child scope "*" exceeds parent scope ${quoted}`);
+      continue;
+    }
+    // a child glob is contained iff its prefix is permitted by the parent
+    const probe = token.endsWith('.*') ? token.slice(0, -2) : token;
+    if (!scopePermits(parentScope, probe)) {
+      violations.push(`child scope "${token}" exceeds parent scope ${quoted}`);
+    }
+  }
+  const unreported = violations.length - MAX_REPORTED_SCOPE_VIOLATIONS;
+  return unreported > 0
+    ? [...violations.slice(0, MAX_REPORTED_SCOPE_VIOLATIONS), `${unreported} more child scope tokens are not contained`]
+    : violations;
+}
+
 /**
  * Parent-scope-containment for one hop (DelegateCannotExceedPrincipal, I-D §8):
  *   - every child action token is permitted by the parent scope;
@@ -143,26 +186,8 @@ function scopePermits(scope: any, actionType: any): boolean {
  * Returns a list of human-readable violations (empty == contained).
  */
 function scopeContainmentViolations(parent: any, child: any): string[] {
-  const violations: string[] = [];
-
   // 1. action-type containment
-  for (const token of child.scope || []) {
-    if (!isWellFormedScopeToken(token)) {
-      violations.push(`child scope token ${JSON.stringify(token)} is malformed`);
-      continue;
-    }
-    if (token === '*') {
-      if (!Array.isArray(parent.scope) || !parent.scope.includes('*')) {
-        violations.push(`child scope "*" exceeds parent scope [${(parent.scope || []).join(', ')}]`);
-      }
-      continue;
-    }
-    // a child glob is contained iff its prefix is permitted by the parent
-    const probe = typeof token === 'string' && token.endsWith('.*') ? token.slice(0, -2) : token;
-    if (!scopePermits(parent.scope, probe)) {
-      violations.push(`child scope "${token}" exceeds parent scope [${(parent.scope || []).join(', ')}]`);
-    }
-  }
+  const violations: string[] = scopeViolations(parent.scope, child.scope);
 
   // 2. value containment
   const parentCap = parent.max_value_usd;
@@ -196,7 +221,10 @@ function scopeContainmentViolations(parent: any, child: any): string[] {
  */
 function verifyDetachedSignature(att: any): boolean {
   try {
-    if (!att?.signed_payload_b64u || !att?.signature_b64u || !att?.public_key) return false;
+    // Presenter-supplied. Buffer.from() ignores the encoding of anything that is
+    // not a string and sizes its work from the value's own `length`.
+    if (![att?.signed_payload_b64u, att?.signature_b64u, att?.public_key]
+      .every((value) => typeof value === 'string' && value.length > 0)) return false;
     if (att.algorithm && att.algorithm !== 'Ed25519') return false;
     const key = crypto.createPublicKey({
       key: Buffer.from(att.public_key, 'base64url'),
@@ -544,11 +572,8 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
 
     if (link.proof) {
       const sigOk = verifyDetachedSignature(link.proof);
-      const boundBytes = delegationProofBytes(link);
-      const presentedBytes = (() => {
-        try { return Buffer.from(link.proof.signed_payload_b64u || '', 'base64url'); } catch { return Buffer.alloc(0); }
-      })();
-      const bytesMatch = sigOk && presentedBytes.equals(boundBytes);
+      const bytesMatch = sigOk
+        && Buffer.from(link.proof.signed_payload_b64u, 'base64url').equals(delegationProofBytes(link));
       if (!sigOk || !bytesMatch) {
         checks.delegations_signed = false;
         linkReport.ok = false;
@@ -613,7 +638,7 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
   } else if (!scopePermits(parent.scope, actionType)) {
     checks.leaf_permits_action = false;
     const where = chain.length > 0 ? 'leaf delegation' : 'root authority';
-    errors.push(`${where} scope [${(parent.scope || []).join(', ')}] does not permit executed action "${actionType}"`);
+    errors.push(`${where} scope ${quoteScope(parent.scope)} does not permit executed action "${actionType}"`);
   }
 
   {

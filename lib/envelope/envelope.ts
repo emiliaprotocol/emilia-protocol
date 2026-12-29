@@ -177,6 +177,9 @@ export function listProfiles() {
   return [...REGISTRY.keys()].sort();
 }
 
+/** Name a wire value in an error without calling into it. */
+const shown = (value: any): string => (typeof value === 'string' ? value : `${JSON.stringify(value)}`);
+
 // ── Shared pipeline (profile-agnostic; NO plugin can skip it) ─────────────────
 function runSharedPipeline(env: any) {
   const checks = {
@@ -194,14 +197,14 @@ function runSharedPipeline(env: any) {
     return { ok: false, checks, errors, plugin: null };
   }
   if (env.ep !== EP_ENVELOPE_VERSION) {
-    fail('envelope_version', `unsupported envelope version: ${env.ep}`);
+    fail('envelope_version', `unsupported envelope version: ${shown(env.ep)}`);
   } else {
     checks.envelope_version = true;
   }
 
   const plugin = isWellFormedProfileUrn(env.profile) ? getProfile(env.profile) : null;
   if (!isWellFormedProfileUrn(env.profile)) {
-    fail('profile_known', `malformed profile URN: ${env.profile}`);
+    fail('profile_known', `malformed profile URN: ${shown(env.profile)}`);
   } else if (!plugin) {
     // Unknown profile MUST fail closed — a verifier never accepts a profile it
     // cannot evaluate, even if it is well-formed.
@@ -220,7 +223,7 @@ function runSharedPipeline(env: any) {
     for (const p of env.proofs) {
       const alg = p && (p.algorithm || p.alg);
       if (!ALLOWED_ALGS.includes(alg)) {
-        fail('proof_alg_allowed', `envelope proof algorithm "${alg}" is not allowed (no 'none'/unlisted)`);
+        fail('proof_alg_allowed', `envelope proof algorithm "${shown(alg)}" is not allowed (no 'none'/unlisted)`);
         break;
       }
       // ML-DSA-65 carries a fixed-length signature, so a wrong length is a
