@@ -1,5 +1,5 @@
 {
   "@version": "WIMSE-WPT02-OAUTH-TXN-AEB-REPORT-REFERENCE-v0.1",
-  "report_digest": "sha256:6d9956f9afc7278e8510f7a8c91932a8f10995fa931b4ae122a97efe81dd5b5a",
-  "source_lock_file_sha256": "sha256:9045d227903d691364fbccabce62f70caddd7ee0f0600ca278831cfcbcf108ec"
+  "report_digest": "sha256:322ae2b6aa37498731529984433938de8b42660aaa1225d93283278df4f98b57",
+  "source_lock_file_sha256": "sha256:a47200e1bd9913d01e12e74d94207e8992453ac076340cecdd3afdb5316063a5"
 }

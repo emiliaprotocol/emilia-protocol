@@ -346,13 +346,8 @@ function builtinVerifiers() {
                 const keyEntry = isRecord(s) && own(profile.approver_keys, s.approver_key_id)
                     ? profile.approver_keys[s.approver_key_id] : null;
                 const signedContext = contextByHash.get(normDigest(s?.context_hash) ?? '');
-                let authData;
-                try {
-                    authData = Buffer.from(s?.webauthn?.authenticator_data ?? '', 'base64url');
-                }
-                catch {
-                    authData = null;
-                }
+                const encodedAuthData = s?.webauthn?.authenticator_data;
+                const authData = typeof encodedAuthData === 'string' ? Buffer.from(encodedAuthData, 'base64url') : null;
                 if (!activeDirectoryEntry(keyEntry, ctx?.verificationTime) || keyEntry.key_class !== 'A'
                     || !signedContext || keyEntry.approver_id !== signedContext.approver
                     || !authData || authData.length < 37 || !authData.subarray(0, 32).equals(expectedRpHash)

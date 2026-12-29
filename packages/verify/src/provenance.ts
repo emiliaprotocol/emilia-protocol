@@ -160,7 +160,8 @@ function scopeContainmentViolations(parent: Obj, child: Obj): string[] {
 
 function verifyDetachedSignature(att: Obj): boolean {
   try {
-    if (!att?.signed_payload_b64u || !att?.signature_b64u || !att?.public_key) return false;
+    if (![att?.signed_payload_b64u, att?.signature_b64u, att?.public_key]
+      .every((field) => typeof field === 'string' && field.length > 0)) return false;
     if (att.algorithm && att.algorithm !== 'Ed25519') return false;
     const key = crypto.createPublicKey({ key: Buffer.from(att.public_key, 'base64url'), format: 'der', type: 'spki' });
     return crypto.verify(null, Buffer.from(att.signed_payload_b64u, 'base64url'), key, Buffer.from(att.signature_b64u, 'base64url'));
@@ -367,8 +368,7 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
     if (link.proof) {
       const sigOk = verifyDetachedSignature(link.proof);
       const boundBytes = delegationProofBytes(link);
-      const presentedBytes = (() => { try { return Buffer.from(link.proof.signed_payload_b64u || '', 'base64url'); } catch { return Buffer.alloc(0); } })();
-      const bytesMatch = sigOk && presentedBytes.equals(boundBytes);
+      const bytesMatch = sigOk && Buffer.from(link.proof.signed_payload_b64u, 'base64url').equals(boundBytes);
       if (!sigOk || !bytesMatch) {
         checks.delegations_signed = false; linkReport.ok = false;
         linkReport.issues.push(sigOk ? 'proof_not_over_own_fields' : 'signature_invalid');
