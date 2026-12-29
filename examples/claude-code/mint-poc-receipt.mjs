@@ -57,9 +57,10 @@ else {
         spki: spkiB64,
     }, null, 2));
 }
-// Bind the receipt to THIS exact command — the same action id the hook derives.
+// Bind the receipt to THIS exact command — the same action id the hook derives:
+// the whole SHA-256 of the command, never a prefix of it.
 const cmdDigest = crypto.createHash('sha256').update(command, 'utf8').digest('hex');
-const actionType = `claude-code.bash:${cmdDigest.slice(0, 16)}`;
+const actionType = `claude-code.bash:${cmdDigest}`;
 const payload = {
     receipt_id: crypto.randomUUID(),
     subject: 'poc-approver@localhost',
@@ -68,7 +69,8 @@ const payload = {
         action_type: actionType,
         outcome: 'allow',
         // The full command travels in the receipt so an auditor sees WHAT was
-        // approved, not only its digest.
+        // approved, not only its digest. The hook refuses a receipt whose signed
+        // command is not the command about to run.
         command,
     },
 };
