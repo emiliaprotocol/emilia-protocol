@@ -280,9 +280,9 @@ Issue a signed pre-action authorization token.
 |---|---|---|---|
 | `entity_id` | string | Yes | Issuing entity |
 | `action_type` | string | Yes | `install`, `connect`, `delegate`, `transact` |
-| `principal_id` | string | No | For whom the entity acts, as the caller states it. It is recorded in the signed commit and not checked, so it is not an authorization by that principal |
+| `principal_id` | string | No | For whom the entity acts, as the caller states it. It is recorded in the signed commit, so it is not an authorization by that principal. Without a `delegation_id` it is not checked. With one it has to be the delegation's principal |
 | `counterparty_entity_id` | string | No | Counterparty entity |
-| `delegation_id` | string | No | Delegation reference. If it has a `max_value_usd`, this request has to state one that is not higher. Only that field is limited: amounts in `scope`, `context` or elsewhere are not compared with the limit |
+| `delegation_id` | string | No | Delegation reference. The caller has to be its delegate, also when `entity_id` is the caller. If it has a `max_value_usd`, this request has to state one that is not higher. Only that field is limited: amounts in `scope`, `context` or elsewhere are not compared with the limit |
 | `scope` | object | No | Additional scope constraints |
 | `max_value_usd` | number | No | Transaction value cap. A number that is not negative; anything else, also a number written as text, is refused with `400 invalid_max_value_usd` |
 | `context` | object | No | Additional context. A member `gate_ref` in it is not stored: the service writes it itself |

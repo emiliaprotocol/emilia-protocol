@@ -144,9 +144,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // === AUTHORIZATION: caller must own entity_id or hold a verified delegation ===
+    // === AUTHORIZATION: caller must own entity_id or hold a verified delegation,
+    // and a delegation named must be one it acts under ===
     const authz = await authorizeCommitIssuance(
-      auth, body.entity_id, body.delegation_id, body.action_type, body.max_value_usd);
+      auth, body.entity_id, body.delegation_id, body.action_type, body.max_value_usd, body.principal_id);
     if (!authz.authorized) {
       return epProblem(403, 'not_authorized', authz.reason);
     }

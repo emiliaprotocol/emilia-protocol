@@ -2895,12 +2895,16 @@ paths:
                   type: string
                   description: |
                     For whom the entity acts, as the caller states it. It is recorded in
-                    the signed commit and not checked, so it is not an authorization by
-                    that principal.
+                    the signed commit, so it is not an authorization by that principal.
+                    Without a `delegation_id` it is not checked. With one it has to be
+                    the delegation's principal.
                 counterparty_entity_id:
                   type: string
                 delegation_id:
                   type: string
+                  description: |
+                    Delegation the commit is issued under. The caller has to be its
+                    delegate, also when `entity_id` is the caller.
                 scope:
                   type: object
                   description: What the commit authorizes

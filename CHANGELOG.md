@@ -19,6 +19,12 @@ Historical entries below retain the labels used when they were written.
   still have none: revoke them and create them again. `POST /api/delegations/create` now
   refuses a limit that is not a number of 0 or more.
 
+### A commit names only a delegation that its asker acts under
+
+- `POST /api/commit/issue` with a `delegation_id` requires the caller to be the delegate of
+  that delegation, also when `entity_id` is the caller itself. A supplied `principal_id` has
+  to be the delegation's principal. Both are answered `403 not_authorized`.
+
 ### An entity ID is not a UUID
 
 - `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
