@@ -11233,6 +11233,13 @@ components:
           type: string
         transaction_ref:
           type: string
+        delegation_id:
+          type: string
+          description: |
+            The delegation under which the caller acted. If it is valid now and
+            names context.principal_id as the principal and the caller as the
+            agent, the outcome also counts as a weak signal for the principal.
+            Otherwise the receipt is stored without that signal.
         transaction_type:
           type: string
         agent_behavior:

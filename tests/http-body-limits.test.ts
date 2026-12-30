@@ -71,12 +71,7 @@ vi.mock('@/lib/commit-auth', () => ({
   authorizeCommitAccess: (...args) => mockAuthorizeCommitAccess(...args),
 }));
 
-const mockBuildAttributionChain = vi.fn(() => []);
-const mockApplyAttributionChain = vi.fn();
-vi.mock('@/lib/attribution', () => ({
-  buildAttributionChain: (...args) => mockBuildAttributionChain(...args),
-  applyAttributionChain: (...args) => mockApplyAttributionChain(...args),
-}));
+vi.mock('@/lib/attribution', () => ({ attributeToPrincipal: vi.fn(async () => {}) }));
 
 vi.mock('@/lib/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },

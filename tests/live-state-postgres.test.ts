@@ -10,6 +10,7 @@ import { caller, closeDatabase, events, openDatabase, post, sql, type Caller } f
 import { POST as issueCommit } from '@/app/api/commit/issue/route';
 import { POST as checkCommit } from '@/app/api/commit/verify/route';
 import { POST as revokeCommit } from '@/app/api/commit/[commitId]/revoke/route';
+import { POST as delegate } from '@/app/api/delegations/create/route';
 import { POST as fileDispute } from '@/app/api/disputes/file/route';
 import { POST as respondToDispute } from '@/app/api/disputes/respond/route';
 import { POST as withdrawDispute } from '@/app/api/disputes/withdraw/route';
@@ -565,5 +566,61 @@ suite('a request that is sent again', () => {
     });
     await expect(protocolWrite(approve)).rejects.toMatchObject({ status: 409, code: 'INVALID_CHALLENGE_STATE' });
     await expect(ask()).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+// ── Delegations ─────────────────────────────────────────────────────────────
+
+suite('the signal about the person who delegated', () => {
+  const signals = (person: Caller) => sql(
+    `SELECT agent_entity_id, receipt_id, outcome_positive FROM principal_delegation_signals
+      WHERE principal_id = $1 ORDER BY created_at`, [person.entity_id],
+  );
+  const delegation = async (from: Caller, to: Caller): Promise<string> => {
+    const created = await post(delegate, { agent_entity_id: to.entity_id, scope: ['purchase'] }, from);
+    expect(created.http).toBe(201);
+    return created.delegation_id;
+  };
+  /** A receipt about somebody. The one who submits it says that it acted for the person. */
+  const submit = async (by: Caller, about: Caller, person: Caller, delegation_id: string, transaction_ref: string = crypto.randomUUID()) => {
+    const stored = await post(submitReceipt, {
+      entity_id: about.entity_id, transaction_type: 'purchase', transaction_ref, agent_behavior: 'abandoned',
+      delegation_id, context: { principal_id: person.entity_id },
+    }, by);
+    expect(stored.http).toBe(201);
+    return stored.receipt.receipt_id as string;
+  };
+
+  it('is written once for each receipt', async () => {
+    const [person, agent, shop] = [await caller('person'), await caller('agent'), await caller('shop')];
+    const id = await delegation(person, agent);
+    const reference = crypto.randomUUID();
+    const repeated = [];
+    for (let n = 0; n < 6; n += 1) repeated.push(await submit(agent, shop, person, id, reference));
+    const last = await submit(agent, shop, person, id);
+
+    await vi.waitFor(async () => expect((await signals(person)).at(-1)?.receipt_id).toBe(last));
+    expect(await signals(person)).toEqual([repeated[0], last].map((receipt_id) => (
+      { agent_entity_id: agent.entity_id, receipt_id, outcome_positive: false }
+    )));
+    expect(new Set(repeated).size).toBe(1);
+  });
+
+  it('is not written unless the delegation is valid now and names both of them', async () => {
+    const [person, agent, shop, stranger] = [await caller('person'), await caller('agent'), await caller('shop'), await caller('stranger')];
+    const [revoked, expired] = [await delegation(person, agent), await delegation(person, agent)];
+    await sql(`UPDATE delegations SET status = 'revoked' WHERE delegation_id = $1`, [revoked]);
+    await sql(`UPDATE delegations SET expires_at = now() - interval '1 second' WHERE delegation_id = $1`, [expired]);
+    const others = [await delegation(stranger, agent), await delegation(person, stranger)];
+    for (const id of ['ep_dlg_unknown', revoked, expired, ...others]) await submit(agent, shop, person, id);
+    // The delegation of the agent does not cover what somebody else submits.
+    const valid = await delegation(person, agent);
+    await submit(shop, agent, person, valid);
+
+    // The receipts are stored. Only the last one has a delegation that covers it.
+    const covered = await submit(agent, shop, person, valid);
+    await vi.waitFor(async () => expect((await signals(person)).map((signal) => signal.receipt_id)).toContain(covered));
+    expect(await signals(person)).toHaveLength(1);
+    expect(await sql('SELECT count(*)::int AS stored FROM receipts WHERE entity_id = ANY($1)', [[agent.id, shop.id]])).toEqual([{ stored: 7 }]);
   });
 });
