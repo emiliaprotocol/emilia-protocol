@@ -212,8 +212,13 @@ node packages/verify/cli.js signature.json --key $approver_key \
 passkeys she enrolled for `payments-agent`. An approval she gave that nobody has used
 yet stops working too. Each agent has its own entries and passkeys, so run it once for
 every agent that Jane approves for: the command names those that still hold her.
-`./authority.sh end payments-agent` without a name ends what the agent may ask for. Its
-API key still works for everything else; `agent-key`, above, ends the key.
+`./authority.sh end payments-agent` without a name ends what the agent may ask for: a
+new request is refused. **It does not withdraw a receipt that already exists.** Until
+that receipt expires, 24 hours at the most after the request, it can still be used if it
+needed nobody, or if the people who approved it still hold their entries. To stop an
+approved one, end its approver with the command above. To stop either kind, run
+`agent-key`: the old key can then use nothing. The new key that it prints can, so hand it
+out only after those 24 hours. Without `agent-key`, the agent's API key keeps working.
 
 ### Scheduled jobs
 
