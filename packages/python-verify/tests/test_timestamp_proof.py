@@ -242,6 +242,25 @@ def test_ecdsa_algorithm_fields_must_name_the_same_hash(digest, signature_algori
     assert (verified, reason) == ((True, None) if digest == signature_algorithm else (False, "bad_signature"))
 
 
+def test_outer_element_must_not_run_past_its_parent():
+    # The accept vector with an outer SEQUENCE one octet shorter than its contents.
+    token, digest, keys = _accept_token()
+    short = token[:2] + (int.from_bytes(token[2:4], "big") - 1).to_bytes(2, "big") + token[4:]
+    r = verify_timestamp_proof(short, digest, keys)
+    assert (r["verified"], r.get("reason")) == (False, "unparseable_token")
+
+
+@pytest.mark.parametrize("attribute", [
+    pytest.param("3006" + "06028837" + "310c", id="attribute values"),
+    pytest.param("3008" + "06028837" + "3102050c", id="attribute value"),
+    pytest.param("3014" + "06028837" + "31020500", id="attribute"),
+])
+def test_signed_element_must_not_run_past_its_parent(attribute):
+    # The 12 octets after the last signed attribute are the signatureAlgorithm,
+    # which is not signed.
+    assert _verify_minted(attribute=bytes.fromhex(attribute)) == (False, None, "unparseable_token")
+
+
 @pytest.mark.parametrize("hash_algorithm", [
     pytest.param("30020500", id="NULL in place of the OID"),
     pytest.param("30020600", id="an empty OID"),

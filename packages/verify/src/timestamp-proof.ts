@@ -152,11 +152,14 @@ function readTLV(buf: Buffer, offset: number): DerNode {
   return { cls, constructed, tag, headerLen: contentStart - offset, contentStart, contentEnd, buf };
 }
 
-// Iterate the children TLVs of a constructed node.
+// Iterate the children TLVs of a constructed node. readTLV only keeps a child
+// inside the token, so its end is checked against the parent here: otherwise the
+// last element of a signed attribute could take in the unsigned octets after it.
 function* children(node: DerNode): Generator<DerNode> {
   let p = node.contentStart;
   while (p < node.contentEnd) {
     const child = readTLV(node.buf, p);
+    if (child.contentEnd > node.contentEnd) throw new DerError('element runs past its parent');
     yield child;
     p = child.contentEnd;
   }

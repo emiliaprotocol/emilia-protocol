@@ -34,6 +34,9 @@ This package follows [Semantic Versioning](https://semver.org/).
 - `timestamp-proof`: a `genTime` that is not a real UTC date and time of day,
   such as 30 February or hour 24, is refused as `unparseable_token`. It used to
   verify. A leap second is still refused.
+- `timestamp-proof`: a DER element that runs past the end of its parent is
+  refused as `unparseable_token`. It used to verify when it stayed inside the
+  token.
 
 ## 8.0.0 (2026-10-06)
 

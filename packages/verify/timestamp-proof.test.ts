@@ -27,8 +27,8 @@
 //            digest_mismatch, bad_signature (wrong valid key), bad_signature
 //            (tampered token), bad_signature (ECDSA algorithm fields that name
 //            different hashes), unparseable_token (garbage + non-token DER,
-//            out-of-range lengths and tags, malformed signed attributes,
-//            messageImprint and genTime),
+//            out-of-range lengths and tags, elements that run past their parent,
+//            malformed signed attributes, messageImprint and genTime),
 //            not_signed_data (well-formed ContentInfo, wrong content OID)
 //
 // NOT exercised by a live vector (documented boundary, refused by construction):
@@ -300,6 +300,24 @@ test('refuses an ECDSA token whose algorithm fields name different hashes', () =
           `digestAlgorithm ${digest}, ecdsa-with-${signatureAlgorithm}, signed over ${signedOver}`);
       }
     }
+  }
+});
+
+test('refuses an element that runs past the end of its parent', () => {
+  // TOKEN1 with an outer SEQUENCE one octet shorter than its contents.
+  const token = Buffer.from(V.TOKEN1, 'base64');
+  token.writeUInt16BE(token.readUInt16BE(2) - 1, 2);
+  const outer = verifyTimestampProof(token, V.DIGEST1, V.SIGNER_SPKI);
+  assert.deepStrictEqual([outer.verified, outer.reason], [false, 'unparseable_token']);
+  // Inside signed bytes. The 12 octets after the last signed attribute are the
+  // signatureAlgorithm, which is not signed.
+  for (const [name, attribute] of [
+    ['attribute values', '3006' + '06028837' + '310c'],
+    ['attribute value', '3008' + '06028837' + '3102050c'],
+    ['attribute', '3014' + '06028837' + '31020500'],
+  ]) {
+    const r = verifyMinted({ attribute: hex(attribute) });
+    assert.deepStrictEqual([r.verified, r.reason], [false, 'unparseable_token'], name);
   }
 });
 

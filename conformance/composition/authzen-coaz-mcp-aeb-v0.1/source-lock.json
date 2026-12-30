@@ -362,7 +362,7 @@
     },
     {
       "path": "packages/verify/dist/timestamp-proof.js",
-      "sha256": "c34c5cd997d381267ffde3226991c8db9414d5aaaf21c11688e1a1ae324b5371"
+      "sha256": "e88a143e814b9865bfa71fdb2a74c88753380ceae46119ba959dd9dff7c02082"
     },
     {
       "path": "packages/verify/dist/witness.js",
@@ -614,7 +614,7 @@
     },
     {
       "path": "packages/verify/src/timestamp-proof.ts",
-      "sha256": "40ebe201254ee676982f71decf152a93e681ffd858a95a6f30055526768e7e81"
+      "sha256": "3bdf80b8d4dc941f3d29c9182d2df4985e3852979fe7a85afc7b253741e1c73a"
     },
     {
       "path": "packages/verify/src/witness.ts",

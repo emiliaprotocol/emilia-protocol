@@ -3464,9 +3464,14 @@ def _tsp_read_tlv(buf: bytes, offset: int) -> _TspNode:
 
 
 def _tsp_children(node: _TspNode):
+    # _tsp_read_tlv only keeps a child inside the token, so its end is checked
+    # against the parent here: otherwise the last element of a signed attribute
+    # could take in the unsigned octets after it.
     p = node.content_start
     while p < node.content_end:
         child = _tsp_read_tlv(node.buf, p)
+        if child.content_end > node.content_end:
+            raise _TspDerError("element runs past its parent")
         yield child
         p = child.content_end
 

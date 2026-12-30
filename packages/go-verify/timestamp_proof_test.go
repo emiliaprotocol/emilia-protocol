@@ -208,6 +208,7 @@ func TestTimestampProofMalformedDER(t *testing.T) {
 		want  string
 	}{
 		{"unchanged", contentInfo(body), ""},
+		{"outer SEQUENCE one octet shorter than its contents", append(binary.BigEndian.AppendUint16([]byte{0x30, 0x82}, uint16(len(body)-1)), body...), "unparseable_token"},
 		{"element length fffffffa", unhex("30060284fffffffa"), "unparseable_token"},
 		{"second element length fffffff7", unhex("30090201000284fffffff7"), "unparseable_token"},
 		{"appended length 7fffffff", contentInfo(body, unhex("05847fffffff")), "unparseable_token"},
@@ -405,6 +406,11 @@ func TestTimestampProofMalformedSignedAttribute(t *testing.T) {
 		{"type is an empty OID", "3006" + "0600" + "31020500", "unparseable_token"},
 		{"child has an indefinite length", "3006" + "06028837" + "3180", "unparseable_token"},
 		{"value has an indefinite length", "3008" + "06028837" + "31020580", "unparseable_token"},
+		// The 15 octets after the last signed attribute are the signatureAlgorithm,
+		// which is not signed.
+		{"values run past the attribute", "3006" + "06028837" + "310f", "unparseable_token"},
+		{"value runs past the values", "3008" + "06028837" + "3102050f", "unparseable_token"},
+		{"attribute runs past the signed attributes", "3017" + "06028837" + "31020500", "unparseable_token"},
 		// Skipped, as in the JS and Python ports.
 		{"only one child", "3004" + "06028837", ""},
 		{"not a SEQUENCE", "31020500", ""},

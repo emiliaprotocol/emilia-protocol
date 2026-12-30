@@ -179,7 +179,9 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 }
 
 // tspChildren iterates the child TLVs of a constructed node. On a malformed child
-// it returns the error via the second return value.
+// it returns the error via the second return value. tspReadTLV only keeps a child
+// inside the token, so its end is checked against the parent here: otherwise the
+// last element of a signed attribute could take in the unsigned octets after it.
 func tspChildren(node *tspNode) ([]*tspNode, error) {
 	out := []*tspNode{}
 	p := node.contentStart
@@ -187,6 +189,9 @@ func tspChildren(node *tspNode) ([]*tspNode, error) {
 		child, err := tspReadTLV(node.buf, p)
 		if err != nil {
 			return nil, err
+		}
+		if child.contentEnd > node.contentEnd {
+			return nil, &tspDerError{"element runs past its parent"}
 		}
 		out = append(out, child)
 		p = child.contentEnd

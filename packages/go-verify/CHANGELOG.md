@@ -21,6 +21,8 @@
 - Timestamp proof: a malformed `messageImprint` hash algorithm, and a `genTime`
   that is not a real UTC date and time of day, such as month 13, 30 February, hour
   24 or a leap second, are refused as `unparseable_token`. Both used to verify.
+- Timestamp proof: a DER element that runs past the end of its parent is refused
+  as `unparseable_token`. It used to verify when it stayed inside the token.
 
 ## 2.5.0 (2026-10-04)
 
