@@ -42,6 +42,8 @@ Production readiness is fail-closed. It is ready only when all of these hold:
    expected ACLs.
 5. `public.check_agent_record_storage_contract()` confirms the forced-RLS,
    private-table ACL, Arena source-reader policy, and immutable-trigger contract.
+6. `public.check_agent_record_readers()` returns `true`: `service_role` can run
+   the adoption-session, refusal-source, and public readers.
 
 Missing, malformed, or database-mismatched capability configuration must keep
 Agent Record creation unavailable with the generic `503 agent_record_unavailable`

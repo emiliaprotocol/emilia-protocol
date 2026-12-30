@@ -10,9 +10,6 @@ const CREATION_CAPABILITY = `earc1_${'0'.repeat(64)}`;
 
 const ERROR_CODE_BY_RPC = Object.freeze({
   create_agent_record_with_capability: '22023',
-  read_agent_adoption_session: 'P0002',
-  read_agent_record_refusal_source: 'P0002',
-  read_agent_record_public: 'P0002',
   revoke_agent_record: '22023',
 });
 
@@ -79,7 +76,7 @@ const server = http.createServer(async (request, response) => {
   if (rpc === 'check_agent_record_creation_capability') {
     return reply(response, 200, input?.p_creation_capability === CREATION_CAPABILITY);
   }
-  if (rpc === 'check_agent_record_storage_contract') {
+  if (rpc === 'check_agent_record_storage_contract' || rpc === 'check_agent_record_readers') {
     return reply(response, 200, input && Object.keys(input).length === 0);
   }
 
