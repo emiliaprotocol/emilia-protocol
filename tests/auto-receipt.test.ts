@@ -590,7 +590,8 @@ describe('AutoReceiptMiddleware.wrap()', () => {
 
   beforeEach(() => {
     middleware = new AutoReceiptMiddleware({
-      epApiUrl: 'https://api.emiliaprotocol.com',
+      // Opted-in receipts are really sent, so use a name that never resolves.
+      epApiUrl: 'https://collector.example.test',
       epApiKey: 'ep_live_test_key_abc123',
       optIn: true,
       entityId: 'test-mcp-server',

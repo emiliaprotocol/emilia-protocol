@@ -64,8 +64,8 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 |---|---|---|
 | `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for key rotation | `null` |
 | `EP_API_KEY` | Platform-level API key | `''` |
-| `EP_BASE_URL` | Base URL of this EP instance | `https://emiliaprotocol.ai` |
-| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://emiliaprotocol.ai` |
+| `EP_BASE_URL` | Base URL of this EP instance | `https://www.emiliaprotocol.ai` |
+| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://www.emiliaprotocol.ai` |
 | `BASE_NETWORK` | Blockchain network for anchoring (`sepolia` or `mainnet`) | `sepolia` |
 | `EP_WALLET_PRIVATE_KEY` | Wallet private key for blockchain anchoring | N/A |
 | `EP_BLOCKCHAIN_SIGNING_MODE` | Blockchain transaction signer (`env`, `kms`, or `hsm`) | `env` |

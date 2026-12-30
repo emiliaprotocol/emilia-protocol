@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { runCli } from '../lib/cli.mjs';
 import { EPClient, normalizeSecureBaseUrl } from '../lib/client.mjs';
+import { startProductionHosts } from '../../tests/helpers/production-hosts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cliRoot = resolve(here, '..');
@@ -99,4 +101,32 @@ test('write commands refuse locally when the API key is absent', () => {
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /EP_API_KEY is required/);
+});
+
+test('hosted commands work with default settings', async (t) => {
+  const hosts = await startProductionHosts();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = hosts.fetch;
+  t.after(async () => {
+    globalThis.fetch = realFetch;
+    await hosts.close();
+  });
+
+  // No EP_BASE_URL: the CLI has to pick a host that answers without a redirect.
+  const env = { EP_API_KEY: 'ep_test_key' };
+  const output = [];
+  const stream = { write: (value) => output.push(value) };
+  const run = (...args) => runCli(args, { env, stdout: stream, stderr: stream });
+
+  assert.equal(await run('health'), 0, output.join(''));
+  assert.equal(await run('submit', 'merchant-1', '--ref', 'order-1'), 0, output.join(''));
+
+  assert.deepEqual(
+    hosts.received.map(({ method, path, headers }) => [method, path, headers.authorization]),
+    [
+      ['GET', '/api/health', 'Bearer ep_test_key'],
+      ['POST', '/api/receipts/submit', 'Bearer ep_test_key'],
+    ],
+  );
+  assert.equal(JSON.parse(hosts.received[1].body).transaction_ref, 'order-1');
 });

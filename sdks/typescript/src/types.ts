@@ -834,7 +834,7 @@ export interface EPCommitReceiptResult {
 export interface EPClientOptions {
   /**
    * EP API base URL.
-   * Defaults to https://emiliaprotocol.ai.
+   * Defaults to https://www.emiliaprotocol.ai.
    * Can also be set via the EP_BASE_URL environment variable.
    */
   baseUrl?: string;

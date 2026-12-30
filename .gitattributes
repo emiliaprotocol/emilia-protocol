@@ -519,6 +519,7 @@ mcp-server/demo-2act.mjs linguist-generated=true
 mcp-server/index.js linguist-generated=true
 mcp-server/passport-client.mjs linguist-generated=true
 mcp-server/passport-demo.mjs linguist-generated=true
+mcp-server/tests/default-host.test.js linguist-generated=true
 mcp-server/tests/index.test.js linguist-generated=true
 mcp-server/tests/integration.test.js linguist-generated=true
 mcp-server/vitest.config.js linguist-generated=true

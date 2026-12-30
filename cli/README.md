@@ -18,8 +18,8 @@ ep --help
 ## Setup
 
 ```bash
-export EP_BASE_URL=https://emiliaprotocol.ai   # default
-export EP_API_KEY=ep_live_your_key_here         # for write operations
+export EP_BASE_URL=https://www.emiliaprotocol.ai   # default
+export EP_API_KEY=ep_live_your_key_here             # for write operations
 ```
 
 ## Commands
