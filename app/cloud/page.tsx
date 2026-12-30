@@ -45,7 +45,7 @@ export default function CloudPage(): React.ReactElement {
           <div style={s.card}>
             <div style={s.label}>Signoff</div>
             <div style={s.cardTitle}>Signoff orchestration</div>
-            <div style={s.cardBody}>Challenge routing, notification delivery, approval queues, manual escalation, and webhook delivery for accountable signoff workflows.</div>
+            <div style={s.cardBody}>Challenge routing, notification delivery, approval queues, manual escalation, and webhook delivery with retry for accountable signoff workflows.</div>
           </div>
           <div style={s.card}>
             <div style={s.label}>Authority Inbox</div>
@@ -70,7 +70,7 @@ export default function CloudPage(): React.ReactElement {
           <div style={s.card}>
             <div style={s.label}>Webhooks</div>
             <div style={s.cardTitle}>Signoff webhooks</div>
-            <div style={s.cardBody}>Signoff reminders, signed and sent to your own HTTPS endpoint.</div>
+            <div style={s.cardBody}>Signoff reminders, signed and sent to your own HTTPS endpoint, with retry.</div>
           </div>
         </div>
 

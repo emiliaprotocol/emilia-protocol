@@ -157,6 +157,7 @@ const OPENAPI_EXEMPTIONS = [
   // Cron jobs are triggered by Vercel cron, not by external callers.
   '/api/cron/expire',
   '/api/cron/collusion-scan',
+  '/api/cron/webhook-retry',
   // Blockchain anchoring is an internal operations endpoint.
   '/api/blockchain/anchor',
   // Protocol-standard surfaces (singular: /api/entity, /api/receipt, /api/trust,

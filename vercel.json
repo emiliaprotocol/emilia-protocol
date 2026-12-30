@@ -22,6 +22,10 @@
     {
       "path": "/api/cron/collusion-scan",
       "schedule": "0 8 * * 1"
+    },
+    {
+      "path": "/api/cron/webhook-retry",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

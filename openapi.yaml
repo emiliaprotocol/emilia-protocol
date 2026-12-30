@@ -4841,7 +4841,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CloudSignoffNotification'
         '202':
-          description: At least one endpoint did not accept the notification
+          description: At least one endpoint has not accepted the notification yet; it is sent again
           content:
             application/json:
               schema:

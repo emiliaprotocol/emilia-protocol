@@ -135,6 +135,20 @@ Historical entries below retain the labels used when they were written.
 - `GET /api/verify/{receiptId}` gives `anchored_at` only once the batch has a transaction,
   as the time the anchor was confirmed.
 
+### A failed webhook delivery is sent again
+
+- The first attempt planned a retry, but nothing ever sent it. The new scheduled job
+  `/api/cron/webhook-retry` does, up to five times within about 15 hours, and then marks the
+  delivery `failed` (`docs/api/WEBHOOKS.md`, Retry Policy).
+- Every attempt carries the same `X-EP-Delivery` value. Runs that overlap do not send an
+  attempt twice, and when a run dies the delivery is sent again later.
+- A request ends after 15 seconds in all. A receiver that kept sending, broke off, or
+  answered with more than 8 KB held it up without end. Once a status has arrived, it decides.
+- What to change: run the job every five minutes, with `CRON_SECRET` set. A database whose
+  webhook tables have the older column names (`attempt_count`) needs migration
+  `20261230080000` first; without it, no webhook is sent at all. Deliveries that are more
+  than 24 hours old at the first run are marked `failed` and not sent.
+
 ### A stolen operator key verifies nothing
 
 - The federation verifier honours `compromised_at`, `revoked_at` and `status` in

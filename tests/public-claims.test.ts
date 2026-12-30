@@ -68,6 +68,7 @@ const OPENAPI_EXEMPT_ROUTES = [
   '/api/keys/rotate',
   // Cron jobs — internal, triggered by Vercel cron, not external callers.
   '/api/cron/collusion-scan',
+  '/api/cron/webhook-retry',
   // Cloud scoring calibration — cloud control-plane.
   '/api/cloud/scoring/recommendations',
   // Public lead form (marketing intake), not a protocol surface.

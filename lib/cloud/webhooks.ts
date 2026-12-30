@@ -13,6 +13,7 @@
  */
 
 import crypto from 'crypto';
+import type { IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { getServiceClient } from '@/lib/supabase';
@@ -97,11 +98,33 @@ const RETRY_INTERVALS_MS = [
   12 * 60 * 60 * 1000, // 12 hours
 ];
 
+/** The first attempt and one more after each interval. */
+const MAX_ATTEMPTS = RETRY_INTERVALS_MS.length + 1;
+
 /** Max consecutive failures before auto-disable. */
 const MAX_CONSECUTIVE_FAILURES = 10;
 
-/** Timeout for webhook delivery requests (ms). */
+/** Limit for one webhook delivery request, from connecting to the answer (ms). */
 const DELIVERY_TIMEOUT_MS = 15_000;
+
+/**
+ * Whoever sends a delivery first moves its next_retry_at this far ahead (ms).
+ * Until then no other run takes it, and if the sender dies it is due again.
+ * Must stay longer than one attempt can take.
+ */
+const CLAIM_MS = 5 * 60 * 1000;
+
+/** A delivery that has not arrived at this age is given up (ms). */
+const MAX_DELIVERY_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Due deliveries that one run of the retry job looks at. */
+const RETRY_BATCH_SIZE = 200;
+
+/**
+ * A run starts no attempt after this time (ms). The last one then still fits
+ * into the 60 seconds that the route may take.
+ */
+const RETRY_RUN_MS = 40_000;
 
 // ── Endpoint Management ──────────────────────────────────────────────────────
 
@@ -203,6 +226,7 @@ export function computeSignature(secret: string, timestamp: number, payload: any
  */
 function deliverToPinnedAddress(url: URL, pinnedAddress: string, { headers, body, timeoutMs }: any): Promise<any> {
   return new Promise((resolve, reject) => {
+    let response: IncomingMessage | undefined;
     const req = https.request(
       {
         protocol: url.protocol,
@@ -215,9 +239,9 @@ function deliverToPinnedAddress(url: URL, pinnedAddress: string, { headers, body
         // Pin the connection: force resolution to the already-validated IP so no
         // second, independent DNS lookup can rebind to an internal address.
         lookup: pinnedLookup(pinnedAddress),
-        timeout: timeoutMs,
       },
       (res) => {
+        response = res;
         // Node sets statusCode before this callback fires and it never changes
         // afterward; read it once so a single already-guaranteed number backs
         // both the reported status and the 2xx check below.
@@ -230,19 +254,32 @@ function deliverToPinnedAddress(url: URL, pinnedAddress: string, { headers, body
           if (total <= MAX) chunks.push(c);
           else res.destroy();
         });
-        res.on('end', () => {
+        const settle = () => {
+          clearTimeout(deadline);
           resolve({
             status: statusCode,
             ok: statusCode >= 200 && statusCode < 300,
             body: Buffer.concat(chunks).toString('utf8'),
           });
-        });
+        };
+        res.on('end', settle);
+        // Without 'end' the body was cut off, here or by the receiver. The
+        // status has arrived all the same and decides.
+        res.on('close', settle);
       },
     );
+    // Limits the whole request. The socket's own timeout only limits silence, so
+    // a receiver that sends a byte now and then could hold a run for hours.
+    const deadline = setTimeout(() => {
+      if (response) response.destroy();
+      else req.destroy(new Error('Webhook delivery timed out'));
+    }, timeoutMs);
     // Never follow redirects: node:https does not auto-follow, so a 3xx simply
     // surfaces as a non-2xx status which attemptDelivery treats as a failure.
-    req.on('timeout', () => { req.destroy(new Error('Webhook delivery timed out')); });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
     req.write(body);
     req.end();
   });
@@ -286,6 +323,8 @@ export async function deliverWebhook(endpointId: string, eventType: string, payl
       endpoint_id: endpointId,
       event_type: eventType,
       payload,
+      attempts: 1,
+      next_retry_at: new Date(Date.now() + CLAIM_MS).toISOString(),
     })
     .select()
     .single();
@@ -357,7 +396,8 @@ export async function deliverTenantEvent(
 }
 
 /**
- * Attempt to POST the signed payload to the endpoint URL.
+ * Attempt to POST the signed payload to the endpoint URL. The caller has already
+ * counted this attempt and claimed the delivery (see CLAIM_MS).
  *
  * @param {object} supabase - Supabase client
  * @param {object} endpoint - The webhook endpoint record
@@ -405,11 +445,11 @@ async function attemptDelivery(supabase: any, endpoint: any, delivery: any): Pro
 
     if (response.ok) {
       // Success — update delivery and endpoint
-      const { data: updated } = await supabase
+      const { data: updated, error } = await supabase
         .from('webhook_deliveries')
         .update({
           status: 'delivered',
-          attempts: delivery.attempts + 1,
+          next_retry_at: null,
           response_status: response.status,
           response_body: responseBody.slice(0, 4096),
           delivered_at: new Date().toISOString(),
@@ -417,6 +457,7 @@ async function attemptDelivery(supabase: any, endpoint: any, delivery: any): Pro
         .eq('delivery_id', delivery.delivery_id)
         .select()
         .single();
+      if (error) logger.error('[webhooks] delivered, but not recorded:', error);
 
       await supabase
         .from('webhook_endpoints')
@@ -454,29 +495,24 @@ async function attemptDelivery(supabase: any, endpoint: any, delivery: any): Pro
  * Handle a failed delivery attempt — schedule retry or mark as failed.
  */
 async function handleFailure(supabase: any, endpoint: any, delivery: any, responseStatus: any, responseBody: string): Promise<any> {
-  const attempts = delivery.attempts + 1;
-  const retryIndex = attempts - 1;
-  const canRetry = retryIndex < RETRY_INTERVALS_MS.length;
+  const canRetry = delivery.attempts < MAX_ATTEMPTS;
 
-  const deliveryUpdate: any = {
-    attempts,
-    response_status: responseStatus,
-    response_body: responseBody,
-    status: canRetry ? 'retrying' : 'failed',
-  };
-
-  if (canRetry) {
-    deliveryUpdate.next_retry_at = new Date(
-      Date.now() + RETRY_INTERVALS_MS[retryIndex],
-    ).toISOString();
-  }
-
-  const { data: updated } = await supabase
+  const { data: updated, error } = await supabase
     .from('webhook_deliveries')
-    .update(deliveryUpdate)
+    .update({
+      response_status: responseStatus,
+      response_body: responseBody,
+      status: canRetry ? 'retrying' : 'failed',
+      next_retry_at: canRetry
+        ? new Date(Date.now() + RETRY_INTERVALS_MS[delivery.attempts - 1]).toISOString()
+        : null,
+    })
     .eq('delivery_id', delivery.delivery_id)
+    // Only while the claim is still ours: a later run may have delivered it.
+    .eq('next_retry_at', delivery.next_retry_at)
     .select()
-    .single();
+    .maybeSingle();
+  if (error) logger.error('[webhooks] failed attempt not recorded:', error);
 
   // Update endpoint failure tracking
   const newFailureCount = endpoint.failure_count + 1;
@@ -505,57 +541,94 @@ async function handleFailure(supabase: any, endpoint: any, delivery: any, respon
 // ── Retry Worker ─────────────────────────────────────────────────────────────
 
 /**
- * Retry all failed deliveries that are due for a retry.
+ * Send one due delivery again, or give it up.
  *
- * This should be called periodically (e.g. via cron) to process
- * deliveries in 'retrying' status whose next_retry_at has passed.
- *
- * @returns {Promise<{ processed: number, succeeded: number, failed: number }>}
+ * @param {object} supabase - Supabase client
+ * @param {object} due - delivery_id, endpoint_id, attempts and next_retry_at
+ * @returns {Promise<'delivered' | 'failed' | null>} null when another run has it
  */
-export async function retryFailedDeliveries(): Promise<any> {
-  const supabase = getServiceClient();
+async function retryDelivery(supabase: any, due: any): Promise<'delivered' | 'failed' | null> {
+  const { data: endpoint, error: endpointError } = await supabase
+    .from('webhook_endpoints')
+    .select('*')
+    .eq('endpoint_id', due.endpoint_id)
+    .maybeSingle();
+  if (endpointError) throw new Error(`webhook endpoint lookup failed: ${endpointError.message}`);
 
-  const { data: deliveries, error } = await supabase
+  // Out of attempts because a sender died, or switched off or deleted since.
+  const giveUp = due.attempts >= MAX_ATTEMPTS || endpoint?.status !== 'active';
+
+  // Of several runs only one still finds the old next_retry_at. That one sends.
+  const { data: claimed, error: claimError } = await supabase
     .from('webhook_deliveries')
-    .select('*, webhook_endpoints(*)')
-    .eq('status', 'retrying')
-    .lte('next_retry_at', new Date().toISOString())
+    .update(giveUp
+      ? { status: 'failed', next_retry_at: null }
+      : { status: 'retrying', attempts: due.attempts + 1, next_retry_at: new Date(Date.now() + CLAIM_MS).toISOString() })
+    .eq('delivery_id', due.delivery_id)
+    .eq('next_retry_at', due.next_retry_at)
+    .select()
+    .maybeSingle();
+  if (claimError) throw new Error(`webhook delivery claim failed: ${claimError.message}`);
+  if (!claimed) return null;
+  if (giveUp) return 'failed';
+
+  const result = await attemptDelivery(supabase, endpoint, claimed);
+  return result.delivery?.status === 'delivered' ? 'delivered' : 'failed';
+}
+
+/**
+ * Send every delivery that is due again. Called by /api/cron/webhook-retry.
+ *
+ * Runs may overlap or die: each attempt is sent at most once, and an attempt
+ * that got lost is made up for by the next one. A database error ends the run
+ * with an exception; what it did not reach stays due.
+ *
+ * @returns {Promise<{ processed: number, succeeded: number, failed: number, expired: number }>}
+ *   `failed` counts failed attempts, also those that will be repeated.
+ */
+export async function retryFailedDeliveries(): Promise<{ processed: number, succeeded: number, failed: number, expired: number }> {
+  const supabase = getServiceClient();
+  const startedAt = Date.now();
+
+  // After an outage of this job, or before its first run, there can be events
+  // that are too old to be of use to anyone.
+  const { count: expired, error: expireError } = await supabase
+    .from('webhook_deliveries')
+    .update({ status: 'failed', next_retry_at: null }, { count: 'exact' })
+    .in('status', ['pending', 'retrying'])
+    .lt('created_at', new Date(startedAt - MAX_DELIVERY_AGE_MS).toISOString());
+  if (expireError) throw new Error(`webhook delivery expiry failed: ${expireError.message}`);
+
+  // 'pending' is a first attempt whose sender died, once it is due.
+  const { data: due, error: dueError } = await supabase
+    .from('webhook_deliveries')
+    .select('delivery_id, endpoint_id, attempts, next_retry_at')
+    .in('status', ['pending', 'retrying'])
+    .lte('next_retry_at', new Date(startedAt).toISOString())
     .order('next_retry_at', { ascending: true })
-    .limit(50);
+    .limit(RETRY_BATCH_SIZE);
+  if (dueError) throw new Error(`webhook delivery query failed: ${dueError.message}`);
 
-  if (error) {
-    logger.error('[webhooks] retryFailedDeliveries query error:', error);
-    return { processed: 0, succeeded: 0, failed: 0 };
+  const summary = { processed: 0, succeeded: 0, failed: 0, expired: expired || 0 };
+
+  // Endpoints side by side, the deliveries of one endpoint in turn: a slow
+  // receiver holds up its own deliveries only, and its failures are counted.
+  const queues = new Map<string, any[]>();
+  for (const delivery of due || []) {
+    queues.set(delivery.endpoint_id, [...(queues.get(delivery.endpoint_id) || []), delivery]);
   }
-
-  if (!deliveries || deliveries.length === 0) {
-    return { processed: 0, succeeded: 0, failed: 0 };
-  }
-
-  let succeeded = 0;
-  let failed = 0;
-
-  for (const delivery of deliveries) {
-    const endpoint = delivery.webhook_endpoints;
-    if (!endpoint || endpoint.status !== 'active') {
-      // Endpoint disabled or gone — mark delivery as failed
-      await supabase
-        .from('webhook_deliveries')
-        .update({ status: 'failed' })
-        .eq('delivery_id', delivery.delivery_id);
-      failed++;
-      continue;
+  const runs = await Promise.allSettled([...queues.values()].map(async (queue) => {
+    for (const delivery of queue) {
+      if (Date.now() - startedAt >= RETRY_RUN_MS) return;
+      const outcome = await retryDelivery(supabase, delivery);
+      if (!outcome) continue;
+      summary.processed++;
+      if (outcome === 'delivered') summary.succeeded++;
+      else summary.failed++;
     }
+  }));
 
-    const result = await attemptDelivery(supabase, endpoint, delivery);
-    // attemptDelivery's return type is a discriminated union ({delivery} | {error}); this
-    // cast preserves the pre-existing runtime optional-chaining access unchanged.
-    if (/** @type {*} */ (result).delivery?.status === 'delivered') {
-      succeeded++;
-    } else {
-      failed++;
-    }
-  }
-
-  return { processed: deliveries.length, succeeded, failed };
+  const broken = runs.find((run) => run.status === 'rejected');
+  if (broken) throw broken.reason;
+  return summary;
 }

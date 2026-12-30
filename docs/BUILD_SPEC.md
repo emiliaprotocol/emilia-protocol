@@ -80,6 +80,7 @@ Emilia Protocol (EP) is a **trust enforcement infrastructure layer** for AI agen
 | GET | `/api/cron/expire` | Expire overdue confirmations and claims, escalate overdue disputes |
 | GET | `/api/cron/trust-desk-monitor` | Trust page expiry notices |
 | GET | `/api/cron/collusion-scan` | Collusion detection |
+| GET | `/api/cron/webhook-retry` | Send failed webhook deliveries again |
 
 ### Operator (per-operator token; the cron secret is refused)
 | Method | Path | Purpose |
@@ -223,7 +224,8 @@ Vercel
          ├── /api/blockchain/anchor — every 6 hours
          ├── /api/cron/expire — every hour
          ├── /api/cron/trust-desk-monitor — daily at 13:00 UTC
-         └── /api/cron/collusion-scan — Mondays at 08:00 UTC
+         ├── /api/cron/collusion-scan — Mondays at 08:00 UTC
+         └── /api/cron/webhook-retry — every 5 minutes
 
 Supabase (`<project-ref>`)
     ├── Postgres 17 (primary)
