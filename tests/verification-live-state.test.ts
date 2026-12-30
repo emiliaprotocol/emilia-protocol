@@ -154,7 +154,7 @@ async function issue(): Promise<string> {
   return (await response.json()).commit.commit_id;
 }
 
-async function verify(commitId: string) {
+async function verify(commitId: unknown) {
   const response = await verifyRoute(post({ commit_id: commitId }));
   return { http: response.status, ...(await response.json()) };
 }
@@ -220,6 +220,21 @@ describe('POST /api/commit/verify reads current state', () => {
     const outage = await verify(commitId);
     expect(outage.http).toBe(500);
     expect(outage.valid).toBeUndefined();
+  });
+
+  it.each<[string, (id: string) => unknown]>([
+    ['a list', (id) => [id]],
+    ['an object', (id) => ({ id })],
+    ['a number', () => 1],
+    ['an id with something behind it', (id) => `${id}\n`],
+    ['an id in capital letters', (id) => id.toUpperCase()],
+    ['a very long text', (id) => id + '0'.repeat(20_000)],
+  ])('refuses %s without asking the database', async (_what, form) => {
+    const commitId = await issue();
+    db.offline = true;
+
+    expect(await verify(form(commitId))).toMatchObject({ http: 400, type: expect.stringContaining('invalid_commit_id') });
+    expect(eventsOf('verify_commit')).toEqual([]);
   });
 
   it('logs one event for each answer, however often it is asked for', async () => {

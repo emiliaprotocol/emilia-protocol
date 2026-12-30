@@ -48,7 +48,8 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-vi.mock('@/lib/commit', () => ({
+vi.mock('@/lib/commit', async (importOriginal) => ({
+  isCommitId: ((await importOriginal()) as any).isCommitId,
   issueCommit: vi.fn(),
   verifyCommit: vi.fn(),
   getCommitStatus: vi.fn(),
@@ -407,6 +408,8 @@ describe('POST /api/commit/issue — response shape', () => {
 // POST /api/commit/verify
 // ============================================================================
 
+const COMMIT_ID = `epc_${'0'.repeat(32)}`;
+
 describe('POST /api/commit/verify — response shape', () => {
   it('returns { valid: boolean, status: string, commit_id is NOT present, ... }', async () => {
     verifyCommit.mockResolvedValue({
@@ -420,7 +423,7 @@ describe('POST /api/commit/verify — response shape', () => {
       scope: null,
     });
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
 
@@ -447,7 +450,7 @@ describe('POST /api/commit/verify — response shape', () => {
       { status: 500, code: 'COMMIT_VERIFY_DB_ERROR' },
     ));
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
     const serialized = JSON.stringify(data);

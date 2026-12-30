@@ -320,7 +320,7 @@ Verify a commit's validity. Public endpoint.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `commit_id` | string | Yes | Commit to verify |
+| `commit_id` | string | Yes | Commit to verify: `epc_` and 32 hexadecimal digits |
 
 **Response** (200):
 
@@ -336,7 +336,7 @@ Verify a commit's validity. Public endpoint.
 
 Minimum disclosure: verification does not expose the full commit payload (no scope, entity_id, action_type, or context).
 
-**Error codes**: `missing_commit_id` (400)
+**Error codes**: `missing_commit_id` (400), `invalid_commit_id` (400, the value cannot be the id of a commit)
 
 ---
 

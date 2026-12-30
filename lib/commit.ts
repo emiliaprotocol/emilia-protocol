@@ -269,6 +269,11 @@ function newCommitId(): string {
   return `${COMMIT_PREFIX}${crypto.randomUUID().replace(/-/g, '')}`;
 }
 
+/** Whether a value has the form of the ids that newCommitId() makes. */
+export function isCommitId(value: unknown): value is string {
+  return typeof value === 'string' && /^epc_[0-9a-f]{32}$/.test(value);
+}
+
 function newNonce(): string {
   return crypto.randomBytes(32).toString('hex');
 }
