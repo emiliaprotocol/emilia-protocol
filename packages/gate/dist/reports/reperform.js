@@ -97,7 +97,9 @@ function collectMaterial(e) {
  * Freshness is intentionally not re-enforced (maxAgeSec: 0): it was a runtime
  * property of the decision moment and cannot be re-performed at audit time —
  * what IS re-performed is the cryptography (signature, issuer trust, action
- * binding, ceremony checks).
+ * binding, ceremony checks). Whether an approval that the issuer did not record
+ * was acceptable is likewise the relying party's policy at that moment, and it
+ * is not part of the carried material (allowUnrecordedApproval: true).
  */
 function spkiFingerprint(value) {
     if (typeof value !== 'string')
@@ -125,7 +127,7 @@ function pinnedApproverEntry(approverKeys, approver, carriedKey = null) {
 function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approverKeys, quorumPolicy, quorumPolicies, }) {
     if (m.type === 'receipt') {
         const r = verifyEmiliaReceipt(m.doc, {
-            trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0,
+            trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0, allowUnrecordedApproval: true,
         });
         return r.ok ? null : `receipt:${r.reason}`;
     }

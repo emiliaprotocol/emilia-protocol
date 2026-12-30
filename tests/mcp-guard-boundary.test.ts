@@ -36,7 +36,7 @@ const canon = (v) => (v === null || v === undefined ? JSON.stringify(v)
     : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
       : JSON.stringify(v));
 
-function mint(action, { outcome = 'allow_with_signoff', quorum = null } = {}) {
+function mint(action, { outcome = 'allow_with_signoff', quorum = null, members = {} } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const payload = {
@@ -49,6 +49,7 @@ function mint(action, { outcome = 'allow_with_signoff', quorum = null } = {}) {
       approver: 'ep:approver:mcp-guard',
       ...(quorum ? { quorum } : {}),
     },
+    ...members,
   };
   const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value }, public_key: pub };
@@ -503,6 +504,21 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
       verifyOpts: { allowInlineKey: true, assuranceClass: 'class_a', verifyAssurance: fixtureAssurance },
     });
     expect(classA.ok).toBe(true);
+  });
+
+  it('below Class A, demandReceipt needs a recorded approval unless told otherwise', () => {
+    const action = 'github.repo.delete';
+    const demand = (members, verifyOpts = {}) => demandReceipt({
+      action,
+      args: { __ep: { receipt: mint(action, { members }) } },
+      verifyOpts: { allowInlineKey: true, ...verifyOpts },
+    });
+    expect(demand({}).refusal.rejected.reason).toBe('approval_not_recorded');
+    expect(demand({ authorization: { status: 'denied' } }).refusal.rejected.reason).toBe('approval_not_granted');
+    expect(demand({ authorization: { status: 'approved', signoff_required: true } }).ok).toBe(true);
+    expect(demand({}, { allowUnrecordedApproval: true }).ok).toBe(true);
+    // At Class A the approval is verified instead, and its own reason is reported.
+    expect(demand({}, { assuranceClass: 'class_a' }).refusal.rejected.reason).toBe('assurance_proof_required');
   });
 
   it('refuses duplicate-key receipt JSON carried as base64', () => {

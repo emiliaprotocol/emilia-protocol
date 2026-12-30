@@ -710,18 +710,33 @@ export function receiptRequiredHeader(opts: ChallengeOptions = {}) {
 }
 
 /**
+ * Does the receipt carry Class-A or quorum evidence that verifies against the
+ * approver keys the relying party pinned? Evidence that cannot be evaluated
+ * proves nothing.
+ */
+function carriesVerifiedApproval(doc: AnyRecord, opts: AssuranceOptions): boolean {
+  try { return receiptAssuranceTier(doc, opts) !== 'software'; } catch { return false; }
+}
+
+/** At Class A and quorum the approval itself is verified, so no record is needed. */
+const verifiesApproval = (assuranceClass: unknown): boolean => normalizeAssuranceClass(assuranceClass) !== 'software';
+
+/**
  * Verify an EP-RECEIPT-v1 document.
  *
- * `claim.outcome` is the issuer's policy decision, not a human's answer. By
- * default `allow_with_signoff` is accepted on the issuer's word: this function
- * does not check that the signoff took place, and a receipt that says nothing
- * about it is accepted. A receipt whose own signed payload records that the
- * approval is open, refused or still required is always refused
- * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
- * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
- * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
- * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
- * `allowedOutcomes`.
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. A
+ * receipt that says `allow_with_signoff` is accepted only with the approval it
+ * asks for. Either the signed payload records that it was given
+ * (`authorization.status`, or an embedded signoff whose decision is `approved`),
+ * or the receipt carries Class-A or quorum evidence that verifies against the
+ * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
+ * when nothing is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open, refused or
+ * still required approval.
+ *
+ * A recorded approval is the issuer's statement. To require the person's own
+ * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
+ * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
  *
  * @param {object} doc the receipt document
  * @param {object} opts
@@ -732,13 +747,17 @@ export function receiptRequiredHeader(opts: ChallengeOptions = {}) {
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
  * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
  *   claim.outcome values
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   without a recorded or verified approval, on the issuer's word. It never waives
+ *   a recorded refusal.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
   const { trustedKeys = [], allowInlineKey = false, action = null, maxAgeSec = 900,
     now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'],
     actionHash = null, requiredFields = null, required_fields = null,
-    caidSelector = null, caid_selector = null, maxFutureSkewSec = 60 } = opts;
+    caidSelector = null, caid_selector = null, maxFutureSkewSec = 60,
+    allowUnrecordedApproval = false } = opts;
 
   if (!doc || doc['@version'] !== 'EP-RECEIPT-v1' || !doc.payload || !doc.signature?.value) {
     return { ok: false, reason: 'malformed_receipt' };
@@ -853,10 +872,14 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
     return { ok: false, reason: 'outcome_not_accepted', detail: `outcome "${outcome}" not in [${allowedOutcomes.join(', ')}]` };
   }
   // `deny` and `observe` never authorize: a caller that accepts one is reading a
-  // record, not relying on an approval. For anything else, the payload must not
-  // contradict the approval it is presented as.
-  const refusal = outcome === 'deny' || outcome === 'observe' ? null : recordedApprovalRefusal(payload);
-  if (refusal) return { ok: false, ...refusal };
+  // record, not relying on an approval. Anything else must carry the approval its
+  // outcome asks for, and must not contradict it.
+  const refusal = outcome === 'deny' || outcome === 'observe'
+    ? null
+    : recordedApprovalRefusal(payload, { allowUnrecordedApproval });
+  if (refusal && !(refusal.reason === 'approval_not_recorded' && carriesVerifiedApproval(doc, opts))) {
+    return { ok: false, ...refusal };
+  }
   return { ok: true, outcome, subject: payload.subject, receipt_id: payload.receipt_id, signer: `${signer.slice(0, 16)}…` };
 }
 
@@ -1126,7 +1149,12 @@ export function requireEmiliaReceipt(opts: ReceiptGateOptions = {}) {
       }
       return res.status(status).json(receiptChallenge(action, 'No EMILIA receipt presented.', challengeOpts));
     }
-    const v = verifyEmiliaReceipt(doc, { ...opts, action });
+    const assuranceClass = opts.assuranceClass || opts.assurance_class;
+    const v = verifyEmiliaReceipt(doc, {
+      ...opts,
+      action,
+      allowUnrecordedApproval: verifiesApproval(assuranceClass) || opts.allowUnrecordedApproval,
+    });
     if (!v.ok) {
       res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
       if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {
@@ -1134,8 +1162,8 @@ export function requireEmiliaReceipt(opts: ReceiptGateOptions = {}) {
       }
       return res.status(status).json({ ...receiptChallenge(action, `Receipt rejected: ${v.reason}.`, challengeOpts), rejected: v });
     }
-    if (opts.assuranceClass || opts.assurance_class) {
-      const tier = evaluateReceiptAssurance(doc, opts.assuranceClass || opts.assurance_class, opts);
+    if (assuranceClass) {
+      const tier = evaluateReceiptAssurance(doc, assuranceClass, opts);
       if (!tier.ok) {
         res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
         if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {

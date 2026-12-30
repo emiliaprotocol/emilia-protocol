@@ -83,6 +83,12 @@ const PAYLOAD = `{
       "amount": 50000, "destination": "acct_9f12", "currency": "USD"
     },
     "action_hash": "sha256:<hex sha-256 of canonicalize(canonical_action)>"
+  },
+  "authorization": {
+    "status":           "approved",
+    "signoff_required": true,
+    "approver_id":      "operator:<named human>",
+    "approved_at":      "2026-06-04T00:00:00Z"
   }
 }`;
 
@@ -126,8 +132,8 @@ export default async function TrustReceiptSpecPage() {
             <code style={mono}>created_at</code> and the optional <code style={mono}>expires_at</code> decide freshness;
             a receipt without <code style={mono}>created_at</code> is refused. <code style={mono}>claim.action_type</code> must
             equal the action about to run, and <code style={mono}>canonical_action</code> with its <code style={mono}>action_hash</code> bind
-            the exact parameters. <code style={mono}>claim.outcome</code> is the issuer&rsquo;s decision, not proof that a human
-            signed off. The <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/trust-receipt-spec.md" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>source document</a> lists
+            the exact parameters. <code style={mono}>allow_with_signoff</code> says that a person has to sign off, not that they did, so
+            the receipt must also record the approval in <code style={mono}>authorization</code> or carry evidence of it that verifies. The <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/trust-receipt-spec.md" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>source document</a> lists
             what a verifier does with each member.
           </P>
 

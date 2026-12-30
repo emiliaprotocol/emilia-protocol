@@ -32,6 +32,7 @@ function mint(/** @type {{actionType?: string, createdAt?: string, omitCreatedAt
     receipt_id: 'rcpt_' + crypto.randomBytes(6).toString('hex'),
     subject: 'agent:autonomous',
     claim: { action_type: actionType, outcome: 'allow_with_signoff', approver: 'jane@yourco.example' },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'jane@yourco.example' },
   };
   if (!omitCreatedAt) payload.created_at = createdAt;
   if (expiresAt !== undefined) payload.expires_at = expiresAt;

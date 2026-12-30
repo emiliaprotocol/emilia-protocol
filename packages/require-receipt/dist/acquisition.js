@@ -114,27 +114,39 @@ function canonicalizeApprovalAction(value, path = '$', depth = 0, ancestors = ne
     }
 }
 /**
- * Does this signed payload itself record that its approval was not given?
+ * Why this signed payload does not record a given approval, or null.
  *
- * Returns a refusal when the issuer signed that the approval is open, refused
- * or still required, and null when nothing is recorded against it. Null is not
- * proof that anyone approved. The payload is application-defined, so an
- * `authorization` block in another vocabulary is not read as a missing approval.
+ * Refuses a payload that records its approval as open, refused or still
+ * required, and an `allow_with_signoff` payload that records no approval at
+ * all. The payload is application-defined, so an `authorization` block in
+ * another vocabulary records nothing here.
+ *
+ * Null means the issuer signed that the approval was given, or that none was
+ * needed. That is the issuer's statement. Only Class-A or quorum evidence
+ * proves the person's own answer.
+ *
+ * `allowUnrecordedApproval: true` accepts `allow_with_signoff` without a record.
+ * Use it when the approval is verified separately, or when the issuer is known
+ * to sign only after the person has approved. It never waives a recorded refusal.
  *
  * Exported for custom verifiers. Call it only on a payload whose issuer
  * signature has been verified.
  */
-export function recordedApprovalRefusal(payload) {
-    if (!isPlainObject(payload))
-        return null;
+export function recordedApprovalRefusal(payload, { allowUnrecordedApproval = false } = {}) {
+    // Read any object, plain or not: one skipped here could hide a refusal.
+    const isRecord = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value));
+    if (!isRecord(payload))
+        return { reason: 'approval_not_recorded', detail: 'the payload is not an object' };
+    const claim = isRecord(payload.claim) ? payload.claim : {};
     const record = payload.authorization;
-    if (isPlainObject(record)) {
+    let granted = false;
+    if (isRecord(record)) {
         const status = typeof record.status === 'string' ? record.status.toLowerCase() : record.status ?? null;
         if (APPROVAL_NOT_GRANTED_STATES.has(status)) {
             return { reason: 'approval_not_granted', detail: `authorization.status is "${status}"` };
         }
         const required = ![undefined, null, false].includes(record.signoff_required);
-        const granted = APPROVAL_GRANTED_STATES.has(status)
+        granted = APPROVAL_GRANTED_STATES.has(status)
             || (status === null && [record.approver_id, record.approved_at]
                 .every((member) => typeof member === 'string' && member.length > 0));
         if (required && !granted) {
@@ -142,12 +154,18 @@ export function recordedApprovalRefusal(payload) {
         }
     }
     // An embedded human signoff states its own decision. One that states none
-    // predates the member and is left to assurance evaluation.
-    for (const signoff of [payload.signoff, isPlainObject(payload.claim) ? payload.claim.signoff : null]) {
-        const context = isPlainObject(signoff) ? signoff.context : null;
-        if (isPlainObject(context) && Object.hasOwn(context, 'decision') && context.decision !== 'approved') {
+    // predates the member and records nothing.
+    for (const signoff of [payload.signoff, claim.signoff]) {
+        const context = isRecord(signoff) ? signoff.context : null;
+        if (!isRecord(context) || !Object.hasOwn(context, 'decision'))
+            continue;
+        if (context.decision !== 'approved') {
             return { reason: 'assurance_decision_not_approved', detail: 'the embedded signoff records a decision other than "approved"' };
         }
+        granted = true;
+    }
+    if (claim.outcome === 'allow_with_signoff' && !granted && allowUnrecordedApproval !== true) {
+        return { reason: 'approval_not_recorded', detail: 'the outcome is "allow_with_signoff" and the payload records no approval' };
     }
     return null;
 }

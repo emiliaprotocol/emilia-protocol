@@ -165,7 +165,7 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
   });
 
   it('names a recorded refusal of the approval instead of a generic rejection', async () => {
-    for (const reason of ['approval_not_granted', 'assurance_decision_not_approved']) {
+    for (const reason of ['approval_not_granted', 'approval_not_recorded', 'assurance_decision_not_approved']) {
       const authorize = createReceiptRequiredEdgeHandler({
         ...baseOptions,
         verifyReceipt: vi.fn(async () => ({ ok: false, reason })),
@@ -345,11 +345,12 @@ describe('Cloudflare Worker reference verifier', () => {
     expect(consumed.size).toBe(1);
   });
 
-  it('refuses a receipt that records its approval as open or refused', async () => {
+  it('refuses a receipt that records its approval as open or refused, or not at all', async () => {
     for (const [members, reason] of [
       [{ authorization: { status: 'pending_signoff', signoff_required: true } }, 'approval_not_granted'],
       [{ authorization: { status: 'denied' } }, 'approval_not_granted'],
       [{ signoff: { context: { decision: 'denied' } } }, 'assurance_decision_not_approved'],
+      [{}, 'approval_not_recorded'],
     ] as const) {
       const { response, upstream, consumed } = await send('rct_not_approved', members);
       expect(response.status).toBe(428);

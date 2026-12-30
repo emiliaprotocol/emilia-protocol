@@ -40,6 +40,12 @@ verifier reads them:
     "approver": "operator:<named human>",
     "canonical_action": { "action_type": "payment.release", "amount": 50000, "destination": "acct_9f12", "currency": "USD" },
     "action_hash": "sha256:<hex sha-256 of canonicalize(canonical_action)>"
+  },
+  "authorization": {
+    "status": "approved",
+    "signoff_required": true,
+    "approver_id": "operator:<named human>",
+    "approved_at": "2026-06-04T00:00:00Z"
   }
 }
 ```
@@ -50,10 +56,10 @@ verifier reads them:
 | `created_at` | Freshness. Refused when missing, unparseable, in the future, or older than the relying party's limit (900 s by default). |
 | `expires_at` | Optional. When present, the receipt is refused from that instant on, whatever the age limit. |
 | `claim.action_type` | Must equal the action the relying party is about to run. |
-| `claim.outcome` | Must be an outcome the relying party accepts: `allow` and `allow_with_signoff` by default. It is the issuer's decision, not proof that a human signed off. |
+| `claim.outcome` | Must be an outcome the relying party accepts: `allow` and `allow_with_signoff` by default. `allow_with_signoff` says that a person has to sign off, not that they did, so it also needs the approval in `authorization`. |
 | `claim.approver` | Optional. When a Class-A approval is required, it must name the pinned approver who signed. |
 | `claim.canonical_action`, `claim.action_hash` | The exact action and its digest. Required when the relying party binds parameters as well as the action type. |
-| `authorization` | Optional record of the human approval: `status`, `signoff_required`, `approver_id`, `approved_at`. Refused when it records the approval as open or refused, or as required but not given. |
+| `authorization` | The issuer's record of the approval. `status` is `approved`, `approved_pending_consume` or `consumed` once it was given; any other recorded state is refused. An `allow_with_signoff` receipt that records no approval is refused too, unless it carries Class-A or quorum evidence that the relying party verifies. |
 
 `subject` is passed through to the caller, and Class-A or quorum evidence adds members of
 its own (`approver_key_id`, `signoff`, `assurance_proof`, `quorum`). Anything else is covered

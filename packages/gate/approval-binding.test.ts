@@ -106,6 +106,38 @@ test('REGRESSION: a receipt that records its signoff as pending is refused at ev
   }
 });
 
+test('an unrecorded approval is refused at the software tier, unless this gate verified it or opted out', async () => {
+  const { options } = single(hash(WIRE));
+  // Neither says that anyone approved: nothing at all, and an approver without an answer.
+  for (const members of [{}, { authorization: { approver_id: 'alice' } }]) {
+    const out = await run(receipt(members), options, 'software');
+    assert.equal(out.ok, false);
+    assert.equal(out.effects, 0);
+    assert.equal(out.authorization.reason, 'receipt_rejected:approval_not_recorded');
+  }
+  const recorded = await run(receipt({ authorization: { status: 'approved', signoff_required: true } }), options, 'software');
+  assert.equal(recorded.ok, true, recorded.authorization?.reason);
+  const optedOut = await run(receipt({}), { ...options, allowUnrecordedApproval: true }, 'software');
+  assert.equal(optedOut.ok, true, optedOut.authorization?.reason);
+  // A quorum document is evidence, not the issuer's record. It counts once the
+  // members' own signatures verify against the pinned roster, and not before.
+  const q = quorum(hash(WIRE));
+  const verified = await run(q.doc, q.options, 'software');
+  assert.equal(verified.ok, true, verified.authorization?.reason);
+  assert.equal(verified.authorization.evidence.allow, true);
+  const unpinned = await run(quorum(hash(WIRE)).doc, { quorumPolicy: q.options.quorumPolicy }, 'software');
+  assert.equal(unpinned.authorization.reason, 'receipt_rejected:approval_not_recorded');
+});
+
+test('above the software tier an unrecorded approval is still judged by its evidence', async () => {
+  for (const assurance of ['class_a', 'quorum']) {
+    const out = await run(receipt({}), { quorumPolicy: quorum(hash(WIRE)).options.quorumPolicy }, assurance);
+    assert.equal(out.ok, false);
+    assert.equal(out.effects, 0);
+    assert.equal(out.authorization.reason, 'assurance_too_low', assurance);
+  }
+});
+
 function quorum(actionHash: string, issuedAtMs = Date.now()) {
   const q = mintQuorumEvidence({ actionHash, threshold: 2, issuedAtMs });
   return {

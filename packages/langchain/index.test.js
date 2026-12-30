@@ -42,6 +42,7 @@ function mintReceipt({ action, createdAt } = {}) {
         subject: 'alice@futureenterprises.example',
         created_at: createdAt || new Date().toISOString(),
         claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'alice@futureenterprises.example' },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'alice@futureenterprises.example' },
     };
     const sig = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey);
     return {

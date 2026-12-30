@@ -16,17 +16,21 @@ import { createDefaultActionControlManifest } from '../packages/gate/action-cont
  * @param {string} [params.action]
  * @param {number} [params.maxAgeSec]
  * @param {string[]} [params.allowedOutcomes]
+ * @param {boolean} [params.allowUnrecordedApproval] set only by a caller that
+ *   goes on to verify the approval itself (enforceReceiptAssuranceForProduction)
  * @param {ReturnType<typeof getGovVerifierConfig>} [params.config]
  */
 export function productionReceiptVerifierOptions({
   action,
   maxAgeSec = 900,
   allowedOutcomes = ['allow', 'allow_with_signoff'],
+  allowUnrecordedApproval = false,
   config = getGovVerifierConfig(),
 }: {
   action?: string;
   maxAgeSec?: number;
   allowedOutcomes?: string[];
+  allowUnrecordedApproval?: boolean;
   config?: ReturnType<typeof getGovVerifierConfig>;
 } = {}) {
   return {
@@ -38,6 +42,7 @@ export function productionReceiptVerifierOptions({
     action,
     maxAgeSec,
     allowedOutcomes,
+    allowUnrecordedApproval,
   };
 }
 

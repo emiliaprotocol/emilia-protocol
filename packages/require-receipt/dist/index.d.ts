@@ -88,16 +88,19 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 /**
  * Verify an EP-RECEIPT-v1 document.
  *
- * `claim.outcome` is the issuer's policy decision, not a human's answer. By
- * default `allow_with_signoff` is accepted on the issuer's word: this function
- * does not check that the signoff took place, and a receipt that says nothing
- * about it is accepted. A receipt whose own signed payload records that the
- * approval is open, refused or still required is always refused
- * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
- * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
- * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
- * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
- * `allowedOutcomes`.
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. A
+ * receipt that says `allow_with_signoff` is accepted only with the approval it
+ * asks for. Either the signed payload records that it was given
+ * (`authorization.status`, or an embedded signoff whose decision is `approved`),
+ * or the receipt carries Class-A or quorum evidence that verifies against the
+ * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
+ * when nothing is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open, refused or
+ * still required approval.
+ *
+ * A recorded approval is the issuer's statement. To require the person's own
+ * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
+ * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
  *
  * @param {object} doc the receipt document
  * @param {object} opts
@@ -108,6 +111,9 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
  * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
  *   claim.outcome values
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   without a recorded or verified approval, on the issuer's word. It never waives
+ *   a recorded refusal.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {

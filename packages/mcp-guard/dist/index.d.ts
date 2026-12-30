@@ -205,6 +205,8 @@ export declare class ProvenanceLedger {
  *   Offline verifier policy. Class-A requires pinned rpId + allowedOrigins;
  *   quorum requires a relying-party-pinned quorumPolicy and approver keys.
  *   Passed to require-receipt: { trustedKeys, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   For a tool below Class A, `allow_with_signoff` also needs an approval that
+ *   the issuer recorded, unless allowUnrecordedApproval is true.
  * @property {(ctx:object)=>Promise<{approved:boolean, reason?:string, by?:string}>} [requestConsent]
  *   ADAPTER. Obtain end-user/operator consent for an irreversible action.
  *   No-op default REFUSES (fail closed) unless requireSignoff is false.

@@ -1194,6 +1194,10 @@ export function verifyBusinessAuthorization({ requirement, receipt, assurance, t
  * @param {boolean} [opts.allowEphemeralStore=false] explicit test/demo opt-in for in-memory consumption or capability state
  * @param {object} [opts.log]           evidence log (default in-memory, hash-chained)
  * @param {boolean} [opts.allowInlineKey=false] accept the receipt's own key (integrity, NOT trust)
+ * @param {boolean} [opts.allowUnrecordedApproval=false] at the software tier, accept
+ *   `allow_with_signoff` on the issuer's word. By default the receipt must record
+ *   that the approval was given, or carry evidence of it that this gate verifies.
+ *   Has no effect at Class A and quorum, and never waives a recorded refusal.
  * @param {object} [opts.keyRegistry] a key registry (createKeyRegistry) for rotation + revocation;
  *   if given it supersedes trustedKeys — a receipt is verified only against keys valid (and not
  *   revoked) at its issuance time.
@@ -1232,6 +1236,7 @@ interface CreateGateOptions {
   capabilityTrustedIssuerKeys?: string[];
   capabilityCaidResolver?: ((...args: any[]) => any) | null;
   allowInlineKey?: boolean;
+  allowUnrecordedApproval?: boolean;
   allowEphemeralStore?: boolean;
   strictEvidence?: boolean;
   now?: number | (() => number);
@@ -1256,7 +1261,7 @@ interface CreateGateOptions {
   runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
   providerEntryGuard?: ProviderEntryGuard | null;
 }
-export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
+export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowUnrecordedApproval = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
   // Keep provider-entry revalidation private and tied to the exact verified
   // receipt. Neither returned evidence nor an awaited integration hook can
   // replace these signed bytes with a different, later-expiring authorization.
@@ -1682,7 +1687,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     if (bindsObservedAction && !observedActionHash) {
       return decide(false, RECEIPT_REQUIRED_STATUS, 'observed_action_invalid');
     }
-    const v = verifyEmiliaReceipt(receipt, {
+    const receiptPolicy = {
       trustedKeys: effectiveKeys,
       allowInlineKey,
       action,
@@ -1698,7 +1703,12 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
           caidSelector: requirement?.caid_selector || undefined,
         } : {}),
       } : {}),
-    });
+    };
+    let v = verifyEmiliaReceipt(receipt, { ...receiptPolicy, allowUnrecordedApproval });
+    // An approval that the issuer did not record may still be proven by evidence
+    // the receipt carries. That is settled with the assurance tier below.
+    const approvalUnrecorded = v.reason === 'approval_not_recorded';
+    if (approvalUnrecorded) v = verifyEmiliaReceipt(receipt, { ...receiptPolicy, allowUnrecordedApproval: true });
     if (!v.ok) {
       return decide(false, RECEIPT_REQUIRED_STATUS, `receipt_rejected:${v.reason}`, { rejected: v });
     }
@@ -1718,6 +1728,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     const verifiedKeys = [...effectiveKeys];
     revalidateReceipt = () => verifyEmiliaReceipt(verifiedReceipt, {
       trustedKeys: verifiedKeys, allowInlineKey, action, maxAgeSec, now,
+      allowUnrecordedApproval: approvalUnrecorded || allowUnrecordedApproval,
     });
     // Assurance tier. CRYPTOGRAPHICALLY VERIFIED — never inferred from
     // self-asserted payload fields. The credited tier is the HIGHER of two
@@ -1788,6 +1799,16 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         have_tier: have, need_tier: requiredTier,
         assurance_tier_source: 'cryptographic_verification',
         assurance_detail: assurance.reason || null,
+        tier_evidence: { quorum: tierResult.quorum, signoff: tierResult.signoff },
+      });
+    }
+    // Only a software-tier action gets here without a proven approval.
+    // `allow_with_signoff` then has nothing behind it: no record and no proof.
+    if (approvalUnrecorded && have === 'software') {
+      return decide(false, RECEIPT_REQUIRED_STATUS, 'receipt_rejected:approval_not_recorded', {
+        rejected: { ok: false, reason: 'approval_not_recorded' },
+        have_tier: have, need_tier: requiredTier,
+        assurance_tier_source: 'cryptographic_verification',
         tier_evidence: { quorum: tierResult.quorum, signoff: tierResult.signoff },
       });
     }

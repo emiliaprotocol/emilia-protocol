@@ -200,8 +200,8 @@ export default {
           if (result.valid) { valid = true; break; }
         }
         if (!valid) return { ok: false, reason: 'untrusted_or_invalid_signature' };
-        // The outcome above is the issuer's decision. The signed payload must not
-        // also record that the human approval is open, refused or still required.
+        // The outcome above is the issuer's decision. When it asks for a signoff, the
+        // signed payload must also record that the approval was given.
         const refusal = recordedApprovalRefusal(payload);
         if (refusal) return { ok: false, reason: refusal.reason };
         return { ok: true, receipt_id: payload.receipt_id, action: context.action };

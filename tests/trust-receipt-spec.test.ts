@@ -53,6 +53,7 @@ function issue(outcome = 'allow'): any {
   if ('issued_at' in payload) payload.issued_at = new Date(now - 1000).toISOString();
   if ('created_at' in payload) payload.created_at = new Date(now - 1000).toISOString();
   if ('expires_at' in payload) payload.expires_at = new Date(now + 15 * 60_000).toISOString();
+  if (payload.authorization?.approved_at) payload.authorization.approved_at = new Date(now - 500).toISOString();
   payload.receipt_id = `ep_${crypto.randomUUID()}`;
   payload.claim.outcome = outcome;
   if ('action_hash' in payload.claim) {
@@ -126,14 +127,13 @@ describe('each member the page names is the one the verifier reads', () => {
     ['claim.outcome', (payload) => rename('outcome', 'decision')(payload.claim), 'outcome_not_accepted'],
     ['claim.canonical_action', (payload) => rename('canonical_action', 'context')(payload.claim), 'signed_action_required'],
     ['claim.action_hash', (payload) => { delete payload.claim.action_hash; }, 'signed_action_hash_mismatch'],
-    ['authorization', (payload) => {
-      payload.authorization = { status: 'pending_signoff', signoff_required: true };
-    }, 'approval_not_granted'],
+    ['authorization', rename('authorization', 'approval'), 'approval_not_recorded'],
+    ['authorization', (payload) => { payload.authorization.status = 'pending_signoff'; }, 'approval_not_granted'],
   ];
 
   for (const [member, change, reason] of cases) {
-    it(`${member}: authentic but refused when it is missing or says no`, () => {
-      const payload = issue();
+    it(`${member}: authentic but refused when it is missing or says no (${reason})`, () => {
+      const payload = issue('allow_with_signoff');
       change(payload);
       const receipt = sign(payload);
       expect(verifyReceipt(receipt, publicKey).valid).toBe(true);
@@ -164,7 +164,7 @@ describe('each member the page names is the one the verifier reads', () => {
   });
 });
 
-describe('app/auditors names members that a signed operator receipt has', () => {
+describe('the operator signs what the public surfaces show', () => {
   const originalKey = process.env.EP_COMMIT_SIGNING_KEY;
   beforeEach(() => {
     _resetForTesting();
@@ -177,7 +177,7 @@ describe('app/auditors names members that a signed operator receipt has', () => 
     vi.restoreAllMocks();
   });
 
-  it('every payload path in the field list resolves in what the operator signs', () => {
+  it('app/auditors: every payload path in the field list resolves in a signed receipt', () => {
     const at = (offset: number) => new Date(Date.now() + offset).toISOString();
     const signed: any = signEvidenceReceipt({
       receiptId: 'tr_1',

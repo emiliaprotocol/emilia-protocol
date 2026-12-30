@@ -36,6 +36,7 @@ function issueReceipt(action, { tamper = false } = {}) {
         subject: 'agent:finance-bot',
         created_at: new Date().toISOString(),
         claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'ep:approver:cfo (Face ID)' },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:cfo (Face ID)' },
     };
     const value = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey).toString('base64url');
     const doc = { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value }, public_key: pub };

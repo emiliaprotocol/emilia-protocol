@@ -113,7 +113,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ...receiptChallenge(action, 'Receipt rejected: missing_created_at.'), rejected }, { status: 402 });
   }
 
-  const v = verifyReceiptForProduction(doc, { action, maxAgeSec: MAX_RECEIPT_AGE_SEC });
+  // An action below Class A relies on the approval the receipt records. From
+  // Class A up, the human's own proof is verified below and no record is needed.
+  const v = verifyReceiptForProduction(doc, {
+    action,
+    maxAgeSec: MAX_RECEIPT_AGE_SEC,
+    allowUnrecordedApproval: requiredTier !== 'software',
+  });
   if (!v.ok) {
     return NextResponse.json({ ...receiptChallenge(action, `Receipt rejected: ${v.reason}.`), rejected: v }, { status: 402 });
   }
