@@ -1351,9 +1351,10 @@ with the `action_type` of the selector. A selector without one is refused
 Pass `observedAction` as well. Without a list of fields, Gate compares every field in
 it: the receipt must sign each one, with the same value. A field that the receipt does
 not sign, an empty `observedAction` and one that is `undefined` or `null`, such as a
-lookup that found nothing, are refused (`execution_binding_failed`). At `class_a` and
-`quorum` the people must have signed each of these fields as well. Where only the issuer
-wrote one into the receipt, the refusal is `assurance_too_low`.
+lookup that found nothing, are refused (`execution_binding_failed`). So is one with more
+than 256 members. At `class_a` and `quorum` the people must have signed each of these
+fields as well. Where only the issuer wrote one into the receipt, the refusal is
+`assurance_too_low`.
 
 ```js
 import { createGate } from '@emilia-protocol/gate';

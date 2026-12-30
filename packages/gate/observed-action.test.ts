@@ -263,6 +263,28 @@ test('REGRESSION: a field outside the list may be missing, but it must not contr
   assert.equal(await wire(LISTED, { receipt: receipt(WIRE), observedAction: { ...WIRE, payee: 'x', id: 7n, seen: new Date(0), fee: 1.25 } }), 'paid');
 });
 
+test('REGRESSION: the caller does not decide how long the comparison takes', async () => {
+  // The members of an observation can come from whoever calls. This counts how often one of
+  // them is looked at.
+  const members = Object.fromEntries(Array.from({ length: 10_000 }, (_, n) => [`k${n}`, n]));
+  let looks = 0;
+  const observedAction = new Proxy({ ...WIRE, ...members }, {
+    getOwnPropertyDescriptor(target, field) { looks += 1; return Reflect.getOwnPropertyDescriptor(target, field); },
+  });
+  const requirement = { execution_binding: { required_fields: LISTED } };
+  const document = receipt(signedAs({ ...WIRE, payee: 'Bicycle Shop' }));
+  assert.equal(verifyExecutionBinding({ requirement, receipt: document, observedAction }).ok, true);
+  assert.ok(looks < 30, `with a list, ${looks} looks: as many as the list and the receipt have fields`);
+  looks = 0;
+  const all = verifyExecutionBinding({ receipt: document, observedAction });
+  assert.deepEqual([all.ok, all.detail, looks], [false, 'observedAction has more than 256 members, so nothing can be compared', 0]);
+
+  const facts = (count: number) => ({ ...WIRE, ...Object.fromEntries(Object.entries(members).slice(0, count - LISTED.length)) });
+  for (const [count, said] of [[256, 'paid'], [257, all.detail]] as [number, string][]) {
+    assert.equal(await wire(null, { receipt: receipt(facts(count)), observedAction: facts(count) }), said, `${count} members`);
+  }
+});
+
 test('an observation with nothing in it is refused, and none at all is as before', async () => {
   class Payment { amount = 40; }
   const approved = receipt(signedAs(WIRE));

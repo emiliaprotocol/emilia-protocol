@@ -730,10 +730,17 @@ describe('Gate execution-binding — an observation without a list of required f
     ['false', false, 'is not a plain object'],
     ['a record of another class', new Date(0), 'is not a plain object'],
     ['a symbol for a name', { amount: 40, [Symbol('memo')]: 1 }, 'has a member that is not named by text'],
+    ['more members than anybody signs', Object.fromEntries(Array.from({ length: 257 }, (_, n) => [`m${n}`, n])), 'has more than 256 members'],
   ])('REFUSES an observation with %s', (_name, observedAction, problem) => {
     const r = verify({ observedAction });
     expect(r).toMatchObject({ ok: false, required: true, required_fields: [], signed_hash: null, observed_hash: null });
     expect(r.detail).toBe(`observedAction ${problem}, so nothing can be compared`);
+  });
+
+  it('compares an observation with 256 members', () => {
+    const facts = Object.fromEntries(Array.from({ length: 256 }, (_, n) => [`m${n}`, n]));
+    expect(verify({ observedAction: facts }, facts as any).ok).toBe(true);
+    expect(verify({ observedAction: { ...facts, m255: 0 } }, facts as any).mismatched_fields).toEqual(['m255']);
   });
 
   it('is not required only when no observation is passed at all', () => {

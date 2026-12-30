@@ -7,6 +7,13 @@ import {
   assertCanonicalJson, canonicalize, EXECUTION_BINDING_VERSION, hashCanonical, isPlainObject,
 } from './execution-binding.js';
 
+/**
+ * How many members an observation may have when it is itself the list of what is compared.
+ * The hosted form of an action has at most 64. Without a limit, whoever names the members
+ * of a call decides how long the comparison takes.
+ */
+const MAX_OBSERVED_MEMBERS = 256;
+
 type FieldRead =
   | { state: 'missing' }
   | { state: 'invalid' }
@@ -138,7 +145,8 @@ function observationRefusal(observedAction: unknown): string | null {
   const problem = observedAction === undefined || observedAction === null ? 'has no value'
     : !isPlainObject(observedAction) ? 'is not a plain object'
       : Reflect.ownKeys(observedAction).length === 0 ? 'is empty'
-        : Reflect.ownKeys(observedAction).some((field) => typeof field !== 'string') ? 'has a member that is not named by text' : null;
+        : Reflect.ownKeys(observedAction).length > MAX_OBSERVED_MEMBERS ? `has more than ${MAX_OBSERVED_MEMBERS} members`
+          : Reflect.ownKeys(observedAction).some((field) => typeof field !== 'string') ? 'has a member that is not named by text' : null;
   return problem && `observedAction ${problem}, so nothing can be compared`;
 }
 
