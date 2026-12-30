@@ -204,17 +204,13 @@ describe('authenticateCloudRequest', () => {
 
   // === Key lookup error ===================================================
 
-  it('returns null when key lookup has a database error', async () => {
-    const mock = makeSupabaseMock({
-      keyRow: null,
-      keyError: { message: 'connection timeout' },
-    });
-    getGuardedClient.mockReturnValue(mock);
+  // null means "invalid key". Nobody knows that when the lookup failed.
+  it('throws, instead of calling the key invalid, when the key lookup fails', async () => {
+    const cause = { message: 'connection timeout' };
+    getGuardedClient.mockReturnValue(makeSupabaseMock({ keyRow: null, keyError: cause }));
 
-    const req = makeRequest(`Bearer ${RAW_KEY}`);
-    const result = await authenticateCloudRequest(req);
-
-    expect(result).toBeNull();
+    await expect(authenticateCloudRequest(makeRequest(`Bearer ${RAW_KEY}`)))
+      .rejects.toMatchObject({ name: 'AuthUnavailableError', cause });
   });
 
   // === Expired key ========================================================
@@ -289,18 +285,12 @@ describe('authenticateCloudRequest', () => {
     expect(result).toBeNull();
   });
 
-  it('returns null when tenant lookup errors', async () => {
-    const mock = makeSupabaseMock({
-      keyRow: defaultKeyRow(),
-      tenant: null,
-      tenantError: { message: 'db error' },
-    });
-    getGuardedClient.mockReturnValue(mock);
+  it('throws when the tenant lookup fails', async () => {
+    const cause = { message: 'db error' };
+    getGuardedClient.mockReturnValue(makeSupabaseMock({ keyRow: defaultKeyRow(), tenant: null, tenantError: cause }));
 
-    const req = makeRequest(`Bearer ${RAW_KEY}`);
-    const result = await authenticateCloudRequest(req);
-
-    expect(result).toBeNull();
+    await expect(authenticateCloudRequest(makeRequest(`Bearer ${RAW_KEY}`)))
+      .rejects.toMatchObject({ name: 'AuthUnavailableError', cause });
   });
 
   // === Permissions ========================================================
@@ -346,15 +336,13 @@ describe('authenticateCloudRequest', () => {
 
   // === Unexpected errors ==================================================
 
-  it('returns null and does not throw on unexpected exceptions', async () => {
+  it('wraps an unexpected exception, so every failed lookup looks the same', async () => {
     getGuardedClient.mockImplementation(() => {
       throw new Error('module init failure');
     });
 
-    const req = makeRequest(`Bearer ${RAW_KEY}`);
-    const result = await authenticateCloudRequest(req);
-
-    expect(result).toBeNull();
+    await expect(authenticateCloudRequest(makeRequest(`Bearer ${RAW_KEY}`)))
+      .rejects.toMatchObject({ name: 'AuthUnavailableError', cause: { message: 'module init failure' } });
   });
 });
 

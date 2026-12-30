@@ -4,7 +4,7 @@ import { authEntityDbId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import crypto from 'crypto';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { generateEmbedding } from '@/lib/providers/embeddings';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
@@ -34,6 +34,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }

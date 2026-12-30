@@ -33,7 +33,7 @@ import crypto from 'crypto';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityActor } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { getAutoSubmitSecret } from '@/lib/env';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
@@ -48,6 +48,7 @@ type AutoSubmitActor = {
 type AutoSubmitAuthResult = {
   actor?: AutoSubmitActor;
   error?: string;
+  status?: number;
 };
 
 // readEpJson's inferred return type doesn't discriminate cleanly on `ok`
@@ -90,7 +91,7 @@ async function authenticateAutoSubmit(request: NextRequest): Promise<AutoSubmitA
       return { actor: authEntityActor(auth) };
     }
     // If Bearer was provided but invalid, fail immediately — don't fall through
-    return { error: auth.error };
+    return { error: auth.error, status: auth.status };
   }
 
   // Path 2: shared machine secret via x-ep-auto-key header
@@ -154,6 +155,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Authenticate
     // -----------------------------------------------------------------
     const auth = await authenticateAutoSubmit(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }

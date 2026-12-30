@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityScore } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 /**
@@ -20,6 +20,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }

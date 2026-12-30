@@ -3,7 +3,7 @@ import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
 import { readEpJson } from '@/lib/http/route-body';
-import { epProblem, EP_ERRORS, epDbError } from '@/lib/errors';
+import { AuthUnavailableError, epDbError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -88,6 +88,7 @@ export async function GET(request: NextRequest) {
       count: authorities.length,
     });
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', err.message);
     }
@@ -151,6 +152,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ authority: data, tenant_id: auth.tenantId }, { status: 201 });
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', err.message);
     }

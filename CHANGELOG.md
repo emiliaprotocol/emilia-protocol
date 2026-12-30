@@ -84,6 +84,14 @@ Historical entries below retain the labels used when they were written.
   `deny`. `trust_pass` stands for the trust policy alone.
 - What to change: act on `decision`.
 
+### A database outage does not make an API key invalid
+
+- When an API key cannot be looked up, every endpoint that asks for one answers
+  `503 auth_service_unavailable`, as `docs/api/ERRORS.md` says. 86 operations, all of the
+  Cloud API among them, answered `401`, as if the key were invalid. A key that really is
+  invalid still gets `401`.
+- What to change: do not replace a key because of a `503`.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

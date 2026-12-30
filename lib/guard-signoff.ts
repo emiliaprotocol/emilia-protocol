@@ -17,7 +17,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateRequest, authEntityId } from './supabase.js';
 import { getGuardedClient } from './write-guard.js';
-import { epProblem } from './errors.js';
+import { EP_ERRORS, epProblem } from './errors.js';
 import { logger } from './logger.js';
 import { readLimitedJson } from './http/body-limit.js';
 
@@ -36,6 +36,7 @@ const MAX_SIGNOFF_DECISION_BYTES = 32 * 1024;
 export async function handleSignoffDecision(request, params, decision) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epProblem(401, 'unauthorized', auth.error);
 
     const { signoffId } = await params;

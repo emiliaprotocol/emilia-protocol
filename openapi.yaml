@@ -8824,7 +8824,10 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      description: EP API key (ep_live_...)
+      description: |
+        EP API key (ep_live_...). A key that is not valid is answered with `401`. When the
+        key cannot be looked up, every endpoint answers `503 auth_service_unavailable`;
+        that says nothing about the key, so keep it and try again later.
     ArenaSessionAuth:
       type: http
       scheme: bearer

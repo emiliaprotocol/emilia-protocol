@@ -77,8 +77,22 @@ export const EP_ERRORS = {
   CONFLICT: (reason?: string | null, details?: unknown): NextResponse => epProblem(409, 'conflict', reason, details ? { details } : {}),
   RATE_LIMITED: (): NextResponse => epProblem(429, 'rate_limited', 'Rate limit exceeded. Try again later.'),
   INTERNAL: (): NextResponse => epProblem(500, 'internal_error', 'Internal server error'),
+  // The key could not be looked up (authenticateRequest() answers status 503).
+  // Never report that as an invalid key: the caller would replace one that works.
+  AUTH_UNAVAILABLE: (): NextResponse => epProblem(503, 'auth_service_unavailable', 'Authentication service unavailable'),
   GONE: (reason?: string | null): NextResponse => epProblem(410, 'gone', reason),
 };
+
+/**
+ * Thrown when nobody could look an API key up. Routes answer
+ * EP_ERRORS.AUTH_UNAVAILABLE(); a route that forgets to still refuses the caller.
+ */
+export class AuthUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('Authentication service unavailable', { cause });
+    this.name = 'AuthUnavailableError';
+  }
+}
 
 // ── Trust-critical error classes ─────────────────────────────────────────────
 // These are thrown (not returned) when trust-bearing operations fail.

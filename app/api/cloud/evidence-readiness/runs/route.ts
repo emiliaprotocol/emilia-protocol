@@ -3,7 +3,7 @@ import { authenticateCloudRequest } from "@/lib/cloud/auth";
 import { requirePermission } from "@/lib/cloud/authorize";
 import { loadTenantGuardReceipts } from "@/lib/cloud/guard-receipts";
 import { getGuardedClient } from "@/lib/write-guard";
-import { epProblem, EP_ERRORS } from "@/lib/errors";
+import { AuthUnavailableError, EP_ERRORS, epProblem } from "@/lib/errors";
 import { logger } from "@/lib/logger.js";
 
 export const runtime = "nodejs";
@@ -137,6 +137,7 @@ export async function GET(request: Request) {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err: unknown) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err instanceof Error && err.name === "CloudAuthorizationError") {
       return epProblem(403, "forbidden", err.message);
     }

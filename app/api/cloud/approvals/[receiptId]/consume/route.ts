@@ -3,7 +3,7 @@
 import { NextRequest } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission, CloudAuthorizationError } from '@/lib/cloud/authorize';
-import { epProblem } from '@/lib/errors';
+import { AuthUnavailableError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { POST as consumeTrustReceipt } from '../../../../v1/trust-receipts/[receiptId]/consume/route.js';
@@ -48,6 +48,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     response.headers.set('cache-control', 'no-store, private');
     return response;
   } catch (error) {
+    if (error instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (error instanceof CloudAuthorizationError) {
       return epProblem(403, 'approval_request_permission_required', error.message);
     }

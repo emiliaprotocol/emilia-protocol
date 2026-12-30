@@ -12,6 +12,7 @@
  */
 
 import crypto from 'crypto';
+import { AuthUnavailableError } from '@/lib/errors';
 import { getGuardedClient } from '@/lib/write-guard';
 import { logger } from '../logger.js';
 
@@ -29,7 +30,8 @@ export type CloudAuthContext = {
  * Authenticate a cloud control plane request.
  *
  * @param request - The incoming HTTP request
- * @returns the auth context on success, or null on failure.
+ * @returns the auth context, or null when the key is not valid
+ * @throws {AuthUnavailableError} when nobody could look the key up
  */
 export async function authenticateCloudRequest(request: Request): Promise<CloudAuthContext | null> {
   try {
@@ -56,11 +58,7 @@ export async function authenticateCloudRequest(request: Request): Promise<CloudA
       .is('revoked_at', null)
       .maybeSingle();
 
-    if (error) {
-      logger.error('[cloud/auth] Key lookup error:', error.message);
-      return null;
-    }
-
+    if (error) throw new AuthUnavailableError(error);
     if (!keyRow) return null;
 
     // Check expiry
@@ -75,7 +73,8 @@ export async function authenticateCloudRequest(request: Request): Promise<CloudA
       .eq('tenant_id', keyRow.tenant_id)
       .maybeSingle();
 
-    if (tenantErr || !tenant || tenant.status !== 'active') {
+    if (tenantErr) throw new AuthUnavailableError(tenantErr);
+    if (!tenant || tenant.status !== 'active') {
       return null;
     }
 
@@ -90,7 +89,9 @@ export async function authenticateCloudRequest(request: Request): Promise<CloudA
       keyId: keyRow.key_id,
     };
   } catch (err) {
-    logger.error('[cloud/auth] Unexpected error during authentication:', err.message);
-    return null;
+    // Not `null`: that means the key is invalid, and a caller told so in an
+    // outage replaces a key that works.
+    logger.error('[cloud/auth] key could not be looked up:', err);
+    throw err instanceof AuthUnavailableError ? err : new AuthUnavailableError(err);
   }
 }

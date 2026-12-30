@@ -5,7 +5,7 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { open as openSecret } from '@/lib/crypto/secret-box';
 import { canonicalize } from '@/lib/guard-evidence-receipt';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '@/lib/logger.js';
@@ -39,6 +39,7 @@ type ReadEpJsonResult =
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epProblem(401, 'unauthorized', auth.error);
 
     const parsed = (await readEpJson(request, MAX_BODY_BYTES, undefined)) as ReadEpJsonResult;

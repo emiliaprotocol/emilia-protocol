@@ -36,6 +36,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // entity requires authentication.
     if (!isDemoEntity(body.entity_id)) {
       const auth = await authenticateRequest(request);
+      if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
       if (auth.error) return EP_ERRORS.UNAUTHORIZED();
     }
 

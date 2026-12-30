@@ -5,7 +5,7 @@ import { getGuardedClient } from '@/lib/write-guard';
 import { CommitError } from '@/lib/commit';
 import { authorizeCommitIssuance } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import {
   buildGateCommitBindingFromIssueRequest,
@@ -32,6 +32,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }

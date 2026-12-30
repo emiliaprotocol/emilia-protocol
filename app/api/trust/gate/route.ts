@@ -40,6 +40,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // input. Routes whose auth policy depends on a body field are a separate
     // case; this route has no such dependency.
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     // readLimitedJson's parameter/return types aren't native TS annotations

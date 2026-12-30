@@ -31,6 +31,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (authHeader) {
       auth = await authenticateRequest(request);
+      if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
       if (auth.error) return EP_ERRORS.UNAUTHORIZED();
     }
 

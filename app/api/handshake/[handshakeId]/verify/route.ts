@@ -1,5 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { EP_ERRORS } from '@/lib/errors';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { verifyHandshake } from '@/lib/handshake';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
@@ -37,6 +38,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;
