@@ -179,6 +179,27 @@ describe.skipIf(SKIP)('security boundaries', () => {
   });
 });
 
+describe.skipIf(SKIP)('a value of zero', () => {
+  const sent = () => {
+    const [url, options] = fetchSpy.mock.calls[0];
+    return { url, headers: options.headers, body: JSON.parse(options.body) };
+  };
+
+  it.each([
+    ['ep_create_delegation', 'max_value_usd', { principal_id: 'p1', agent_entity_id: 'a1', scope: ['purchase'] }, { scope: ['purchase'] }],
+    ['ep_issue_commit', 'max_value_usd', { action_type: 'connect', entity_id: 'e1' }, { commit: {} }],
+    ['ep_trust_gate', 'value_usd', { entity_id: 'e1', action: 'purchase' }, { decision: 'allow', entity_id: 'e1' }],
+  ])('%s sends %s of 0 as 0, and null when it has none', async (tool, field, args, answer) => {
+    for (const [given, expected] of [[0, 0], [12.5, 12.5], [undefined, null]]) {
+      fetchSpy.mockClear();
+      mockOk(answer);
+      await handleTool(tool, { ...args, [field]: given });
+      expect(sent().body[field]).toBe(expected);
+    }
+  });
+
+});
+
 // ---------------------------------------------------------------------------
 // ── 2. ep_trust_evaluate — POST, no auth ────────────────────────────────────
 // ---------------------------------------------------------------------------

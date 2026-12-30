@@ -1333,7 +1333,7 @@ async function handleTool(name, args) {
         principal_id: args.principal_id,
         agent_entity_id: args.agent_entity_id,
         scope: args.scope,
-        max_value_usd: args.max_value_usd || null,
+        max_value_usd: args.max_value_usd ?? null,
         expires_at: args.expires_at || null,
         constraints: args.constraints || null,
       };
@@ -1369,7 +1369,7 @@ async function handleTool(name, args) {
         entity_id: args.entity_id,
         action: args.action,
         policy: args.policy || 'standard',
-        value_usd: args.value_usd || null,
+        value_usd: args.value_usd ?? null,
         delegation_id: args.delegation_id || null,
       };
       const data = await epFetch('/api/trust/gate', { method: 'POST', body });
@@ -1545,7 +1545,7 @@ async function handleTool(name, args) {
         counterparty_entity_id: args.counterparty_entity_id || null,
         delegation_id: args.delegation_id || null,
         scope: args.scope || null,
-        max_value_usd: args.max_value_usd || null,
+        max_value_usd: args.max_value_usd ?? null,
         context: args.context || null,
         policy: args.policy || 'standard',
       };

@@ -179,7 +179,7 @@ ${p.name} [${p.family}]
 `;out+=`  ${p.description}
 `;if(p.min_confidence)out+=`  min confidence: ${p.min_confidence}
 `}out+=`
-Use ep_trust_evaluate with a policy name to evaluate an entity.`;return out}case"ep_create_delegation":{if(!API_KEY2)return"Error: EP_API_KEY required to create delegations.";const body={principal_id:args.principal_id,agent_entity_id:args.agent_entity_id,scope:args.scope,max_value_usd:args.max_value_usd||null,expires_at:args.expires_at||null,constraints:args.constraints||null};const data=await epFetch("/api/delegations/create",{method:"POST",auth:true,body});return`Delegation created.
+Use ep_trust_evaluate with a policy name to evaluate an entity.`;return out}case"ep_create_delegation":{if(!API_KEY2)return"Error: EP_API_KEY required to create delegations.";const body={principal_id:args.principal_id,agent_entity_id:args.agent_entity_id,scope:args.scope,max_value_usd:args.max_value_usd??null,expires_at:args.expires_at||null,constraints:args.constraints||null};const data=await epFetch("/api/delegations/create",{method:"POST",auth:true,body});return`Delegation created.
 ID: ${data.delegation_id}
 Principal: ${data.principal_id}
 Agent: ${data.agent_entity_id}
@@ -193,7 +193,7 @@ Status: ${data.status}`}case"ep_verify_delegation":{const params=new URLSearchPa
 `;if(data.expires_at)out+=`Expires: ${data.expires_at}
 `;if(data.action_type&&data.action_permitted!=null){out+=`Action "${data.action_type}": ${data.action_permitted?"\u2713 Permitted":"\u2717 Not in scope"}
 `}if(data.reason)out+=`Reason: ${data.reason}
-`;return out}case"ep_trust_gate":{const body={entity_id:args.entity_id,action:args.action,policy:args.policy||"standard",value_usd:args.value_usd||null,delegation_id:args.delegation_id||null};const data=await epFetch("/api/trust/gate",{method:"POST",body});let out=`Trust Gate: ${args.action}
+`;return out}case"ep_trust_gate":{const body={entity_id:args.entity_id,action:args.action,policy:args.policy||"standard",value_usd:args.value_usd??null,delegation_id:args.delegation_id||null};const data=await epFetch("/api/trust/gate",{method:"POST",body});let out=`Trust Gate: ${args.action}
 `;out+=`\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 `;out+=`Entity: ${data.entity_id}
 `;out+=`Decision: ${data.decision==="allow"?"\u2713 ALLOW":data.decision==="review"?"\u26A0 REVIEW":"\u2717 DENY"}
@@ -261,7 +261,7 @@ The verifier calls ep_verify_zk_proof with only the proof_id.
 `;out+=`You have learned nothing about their transaction history or counterparties.`}else{out+=`Reason: ${data.reason||"unknown"}
 `;if(data.expired_at)out+=`Expired: ${data.expired_at}
 `;out+=`
-${data._note||"Proof could not be verified."}`}return out}case"ep_issue_commit":{if(!API_KEY2)return"Error: EP_API_KEY required to issue commits.";const body={action_type:args.action_type,entity_id:args.entity_id,principal_id:args.principal_id||null,counterparty_entity_id:args.counterparty_entity_id||null,delegation_id:args.delegation_id||null,scope:args.scope||null,max_value_usd:args.max_value_usd||null,context:args.context||null,policy:args.policy||"standard"};const data=await epFetch("/api/commit/issue",{method:"POST",auth:true,body});const commit=data.commit;let out=`EP Commit Issued
+${data._note||"Proof could not be verified."}`}return out}case"ep_issue_commit":{if(!API_KEY2)return"Error: EP_API_KEY required to issue commits.";const body={action_type:args.action_type,entity_id:args.entity_id,principal_id:args.principal_id||null,counterparty_entity_id:args.counterparty_entity_id||null,delegation_id:args.delegation_id||null,scope:args.scope||null,max_value_usd:args.max_value_usd??null,context:args.context||null,policy:args.policy||"standard"};const data=await epFetch("/api/commit/issue",{method:"POST",auth:true,body});const commit=data.commit;let out=`EP Commit Issued
 `;out+=`\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 `;out+=`Commit ID:  ${commit.commit_id}
 `;out+=`Decision:   ${data.decision==="allow"?"\u2713 ALLOW":data.decision==="deny"?"\u2717 DENY":"\u26A0 REVIEW"}
