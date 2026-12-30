@@ -473,6 +473,27 @@ suite('a new passkey', () => {
     await sql(`DELETE FROM public.audit_events WHERE event_type = 'company.passkey.vouched' AND target_id = $1`, [own.id]);
     expect((await bankChange(dana, own.passkey)).clearing.passkey).toEqual({ since: expect.any(Number), vouchedBy: 'not_recorded', confirmedBy: null });
   });
+  it('counts for nothing while what was written down about passkeys cannot be read', async () => {
+    const own = await first();
+    const [open, approved] = [await asks(dana), await asks(dana, own.passkey)];
+    const kims = await made(kim);
+    const yes = await kims.confirmedBy(own.passkey);
+    const unknown = [503, 'temporarily_unavailable'];
+    await sql('REVOKE SELECT ON public.audit_events FROM service_role');
+    try {
+      expect(refusal(await open.answer(own.passkey))).toEqual(unknown);
+      expect((await approved.clear()).outcome).toBe('unknown'); // Its passkey may have been ended.
+      expect(refusal(await approved.state())).toEqual(unknown);
+      expect(refusal(await kims.register(yes))).toEqual(unknown);
+      expect(refusal(await kims.register())).toEqual(unknown);
+      expect(refusal(await end(own))).toEqual(unknown);
+      expect((await web('GET', '/api/v1/exchange/account', undefined, northwind.key)).status).toBe(503);
+    } finally { await sql('GRANT SELECT ON public.audit_events TO service_role'); }
+    expect(await sql('SELECT decision FROM public.exchange_approvals WHERE organization_id = $1 ORDER BY created_at', [northwind.id])).toEqual([{ decision: null }, { decision: 'yes' }]);
+    expect(await isStored(kims)).toBe(false);
+    expect((await approved.clear()).outcome).toBe('go');
+    expect((await kims.register(yes)).body).toEqual(ok);
+  });
   it('is not stored when what stands behind it cannot be written down', async () => {
     await sql('REVOKE INSERT ON public.audit_events FROM service_role');
     const own = await made(dana);

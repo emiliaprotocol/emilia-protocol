@@ -69,8 +69,10 @@ const IDS_PER_QUERY = 10;
 /**
  * These passkeys, with what was written down about them. Our role can store a
  * passkey and nothing else, so ending one is written down as well. Everything
- * that reads a passkey therefore comes through here. Whether one stands is known
- * only when `query` finds all passkeys of its address.
+ * that reads a passkey therefore comes through here, and
+ * tests/company-passkeys-one-reader.test.ts holds that. When what was written
+ * down cannot be read, this throws: then no passkey counts for anything. Whether
+ * one stands is known only when `query` finds all passkeys of its address.
  */
 async function noted(company: string, query: PromiseLike<{ data: any; error: any }>): Promise<Passkey[]> {
   const rows = await read<any[]>(query);
@@ -165,7 +167,7 @@ async function toConfirm({ organization_id: company, subject_ref: address, direc
   if (own.length > 0) return needs('own_passkey', working(own));
   const others = await noted(company, stored(company).is('ended_at', null).range(0, MOST_LISTED));
   if (others.length > MOST_LISTED) return { by: 'colleague', ids: [] };
-  if (others.length === 0 && Date.now() - Date.parse(opened) < FIRST_DAY_MS && (await read<unknown[]>(stored(company).range(0, 0))).length === 0) return null;
+  if (others.length === 0 && Date.now() - Date.parse(opened) < FIRST_DAY_MS && (await noted(company, stored(company).range(0, 0))).length === 0) return null;
   return needs('colleague', working(others.filter((passkey) => passkey.subject_ref !== address)));
 }
 
