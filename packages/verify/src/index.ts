@@ -751,8 +751,9 @@ export function verifyWebAuthnSignoff(signoff: any, approverPublicKeySpkiB64u: s
     // 2. Ceremony type must be an assertion, not a registration.
     checks.client_data_type = clientData.type === 'webauthn.get';
 
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    // Pins of the wrong kind, such as one origin as text, are pins that nothing meets.
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
           || !opts.allowedOrigins.includes(clientData.origin)
           || clientData.crossOrigin === true) {
         return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };
@@ -1144,8 +1145,8 @@ function verifyClassAOverDigest(webauthn: any, digestBytes: Buffer, publicKeySpk
       const expectedRpIdHash = crypto.createHash('sha256').update(opts.rpId, 'utf8').digest();
       if (!expectedRpIdHash.equals(authData.subarray(0, 32))) return { valid: false, authenticator };
     }
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
         || !opts.allowedOrigins.includes(clientData.origin)
         || clientData.crossOrigin === true) return { valid: false, authenticator };
     }

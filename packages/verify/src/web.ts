@@ -445,8 +445,8 @@ export async function verifyWebAuthnSignoff(signoff: JsonObject, approverPublicK
     // 2. Ceremony type must be an assertion.
     checks.client_data_type = clientData.type === 'webauthn.get';
 
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
           || !opts.allowedOrigins.includes(clientData.origin)
           || clientData.crossOrigin === true) {
         return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };

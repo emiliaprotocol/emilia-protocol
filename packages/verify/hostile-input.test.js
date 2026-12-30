@@ -81,6 +81,22 @@ test('a digest in a list is not a digest', () => {
   assert.equal(verify.validateInitiatorAttestation({ ...statement, tool_chain_digest: [statement.tool_chain_digest] }).ok, false);
 });
 
+test('REGRESSION: an origin pin of the wrong kind refuses, it is not dropped', async () => {
+  // allowedOrigins: 'https://app.example' switched the origin check off without a word.
+  const v = seedOf('signoffs.v1', 'accept_valid');
+  const receipt = seedOf('trust-receipt.exec.v1', 'accept_valid_receipt');
+  const pins = { approverKeys: receipt.verification.approver_keys, logPublicKey: receipt.verification.log_public_key, ...receipt.verify_opts };
+  for (const allowedOrigins of [v.allowed_origins[0], { 0: v.allowed_origins[0] }, 1, true, '']) {
+    const opts = { rpId: v.rp_id, allowedOrigins };
+    assert.equal(verify.verifyWebAuthnSignoff(v.signoff, v.approver_public_key, opts).valid, false, JSON.stringify(allowedOrigins));
+    assert.equal((await web.verifyWebAuthnSignoff(v.signoff, v.approver_public_key, opts)).valid, false, JSON.stringify(allowedOrigins));
+    assert.equal(verify.verifyTrustReceipt(receipt.trust_receipt, { ...pins, allowedOrigins }).valid, false, JSON.stringify(allowedOrigins));
+  }
+  for (const allowedOrigins of [undefined, null, v.allowed_origins]) {
+    assert.equal(verify.verifyWebAuthnSignoff(v.signoff, v.approver_public_key, { rpId: v.rp_id, allowedOrigins }).valid, true);
+  }
+});
+
 test('a clock beyond every date is unknown', () => {
   const { currency } = seedOf('currency.v1', 'stale_status_list_revokes_this');
   for (const now of [8.64e15 + 1, 1e21, Infinity, NaN]) {

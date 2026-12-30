@@ -192,6 +192,16 @@ What to change: write times as `Date.prototype.toISOString()` does.
   Constraints that are not an object of named limits must be repeated unchanged by
   the next delegation.
 
+### Security: an origin pin of the wrong kind refuses
+
+- `verifyWebAuthnSignoff` (Node and browser), `verifyTrustReceipt` and everything
+  built on them checked the origin only when `allowedOrigins` was a list. One
+  origin as text, `allowedOrigins: 'https://app.example'`, switched the check off
+  without a word. Any value other than a list now refuses the signoff, as in the
+  Python verifier. Leaving the option out, or setting it to `null`, still means
+  that no origin is pinned.
+- What to change: pass a list, `allowedOrigins: ['https://app.example']`.
+
 ### Security: a delegation's cap and recipient must be readable
 
 - `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` read `max_value_usd` as
