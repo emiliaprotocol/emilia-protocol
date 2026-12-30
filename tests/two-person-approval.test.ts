@@ -3,9 +3,8 @@
 // A receipt that needs more than one person, through the real routes: create,
 // ask, first approval, second approval, consume. After every step the test asks
 // all the places that state an approval (status, evidence, consume, the Cloud
-// list, the public page), because they once disagreed: consume knew that two
-// people were required, and the others called the receipt approved, and signed
-// it, after the first.
+// list, the public page), because every one of them must give the answer that
+// consume gives.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

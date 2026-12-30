@@ -262,9 +262,8 @@ function* linesOf(text: string): Generator<string> {
 }
 
 /**
- * "Really???" -> "Really?". A loop, because the pattern /\?+$/ retries from every
- * question mark of a long run that something else follows, and one pasted line
- * then takes minutes.
+ * "Really???" -> "Really?". A loop reads each character once; the pattern /\?+$/
+ * would start again at every question mark.
  */
 function oneQuestionMark(text: string): string {
   let end = text.length;

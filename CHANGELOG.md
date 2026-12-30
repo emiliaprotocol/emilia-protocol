@@ -104,9 +104,8 @@ Historical entries below retain the labels used when they were written.
 ### Guard policy: a request cannot talk its way out of a signoff
 
 - A vendor bank-account change (`vendor_bank_account_change`) always waits for
-  a named person with a passkey, on `POST /api/v1/trust-receipts` and on every
-  FinGuard and GovGuard adapter. The list of changed fields in the request no
-  longer plays a part in that decision.
+  a named person with a passkey, whatever the request says about the change, on
+  `POST /api/v1/trust-receipts` and on every FinGuard and GovGuard adapter.
 - A benefit address change (`benefit_address_change`) passes without a person
   only when the request names at least one changed field, every field it names
   is cosmetic (today that is `display_name`), and neither the before/after
@@ -201,9 +200,7 @@ Historical entries below retain the labels used when they were written.
 
 - A receipt that needs two people (`signoff_tier: dual`, payments of 1,000,000
   and above) or a quorum is signed by `GET /api/v1/trust-receipts/{id}/evidence`
-  only when everyone who must approve has. Before, one approval was enough for
-  the signature, and for a quorum on an otherwise allowed action not even that,
-  while the consume step already asked for everyone. This holds with
+  only when everyone who must approve has. This holds with
   `EP_TIER_QUORUM_ENFORCE=false` too: that switch only decides what consume
   accepts and whether one person may be asked.
 - Every place that states an approval now uses the decision consume uses
