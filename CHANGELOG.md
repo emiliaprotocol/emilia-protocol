@@ -46,6 +46,10 @@ Historical entries below retain the labels used when they were written.
   as `vendor_id` or `case_id`, and the two states of a policy rollout.
   `POST /api/cloud/approvals` and `EP-APPROVAL-v1` requests refuse such a payee
   name before anything is created.
+- The text a phone shows follows the same rule:
+  `POST /api/v1/mobile/actions/{actionReference}/supersede` refuses a
+  `presentation` that holds such a character. Actions already waiting on a
+  phone are not affected.
 - Whatever else the page prints from the signed action shows such a character
   as `<U+202E>` instead of applying it.
 - The signed rendering (`EP-WYSIWYS-RENDER-v1`) and its display hash are

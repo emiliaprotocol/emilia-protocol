@@ -5888,7 +5888,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MobileSupersessionResult'
-        '400': { description: Request body or action reference is malformed }
+        '400': { description: 'Request body or action reference is malformed, or the presentation holds hidden or direction-changing characters (`hostile_display_codepoints`)' }
         '401': { description: Missing or invalid organization API key }
         '403': { description: Write permission required }
         '409': { description: 'Action is missing, conflicting, or already consumed' }

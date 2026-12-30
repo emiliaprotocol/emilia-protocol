@@ -35,6 +35,7 @@ the protected system only after one atomic consequence-consumption transition.
 | First authenticator assertion repeats or falls below its registration counter | Registration `sign_count` is atomically seeded as the durable counter baseline |
 | Later authenticator or App Attest counter rolls back | Durable monotonic counter stores |
 | Presenter hides unknown or nested display data | Closed versioned presentation schema and native pre-sign validation of every accepted field |
+| Caller hides or reorders displayed text with invisible or direction-changing characters | Hosted supersession refuses such a presentation; the hosted GRACE and demo routes build theirs from checked fields |
 | Storage or evidence log is unavailable | Closed refusal, never fallback |
 | Caller supplies a weaker profile | Profile selected by the server from the challenge hash |
 | Caller self-asserts another approver's identity | Mandatory agency authorization at ceremony issuance, verification, and both enrollment phases |
