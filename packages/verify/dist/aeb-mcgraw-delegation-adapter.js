@@ -194,9 +194,15 @@ function decodeCbor(state, depth) {
         return text;
     }
     if (major === 4) {
+        // Every element takes at least one byte.
+        if (count > state.bytes.length - state.offset)
+            throw new TypeError('truncated CBOR array');
         return Array.from({ length: count }, () => decodeCbor(state, depth + 1));
     }
     if (major === 5) {
+        // Every entry takes at least two bytes, one each for its key and value.
+        if (count * 2 > state.bytes.length - state.offset)
+            throw new TypeError('truncated CBOR map');
         const map = new Map();
         const keys = new Set();
         for (let index = 0; index < count; index += 1) {

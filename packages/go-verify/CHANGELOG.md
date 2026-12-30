@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Timestamp proof: DER lengths are bounds-checked before conversion to `int`,
+  so 32-bit builds give the same results as 64-bit builds, and large tag
+  numbers and OID arcs saturate instead of wrapping. Valid tokens verify as
+  before.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

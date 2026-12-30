@@ -507,11 +507,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "f6d17f38e341c66894e62f008d7fc677ddd72d8ada3357141cdd53b484479944"
+      "sha256": "ad4b0097f2f3e948427bf5af58441822f35fa9ec85fb7699d28eb0e53bd4eb82"
     },
     {
       "path": "package.json",
-      "sha256": "95bd9d00ce1778e97dd5db4c0c878e2a2593af165127263cc2f8e6fa806f1abd"
+      "sha256": "a6d5fd316eeb5254e617f32797b476dbf29c7869d0edcac6780c84d7c469b30a"
     },
     {
       "path": "packages/gate/aec-execution.js",
@@ -1111,7 +1111,7 @@
     },
     {
       "path": "packages/verify/dist/aeb-mcgraw-delegation-adapter.js",
-      "sha256": "005293a19b11720a53d9cba7b7360101e7b888d1a58355e3eb5dd58eec403ab6"
+      "sha256": "8d0174db4d9d6804058a1d0a2b1b9fd2875c819ce5126ec5b465adbf2606796e"
     },
     {
       "path": "packages/verify/dist/aeb-native-adapters.js",
@@ -1327,7 +1327,7 @@
     },
     {
       "path": "packages/verify/dist/timestamp-proof.js",
-      "sha256": "f0554fcf826eec74fbb7fcae852b4fa24941765baa82f409bbc098c7ad46c085"
+      "sha256": "80648132c870ca1ec51e30907a0a9ca6bf8b48d01dd36b59941fb050f0d72088"
     },
     {
       "path": "packages/verify/dist/witness.js",

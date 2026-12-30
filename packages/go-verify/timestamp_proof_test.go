@@ -11,6 +11,11 @@
 package emiliaverify
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -142,6 +147,85 @@ func TestTimestampProofDigestBindsBeforeSignature(t *testing.T) {
 	r := VerifyTimestampProof(token, wrong, keys)
 	if r.Verified || r.Reason != "digest_mismatch" {
 		t.Errorf("expected digest_mismatch, got verified=%v reason=%q", r.Verified, r.Reason)
+	}
+}
+
+// TestTimestampProofMalformedDER mirrors the malformed-token cases in
+// packages/verify/timestamp-proof.test.ts. The length cases also cover builds
+// where int is 32 bits (GOARCH=386 go test).
+func TestTimestampProofMalformedDER(t *testing.T) {
+	suite := loadSuite(t, "timestamp-proof.v1.json")
+	var token []byte
+	var digest string
+	var keys []string
+	for _, v := range suiteVectors(t, suite, "timestamp-proof.v1.json") {
+		if vecID(v) == "accept_authentic_pinned_rsa_sha256" {
+			encoded, _ := v["timestamp_proof"].(string)
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			token = decoded
+			digest, _ = v["expected_digest"].(string)
+			keys = tspPinnedKeysFromAny(v["pinned_tsa_keys"])
+		}
+	}
+	unhex := func(s string) []byte {
+		b, err := hex.DecodeString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	attributes := bytes.Index(token, unhex("a081a4301a"))
+	if attributes < 0 {
+		t.Fatal("could not find the signed attributes of the accept vector")
+	}
+	// The token with bytes written over the start of its first signed attribute.
+	withSignedAttribute := func(s string) []byte {
+		out := append([]byte{}, token...)
+		copy(out[attributes+3:], unhex(s))
+		return out
+	}
+	contentInfo := func(parts ...[]byte) []byte {
+		body := bytes.Join(parts, nil)
+		return append(binary.BigEndian.AppendUint16([]byte{0x30, 0x82}, uint16(len(body))), body...)
+	}
+	body := token[4:]
+	afterContentType := token[15:]
+
+	cases := []struct {
+		name  string
+		token []byte
+		want  string
+	}{
+		{"unchanged", contentInfo(body), ""},
+		{"element length fffffffa", unhex("30060284fffffffa"), "unparseable_token"},
+		{"second element length fffffff7", unhex("30090201000284fffffff7"), "unparseable_token"},
+		{"appended length 7fffffff", contentInfo(body, unhex("05847fffffff")), "unparseable_token"},
+		{"appended length 80000000", contentInfo(body, unhex("058480000000")), "unparseable_token"},
+		{"appended length ffff0000", contentInfo(body, unhex("0584ffff0000")), "unparseable_token"},
+		{"signed attribute length fffffffa", withSignedAttribute("3084fffffffa"), "unparseable_token"},
+		{"signed attribute length 80000000", withSignedAttribute("308480000000"), "unparseable_token"},
+		{"contentType arc 2^32+2", contentInfo(unhex("060d2a864886f70d01079080808002"), afterContentType), "not_signed_data"},
+		{"contentType arc 2^64+2", contentInfo(unhex("06122a864886f70d010782808080808080808002"), afterContentType), "not_signed_data"},
+		{"tag number 2^32+16", append(unhex("3f9080808010"), token[1:]...), "unparseable_token"},
+		{"tag number 2^64+16", append(unhex("3f82808080808080808010"), token[1:]...), "unparseable_token"},
+	}
+	for _, c := range cases {
+		r := VerifyTimestampProof(base64.StdEncoding.EncodeToString(c.token), digest, keys)
+		if r.Verified != (c.want == "") || r.Reason != c.want {
+			t.Errorf("%s: verified=%v reason=%q, want reason %q", c.name, r.Verified, r.Reason, c.want)
+		}
+	}
+
+	// 2.25.<128-bit arc>, a valid signed attribute type, is decoded, not refused.
+	node, err := tspReadTLV(unhex("06146983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oid, err := tspDecodeOID(node); err != nil || !strings.HasPrefix(oid, "2.25.") {
+		t.Errorf("UUID-based OID: got %q, %v", oid, err)
 	}
 }
 
