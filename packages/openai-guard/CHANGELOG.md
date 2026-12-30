@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+## 0.5.5
+
+- Security: pin `@emilia-protocol/require-receipt` 0.9.2, which checks the type
+  and encoding of unsigned receipt fields before it decodes them. A signature
+  that is not canonical unpadded base64url is now refused. Publish
+  require-receipt 0.9.2 first.
+
 ## 0.5.4
 
 - Security: pin `@emilia-protocol/require-receipt` 0.9.1, which credits an

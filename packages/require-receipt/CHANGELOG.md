@@ -3,7 +3,7 @@
 
 All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
-## Unreleased
+## 0.9.2
 
 ### Security: unsigned receipt fields are validated before they are decoded
 
