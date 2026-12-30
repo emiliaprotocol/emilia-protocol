@@ -68,6 +68,32 @@ This package follows [Semantic Versioning](https://semver.org/).
   that throws for a key without `receipt_id` now refuses until it handles
   approval keys. Stored `{ receipt_id, action_hash }` keys stay valid.
 
+### Security: an incomplete anchor makes a receipt invalid
+
+- `verifyReceipt()` no longer skips an anchor that is present but incomplete. A receipt
+  whose `anchor` lacks `leaf_hash`, `merkle_proof` or `merkle_root`, has one that
+  is empty or of the wrong type, or is not an object, is invalid with
+  `checks.anchor: false` and an error that begins `anchor_incomplete`. The
+  JavaScript, browser, Python and Go verifiers now give one answer.
+- What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
+  to `null`. Both stay valid, and so does every complete anchor.
+
+### Security: the claim and end date of a commitment proof are signed
+
+- `verifyCommitmentProof` (Node and browser) verifies the signature over the
+  canonical JSON of the whole EP-PROOF-v1 document without its `signature`
+  member. The claim, the commitment and `expires_at` are covered, and are read
+  only after the signature verified. A signature over `commitment` alone is
+  refused with `signature_covers_commitment_only`.
+- A valid result carries `signed` and `expires_at` beside `claim`. A result that is
+  not valid carries `claim: null`. An `expires_at` that is not an RFC 3339 instant
+  is refused. `allowUnsigned` results say `signed: false`.
+- The CLI names the signed end date, or says that the proof carries none, and the
+  `/verify` page no longer calls every proof unexpired.
+- What to change: nothing in this repository issues EP-PROOF-v1. An issuer
+  elsewhere signs the whole document; proofs signed over the commitment alone
+  have to be signed again.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

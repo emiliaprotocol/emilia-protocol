@@ -455,6 +455,11 @@ Verify an EP-RECEIPT-v1 document. Performs three independent checks:
 
 Returns `{ valid, checks, error? }`.
 
+A receipt without an anchor (absent or `null`) reports `checks.anchor: null`. A
+receipt that carries an anchor is valid only if the anchor holds: an incomplete
+one, without `leaf_hash`, `merkle_proof` or `merkle_root`, is invalid with an error
+that begins `anchor_incomplete`. It is never skipped.
+
 ### `verifyMerkleAnchor(leafHash, proof, expectedRoot)`
 
 Verify a Merkle inclusion proof. The root can be independently checked on Base L2 via [Basescan](https://basescan.org).
@@ -463,9 +468,20 @@ Returns `boolean`.
 
 ### `verifyCommitmentProof(proof, publicKeyBase64url)`
 
-Verify an EP-PROOF-v1 commitment proof. Checks expiry and signature.
+Verify an EP-PROOF-v1 commitment proof. The Ed25519 signature covers the canonical
+JSON of the whole document without its `signature` member, so the claim, the
+commitment and `expires_at` are all signed. Changing any of them is an invalid
+signature, and a signature over `commitment` alone is refused with
+`signature_covers_commitment_only`. A signed `expires_at` must be an RFC 3339
+instant that has not passed.
 
-Returns `{ valid, claim, error? }`.
+Returns `{ valid, claim, signed, expires_at }` for a valid proof. `claim` is the
+signed claim; `expires_at` is the signed end date, or `null` when the proof has
+none. Any other result is `{ valid: false, claim: null, error }`.
+
+`{ allowUnsigned: true }` only checks the structure and stated end date of a
+document that has neither signature nor key. Its result says `signed: false`:
+nobody vouches for the claim or the date.
 
 ### `verifyReceiptBundle(bundle, publicKeyBase64url)`
 

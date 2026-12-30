@@ -41,6 +41,7 @@ func main() {
 3. **Anchor** *(if present)* — the Merkle inclusion proof folds (sorted-pair SHA-256) back to the claimed root.
 
 `Valid` is true when the version and signature pass and the anchor is either absent or valid.
+An anchor that is present but incomplete is not absent: it makes the receipt invalid.
 
 Also exported: `VerifyMerkleAnchor` and `Canonicalize` for lower-level use.
 The v2 fixed-arity `VerifyWebAuthnSignoff` and `VerifyQuorum` APIs remain

@@ -97,6 +97,7 @@ function isReceiptV1Algorithm(value) {
         && value.toLowerCase() === RECEIPT_V1_SIGNATURE_ALGORITHM.toLowerCase();
 }
 const SUPPORTED_PROOF_VERSIONS = ['EP-PROOF-v1'];
+const PROOF_SIGNATURE_TOO_NARROW = 'signature_covers_commitment_only: the signature leaves out the claim and the end date; sign the whole proof without its signature member';
 // =============================================================================
 // PRIMITIVES
 // =============================================================================
@@ -236,13 +237,20 @@ function hashPairV2(left, right) {
 // =============================================================================
 // RECEIPT VERIFICATION
 // =============================================================================
+const ANCHOR_INCOMPLETE = 'anchor_incomplete: a receipt that carries an anchor needs leaf_hash, merkle_proof and merkle_root';
+function isCompleteAnchor(leafHash, proof, root) {
+    return typeof leafHash === 'string' && leafHash !== ''
+        && typeof root === 'string' && root !== ''
+        && Array.isArray(proof);
+}
 /**
  * Verify an EP receipt document.
  *
  * Performs up to three independent checks:
  *   1. Version — document format is EP-RECEIPT-v1
  *   2. Signature — Ed25519 over the canonical payload
- *   3. Anchor (if present) — Merkle proof reconstructs the claimed root
+ *   3. Anchor (if present) — Merkle proof reconstructs the claimed root. An
+ *      anchor that is present but incomplete is invalid, not skipped.
  *
  * @param {object} doc - EP receipt document (EP-RECEIPT-v1)
  * @param {string} publicKeyBase64url - Signer's Ed25519 public key (base64url SPKI DER)
@@ -305,27 +313,30 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
     catch (e) {
         return { valid: false, checks, error: `Signature verification failed: ${e instanceof Error ? e.message : String(e)}` };
     }
-    if (doc.anchor?.merkle_proof && doc.anchor?.leaf_hash && doc.anchor?.merkle_root) {
-        const isV2 = doc.anchor.alg === MERKLE_V2_ALG;
-        if (isV2) {
+    // No anchor (absent, or null) is a complete receipt. A receipt that carries one
+    // is valid only if the anchor holds: an unfinished anchor, with a member
+    // missing, empty or of the wrong type, fails like a wrong one. Leaving it out
+    // of the verdict would report a claim of inclusion that nobody checked.
+    if (doc.anchor !== undefined && doc.anchor !== null) {
+        const { alg, leaf_hash: leafHash, merkle_proof: proof, merkle_root: root } = doc.anchor;
+        checks.anchor = false;
+        if (!isCompleteAnchor(leafHash, proof, root)) {
+            return { valid: false, checks, error: ANCHOR_INCOMPLETE };
+        }
+        if (alg === MERKLE_V2_ALG) {
             // v2 REQUIRES the anchor leaf to be bound to THIS receipt's payload — the
             // anchor can't be lifted from another receipt or forged via leaf/branch
             // confusion. Self-check first, then verify the domain-separated proof.
-            const expectedLeaf = leafHashV2(canonicalize(doc.payload));
-            checks.anchor = doc.anchor.leaf_hash === expectedLeaf
-                && verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root, { v2: true });
+            checks.anchor = leafHash === leafHashV2(canonicalize(doc.payload))
+                && verifyMerkleAnchor(leafHash, proof, root, { v2: true });
         }
         else if (opts.allowLegacyMerkle === true) {
             // Dormant legacy path: pre-v2 (sorted-pair, unbound) anchors verify ONLY
             // when a caller explicitly opts in — old artifacts and compatibility tests.
             // Never the default, never used by production gates. Preserves the
-            // "receipts verify forever" promise without carrying live v1 risk.
-            checks.anchor = verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root);
-        }
-        else {
-            // Default (and every production gate): require EP-MERKLE-v2. A legacy v1
-            // anchor is refused unless the caller passes { allowLegacyMerkle: true }.
-            checks.anchor = false;
+            // "receipts verify forever" promise without carrying live v1 risk. Without
+            // the opt-in (and at every production gate) a v1 anchor is refused.
+            checks.anchor = verifyMerkleAnchor(leafHash, proof, root);
         }
     }
     const valid = checks.version && checks.signature && (checks.anchor === null || checks.anchor === true);
@@ -658,46 +669,69 @@ export function verifyWebAuthnSignoff(signoff, approverPublicKeySpkiB64u, opts =
 // COMMITMENT PROOF VERIFICATION
 // =============================================================================
 /**
- * Verify an EP commitment proof.
+ * Verify an EP commitment proof (EP-PROOF-v1).
+ *
+ * The Ed25519 signature covers the canonical JSON of the whole document without
+ * its `signature` member. The claim, the commitment and the end date are
+ * therefore what the signer signed; changing any of them breaks the signature.
+ * They are read only after the signature verified, and a result that is not
+ * valid carries no claim.
  *
  * @param {object} proof - EP commitment proof document (EP-PROOF-v1)
  * @param {string} publicKeyBase64url - Entity's Ed25519 public key
- * @param {{ allowUnsigned?: boolean }} options - Set allowUnsigned only for structure/expiry checks.
- * @returns {{ valid: boolean, claim: object, error?: string }}
+ * @param {{ allowUnsigned?: boolean }} options - allowUnsigned checks the structure
+ *   and the stated end date of a document without signature and key. Its result
+ *   says `signed: false`: nobody vouches for anything in it.
+ * @returns {{ valid: boolean, claim: object|null, signed?: boolean, expires_at?: string|null, error?: string }}
  */
 export function verifyCommitmentProof(proof, publicKeyBase64url = null, options = {}) {
-    if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-        return { valid: false, claim: null, error: `Unsupported version: ${proof?.['@version']}` };
+    const refuse = (error) => ({ valid: false, claim: null, error });
+    if (!isCanonicalizable(proof)) {
+        return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
     }
-    if (proof.expires_at && new Date(proof.expires_at) < new Date()) {
-        return { valid: false, claim: proof.claim, error: 'Proof has expired' };
+    if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
+        return refuse(`Unsupported version: ${proof?.['@version']}`);
     }
     const hasPublicKey = !!publicKeyBase64url;
     const hasSignature = !!proof.signature?.value;
-    if (!hasPublicKey || !hasSignature) {
-        if (options.allowUnsigned === true && !hasPublicKey && !hasSignature) {
-            return { valid: true, claim: proof.claim };
+    const signed = hasPublicKey && hasSignature;
+    if (signed) {
+        try {
+            if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
+                return refuse(`Unsupported signature algorithm '${proof.signature.algorithm}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+            }
+            const keyObject = crypto.createPublicKey({ key: decodeBase64url(publicKeyBase64url), format: 'der', type: 'spki' });
+            if (keyObject.asymmetricKeyType !== 'ed25519')
+                return refuse('EP-PROOF-v1 requires an Ed25519 key');
+            const sigBytes = decodeBase64url(proof.signature.value);
+            const covers = (value) => crypto.verify(null, Buffer.from(canonicalize(value), 'utf8'), keyObject, sigBytes);
+            const { signature: _signature, ...signedPart } = proof;
+            if (!covers(signedPart)) {
+                return refuse(proof.commitment !== undefined && covers(proof.commitment)
+                    ? PROOF_SIGNATURE_TOO_NARROW
+                    : 'Invalid signature');
+            }
         }
-        const error = !hasPublicKey && !hasSignature
+        catch (e) {
+            return refuse(`Signature check failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+    else if (options.allowUnsigned !== true || hasPublicKey || hasSignature) {
+        return refuse(!hasPublicKey && !hasSignature
             ? 'Signature and public key are required'
             : !hasPublicKey
                 ? 'Public key is required to verify signature'
-                : 'Signature is required';
-        return { valid: false, claim: proof.claim, error };
+                : 'Signature is required');
     }
-    try {
-        const commitmentBytes = Buffer.from(canonicalize(proof.commitment), 'utf8');
-        const publicKeyDer = decodeBase64url(publicKeyBase64url);
-        const keyObject = crypto.createPublicKey({ key: publicKeyDer, format: 'der', type: 'spki' });
-        const sigBytes = decodeBase64url(proof.signature.value);
-        if (!crypto.verify(null, commitmentBytes, keyObject, sigBytes)) {
-            return { valid: false, claim: proof.claim, error: 'Invalid signature' };
-        }
+    const expiresAt = proof.expires_at ?? null;
+    if (expiresAt !== null) {
+        const end = parseInstant(expiresAt);
+        if (Number.isNaN(end))
+            return refuse('Proof has an expires_at that is not an RFC 3339 instant');
+        if (end < Date.now())
+            return refuse('Proof has expired');
     }
-    catch (e) {
-        return { valid: false, claim: proof.claim, error: `Signature check failed: ${e instanceof Error ? e.message : String(e)}` };
-    }
-    return { valid: true, claim: proof.claim };
+    return { valid: true, signed, claim: proof.claim ?? null, expires_at: expiresAt };
 }
 // =============================================================================
 // BUNDLE VERIFICATION

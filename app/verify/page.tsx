@@ -92,7 +92,17 @@ function present(kind: string | null, result: any): { title: string; labels: Rec
     };
   }
   if (kind === 'proof') {
-    return { title: 'Commitment Proof', labels: {}, rows: [], meaning: 'The pre-action commitment is authentic and unexpired.' };
+    // The signature covers the claim, the commitment and the end date, and the
+    // verifier hands them back only when it verified.
+    const endDate = result.expires_at
+      ? `The signed end date, ${result.expires_at}, has not passed.`
+      : 'The proof carries no end date.';
+    return {
+      title: 'Commitment Proof',
+      labels: {},
+      rows: [],
+      meaning: `The claim and the commitment are intact under the presented key. ${endDate} This self-contained check does not establish who controls that key.`,
+    };
   }
   return { title: 'Receipt Bundle', labels: {}, rows: [], meaning: `${result.verified}/${result.total} receipts verified.` };
 }

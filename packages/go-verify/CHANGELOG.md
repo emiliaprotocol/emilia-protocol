@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Security: an incomplete anchor makes a receipt invalid
+
+- `VerifyReceipt` no longer skips an anchor that is present but incomplete. A receipt
+  whose `anchor` lacks `leaf_hash`, `merkle_proof` or `merkle_root`, has one that
+  is empty or of the wrong type, or is not an object, is invalid with
+  `Checks.Anchor` false and an error that begins `anchor_incomplete`. The
+  JavaScript, browser, Python and Go verifiers now give one answer.
+- What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
+  to `null`. Both stay valid, and so does every complete anchor.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

@@ -8,6 +8,14 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### An incomplete anchor makes a receipt invalid
+
+- `docs/trust-receipt-spec.md` and `/spec/trust-receipt` say that an anchor needs
+  `leaf_hash`, `merkle_proof` and `merkle_root`, that a receipt with an incomplete
+  one is invalid, and that `null` means no anchor. All verifiers follow the rule;
+  see the changelogs of `packages/verify`, `packages/python-verify` and
+  `packages/go-verify`.
+
 ### A stolen operator key verifies nothing
 
 - The federation verifier honours `compromised_at`, `revoked_at` and `status` in

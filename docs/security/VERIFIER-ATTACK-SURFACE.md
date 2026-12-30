@@ -28,6 +28,7 @@ The decision-making functions:
 
 - **`verifyReceipt(doc, publicKeyBase64url, opts)`** — `src/index.ts:404`. Simple
   receipt: Ed25519 over the canonical `payload`, plus an optional Merkle anchor.
+  A receipt that carries an incomplete anchor is invalid; it is never skipped.
   This is the primitive the bond's simple-receipt claim rests on. Web mirror:
   `src/web.ts:180`.
 - **`verifyTrustReceipt(receipt, opts)`** — `src/index.ts:1552`. The full I-D
@@ -40,7 +41,9 @@ The decision-making functions:
   consistency). This is where "the NAMED human signed that EXACT action" is
   actually established. Node-only — there is no web `verifyTrustReceipt`.
 - **`verifyCommitmentProof`**, **`verifyReceiptBundle`**, **`verifyMerkleAnchor`**,
-  **`verifyWebAuthnSignoff`** — supporting surfaces (both runtimes).
+  **`verifyWebAuthnSignoff`** — supporting surfaces (both runtimes). The
+  signature of a commitment proof covers the whole document without its
+  `signature` member, so its claim and end date are signed.
 
 ## 2. How a receipt is parsed and the signed message is reconstructed
 

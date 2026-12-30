@@ -2,7 +2,7 @@
 """emilia_verify — zero-infrastructure verification of EMILIA Protocol receipts.
 
 A pure-Python port of @emilia-protocol/verify. Verifies EP-RECEIPT-v1 documents:
-recursive canonical JSON + Ed25519 (SPKI-DER public key) + sorted-pair Merkle
+recursive canonical JSON + Ed25519 (SPKI-DER public key) + EP-MERKLE-v2
 anchors. Byte-compatible with the JavaScript verifier — a receipt signed on the
 Node side verifies here, and vice versa. No EP account, no API key. Just math.
 
@@ -186,6 +186,9 @@ def verify_merkle_anchor(leaf_hash: Any, proof: Any, expected_root: Any, v2: boo
     return current == expected_root
 
 
+ANCHOR_INCOMPLETE = "anchor_incomplete: a receipt that carries an anchor needs leaf_hash, merkle_proof and merkle_root"
+
+
 @dataclass
 class VerifyResult:
     valid: bool
@@ -202,7 +205,8 @@ def verify_receipt(
     """Verify an EP-RECEIPT-v1 document against a signer's Ed25519 public key.
 
     Checks version, Ed25519 signature over the canonical payload, and (if
-    present) the Merkle anchor. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
+    present) the Merkle anchor. An anchor that is present but incomplete is
+    invalid, not skipped. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
     required to equal SHA-256(0x00 || canonical(payload)) — the anchor is bound to
     THIS receipt. By default (and in every production gate) a legacy v1 anchor is
     refused; pass ``allow_legacy_merkle=True`` to verify pre-v2 artifacts
@@ -258,34 +262,24 @@ def verify_receipt(
     except Exception as e:  # noqa: BLE001 - report any decode/key error as a failed check
         return VerifyResult(False, checks, f"Signature verification failed: {e}")
 
+    # No anchor (absent, or None) is a complete receipt. A receipt that carries
+    # one is valid only if the anchor holds: an unfinished anchor, with a member
+    # missing, empty or of the wrong type, fails like a wrong one. An empty proof
+    # list is complete: it is the path of a one-leaf tree.
     anchor = doc.get("anchor")
-    if anchor is None:
-        anchor = {}
-    if not isinstance(anchor, dict):
+    if anchor is not None:
         checks["anchor"] = False
-        return VerifyResult(False, checks, "Anchor must be an object")
-    # Empty proof arrays are valid for a one-leaf Merkle tree. Do not use
-    # truthiness here: JavaScript treats [] as truthy, Python as false, and that
-    # split would silently skip anchor verification for single-leaf receipts.
-    has_anchor = (
-        isinstance(anchor.get("merkle_proof"), list)
-        and isinstance(anchor.get("leaf_hash"), str)
-        and isinstance(anchor.get("merkle_root"), str)
-    )
-    if has_anchor:
-        if anchor.get("alg") == MERKLE_V2_ALG:
-            expected_leaf = _leaf_hash_v2(canonicalize(doc["payload"]))
-            checks["anchor"] = (anchor["leaf_hash"] == expected_leaf) and verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"], v2=True
-            )
+        members = anchor if isinstance(anchor, dict) else {}
+        leaf, proof, root = (members.get(k) for k in ("leaf_hash", "merkle_proof", "merkle_root"))
+        if not (isinstance(leaf, str) and leaf and isinstance(root, str) and root and isinstance(proof, list)):
+            return VerifyResult(False, checks, ANCHOR_INCOMPLETE)
+        if members.get("alg") == MERKLE_V2_ALG:
+            checks["anchor"] = leaf == _leaf_hash_v2(canonicalize(doc["payload"])) \
+                and verify_merkle_anchor(leaf, proof, root, v2=True)
         elif allow_legacy_merkle:
             # Dormant legacy path: pre-v2 anchors verify only on explicit opt-in.
-            checks["anchor"] = verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"]
-            )
-        else:
-            # Default (and every production gate): require EP-MERKLE-v2.
-            checks["anchor"] = False
+            # Without it (and at every production gate) a v1 anchor is refused.
+            checks["anchor"] = verify_merkle_anchor(leaf, proof, root)
 
     valid = checks["version"] and checks["signature"] and checks["anchor"] in (None, True)
     return VerifyResult(valid, checks)

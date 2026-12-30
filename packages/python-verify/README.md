@@ -28,6 +28,7 @@ else:
 `verify_receipt(doc, public_key_base64url) -> VerifyResult(valid, checks, error)` checks
 the version, the Ed25519 signature over the canonical payload, and (when present) the
 Merkle anchor. It never raises on bad input — a malformed receipt returns `valid=False`.
+So does a receipt that carries an incomplete anchor; one without an anchor is complete.
 
 Also exported: `verify_merkle_anchor(leaf_hash, proof, expected_root)` and
 `canonicalize(value)` (the exact canonical-JSON used for signing).

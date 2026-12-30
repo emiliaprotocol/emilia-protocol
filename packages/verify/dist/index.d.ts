@@ -98,7 +98,8 @@ export declare const MERKLE_V2_ALG = "EP-MERKLE-v2";
  * Performs up to three independent checks:
  *   1. Version — document format is EP-RECEIPT-v1
  *   2. Signature — Ed25519 over the canonical payload
- *   3. Anchor (if present) — Merkle proof reconstructs the claimed root
+ *   3. Anchor (if present) — Merkle proof reconstructs the claimed root. An
+ *      anchor that is present but incomplete is invalid, not skipped.
  *
  * @param {object} doc - EP receipt document (EP-RECEIPT-v1)
  * @param {string} publicKeyBase64url - Signer's Ed25519 public key (base64url SPKI DER)
@@ -176,12 +177,20 @@ export declare function webauthnSignatureAlgorithm(approverPublicKeySpkiB64u: un
  */
 export declare function verifyWebAuthnSignoff(signoff: any, approverPublicKeySpkiB64u: string, opts?: any): Obj;
 /**
- * Verify an EP commitment proof.
+ * Verify an EP commitment proof (EP-PROOF-v1).
+ *
+ * The Ed25519 signature covers the canonical JSON of the whole document without
+ * its `signature` member. The claim, the commitment and the end date are
+ * therefore what the signer signed; changing any of them breaks the signature.
+ * They are read only after the signature verified, and a result that is not
+ * valid carries no claim.
  *
  * @param {object} proof - EP commitment proof document (EP-PROOF-v1)
  * @param {string} publicKeyBase64url - Entity's Ed25519 public key
- * @param {{ allowUnsigned?: boolean }} options - Set allowUnsigned only for structure/expiry checks.
- * @returns {{ valid: boolean, claim: object, error?: string }}
+ * @param {{ allowUnsigned?: boolean }} options - allowUnsigned checks the structure
+ *   and the stated end date of a document without signature and key. Its result
+ *   says `signed: false`: nobody vouches for anything in it.
+ * @returns {{ valid: boolean, claim: object|null, signed?: boolean, expires_at?: string|null, error?: string }}
  */
 export declare function verifyCommitmentProof(proof: any, publicKeyBase64url?: string | null | undefined, options?: any): Obj;
 /**

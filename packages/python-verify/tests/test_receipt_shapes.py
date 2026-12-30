@@ -25,6 +25,39 @@ def test_nested_field_types_fail_closed(field, value):
     assert result.valid is False
 
 
+def _without(member):
+    return lambda anchor: {k: v for k, v in anchor.items() if k != member}
+
+
+@pytest.mark.parametrize("incomplete", [
+    lambda a: {}, _without("leaf_hash"), _without("merkle_root"), _without("merkle_proof"),
+    lambda a: {**a, "leaf_hash": ""}, lambda a: {**a, "merkle_root": ""}, lambda a: {**a, "leaf_hash": None},
+    lambda a: {**a, "merkle_proof": None}, lambda a: {**a, "merkle_proof": {}}, lambda a: {**a, "merkle_root": 7},
+    lambda a: {"status": "pending"}, lambda a: "pending", lambda a: [], lambda a: 1, lambda a: False, lambda a: "",
+])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_incomplete_anchor_is_invalid_not_skipped(incomplete, legacy):
+    doc = json.loads((FIXTURES / "receipt.json").read_text())
+    public_key = (FIXTURES / "pubkey.txt").read_text().strip()
+    assert verify_receipt(doc, public_key).checks["anchor"] is True
+    doc["anchor"] = incomplete(doc["anchor"])
+    result = verify_receipt(doc, public_key, allow_legacy_merkle=legacy)
+    assert result.valid is False
+    assert result.checks == {"version": True, "signature": True, "anchor": False}
+    assert result.error.startswith("anchor_incomplete: ")
+
+
+def test_absent_and_null_anchor_are_complete_receipts():
+    doc = json.loads((FIXTURES / "receipt.json").read_text())
+    public_key = (FIXTURES / "pubkey.txt").read_text().strip()
+    doc["anchor"] = None
+    assert verify_receipt(doc, public_key).valid is True
+    del doc["anchor"]
+    result = verify_receipt(doc, public_key)
+    assert result.valid is True
+    assert result.checks["anchor"] is None
+
+
 @pytest.mark.parametrize("invalid_hash", [chr(0xD800), chr(0xDFFF)])
 def test_malformed_anchor_proof_unicode_returns_structured_failure(invalid_hash):
     # JSON decoders accept escaped lone surrogates. The valid signed payload

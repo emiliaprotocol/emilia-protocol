@@ -109,6 +109,25 @@ test('CLI explicit --key cannot be overridden by an artifact-embedded key', () =
     assert.strictEqual(r.code, 1);
     assert.match(r.out, /NOT VERIFIED/);
 });
+test('CLI reports the end date of a commitment proof only as far as it is signed', () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    const sign = (value) => crypto.sign(null, Buffer.from(canonicalize(value)), privateKey).toString('base64url');
+    const body = { '@version': 'EP-PROOF-v1', claim: { domain: 'demo' }, commitment: { digest: 'sha256:5f3a' }, expires_at: '2099-01-01T00:00:00Z' };
+    const proof = (members, signed = members) => ({ ...members, signature: { algorithm: 'Ed25519', value: sign(signed) } });
+    const dated = runCli(proof(body), ['--key', key]);
+    assert.strictEqual(dated.code, 0);
+    assert.match(dated.out, /signed end date is 2099-01-01T00:00:00Z/);
+    const { expires_at: _end, ...openEnded } = body;
+    assert.match(runCli(proof(openEnded), ['--key', key]).out, /carries no end date/);
+    // Moved end date, and a signature that never covered it.
+    for (const bad of [{ ...proof(body), expires_at: '2199-01-01T00:00:00Z' }, proof(body, body.commitment)]) {
+        const r = runCli(bad, ['--key', key]);
+        assert.strictEqual(r.code, 1);
+        assert.match(r.out, /NOT VERIFIED/);
+        assert.doesNotMatch(r.out, /end date is/);
+    }
+});
 test('CLI rejects duplicate-member JSON before document dispatch', () => {
     const r = runCliRaw('{"@version":"EP-RECEIPT-v1","payload":{},"payload":{"forged":true}}');
     assert.strictEqual(r.code, 1);
