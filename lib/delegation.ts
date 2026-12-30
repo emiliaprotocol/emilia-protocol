@@ -15,6 +15,7 @@
  */
 
 import crypto from 'crypto';
+import { ROW_ID_FORM } from '@/lib/entity-id';
 import { getServiceClient } from '@/lib/supabase';
 
 // Delegation ID prefix
@@ -264,6 +265,12 @@ export async function verifyDelegation(
     // Auto-expire
     await supabase.from('delegations').update({ status: 'expired' }).eq('delegation_id', delegationId);
     return { ...data, status: 'expired', valid: false, reason: 'Delegation has expired' };
+  }
+
+  // Some lookups read a UUID as a row ID, so no principal ID may have that form.
+  // Registration refuses it; a delegation stored before that rule is refused here.
+  if (ROW_ID_FORM.test(data.principal_id)) {
+    return { ...data, valid: false, reason: 'The principal ID of the delegation has the form of a UUID' };
   }
 
   const result = { ...data, valid: true };

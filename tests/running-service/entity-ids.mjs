@@ -42,6 +42,27 @@ for (const [what, path, body] of [
 }
 const own = await request('/api/trust/gate', known.key, { entity_id: known.id, action: 'install' });
 check('the entity whose row it names is not affected', own.body.decision === 'allow', shown(own));
+
+// A delegation that such an account made before this rule is still stored.
+const helper = await register('helper');
+const delegationFrom = (principal) => {
+  const id = `ep_dlg_${principal.replace(/[^a-z0-9]/g, '')}`;
+  sql(`INSERT INTO delegations (delegation_id, principal_id, agent_entity_id, scope, expires_at)
+       VALUES ('${id}', '${principal}', '${helper.id}', '{install}', now() + interval '1 hour')`);
+  return id;
+};
+const older = delegationFrom(row);
+const verified = await request(`/api/delegations/${older}/verify`);
+check('a delegation from an older one is not valid', verified.body.valid === false, shown(verified));
+const gated = await request('/api/trust/gate', helper.key, { entity_id: row, action: 'install', delegation_id: older });
+check('the gate denies under it',
+  gated.body.decision === 'deny' && gated.body.delegation_verified === false && !gated.body.commit_ref, shown(gated));
+const issued = await request('/api/commit/issue', helper.key, { entity_id: row, action_type: 'install', delegation_id: older });
+check('and no commit is issued under it', issued.status === 403, shown(issued));
+const usual = await request('/api/trust/gate', helper.key,
+  { entity_id: known.id, action: 'install', delegation_id: delegationFrom(known.id) });
+check('a delegation from any other entity still works',
+  usual.body.decision === 'allow' && usual.body.delegation_verified === true, shown(usual));
 sql(`UPDATE entities SET status = 'suspended' WHERE entity_id = '${row}'`);
 check('and it can still be suspended', sql(`SELECT status FROM entities WHERE entity_id = '${row}'`) === 'suspended', 'not suspended');
 finish();

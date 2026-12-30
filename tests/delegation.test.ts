@@ -304,6 +304,24 @@ describe('verifyDelegation', () => {
     expect(result.status).toBe('not_found');
   });
 
+  it('a delegation whose principal ID has the form of a UUID is not valid', async () => {
+    for (const principal_id of ['3f2b8c1e-9a4d-4e7b-a1c6-5d0f2e8b7a94', '3F2B8C1E-9A4D-4E7B-A1C6-5D0F2E8B7A94']) {
+      const record = makeDelegationRecord({ principal_id });
+      mockSupabase.from = vi.fn(() => buildQueryChain({ data: record, error: null }));
+
+      const result = await verifyDelegation('ep_dlg_abc123', 'submit');
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/UUID/);
+    }
+  });
+
+  it('a principal ID that only contains a UUID is not affected', async () => {
+    const record = makeDelegationRecord({ principal_id: 'org-3f2b8c1e-9a4d-4e7b-a1c6-5d0f2e8b7a94' });
+    mockSupabase.from = vi.fn(() => buildQueryChain({ data: record, error: null }));
+
+    expect((await verifyDelegation('ep_dlg_abc123', 'submit')).valid).toBe(true);
+  });
+
   it('returns not_found when delegation does not exist', async () => {
     const chain = buildQueryChain({ data: null, error: null });
     mockSupabase.from = vi.fn(() => chain);
