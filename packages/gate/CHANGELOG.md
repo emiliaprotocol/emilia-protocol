@@ -73,8 +73,9 @@ change. Publish that first, then move this package's pin to it.
   is refused. The members that carry the receipt are not counted as arguments any more. An
   option that is there and `undefined` or `null` is refused, like a lookup that finds nothing.
 - `run()`, `guard()`, `route()` and `gateMcpTool()` compare `observedAction` once more right
-  before the action runs. If the object was edited in place meanwhile, the call is refused as
-  `observed_action_changed`, and the receipt can be used again.
+  before the action runs. If a compared field was changed, removed or added in place
+  meanwhile, the call is refused as `observed_action_changed`, and the receipt can be used
+  again. The fields compared beside a list count here too.
   With a capability the answer is `effect_indeterminate`: the action does not run, but the
   store has recorded the spend by then, and it stays used. The evidence says
   `observed_action_changed`.
@@ -87,7 +88,9 @@ change. Publish that first, then move this package's pin to it.
   means something else. Leave the option out if you have no facts: then only the action type
   is compared, as before. The README says what that leaves open. If you call `check()` and
   `recordExecution()` yourself, give both the same `observedAction`, or the reliance packet
-  says `do_not_rely` (`execution_fields_not_bound`).
+  says `do_not_rely` (`execution_fields_not_bound`). That holds for the fields compared
+  beside a list as well, such as `counterparty_name`: `execution_binding` names them in
+  `beside_list_fields`, and its digests cover them.
 
 ### Breaking: a field that a receipt signs twice must have one value
 

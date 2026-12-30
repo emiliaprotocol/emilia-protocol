@@ -36,6 +36,8 @@ export interface ExecutionBinding {
   required_fields: any[];
   signed_hash: string | null;
   observed_hash: string | null;
+  /** Fields outside a manifest's list that both sides state. Both digests cover them too. */
+  beside_list_fields?: PropertyKey[];
   '@version'?: string;
   /** Present when no manifest listed the fields: then every field of the observation was compared. */
   field_source?: 'observed_action';
@@ -285,9 +287,11 @@ export function verifyExecutionBinding(input: {
 
   // Beside the list: what the receipt and the executor both state has to agree. The names
   // come from the receipt, so their number does not depend on the caller.
+  const beside: PropertyKey[] = [];
   for (const key of byList && isPlainObject(observed) ? signed.facts() : []) {
     const actual = ownField(observed, key);
     if (required.has(key) || actual.state === 'missing') continue;
+    beside.push(key);
     const expected = signed.stated(key);
     if (expected.state === 'conflict') conflictingSigned.push(key);
     else if (expected.state !== 'valid') invalidSigned.push(key);
@@ -307,6 +311,14 @@ export function verifyExecutionBinding(input: {
       if (!invalidObserved.includes(field)) invalidObserved.push(field);
     }
   }
+  // Both digests cover what was compared beside the list, so a later look at the record
+  // notices a change there too. Copies: a record may hold one object under two names.
+  for (const key of beside) {
+    const expected = signed.stated(key);
+    const actual = ownField(observed, key);
+    if (expected.state === 'valid') signedValues[key] = JSON.parse(canonicalize(expected.value));
+    if (actual.state === 'valid') observedValues[key] = JSON.parse(canonicalize(actual.value));
+  }
 
   const problems = [
     refusal,
@@ -325,6 +337,7 @@ export function verifyExecutionBinding(input: {
     ok: problems.length === 0,
     required: true,
     required_fields: requiredFields,
+    ...(beside.length > 0 ? { beside_list_fields: beside } : {}),
     ...(byList ? {} : { field_source: 'observed_action' as const }),
     missing_signed_fields: missingSigned,
     missing_observed_fields: missingObserved,

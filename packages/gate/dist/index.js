@@ -35,7 +35,7 @@ import { verifyWebAuthnSignoff, verifyQuorum } from '@emilia-protocol/verify';
 import { MemoryConsumptionStore, isSecureConsumptionStore } from './store.js';
 import { canonicalEvidenceJson, createAtomicEvidenceLog, createEvidenceLog, createMemoryAtomicEvidenceBackend, } from './evidence.js';
 import { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest } from './action-packs.js';
-import { canonicalize as canonicalizeExecutionBinding, hashCanonical } from './execution-binding.js';
+import { canonicalize as canonicalizeExecutionBinding, hashCanonical, isPlainObject } from './execution-binding.js';
 import { materialFieldsFor, uncopyableObservation, unreadableObservation, verifyExecutionBinding, wholeActionDifference, } from './observed-action.js';
 import { isScopeMatched } from './scope-match.js';
 import { buildReliancePacket, ADMISSIBILITY_VERDICTS } from './reliance-packet.js';
@@ -381,13 +381,21 @@ function bindExecutionProof({ authorization, observedAction, binding }) {
     if (!binding?.required)
         return binding;
     // Compare as at authorization time: the listed fields, or the whole observation
-    // where no list applied.
-    const wholeObservation = binding.field_source === 'observed_action';
+    // where no list applied. Where fields beside a list were compared as well, those and the
+    // listed ones are read as an observation of their own.
+    const beside = binding.beside_list_fields ?? [];
+    const compared = [...(binding.required_fields || []), ...beside];
+    const wholeObservation = binding.field_source === 'observed_action' || beside.length > 0;
+    const observation = beside.length > 0 && isPlainObject(observedAction)
+        ? Object.defineProperties({}, Object.fromEntries(compared
+            .filter((field) => Object.hasOwn(observedAction, field))
+            .map((field) => [field, Object.getOwnPropertyDescriptor(observedAction, field)])))
+        : observedAction;
     const requirement = wholeObservation ? null : authorization?.requirement || {
         execution_binding: { required_fields: binding.required_fields || [] },
     };
     // Only the observation is read again. What the receipt signs was compared with it then.
-    const replay = verifyExecutionBinding({ requirement, observedAction });
+    const replay = verifyExecutionBinding({ requirement, observedAction: observation });
     const matchesAuthorization = replay.missing_observed_fields?.length === 0
         && typeof binding.observed_hash === 'string'
         && replay.observed_hash === binding.observed_hash;
@@ -396,7 +404,7 @@ function bindExecutionProof({ authorization, observedAction, binding }) {
         execution_observed_hash: replay.observed_hash,
         execution_mismatched_fields: replay.mismatched_fields || [],
         execution_missing_observed_fields: wholeObservation
-            ? binding.required_fields.filter((field) => !Object.hasOwn(observedAction ?? {}, field))
+            ? compared.filter((field) => !Object.hasOwn(observedAction ?? {}, field))
             : replay.missing_observed_fields || [],
         execution_binding_match: matchesAuthorization,
         ok: binding.ok === true && matchesAuthorization,
@@ -1551,11 +1559,13 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         }
         // The caller still holds the observed object, and storage and policy callbacks run
         // between here and the provider call. A record that is edited in place meanwhile is not
-        // the action that was compared, so the comparison has to hold again right before entry.
+        // the action that was compared, so the comparison has to hold again right before entry,
+        // over the same fields and values: one may have been removed or added.
         const revalidateApproval = revalidateReceipt;
         revalidateReceipt = () => {
             const approval = revalidateApproval();
-            const unchanged = compareObservation().ok
+            const again = compareObservation();
+            const unchanged = again.ok && again.observed_hash === executionBinding.observed_hash
                 && (!bindsObservedAction || safeCanonicalHash(observed) === observedActionHash);
             return !approval.ok || unchanged ? approval : { ok: false, reason: OBSERVED_ACTION_CHANGED };
         };

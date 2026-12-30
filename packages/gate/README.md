@@ -1451,8 +1451,10 @@ payee is compared by name as well.
 
 **Look the action up once.** What Gate compared is what you act on. A function that gets only the
 ID and looks the payment up again can find another one, because somebody edited it in between. Gate
-compares the object a second time right before it calls your function. If the object was edited in
-place meanwhile, the call is refused as `observed_action_changed`, and the approval stays good.
+compares the object a second time right before it calls your function. If a field that it compared
+was changed, removed or added in place meanwhile, the call is refused as `observed_action_changed`,
+and the approval stays good. Members that Gate does not compare are not looked at again. Give
+`recordExecution()` the same object, or the reliance packet says `do_not_rely`.
 
 `gate.guard(fn, options)` wraps a function that is given the action itself, with
 `observedAction: (payment) => payment`. It throws when Gate refuses.

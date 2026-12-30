@@ -435,6 +435,26 @@ test('REGRESSION: a record that is edited in place while Gate waits is not run, 
   }
 });
 
+test('REGRESSION: a compared member that is removed or added while Gate waits is not run', async () => {
+  const approved = () => receipt(signedAs({ ...WIRE, payee: 'Bicycle Shop' }));
+  const full = { ...WIRE, payee: 'Bicycle Shop' };
+  const { payee: _payee, ...unnamed } = full;
+  for (const [fields, start, edit] of [
+    [LISTED, full, (live: any) => { delete live.payee; }],
+    [LISTED, unnamed, (live: any) => { live.payee = 'Bicycle Shop'; }],
+    [null, full, (live: any) => { delete live.payee; }],
+    [null, full, (live: any) => { delete live.amount; }],
+  ] as [string[] | null, object, (live: any) => void][]) {
+    const live: any = { ...start };
+    const gate = gateFor(fields, { store: new SlowStore(() => edit(live)) });
+    const document = approved();
+    let paid = 0;
+    const out = await gate.run({ selector: selectorOf(fields), receipt: document, observedAction: live }, async () => { paid += 1; });
+    assert.deepEqual([out.ok, out.authorization.reason, paid], [false, 'observed_action_changed', 0], `${fields} ${edit}`);
+    assert.equal((await gate.run({ selector: selectorOf(fields), receipt: document, observedAction: full }, async () => 'paid')).result, 'paid');
+  }
+});
+
 test('REGRESSION: a record that is more than data is refused before the approval is reserved', async () => {
   const release = () => 'paid';
   for (const [extra, said] of [
@@ -490,6 +510,26 @@ test('the execution record has to name the same action, or the packet does not s
   }
   const nullable = { ...WIRE, memo: null };
   const out = await gate.run({ selector: TYPE, receipt: receipt(signedAs(nullable)), observedAction: nullable }, async () => 'paid');
+  assert.equal(out.packet.verdict, 'rely');
+});
+
+test('REGRESSION: the execution record also names what was compared beside the list', async () => {
+  const gate = gateFor(LISTED);
+  const full = { ...WIRE, payee: 'Bicycle Shop', memo: null };
+  const authorize = () => gate.check({ selector: TOOL, receipt: receipt(signedAs(full)), observedAction: full });
+  for (const [label, observedAction, verdict] of [
+    ['the same record', full, 'rely'],
+    ['with a column of its own', { ...full, row_id: 7 }, 'rely'],
+    ['another payee name', { ...full, payee: 'Mallory Ltd' }, 'do_not_rely'],
+    ['no payee name', { ...WIRE, memo: null }, 'do_not_rely'],
+    ['another listed value', { ...full, amount: 41 }, 'do_not_rely'],
+    ['no record', null, 'do_not_rely'],
+  ] as [string, object | null, string][]) {
+    const authorization = await authorize();
+    const execution = await gate.recordExecution({ authorization, observedAction });
+    assert.equal((await gate.reliancePacket({ authorization, execution })).verdict, verdict, label);
+  }
+  const out = await gate.run({ selector: TOOL, receipt: receipt(signedAs(full)), observedAction: full }, async () => 'paid');
   assert.equal(out.packet.verdict, 'rely');
 });
 

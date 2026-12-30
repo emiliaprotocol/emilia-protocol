@@ -258,10 +258,12 @@ export function verifyExecutionBinding(input = {}) {
     }
     // Beside the list: what the receipt and the executor both state has to agree. The names
     // come from the receipt, so their number does not depend on the caller.
+    const beside = [];
     for (const key of byList && isPlainObject(observed) ? signed.facts() : []) {
         const actual = ownField(observed, key);
         if (required.has(key) || actual.state === 'missing')
             continue;
+        beside.push(key);
         const expected = signed.stated(key);
         if (expected.state === 'conflict')
             conflictingSigned.push(key);
@@ -292,6 +294,16 @@ export function verifyExecutionBinding(input = {}) {
                 invalidObserved.push(field);
         }
     }
+    // Both digests cover what was compared beside the list, so a later look at the record
+    // notices a change there too. Copies: a record may hold one object under two names.
+    for (const key of beside) {
+        const expected = signed.stated(key);
+        const actual = ownField(observed, key);
+        if (expected.state === 'valid')
+            signedValues[key] = JSON.parse(canonicalize(expected.value));
+        if (actual.state === 'valid')
+            observedValues[key] = JSON.parse(canonicalize(actual.value));
+    }
     const problems = [
         refusal,
         listing(signed.refusal === null ? 'not signed by the receipt'
@@ -308,6 +320,7 @@ export function verifyExecutionBinding(input = {}) {
         ok: problems.length === 0,
         required: true,
         required_fields: requiredFields,
+        ...(beside.length > 0 ? { beside_list_fields: beside } : {}),
         ...(byList ? {} : { field_source: 'observed_action' }),
         missing_signed_fields: missingSigned,
         missing_observed_fields: missingObserved,

@@ -6,6 +6,8 @@ export interface ExecutionBinding {
     required_fields: any[];
     signed_hash: string | null;
     observed_hash: string | null;
+    /** Fields outside a manifest's list that both sides state. Both digests cover them too. */
+    beside_list_fields?: PropertyKey[];
     '@version'?: string;
     /** Present when no manifest listed the fields: then every field of the observation was compared. */
     field_source?: 'observed_action';
