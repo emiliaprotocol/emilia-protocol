@@ -14,6 +14,7 @@ import { verifyReceipt } from '../packages/verify/index.js';
 import { verifyReceipt as verifyReceiptWeb } from '../packages/verify/web.js';
 import { makeReceiptGate, verifyEmiliaReceipt } from '../packages/require-receipt/index.js';
 import { signEvidenceReceipt, _resetForTesting } from '../lib/guard-evidence-receipt.js';
+import { signOperatorFixture } from '../scripts/gen-operator-fixture.mjs';
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const page = read('docs/trust-receipt-spec.md');
@@ -175,6 +176,16 @@ describe('the operator signs what the public surfaces show', () => {
     if (originalKey === undefined) delete process.env.EP_COMMIT_SIGNING_KEY;
     else process.env.EP_COMMIT_SIGNING_KEY = originalKey;
     vi.restoreAllMocks();
+  });
+
+  it('examples/tests/fixtures/operator-receipt.json is what the operator signs today', () => {
+    const document = JSON.parse(read('examples/tests/fixtures/operator-receipt.json'));
+    const key = read('examples/tests/fixtures/operator-pubkey.txt').trim();
+    expect(document.payload).toEqual(signOperatorFixture().document.payload);
+    expect(verifyReceipt(document, key)).toMatchObject({ valid: true, checks: { signature: true, anchor: true } });
+    const demand = { trustedKeys: [key], action: 'large_payment_release', requiredFields: ['amount', 'target_resource_id'] };
+    const inTime = () => Date.parse(document.payload.created_at) + 60_000;
+    expect(verifyEmiliaReceipt(document, { ...demand, now: inTime })).toMatchObject({ ok: true, outcome: 'allow_with_signoff' });
   });
 
   it('app/auditors: every payload path in the field list resolves in a signed receipt', () => {

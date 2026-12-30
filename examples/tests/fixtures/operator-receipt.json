@@ -1,0 +1,62 @@
+{
+  "@version": "EP-RECEIPT-v1",
+  "payload": {
+    "receipt_id": "ep_demo_8c1f2a",
+    "issuer": "ep_operator_emilia_primary",
+    "protocol_version": "EP-CORE-v1.0",
+    "claim": {
+      "action_type": "large_payment_release",
+      "outcome": "allow_with_signoff",
+      "observed_decision": null,
+      "enforcement_mode": "enforce",
+      "canonical_action": {
+        "organization_id": "org_demo",
+        "actor_id": "agent:invoice-bot",
+        "action_type": "large_payment_release",
+        "target_resource_id": "acct_9f12",
+        "amount": 50000,
+        "currency": "USD",
+        "policy_id": "ep:policy:demo-large-payment@v1",
+        "policy_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nonce": "demo-8c1f2a",
+        "requested_at": "2026-06-04T00:00:00Z",
+        "expires_at": "2026-06-04T01:00:00Z"
+      },
+      "action_hash": "a1bdc4b2686fcb8099c5c237251cb3c7a0c2a7f5bfcdda85c8782c45c573cf03",
+      "before_state_hash": null,
+      "after_state_hash": null,
+      "policy_id": "ep:policy:demo-large-payment@v1",
+      "policy_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "authorization": {
+      "status": "approved_pending_consume",
+      "signoff_required": true,
+      "approver_id": "operator:iman.schrock",
+      "approved_at": "2026-06-04T00:01:00Z",
+      "approver_key_class": "A",
+      "consumed_at": null,
+      "consumed_by_system": null,
+      "execution_reference_id": null
+    },
+    "created_at": "2026-06-04T00:00:00Z",
+    "expires_at": "2026-06-04T01:00:00Z"
+  },
+  "signature": {
+    "algorithm": "Ed25519",
+    "signer": "ep_operator_emilia_primary",
+    "key_class": "C",
+    "key_id": "ep-signing-key-1",
+    "key_source": "operator-commit-signing-key",
+    "value": "4-im5kYUWWfhTTLGD0CrYWnybzrufr0A9O4r209SuownMypYe-KY3kQjv8h__imK7pD9vS2rlR7fdPMsWBwVAw"
+  },
+  "metadata": {
+    "operator": "ep_operator_emilia_primary",
+    "issued_at": "2026-06-04T00:00:00Z"
+  },
+  "anchor": {
+    "alg": "EP-MERKLE-v2",
+    "leaf_hash": "c3d756c8434999d9c2199ace08e876b0e951509979f538c2373da4fd4b0d1e79",
+    "merkle_proof": [],
+    "merkle_root": "c3d756c8434999d9c2199ace08e876b0e951509979f538c2373da4fd4b0d1e79"
+  }
+}

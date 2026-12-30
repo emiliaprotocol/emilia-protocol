@@ -661,10 +661,9 @@ class EmiliaGuard:
 
 # ── Request binding (FIX 1) ──────────────────────────────────────────────────
 # After the signature verifies we require the SIGNED claim to equal what THIS
-# agent requested. The signed payload comes in two real shapes, so the binders
-# read BOTH:
+# agent requested. The binders read the members the operator signs
+# (lib/guard-evidence-receipt.ts signEvidenceReceipt):
 #
-#   PRODUCTION (lib/guard-evidence-receipt.js signEvidenceReceipt):
 #     payload.receipt_id
 #     payload.created_at                 <- the signed issuance time
 #     payload.claim.action_type          <- the action enum
@@ -673,16 +672,9 @@ class EmiliaGuard:
 #     payload.authorization.approver_id
 #     payload.authorization.status       <- the recorded state of the approval
 #
-#   FIXTURE / public-demo (packages/python-verify/tests/fixtures/receipt.json):
-#     payload.receipt_id
-#     payload.issued_at                  <- older name for payload.created_at
-#     payload.claim.action               <- e.g. "payment.release"
-#     payload.claim.approver
-#     payload.claim.context.{amount,destination,currency}
-#
 # receipt_id + amount + destination are the unambiguous bindings and MUST match.
-# action_type↔claim.action differs in the legacy fixture, so the adapter uses one
-# explicit equivalence table. Missing or unknown action names fail closed.
+# One explicit equivalence table maps the tool's action name to the protocol's.
+# Missing or unknown action names fail closed.
 
 
 def _signed_payload(document: Any) -> dict:
@@ -691,17 +683,10 @@ def _signed_payload(document: Any) -> dict:
 
 
 def _signed_action_context(payload: dict) -> dict:
-    """The money-bearing sub-object, across both payload shapes."""
+    """The money-bearing sub-object: the canonical action that was hashed at creation."""
     claim = payload.get("claim") if isinstance(payload.get("claim"), dict) else {}
-    # Fixture/demo: claim.context. Production: claim.canonical_action (the
-    # canonical action object the signature was taken over).
-    ctx = claim.get("context")
-    if isinstance(ctx, dict):
-        return ctx
     canon = claim.get("canonical_action")
-    if isinstance(canon, dict):
-        return canon
-    return {}
+    return canon if isinstance(canon, dict) else {}
 
 
 def _signed_receipt_id(payload: dict) -> Any:
@@ -719,12 +704,6 @@ def _parse_rfc3339_utc(value: Any) -> Optional[datetime]:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
     return parsed.astimezone(timezone.utc)
-
-
-def _signed_issuance_time(payload: dict) -> Optional[datetime]:
-    """`created_at` as the operator signs it, or the older fixture's `issued_at`."""
-    name = "created_at" if "created_at" in payload else "issued_at"
-    return _parse_rfc3339_utc(payload.get(name))
 
 
 def _signed_amount(payload: dict) -> Any:
@@ -745,9 +724,6 @@ def _signed_destination(payload: dict) -> Any:
 
 
 def _signed_approver(payload: dict) -> Any:
-    claim = payload.get("claim") if isinstance(payload.get("claim"), dict) else {}
-    if claim.get("approver") is not None:  # fixture/demo shape
-        return claim.get("approver")
     authz = payload.get("authorization")
     if isinstance(authz, dict):
         return authz.get("approver_id")
@@ -756,12 +732,12 @@ def _signed_approver(payload: dict) -> Any:
 
 def _signed_action_type(payload: dict) -> Any:
     claim = payload.get("claim") if isinstance(payload.get("claim"), dict) else {}
-    return claim.get("action_type") if claim.get("action_type") is not None else claim.get("action")
+    return claim.get("action_type")
 
 
 # Explicit adapter mapping between the example tool name and the protocol-native
-# action name used by the older public fixture. Unknown names are never treated
-# as equivalent merely because the other material fields happen to match.
+# action name. Unknown names are never treated as equivalent merely because the
+# other material fields happen to match.
 _ACTION_TYPE_EQUIVALENTS = {
     "large_payment_release": frozenset({"large_payment_release", "payment.release"}),
     "payment.release": frozenset({"large_payment_release", "payment.release"}),
@@ -863,8 +839,8 @@ def _verify_evidence_offline(
       - require_anchor and anchor not True             -> "anchor_required"
       - signer not in pinned set (or no set configured)-> "untrusted_signer"
       - signed claim != requested claim                -> "claim_mismatch"
-      - signed approval state is not approved          -> "approval_not_granted"
-                                                          / "already_consumed"
+      - signed payload records no given approval       -> "approval_not_recorded" /
+                                          "approval_not_granted" / "already_consumed"
       - signed created_at outside freshness policy     -> "expired" / "not_yet_valid"
       - receipt_id already redeemed                    -> "replay"
       - all pass                                        -> verified=True "verified"
@@ -999,22 +975,25 @@ def _verify_evidence_offline(
                 raw=evidence,
             )
 
-    # APPROVAL STATE: when the signed payload records the state of the approval, it
-    # has to say approved. The operator's rule never to sign a pending or refused
-    # receipt is a promise this guard does not rely on. The fixture shape records
-    # no state, and then the outcome rests on the pinned signer's word.
+    # APPROVAL STATE: the signed payload has to record that the approval was given.
+    # The operator's rule never to sign a pending or refused receipt is a promise
+    # this guard does not rely on, and a receipt that says nothing approves nothing.
     authorization = _signed_payload(document).get("authorization")
-    if isinstance(authorization, dict):
-        state = authorization.get("status")
-        if not isinstance(state, str) or state not in SIGNED_APPROVED_STATUSES:
-            consumed = isinstance(state, str) and state in CONSUMED_STATUSES
-            return VerifiedReceipt(
-                verified=False,
-                status="already_consumed" if consumed else "approval_not_granted",
-                detail=f"signed receipt records its approval as {state!r}",
-                checks=checks,
-                raw=evidence,
-            )
+    state = authorization.get("status") if isinstance(authorization, dict) else None
+    if not isinstance(state, str) or state not in SIGNED_APPROVED_STATUSES:
+        if state is None:
+            status = "approval_not_recorded"
+        elif isinstance(state, str) and state in CONSUMED_STATUSES:
+            status = "already_consumed"
+        else:
+            status = "approval_not_granted"
+        return VerifiedReceipt(
+            verified=False,
+            status=status,
+            detail=f"signed receipt records its approval as {state!r}",
+            checks=checks,
+            raw=evidence,
+        )
 
     # FRESHNESS: the relying party can impose a short validity window over the
     # signed `created_at`. This does not trust a server status string and does not
@@ -1034,7 +1013,7 @@ def _verify_evidence_offline(
             if evaluated_at is not None
             else datetime.now(timezone.utc)
         )
-        issued_at = _signed_issuance_time(_signed_payload(document))
+        issued_at = _parse_rfc3339_utc(_signed_payload(document).get("created_at"))
         if now is None or issued_at is None:
             return VerifiedReceipt(
                 verified=False,
@@ -1457,11 +1436,11 @@ def expected_from_args(args: dict, receipt_id: Optional[str]) -> dict:
 
     Field paths the binder compares (see _bind_claim):
       receipt_id        -> payload.receipt_id            (PRIMARY)
-      amount            -> payload.claim.context.amount  | claim.canonical_action.amount
-      currency          -> ...context.currency           | ...canonical_action.currency
-      target_resource_id-> ...context.destination         | ...canonical_action.destination
-                                                          | ...canonical_action.target_resource_id
-      approver_id       -> payload.claim.approver         | payload.authorization.approver_id
+      amount            -> payload.claim.canonical_action.amount
+      currency          -> payload.claim.canonical_action.currency
+      target_resource_id-> payload.claim.canonical_action.target_resource_id
+                           (or its destination aliases, see _signed_destination)
+      approver_id       -> payload.authorization.approver_id
     """
     return {
         "receipt_id": receipt_id,
