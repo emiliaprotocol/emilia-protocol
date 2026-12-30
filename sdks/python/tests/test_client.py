@@ -218,7 +218,14 @@ class TestCoreRouteContracts(unittest.TestCase):
     def test_handshake_methods_use_runtime_paths_and_snake_case(self) -> None:
         client = ScriptedClient(
             [
-                {"handshake_id": "hs_1", "policy_id": "strict", "status": "pending"},
+                {
+                    "handshake_id": "hs_1",
+                    "policy_id": "strict",
+                    "status": "pending",
+                    "binding": {"nonce": "n-1"},
+                    "action_hash": "a" * 64,
+                    "policy_hash": "b" * 64,
+                },
                 {"handshake_id": "hs_1", "status": "pending"},
                 {
                     "presentation_id": "pr_1",
@@ -255,7 +262,13 @@ class TestCoreRouteContracts(unittest.TestCase):
             issuer_proof={"profile": "EP-HANDSHAKE-ISSUER-PROOF-v1"},
             disclosure_mode="full",
         )
-        verified = client.verify("hs_1")
+        verified = client.verify(
+            "hs_1",
+            nonce=created.binding["nonce"],
+            payload={},
+            action_hash=created.action_hash,
+            policy_hash=created.policy_hash,
+        )
         revoked = client.revoke_handshake("hs_1", "no longer needed")
 
         self.assertEqual(created.handshake_id, "hs_1")
@@ -280,6 +293,11 @@ class TestCoreRouteContracts(unittest.TestCase):
         present_body = client.calls[2]["body"]
         self.assertEqual(present_body["party_role"], "initiator")
         self.assertIn("issuer_proof", present_body)
+        # An empty payload is sent as well: the service counts a missing one as wrong.
+        self.assertEqual(
+            client.calls[3]["body"],
+            {"nonce": "n-1", "payload": {}, "action_hash": "a" * 64, "policy_hash": "b" * 64},
+        )
         self.assertEqual(client.calls[4]["body"], {"reason": "no longer needed"})
         self.assertTrue(all(call["auth"] for call in client.calls))
 

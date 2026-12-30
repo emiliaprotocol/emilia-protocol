@@ -283,6 +283,8 @@ class Handshake:
     interaction_id: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    action_hash: Optional[str] = None
+    policy_hash: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "Handshake":
@@ -298,6 +300,8 @@ class Handshake:
             interaction_id=value.get("interaction_id") or value.get("interactionId"),
             created_at=value.get("created_at") or value.get("createdAt"),
             updated_at=value.get("updated_at") or value.get("updatedAt"),
+            action_hash=value.get("action_hash") or value.get("actionHash"),
+            policy_hash=value.get("policy_hash") or value.get("policyHash"),
         )
 
 
