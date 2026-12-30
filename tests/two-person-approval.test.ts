@@ -454,14 +454,16 @@ describe('a quorum for an amount that needs two different people', () => {
     expect(db.events('guard.trust_receipt.created')).toEqual([]);
   });
 
-  it('still takes a standing roster with the creator on it, and smaller amounts as before', async () => {
+  it('still takes a standing roster with the creator on it, and a roster for a smaller amount', async () => {
     const standing = await create({ quorum_policy: roster('approver:ada', 'approver:ben', AGENT) });
     expect(standing.status).toBe(201);
     const { signoffs } = await ask(standing.receipt_id, {});
     await sign(ada, signoffs[0].signoff_id);
     await sign(ben, signoffs[1].signoff_id);
     expect(await consume(standing)).toMatchObject({ status: 'consumed' });
-    expect(await create({ amount: 82_000, quorum_policy: roster('approver:ada', 'Approver:ADA') })).toMatchObject({ status: 201 });
+    expect(await create({ amount: 82_000, quorum_policy: roster('approver:ada', 'approver:ben') })).toMatchObject({ status: 201 });
+    // Whoever asks for two people gets two people, whatever the amount is.
+    expect(await create({ amount: 82_000, quorum_policy: roster('approver:ada', 'Approver:ADA') })).toMatchObject({ status: 422 });
   });
 
   it('does not count one person twice for a receipt that already names them twice', async () => {

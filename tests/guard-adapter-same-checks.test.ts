@@ -403,8 +403,12 @@ describe('a quorum', () => {
     for (const broken of [
       'two people', [], {}, false, policy({ mode: undefined }), policy({ mode: 'majority' }), policy({ approvers: [] }), policy({ approvers: undefined }),
       policy({ approvers: [seat('approver:ada'), { approver: 'approver:ben' }] }), policy({ approvers: [seat('approver:ada'), seat('')] }),
+      // An id that cannot open the signoff can never approve.
+      policy({ approvers: [seat('approver:ada'), seat('approver:ben ')] }), policy({ approvers: [seat('approver:ada'), seat('b')] }),
       policy({ required: 0 }), policy({ required: '2' }), policy({ required: undefined }), policy({ required: 4 }),
       policy({ approvers: [seat('approver:ada'), seat('approver:ada')] }), policy({ approvers: [seat('approver:ada'), seat(AGENT)] }),
+      // One person in two places stays one person, even where the policy does not ask for different people.
+      policy({ distinct_humans: false, approvers: [seat('approver:ada'), seat('approver:ada')] }),
     ]) await expectBoth({ quorum_policy: broken }, { status: 422, code: 'invalid_quorum_policy' });
 
     template();
@@ -434,14 +438,30 @@ describe('a quorum', () => {
     }
   });
 
-  it('counts two spellings of one name as one person when the amount needs two', async () => {
+  it('counts two spellings of one name as one person, whatever the amount is', async () => {
     const seats = (...names: string[]) => names.map((approver, index) => ({ role: `role-${index}`, approver }));
-    for (const name of ['fin/payment-release', 'gov/disbursement-release', 'gov/grant-disbursement']) {
-      const asked = { amount: 5_000_000, quorum_policy: policy({ required: 2, approvers: seats('approver:ada', 'Approver:ADA', 'approver:ben') }) };
-      const refused = await precheck(name, asked);
-      expect(refused).toMatchObject({ status: 422, code: 'approvers_not_distinct' });
-      expect(verdict(refused)).toEqual(verdict(await main(name, asked)));
+    const twice = policy({ required: 2, approvers: seats('approver:ada', 'Approver:ADA', 'approver:ben') });
+    template({ min_required: 2 });
+    for (const asked of [
+      ...['fin/payment-release', 'gov/disbursement-release', 'gov/grant-disbursement']
+        .flatMap((name) => [5_000_000, 90_000].map((amount) => ({ name, body: { amount, quorum_policy: twice } }))),
+      ...NAMES.map((name) => ({ name, body: { quorum_policy: twice } })),
+    ]) {
+      const refused = await precheck(asked.name, asked.body);
+      expect(refused, JSON.stringify(asked)).toMatchObject({ status: 422, code: 'approvers_not_distinct' });
+      expect(verdict(refused)).toEqual(verdict(await main(asked.name, asked.body)));
     }
+  });
+
+  it('refuses risk flags that are not a list of names', async () => {
+    for (const risk_flags of [{ new_destination: true }, 'new_destination', [1], [['new_destination']]]) {
+      for (const name of NAMES) {
+        const refused = await precheck(name, { risk_flags });
+        expect(refused, JSON.stringify({ name, risk_flags })).toMatchObject({ status: 400, code: 'invalid_risk_flags' });
+        expect(verdict(refused)).toEqual(verdict(await main(name, { risk_flags })));
+      }
+    }
+    expect(created()).toEqual([]);
   });
 
   it('that a precheck recorded is the one the receipt is consumed with', async () => {

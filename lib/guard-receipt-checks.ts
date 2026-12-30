@@ -32,6 +32,7 @@ import { evaluateQuorumAgainstTemplate, resolveOrgQuorumTemplate } from './guard
 import { requiredApprovalsForTier } from './guard-tier.js';
 import { logger } from './logger.js';
 import { normalizeUserName } from './scim/core.js';
+import { APPROVER_ID_PATTERN } from './webauthn.js';
 
 /** An answer for epProblem(status, code, detail). */
 export interface GuardRefusal {
@@ -107,14 +108,15 @@ async function templateRefusal(
 function unmeetableQuorum(policy: any, creatorId: string): string | null {
   if (typeof policy !== 'object' || Array.isArray(policy)) return 'quorum_policy must be an object';
   if (!['threshold', 'ordered'].includes(policy.mode)) return 'quorum_policy.mode must be threshold or ordered';
-  const named = (value: unknown) => typeof value === 'string' && value.trim() !== '';
   const seats: any[] = Array.isArray(policy.approvers) ? policy.approvers : [];
-  if (seats.length === 0 || !seats.every((seat) => named(seat?.role) && named(seat?.approver))) {
-    return 'quorum_policy.approvers must name a role and an approver for every place';
+  // Only an id that can open the signoff later (webauthn-options) can approve.
+  if (seats.length === 0 || !seats.every((seat) => typeof seat?.role === 'string' && seat.role.trim() !== ''
+    && typeof seat.approver === 'string' && APPROVER_ID_PATTERN.test(seat.approver))) {
+    return 'quorum_policy.approvers must name a role and an approver (3-128 of A-Z a-z 0-9 : _ . @ -) for every place';
   }
-  // The creator of a receipt never counts as one of its approvers.
-  const approvers = seats.map((seat) => seat.approver).filter((approver) => approver !== creatorId);
-  const people = policy.distinct_humans === false ? approvers.length : new Set(approvers).size;
+  // The creator of a receipt never counts as one of its approvers, and one person never
+  // counts twice, whatever distinct_humans says.
+  const people = new Set(seats.map((seat) => seat.approver).filter((approver) => approver !== creatorId)).size;
   return Number.isInteger(policy.required) && policy.required > 0 && policy.required <= people
     ? null
     : `quorum_policy.required must be a whole number from 1 to the number of people who can approve, here ${people}`;
@@ -129,29 +131,25 @@ function suppliedQuorumRefusal(
   // of a two-person payment could name a quorum of one. Observe mode blocks nothing by
   // amount: its receipts can be neither consumed nor signed.
   const tierFloor = requiredApprovalsForTier(decision.signoffTier);
-  if (tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE) {
-    if (!(Number.isInteger(policy.required) && policy.required >= tierFloor)) {
-      return {
-        status: 422,
-        code: 'quorum_policy_below_tier',
-        detail: `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
-      };
-    }
-    // Two spellings of one name are one person here, as in approver_ids. The creator may
-    // stand on the roster, where the quorum never counts them, but not under another
-    // spelling, where it would.
-    const seats: any[] = Array.isArray(policy.approvers) ? policy.approvers : [];
-    const names = new Set<string>([creatorId, ...seats.map((seat) => seat?.approver)].filter((name) => typeof name === 'string'));
-    if (new Set([...names].map(normalizeUserName)).size < names.size) {
-      return {
-        status: 422,
-        code: 'approvers_not_distinct',
-        detail: 'quorum_policy.approvers names one person in two spellings; different people must approve',
-      };
-    }
+  if (tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE
+    && !(Number.isInteger(policy.required) && policy.required >= tierFloor)) {
+    return {
+      status: 422,
+      code: 'quorum_policy_below_tier',
+      detail: `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
+    };
   }
   const unmeetable = unmeetableQuorum(policy, creatorId);
-  return unmeetable ? { status: 422, code: 'invalid_quorum_policy', detail: unmeetable } : null;
+  if (unmeetable) return { status: 422, code: 'invalid_quorum_policy', detail: unmeetable };
+  // Two spellings of one name are one person, here as in approver_ids, whatever the
+  // amount is. The creator may stand on the roster, where the quorum never counts them,
+  // but not under another spelling, where it would.
+  const names = new Set<string>([creatorId, ...policy.approvers.map((seat: any) => seat.approver)].filter((name) => typeof name === 'string'));
+  return new Set([...names].map(normalizeUserName)).size < names.size ? {
+    status: 422,
+    code: 'approvers_not_distinct',
+    detail: 'quorum_policy.approvers names one person in two spellings; different people must approve',
+  } : null;
 }
 
 /**

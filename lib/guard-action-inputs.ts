@@ -196,6 +196,10 @@ export function validateGuardActionInput(
     };
   }
 
+  if (body.risk_flags !== undefined && body.risk_flags !== null && !isStringArray(body.risk_flags)) {
+    return { status: 400, code: 'invalid_risk_flags', detail: 'risk_flags must be an array of strings' };
+  }
+
   // changed_fields is the older name of target_changed_fields. When a request
   // carries both, only one can be read; two different lists are a contradiction
   // about what changes, so neither is believed.
