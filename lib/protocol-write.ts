@@ -1120,30 +1120,49 @@ function resolveAuthority(command: ProtocolCommand): { id: string; role: string;
 
 // ── Event Persistence ───────────────────────────────────────────────────────
 
+/** Where a caller can look up what became of a change. */
+const LOOK_UP: Readonly<Record<string, string>> = {
+  receipt: '/api/verify/',
+  commit: '/api/commit/',
+  dispute: '/api/disputes/',
+  handshake: '/api/handshake/',
+};
+
+/** What an event is about, and so what is lost with it. */
+type EventOf = 'an answer' | 'a change to come' | 'a change that was made';
+
 /**
  * Append a protocol event to the protocol_events table.
- * This is a HARD requirement — if the event cannot be written, the entire
- * operation must fail. An unlogged trust-changing transition is never acceptable.
+ * This is a HARD requirement: without its event, no command succeeds. The error
+ * says what that means for the caller. A change that was stored before its event
+ * stays in place, so the caller has to look it up.
  *
  * @param {ProtocolEvent} event - The protocol event record to persist
- * @param {boolean} [once=false] - An event with the same key may already be stored, and is enough
+ * @param {EventOf} of - An answer is recorded once under its key, so it may already be stored
  * @returns {Promise<void>}
  * @throws {ProtocolWriteError} If the event cannot be persisted (code: 'EVENT_PERSISTENCE_FAILED', status: 500)
  */
-async function appendProtocolEvent(event: ProtocolEvent, once = false): Promise<void> {
+async function appendProtocolEvent(event: ProtocolEvent, of: EventOf): Promise<void> {
   const events = getServiceClient().from('protocol_events');
-  const { error } = once
+  const { error } = of === 'an answer'
     ? await events.upsert(event, { onConflict: 'idempotency_key', ignoreDuplicates: true })
     : await events.insert(event);
+  if (!error) return;
 
-  if (error) {
-    throw new ProtocolWriteError(
-      `EVENT_WRITE_REQUIRED: Failed to persist protocol event for ${event.command_type} ` +
-      `on ${event.aggregate_type}/${event.aggregate_id}: ${error.message}. ` +
-      `State transition REJECTED — every transition must be logged.`,
-      { code: 'EVENT_PERSISTENCE_FAILED', status: 500 },
-    );
-  }
+  const { command_type, aggregate_type, aggregate_id } = event;
+  logger.error('[protocolWrite] Event not recorded', {
+    command_type, aggregate_type, aggregate_id, code: error.code, message: error.message,
+  });
+  const where = LOOK_UP[aggregate_type] ? `GET ${LOOK_UP[aggregate_type]}${aggregate_id}` : `${aggregate_type} ${aggregate_id}`;
+  const outcome = {
+    'an answer': 'The check was not answered.',
+    'a change to come': 'Nothing was changed.',
+    'a change that was made': `The change may have been made. Look it up before you try again: ${where}`,
+  }[of];
+  throw new ProtocolWriteError(
+    `EVENT_WRITE_REQUIRED: The event of ${command_type} for ${aggregate_type}/${aggregate_id} could not be recorded. ${outcome}`,
+    { code: 'EVENT_PERSISTENCE_FAILED', status: 500, cause: error },
+  );
 }
 
 // ── The Protocol Write Function ─────────────────────────────────────────────
@@ -1157,13 +1176,17 @@ async function appendProtocolEvent(event: ProtocolEvent, once = false): Promise<
  *   1. Validate command (type-specific schema validation)
  *   2. Assert invariants (protocol-level invariants that must hold)
  *   3. Resolve authority (who is the actor, what can they do)
- *   4. Evaluate (canonical policy evaluation for this command)
+ *   4. Detect abuse (disputes and reports)
  *   5. Ensure idempotency (check idempotency key)
- *   6. Build protocol event (append-only event record)
- *   7. Append event to protocol_events table
- *   8. Materialize projection (update current-state tables — done by canonical functions)
- *   9. Emit telemetry
- *  10. Return projection
+ *   6. Execute the handler (evaluates, and updates the current-state tables)
+ *   7. Build protocol event (append-only event record)
+ *   8. Append event to protocol_events table
+ *   9. Cache the result for an identical retry
+ *  10. Emit telemetry
+ *  11. Return projection
+ *
+ * Some handlers do steps 7 and 8 themselves: issue_commit before it stores the
+ * commit, and handshakes in one database transaction with the change.
  *
  * @param {object} command
  * @param {string} command.type - One of COMMAND_TYPES
@@ -1247,6 +1270,7 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   let protocolEvent = null as ProtocolEvent | null;
+  let handled = false;
   const recordEvent = async (eventAggregateId: string, answer?: Record<string, unknown>) => {
     const event = buildProtocolEvent({
       aggregateType: COMMAND_TO_AGGREGATE[command.type],
@@ -1261,11 +1285,12 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
         : crypto.randomUUID(),
       parentEventHash: null,
     });
-    await appendProtocolEvent(event, answer !== undefined);
+    await appendProtocolEvent(event, answer ? 'an answer' : handled ? 'a change that was made' : 'a change to come');
     protocolEvent = event;
   };
 
   const handlerResult = await handler(command, recordEvent);
+  handled = true;
   const { result, aggregateId, _answer, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
 
   // If the canonical function returned an error (not thrown), propagate it

@@ -326,7 +326,7 @@ Every command passes through these stages in `protocolWrite()`:
 5. `computeIdempotencyKey()` -- for a command that may be cached (see [Idempotency](#idempotency)): SHA-256 of `type:actor:JSON(input)`, checked against a 10-minute TTL cache
 6. `HANDLERS[command.type](command)` -- delegate to canonical function
 7. `buildProtocolEvent()` -- construct append-only event record
-8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected). For `issue_commit`, steps 7 and 8 run inside step 6, before the commit is stored
+8. `appendProtocolEvent()` -- persist to `protocol_events`. If this fails, the command fails, and the error says whether the change may have been made (see [Event Persistence Failures](ERRORS.md#event-persistence-failures)). For `issue_commit`, steps 7 and 8 run inside step 6, before the commit is stored. For `initiate_handshake`, `add_presentation` and `verify_handshake`, the database function of step 6 writes the event with the change
 9. `setIdempotencyCache()` -- cache result for dedup, for the same commands as step 5
 10. `emitTelemetry()` -- structured observability log (fire-and-forget)
 11. Return result projection

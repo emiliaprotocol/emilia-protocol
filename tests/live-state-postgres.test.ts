@@ -599,6 +599,56 @@ suite('the refusal of a repeat has a status of its own', () => {
   });
 });
 
+// ── Lost events ─────────────────────────────────────────────────────────────
+
+suite('a change whose event cannot be recorded', () => {
+  const lost = (where: string) => ({
+    http: 500,
+    type: expect.stringContaining('event_persistence_failed'),
+    detail: expect.stringMatching(new RegExp(`The change may have been made\\. Look it up before you try again: GET ${where}$`)),
+  });
+
+  it('stands, and the error of a revoked commit says where to look it up', async () => {
+    const { by, id } = await commit();
+    await breakEventLog();
+    const answer = await revoke(id, by);
+    expect(answer).toMatchObject(lost(`/api/commit/${id}`));
+    expect(answer.detail).not.toContain('no space left on device');
+    expect(await sql('SELECT status FROM commits WHERE commit_id = $1', [id])).toEqual([{ status: 'revoked' }]);
+  });
+
+  it('stands, and the error of a revoked handshake says where to look it up', async () => {
+    const { id, by } = await handshake();
+    await breakEventLog();
+    expect(await post(revokeHandshake, { reason: 'changed plans' }, by, { handshakeId: id })).toMatchObject(lost(`/api/handshake/${id}`));
+    expect(await sql('SELECT status FROM handshakes WHERE handshake_id = $1', [id])).toEqual([{ status: 'revoked' }]);
+  });
+
+  it('stands, and the error of a stored receipt says where to look it up', async () => {
+    const [by, shop] = [await caller('buyer'), await caller('shop')];
+    const body = { entity_id: shop.entity_id, transaction_type: 'purchase', transaction_ref: crypto.randomUUID(), agent_behavior: 'completed' };
+    await breakEventLog();
+    const answer = await post(submitReceipt, body, by);
+    const batch = await post(autoSubmit, { receipts: [{ ...body, transaction_ref: crypto.randomUUID() }] }, by);
+    expect(answer).toMatchObject(lost('/api/verify/ep_rcpt_\\w+'));
+    expect(batch.db_errors).toMatchObject([{ reason: lost('/api/verify/ep_rcpt_\\w+').detail }]);
+
+    await repairEventLog();
+    const again = await post(submitReceipt, body, by);
+    expect(again.http).toBe(201);
+    expect(answer.detail).toContain(again.receipt.receipt_id);
+  });
+
+  it('is not made when the event comes first', async () => {
+    const by = await caller('issuer');
+    await breakEventLog();
+    await expect(protocolWrite({
+      type: COMMAND_TYPES.ISSUE_COMMIT, actor: by, input: { action_type: 'install', entity_id: by.entity_id },
+    })).rejects.toMatchObject({ code: 'EVENT_PERSISTENCE_FAILED', message: expect.stringMatching(/Nothing was changed\.$/) });
+    expect(await sql('SELECT * FROM commits WHERE entity_id = $1', [by.entity_id])).toEqual([]);
+  });
+});
+
 // ── Delegations ─────────────────────────────────────────────────────────────
 
 suite('the signal about the person who delegated', () => {

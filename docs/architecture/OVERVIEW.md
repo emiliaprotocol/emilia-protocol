@@ -47,7 +47,7 @@ Every trust-changing write flows through `protocolWrite()` (defined in `lib/prot
 11. return result                 -- projection to caller
 ```
 
-If step 8 (event persistence) fails, the entire operation is rejected. An unlogged trust-changing transition is never acceptable.
+If step 8 (event persistence) fails, the command fails. What became of the change depends on the command (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)), and the error says it.
 
 ## How Policy Binds
 
@@ -77,9 +77,9 @@ EP has two event systems:
 
 1. **`protocol_events`**: Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers every command type across all aggregate types (receipt, commit, dispute, report, handshake, signoff, continuity, eye). Each event records: `event_id`, `aggregate_type`, `aggregate_id`, `command_type`, `parent_event_hash`, `payload_hash`, `actor_authority_id`, `idempotency_key`, `created_at`.
 
-2. **`handshake_events`**: Written by `requireHandshakeEvent()` (mandatory) or `emitHandshakeEvent()` (best-effort). Covers handshake-specific lifecycle events: `initiated`, `presentation_added`, `status_changed`, `verified`, `rejected`, `expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
+2. **`handshake_events`**: Written by the database functions that change a handshake. Covers handshake-specific lifecycle events: `handshake_created`, `presentation_added`, `status_changed`, `handshake_verified`, `handshake_rejected`, `handshake_expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
 
-Handshakes and sign-offs write a change and its event in one transaction. For receipts, commits, disputes and reports, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
+Handshakes and sign-offs write a change and its event in one transaction. `issue_commit` writes the event first. For receipts, revoked commits, disputes and reports, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays, and the error says where to look it up (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
 
 Both tables are append-only. Database triggers prevent UPDATE and DELETE operations.
 

@@ -41,7 +41,7 @@ The system operates within design parameters at this concurrency level.
 | All 7 steps complete | Proven (6,524 checks, 0 failed) |
 | Atomic transactions | Enforced (single RPC per write path) |
 | Idempotency | DB-enforced unique constraints |
-| Event completeness | Mandatory event-first ordering |
+| Event completeness | One transaction for handshakes and sign-offs, event first for issued commits. Other changes store first (see [Ordering Principle](../architecture/EVENT_MODEL.md#ordering-principle)) |
 | One-time consumption | Unique constraint + consumed_at guard |
 
 ---

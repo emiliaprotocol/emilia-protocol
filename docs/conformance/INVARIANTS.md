@@ -143,19 +143,20 @@ These are the 10 invariants that EP enforces. Each invariant is a property that 
 
 ---
 
-## Invariant 9: State transitions must emit durable events before state change
+## Invariant 9: A state change must not exist without its event
 
-**Statement**: Every trust-changing state transition must have a corresponding event record written to `protocol_events` (for all commands) or `handshake_events` (for handshake lifecycle) before the state change is materialized. If the event write fails, the state change must not proceed.
+**Statement**: Every trust-changing state transition must have a corresponding event record in `protocol_events` (for all commands), `handshake_events` (for the handshake lifecycle) or `signoff_events` (for sign-offs).
 
 **Enforcement mechanism**:
-- **Protocol events**: `appendProtocolEvent()` in `lib/protocol-write.js` is called inside `protocolWrite()` after the handler executes but as a mandatory step. Throws `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED` on failure.
-- **Handshake events**: `requireHandshakeEvent()` in `lib/handshake/events.js` is called in `_handleInitiateHandshake`, `_handleAddPresentation`, `_handleVerifyHandshake`, and `_handleRevokeHandshake` before any `.update()` calls. Throws on failure with `EVENT_WRITE_REQUIRED` message.
-- **Ordering**: All handshake lifecycle functions include explicit comments documenting the event-before-state-change ordering.
+- **One transaction**: Handshakes and sign-offs write the change and its event in one database function. Either both exist or neither does.
+- **Event first**: `issue_commit` writes the event before the commit. If it fails, nothing changes.
 - **Append-only**: Database triggers on `protocol_events` and `handshake_events` tables prevent UPDATE and DELETE.
 
-**Test coverage**: Event recording tests verify that events are written for each lifecycle transition. Failure mode tests verify that failed event writes prevent state changes.
+**Where it is not ensured yet**: For receipts, revoked commits, disputes, reports and scheduled expirations, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays without an event. The error says that the change may have been made and where to look it up (see [Ordering Principle](../architecture/EVENT_MODEL.md#ordering-principle)).
 
-**Failure mode**: `Error` with `EVENT_WRITE_REQUIRED` prefix (handshake events) or `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED` (protocol events). The entire operation is rolled back or rejected.
+**Test coverage**: Event recording tests verify that events are written for each lifecycle transition. `tests/live-state-postgres.test.ts` ("a change whose event cannot be recorded") verifies what stays in the database, and what the caller learns, when an event cannot be written.
+
+**Failure mode**: The database function fails as a whole, or `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED`. No command reports success for a change without an event.
 
 ---
 

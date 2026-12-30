@@ -8,17 +8,20 @@ This document catalogs how EP behaves when components fail. The governing princi
 
 ## 1. Event Write Failure During Mutation
 
-**Scenario**: `requireHandshakeEvent()` or `appendProtocolEvent()` throws during a state-changing operation.
+**Scenario**: The event of a state change cannot be written.
 
-**Behavior**: The mutation does not proceed. Event writes are ordered before state changes (event-first ordering). If the event cannot be persisted, the state transition is abandoned.
+**Behavior**: The request fails. What became of the change depends on when its event is written (see [Ordering Principle](../architecture/EVENT_MODEL.md#ordering-principle)):
+- Handshakes and sign-offs write the change and its event in one database function. Either both exist or neither does.
+- `issue_commit` writes the event before the change. Nothing changes.
+- For receipts, revoked commits, disputes, reports and scheduled expirations, the change is stored first. It stays without an event, and the error says that the change may have been made and where to look it up.
 
 **Enforcement**:
-- `requireHandshakeEvent()` in `lib/handshake/events.js`: Throws `EVENT_WRITE_REQUIRED` with the handshake ID and event type. Called by `create`, `present`, `verify`, and `finalize` handlers.
+- The database functions of the handshake and sign-off commands (for example `create_handshake_atomic` and `approve_attestation_atomic`).
 - `appendProtocolEvent()` in `lib/protocol-write.js`: Throws `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED`.
 
-**Rationale**: An unlogged trust transition is invisible to audit. A mutation without an event record violates the protocol's accountability guarantee. The safe failure is to reject the mutation entirely.
+**Rationale**: An unlogged trust transition is invisible to audit. No command reports success for one.
 
-**Recovery**: Retry the operation. If event persistence is systematically failing (database down), all trust-bearing operations halt until the event store is restored.
+**Recovery**: Look the change up at the address in the error, and retry only if it was not made. If event persistence is systematically failing (database down), all commands fail until the event store is restored. [Incident Response](../operations/INCIDENT_RESPONSE.md) shows how to find changes without an event.
 
 ---
 
@@ -128,7 +131,7 @@ This document catalogs how EP behaves when components fail. The governing princi
 **Behavior**: Authorization decisions fail closed.
 
 - If the database is reachable but the authority registry query fails: `authority_table_missing` / `registry_unavailable`. Presentations from external issuers are rejected.
-- If the event store is unreachable: Event-first ordering prevents any state change.
+- If the event store is unreachable: No command succeeds (see [section 1](#1-event-write-failure-during-mutation)).
 - If the application cannot reach the database at all: All operations fail with `DB_ERROR`.
 
 **Rationale**: A network partition creates uncertainty about the current state of trust roots, delegations, and consumption records. Acting on stale or incomplete trust data is worse than rejecting the action.

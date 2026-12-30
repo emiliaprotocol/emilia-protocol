@@ -251,7 +251,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         logger.error('[auto-submit] Canonical write failed for receipt', { index, error: err.message });
         canonicalErrors.push({
           index,
-          reason: err instanceof ProtocolWriteError && err.code === 'VALIDATION_ERROR' ? err.message : 'Internal write error',
+          // Both are written for the caller. A receipt whose event is missing may be stored.
+          reason: err instanceof ProtocolWriteError && ['VALIDATION_ERROR', 'EVENT_PERSISTENCE_FAILED'].includes(err.code)
+            ? err.message : 'Internal write error',
           entity_id: receipt.entity_id,
           idempotency_key,
         });

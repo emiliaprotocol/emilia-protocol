@@ -355,9 +355,9 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 
 - **Threat class**: Event omission
 - **Attack description**: A state transition occurs but no event is recorded to `handshake_events` or `protocol_events`.
-- **Expected result**: `EVENT_WRITE_REQUIRED` error thrown; state change rolled back.
-- **Test coverage**: Event recording tests; `handshake-adversarial.test.js` D.4 event reconstruction tests
-- **Code mitigation**: `lib/handshake/events.js` `requireHandshakeEvent()`; `lib/protocol-write.js` `appendProtocolEvent()`; Invariant 9 (INVARIANTS.md)
+- **Expected result**: For handshakes and sign-offs, the state change is rolled back. Every other command fails with `EVENT_PERSISTENCE_FAILED`, which says whether the change may have been made.
+- **Test coverage**: Event recording tests; `handshake-adversarial.test.js` D.4 event reconstruction tests; `live-state-postgres.test.ts` "a change whose event cannot be recorded"
+- **Code mitigation**: Change and event in one database function (`create_handshake_atomic` and its siblings); `lib/protocol-write.js` `appendProtocolEvent()`; Invariant 9 (INVARIANTS.md)
 
 ### RT-041: Event tampering detection via reconstruction
 
@@ -417,7 +417,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Attack description**: 100 concurrent creates must each produce exactly 1 event. No lost or duplicate events.
 - **Expected result**: Exactly 100 events; each `event_id` is unique; ordering is consistent.
 - **Test coverage**: `concurrency-warfare.test.js` line 992 -- "100 concurrent creates produce exactly 100 events"; line 1013 -- "no duplicate events"; line 1032 -- "event ordering is consistent"
-- **Code mitigation**: `lib/handshake/events.js` `requireHandshakeEvent()`; DB append-only triggers
+- **Code mitigation**: `create_handshake_atomic` writes the event in the transaction of the change; DB append-only triggers
 
 ### RT-048: Concurrent protocolWrite idempotency
 
