@@ -421,10 +421,11 @@ export async function _handleVerifyHandshake(command: {
         }
       }
 
-      // 6b: Check assurance level against policy minimum
-      if (roleReqs.minimum_assurance && party && party.assurance_level) {
+      // 6b: Check assurance level against policy minimum. No stated level, or no
+      // party in this role, counts as the lowest.
+      if (roleReqs.minimum_assurance) {
         const assuranceResult = checkAssuranceLevel(
-          party.assurance_level,
+          party?.assurance_level || 'low',
           roleReqs.minimum_assurance,
           ASSURANCE_RANK,
         );

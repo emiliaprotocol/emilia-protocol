@@ -226,9 +226,11 @@ async function issuer() {
   return { key_id, privateKey };
 }
 
-/** A policy that asks every party for an approved claim, and for a signoff if there are rules for one. */
-async function policyFor(signoff?: Record<string, unknown>): Promise<string> {
-  const required = { required_claims: ['authorized_signer'], minimum_assurance: 'medium' };
+type Rules = Record<string, unknown>;
+
+/** A policy that asks every party for a claim and a level, and for a signoff if there are rules for one. */
+async function policyFor({ signoff, minimum_assurance = 'medium' }: { signoff?: Rules; minimum_assurance?: string } = {}): Promise<string> {
+  const required = { required_claims: ['authorized_signer'], minimum_assurance };
   const [{ policy_id }] = await sql(
     `INSERT INTO handshake_policies (policy_key, version, name, mode, rules) VALUES ($1, 1, 'test', $2, $3) RETURNING policy_id`,
     [crypto.randomUUID(), signoff ? 'mutual' : 'basic', {
@@ -241,31 +243,44 @@ async function policyFor(signoff?: Record<string, unknown>): Promise<string> {
   return policy_id;
 }
 
-/**
- * A handshake that an initiator opened, with the bodies of its next requests.
- * With rules for a signoff, the other party responds and has to approve.
- */
-async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, signoff?: Record<string, unknown>) {
+interface Setup {
+  payload?: Rules;
+  /** Rules for a signoff: the other party responds and has to approve. */
+  signoff?: Rules;
+  minimum_assurance?: string;
+  /** A policy that the migrations bring along, for two parties that both present. */
+  policy_key?: string;
+  /** What the party in a role claims, and the level that the initiator states for it. */
+  claims?: (role: string) => Rules;
+  level?: (role: string) => string | undefined;
+}
+
+/** A handshake that an initiator opened, with the bodies of its next requests. */
+async function handshake({
+  payload = PRIVATE_PAYLOAD, signoff, minimum_assurance, policy_key, claims = () => ({ authorized_signer: true }), level = () => 'medium',
+}: Setup = {}) {
   const [by, other, issued] = [await caller('initiator'), await caller('other'), await issuer()];
-  const policy_id = await policyFor(signoff);
+  const [policy_id, mode, second] = policy_key
+    ? [(await sql('SELECT policy_id FROM handshake_policies WHERE policy_key = $1', [policy_key]))[0].policy_id, 'mutual', 'responder']
+    : [await policyFor({ signoff, minimum_assurance }), ...(signoff ? ['mutual', 'responder'] : ['basic', 'verifier'])];
   const started = await post(initiate, {
-    mode: signoff ? 'mutual' : 'basic', policy_id, payload, action_type: 'transact',
+    mode, policy_id, payload, action_type: 'transact',
     parties: [
-      { role: 'initiator', entity_ref: by.entity_id, assurance_level: 'medium' },
-      { role: signoff ? 'responder' : 'verifier', entity_ref: other.entity_id, assurance_level: 'medium' },
+      { role: 'initiator', entity_ref: by.entity_id, assurance_level: level('initiator') },
+      { role: second, entity_ref: other.entity_id, assurance_level: level(second) },
     ],
   }, by);
   expect(started.http).toBe(201);
   const id: string = started.handshake_id;
-  const claims = { authorized_signer: true };
   const presentation = (as: Caller, party_role: string) => {
+    const claimed = claims(party_role);
     const signed = handshakeIssuerProofBytes({
       handshakeId: id, partyRole: party_role, presentationType: 'verifiable_credential', issuerRef: issued.key_id,
-      actorEntityRef: as.entity_id, disclosureMode: 'full', presentationHash: handshakePresentationHash(claims),
-      canonicalClaimsHash: claimsToCanonicalHash(normalizeClaims(claims)),
+      actorEntityRef: as.entity_id, disclosureMode: 'full', presentationHash: handshakePresentationHash(claimed),
+      canonicalClaimsHash: claimsToCanonicalHash(normalizeClaims(claimed)),
     });
     return {
-      party_role, presentation_type: 'verifiable_credential', claims, issuer_ref: issued.key_id, disclosure_mode: 'full',
+      party_role, presentation_type: 'verifiable_credential', claims: claimed, issuer_ref: issued.key_id, disclosure_mode: 'full',
       issuer_proof: {
         profile: 'EP-HANDSHAKE-ISSUER-PROOF-v1', algorithm: 'Ed25519', key_id: issued.key_id,
         signature: crypto.sign(null, signed, issued.privateKey).toString('base64url'),
@@ -326,7 +341,7 @@ suite('the idempotency key of a handshake', () => {
 
 suite('a handshake check', () => {
   it('is answered whatever numbers the payload holds', async () => {
-    const [exact, other] = [await handshake({ amount: 10.5 }), await handshake({ amount: 10.5 })];
+    const [exact, other] = [await handshake({ payload: { amount: 10.5 } }), await handshake({ payload: { amount: 10.5 } })];
     for (const { present: presentIt } of [exact, other]) await presentIt();
     expect(await exact.check()).toMatchObject({ http: 200, outcome: 'accepted' });
     // No handshake can be opened with a number that has lost digits, so this is not its payload.
@@ -357,6 +372,46 @@ suite('a handshake check', () => {
     } finally {
       await sql('GRANT SELECT ON authorities TO service_role');
     }
+    expect(await check()).toMatchObject({ http: 200, outcome: 'accepted' });
+  });
+});
+
+suite('the policy for counterparties of high value', () => {
+  /** What migration 036 asks of each party. */
+  const ASKED: Record<string, { claims: Rules; level?: string }> = {
+    initiator: { claims: { legal_entity: 'Acme Ltd', authorized_signer: true }, level: 'high' },
+    responder: { claims: { legal_name: 'Shop GmbH', sanctions_screened: true }, level: 'substantial' },
+  };
+  async function checked(parties = ASKED) {
+    const { other, present: presentIt, check } = await handshake({
+      policy_key: 'mutual_counterparty_high_value_v1', payload: {},
+      claims: (role) => parties[role].claims, level: (role) => parties[role].level,
+    });
+    expect([await presentIt(), await presentIt(other, 'responder')]).toMatchObject([{ verified: true }, { verified: true }]);
+    const { http, outcome, reason_codes } = await check();
+    return { http, outcome, reason_codes: reason_codes.sort() };
+  }
+
+  it('accepts two parties that have the claims and the levels', async () => {
+    expect(await checked()).toEqual({ http: 200, outcome: 'accepted', reason_codes: [] });
+  });
+
+  it.each([false, 'no', '0', 0, null, ' '])('does not accept a counterparty with sanctions_screened: %j', async (sanctions_screened) => {
+    const { initiator, responder } = ASKED;
+    expect(await checked({ initiator, responder: { ...responder, claims: { legal_name: 'Shop GmbH', sanctions_screened } } }))
+      .toEqual({ http: 200, outcome: 'rejected', reason_codes: ['policy_claims_missing_responder'] });
+  });
+
+  it.each([undefined, 'low'])('does not accept parties with the level %s', async (level) => {
+    const { initiator: { claims }, responder } = ASKED;
+    expect(await checked({ initiator: { claims, level }, responder: { ...responder, level } })).toEqual({
+      http: 200, outcome: 'partial', reason_codes: ['policy_assurance_below_minimum_initiator', 'policy_assurance_below_minimum_responder'],
+    });
+  });
+
+  it('is stricter than one that asks for the lowest level: that one accepts a party without a level', async () => {
+    const { present: presentIt, check } = await handshake({ level: () => undefined, minimum_assurance: 'low' });
+    await presentIt();
     expect(await check()).toMatchObject({ http: 200, outcome: 'accepted' });
   });
 });
@@ -448,9 +503,11 @@ suite('the event of a handshake check', () => {
 /** An accepted handshake whose action the other party has to approve. No route asks for that today. */
 async function toApprove() {
   const organization_id = `org-${crypto.randomUUID()}`;
-  const shake = await handshake(PRIVATE_PAYLOAD, {
-    required: true, accountable_role: 'responder', authority_class: 'approver', organization_id, required_assurance: 'substantial',
-    allowed_methods: ['passkey'], action_types: ['transact'], max_ttl_seconds: 600,
+  const shake = await handshake({
+    signoff: {
+      required: true, accountable_role: 'responder', authority_class: 'approver', organization_id, required_assurance: 'substantial',
+      allowed_methods: ['passkey'], action_types: ['transact'], max_ttl_seconds: 600,
+    },
   });
   const { id, by, other: human } = shake;
   const [{ authority_id }] = await sql(

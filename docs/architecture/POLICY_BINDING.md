@@ -105,10 +105,12 @@ This prevents a class of attacks where policy is weakened between initiation and
 ```javascript
 function checkClaimsAgainstPolicy(normalizedClaims, policyRequirements) {
   // For each required_claim in policyRequirements.required_claims:
-  //   If the claim is missing, undefined, or null in normalizedClaims: add to missing list
+  //   If the claim does not hold in normalizedClaims: add to missing list
   // Returns { satisfied: boolean, missing: string[] }
 }
 ```
+
+A required claim holds if it is `true` or a value that is not empty. `false`, `0`, `null`, an empty text, list or object, and a claim that is not there count as missing. Normalization reads `yes` and `no` as `true` and `false`.
 
 Missing claims produce a `policy_claims_missing_{role}` reason code in the verification pipeline.
 
@@ -122,4 +124,4 @@ low: 1 < medium: 2 < substantial: 3 < high: 4
 
 `checkAssuranceLevel()` in `lib/handshake/invariants.js` compares the achieved level against the required level. If `achieved_rank < required_rank`, the invariant fails with code `ASSURANCE_BELOW_MINIMUM`.
 
-At verification time, if a party's assurance level is below the policy's `minimum_assurance` for that role, the reason code `policy_assurance_below_minimum_{role}` is added. This results in a `partial` outcome (not full rejection) if it is the only type of failure.
+At verification time, if a party's assurance level is below the policy's `minimum_assurance` for that role, or if no party has this role, the reason code `policy_assurance_below_minimum_{role}` is added. A party that states no level counts as `low`. This results in a `partial` outcome (not full rejection) if it is the only type of failure.

@@ -51,9 +51,11 @@ Parties are declared at initiation time and stored in `handshake_parties`. Each 
 |---|---|---|
 | `party_role` | enum | One of: `initiator`, `responder`, `verifier`, `delegate` |
 | `entity_ref` | string | Reference to the authenticated entity |
-| `assurance_level` | enum | Required level: `low`, `medium`, `substantial`, `high` |
+| `assurance_level` | enum | Level that the initiator states for this party: `low`, `medium`, `substantial`, `high` |
 | `verified_status` | string | Starts `pending`, becomes `verified`, `rejected`, or `expired` |
 | `delegation_chain` | JSON | For delegates: scope, expiry, and chain of authority |
+
+The initiator states the assurance level of both parties when it opens the handshake. Nothing proves it yet. The check compares this statement with the `minimum_assurance` of the policy, and a party without a level counts as `low`.
 
 ### Party Role Semantics
 
@@ -139,8 +141,8 @@ Verification is triggered via `verifyHandshake()` -> `protocolWrite(VERIFY_HANDS
 9. **Issuer trust checks**: Revoked or unverified presentations are flagged.
 10. **Delegation scope checks** (delegated mode): Delegation expiry and scope validation.
 11. **Policy resolution**: Load policy by `policy_id`, re-hash rules, compare with stored `policy_hash`. Fail-closed if policy cannot be loaded.
-12. **Policy claims checks**: Required claims per role must be present in normalized claims.
-13. **Policy assurance checks**: Party assurance levels must meet policy minimums.
+12. **Policy claims checks**: Required claims per role must be true, or have a value that is not empty, in normalized claims.
+13. **Policy assurance checks**: Party assurance levels must meet policy minimums. A party that states none counts as `low`.
 
 ### Outcome Determination
 

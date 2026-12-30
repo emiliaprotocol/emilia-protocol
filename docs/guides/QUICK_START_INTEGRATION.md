@@ -100,9 +100,9 @@ export POLICY_ID=$(curl -sS "$EP_BASE/api/handshake-policies" \
 ```
 
 Start the handshake, and keep the answer in a file, because the next steps need
-parts of it. `assurance_level` is the level that the handshake asks of each side.
-This policy takes no less than `high` for the initiator and `substantial` for the
-responder:
+parts of it. `assurance_level` is the level that you state for each side. Nothing
+proves it yet, and a side without one counts as `low`. This policy takes no less
+than `high` for the initiator and `substantial` for the responder:
 
 ```bash
 curl -sS -X POST "$EP_BASE/api/handshake" \
@@ -255,7 +255,7 @@ jq '{nonce: .binding.nonce, action_hash, policy_hash, payload: {}}' handshake.js
 | `outcome` | Meaning |
 |-----------|---------|
 | `accepted` | Every check passed, and `reason_codes` is empty |
-| `partial` | Only the backing of the claims is missing |
+| `partial` | Only the backing of the claims is missing, or an assurance level is too low |
 | `rejected` | Something else is wrong, for example a presentation or the nonce is missing |
 | `expired` | The handshake ran out before it was verified |
 

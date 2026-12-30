@@ -3105,8 +3105,8 @@ paths:
         trust policies of `GET /api/policies`.
 
         A new install has two. Both accept only claims that a registered issuer has
-        signed, and each sets the lowest `assurance_level` that a handshake may ask
-        of a party.
+        signed, and each sets the lowest `assurance_level` that may be stated for a
+        party.
 
         | `policy_key` | The initiator presents | At least | The responder presents | At least |
         |---|---|---|---|---|
@@ -3215,9 +3215,9 @@ paths:
                         type: string
                         enum: [low, medium, substantial, high]
                         description: |
-                          The level that the handshake asks of this party. If given, every
-                          presentation of the party has to be verified, and `/verify` compares
-                          the level with the minimum that the policy has for the role.
+                          The level that the initiator states for this party. Nothing proves it yet.
+                          `/verify` compares it with the minimum that the policy has for the role. A
+                          party without one counts as `low`.
                       delegation_chain:
                         type: object
                         description: |
@@ -12778,10 +12778,12 @@ components:
             - `missing_presentation_<role>`: the party has not presented.
             - `unverified_presentation_<role>`, `issuer_revoked_<role>`: no registered
               issuer vouches for a presentation, or its key was revoked.
-            - `policy_claims_missing_<role>`: a claim that the policy requires is missing.
-            - `assurance_not_met_<role>`, `policy_assurance_below_minimum_<role>`: the
-              party has an `assurance_level`, but an unverified presentation or a level
-              below the minimum of the policy.
+            - `policy_claims_missing_<role>`: a claim that the policy requires is missing,
+              false or empty.
+            - `assurance_not_met_<role>`: the party has an `assurance_level`, but an
+              unverified presentation.
+            - `policy_assurance_below_minimum_<role>`: the `assurance_level` of the party is
+              below the minimum of the policy. A party without one counts as `low`.
             - `delegation_chain_missing`, `delegation_chain_malformed`,
               `delegation_missing_scope`, `delegation_out_of_scope`,
               `delegation_missing_expiry`, `delegation_expired`: what is wrong with the

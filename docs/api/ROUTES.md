@@ -147,7 +147,7 @@ Initiate a new handshake.
 |---|---|---|
 | `role` | string | Yes (`initiator`, `responder`, `verifier`, `delegate`) |
 | `entity_ref` | string | Yes |
-| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`) |
+| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`). The level that the initiator states for this party. Nothing proves it yet. A party without one counts as `low`, and a policy that asks for more does not accept the handshake |
 | `delegation_chain` | object | For a `delegate` (`scope`, `expires_at`) |
 
 **Response** (201): Handshake record with parties and binding. `verify` needs its `action_hash`, `policy_hash` and `binding.nonce`.
