@@ -554,8 +554,9 @@ Trust Receipt — all six steps, no network:
    characters of both children, not over raw bytes. A sibling is hashed as it is
    written, so its `hash` has no `sha256:` prefix. The signature is Ed25519
    over the raw 32-byte SHA-256 digest of the UTF-8 JCS serialization of the
-   checkpoint after removing `log_signature` (exact current-profile object:
-   `{log_key_id, root_hash, tree_size}`). It is not a signature over the JSON
+   checkpoint after removing `log_signature`, with every other member it has:
+   `{log_key_id, merkle_alg, root_hash, tree_size}`. A checkpoint from before
+   EP-MERKLE-v2 has no `merkle_alg`. It is not a signature over the JSON
    text or an encoded digest string.
 6. `signed_at` / `committed_at` within `[issued_at, expires_at]`
 
