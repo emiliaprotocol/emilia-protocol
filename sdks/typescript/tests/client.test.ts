@@ -15,7 +15,7 @@ import {
   type GuardQuorumPolicy,
 } from '../src/types.js';
 import * as publicSdk from '../src/index.js';
-import { startProductionHosts } from '../../../tests/helpers/production-hosts.mjs';
+import { startProductionHosts, startRedirectingHost } from '../../../tests/helpers/production-hosts.mjs';
 
 // ---------------------------------------------------------------------------
 // Helper – build a mock fetch that resolves with the given payload / status
@@ -113,7 +113,8 @@ describe('EPClient constructor', () => {
       const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: hosts.fetch });
       await client.trustProfile('merchant-xyz');
       await client.trustGate({ entityId: 'agent-v2', action: 'execute_payment' });
-      // Node's fetch follows a redirect to another host without Authorization.
+      // The client refuses redirects, so the default has to be a host that
+      // answers without one.
       expect(hosts.received.map(({ method, path, headers }) => [method, path, headers.authorization])).toEqual([
         ['GET', '/api/trust/profile/merchant-xyz', 'Bearer ep_live_test_key'],
         ['POST', '/api/trust/gate', 'Bearer ep_live_test_key'],
@@ -930,6 +931,57 @@ describe('Network error handling', () => {
     expect(caught).toBeInstanceOf(EPError);
     expect(caught!.code).toBe('network_error');
     expect(caught!.message).toBe('DNS lookup failed');
+  });
+});
+
+describe('Redirects', () => {
+  it.each([301, 302, 303, 307, 308])('refuses a %i and sends its target nothing', async (status) => {
+    const hosts = await startRedirectingHost({ status, reply: { decision: 'allow' } });
+    try {
+      const client = new EPClient({ baseUrl: hosts.origin, apiKey: 'ep_live_test_key' });
+      for (const call of [
+        () => client.trustProfile('merchant-xyz'),
+        () => client.trustGate({ entityId: 'agent-v2', action: 'execute_payment' }),
+      ]) {
+        const error = await call().then(() => undefined, (reason: unknown) => reason) as EPError;
+        expect(error).toBeInstanceOf(EPError);
+        expect([error.status, error.code]).toEqual([status, 'redirect_refused']);
+        // Ends at the origin: the rest of the target can hold secrets.
+        expect(error.message).toContain(`redirected to ${hosts.target};`);
+      }
+      expect(hosts.received.map(({ method, path, headers }) => [method, path, headers.authorization])).toEqual([
+        ['GET', '/api/trust/profile/merchant-xyz', 'Bearer ep_live_test_key'],
+        ['POST', '/api/trust/gate', 'Bearer ep_live_test_key'],
+      ]);
+      expect(hosts.elsewhere).toEqual([]);
+
+      // The target answers and records requests, so its silence above counts.
+      expect((await fetch(hosts.target)).ok).toBe(true);
+      expect(hosts.elsewhere).toHaveLength(1);
+    } finally {
+      await hosts.close();
+    }
+  });
+
+  it.each([
+    ['a target that is not a URL', { status: 302, headers: { location: 'http://[' } }, 302],
+    ['a target without a host', { status: 302, headers: { location: 'mailto:a@other.example' } }, 302],
+    ['no target', { status: 302, headers: {} }, 302],
+    // What browsers return for any redirect that was not followed.
+    ['a hidden redirect', { type: 'opaqueredirect', status: 0, headers: {} }, undefined],
+  ])('refuses %s', async (_name, response, status) => {
+    const fetchImpl = async () => ({
+      ok: false,
+      ...response,
+      headers: new Headers(response.headers),
+      json: async () => ({ decision: 'allow' }),
+    });
+    const client = new EPClient({ apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(client.listPolicies()).rejects.toMatchObject({
+      status,
+      code: 'redirect_refused',
+      message: expect.stringContaining('redirected to another address;'),
+    });
   });
 });
 

@@ -14,6 +14,9 @@ assert SPEC.loader is not None
 sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 
+sys.path.insert(0, str(MODULE_PATH.resolve().parents[2]))
+from examples.tests.redirecting_hosts import REDIRECTS, redirecting_hosts  # noqa: E402
+
 
 class EpicSandboxClientTests(unittest.TestCase):
     def test_document_reference_binds_patient_encounter_and_exact_receipt(self):
@@ -66,6 +69,22 @@ class EpicSandboxClientTests(unittest.TestCase):
             "_location": "https://example.test/FHIR/R4/DocumentReference/doc-9/_history/1",
         }
         self.assertEqual(MODULE.document_id_from_response(response), "doc-9")
+
+    def test_redirect_is_refused_and_its_target_gets_nothing(self):
+        config = MODULE.ClientConfig(
+            client_id="c", kid="k", key_path=pathlib.Path("unused"), fhir_base="https://configured.example/R4"
+        )
+        with redirecting_hosts(b'{"resourceType": "Patient"}') as hosts:
+            for hosts.status in REDIRECTS:
+                for method, call in (
+                    ("GET", lambda: MODULE.fhir_get(config, "token", "Patient/1")),
+                    ("POST", lambda: MODULE.fhir_post(config, "token", "DocumentReference", {})),
+                ):
+                    with self.subTest(status=hosts.status, method=method):
+                        hosts.received.clear()
+                        with self.assertRaisesRegex(RuntimeError, "HTTP {0}".format(hosts.status)):
+                            call()
+                        self.assertEqual(hosts.received, [("configured.example", method, "Bearer token")])
 
 
 if __name__ == "__main__":

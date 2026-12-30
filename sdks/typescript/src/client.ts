@@ -52,7 +52,7 @@ import type {
 import { EPError } from './types.js';
 
 const SDK_VERSION = '0.11.2';
-// The bare domain redirects to www, and fetch drops Authorization on the way.
+// The bare domain redirects to www, and this client refuses redirects.
 const DEFAULT_BASE_URL = 'https://www.emiliaprotocol.ai';
 const DEFAULT_TIMEOUT = 30_000;
 
@@ -92,6 +92,28 @@ function trustReceiptBody(params: CreateTrustReceiptParams): Record<string, unkn
     quorum_policy: params.quorumPolicy,
     metadata: params.metadata,
   };
+}
+
+/**
+ * Where a redirect points, or undefined for any other response. Only the
+ * configured host may be sent anything or give an answer.
+ */
+function redirectTarget(res: Response, requestUrl: string): string | undefined {
+  // Browsers hide the status and the target of a redirect they did not follow.
+  const redirected = res.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(res.status);
+  if (!redirected) return undefined;
+
+  const location = res.headers.get('location');
+  if (location) {
+    try {
+      // The origin only: the rest of the target can hold secrets.
+      const { origin } = new URL(location, requestUrl);
+      if (origin !== 'null') return origin;
+    } catch {
+      // Not a URL.
+    }
+  }
+  return 'another address';
 }
 
 // ----------------------------------------------------------------------------
@@ -171,11 +193,24 @@ export class EPClient {
         method: options.method ?? 'GET',
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        // Refused below. 'error' would say only "fetch failed", and Cloudflare
+        // Workers reject it before compatibility date 2026-12-22.
+        redirect: 'manual',
         signal: controller.signal,
       });
 
       // Parse JSON regardless of status so we can surface API error messages
       const data: unknown = await res.json().catch(() => undefined);
+
+      const target = redirectTarget(res, url);
+      if (target) {
+        throw new EPError(
+          `EP API redirected to ${target}; redirects are refused. ` +
+            'Set baseUrl or EP_BASE_URL to the address that serves the API.',
+          res.status || undefined,
+          'redirect_refused',
+        );
+      }
 
       if (!res.ok) {
         const payload = data as Record<string, unknown> | undefined;

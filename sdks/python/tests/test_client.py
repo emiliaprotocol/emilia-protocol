@@ -164,20 +164,20 @@ class TestClientConfigurationAndTransport(unittest.TestCase):
 
     def test_missing_api_key_fails_before_network(self) -> None:
         client = EPClient(api_key="", retries=0)
-        with patch("urllib.request.urlopen") as urlopen:
+        with patch("urllib.request.OpenerDirector.open") as opened:
             with self.assertRaises(EPError) as raised:
                 client.get_handshake("hs_1")
         self.assertEqual(raised.exception.code, "missing_api_key")
-        urlopen.assert_not_called()
+        opened.assert_not_called()
 
     def test_user_agent_and_bearer_header_use_release_version(self) -> None:
         client = EPClient(api_key="secret", retries=0)
         with patch(
-            "urllib.request.urlopen",
+            "urllib.request.OpenerDirector.open",
             return_value=_mock_response({"handshake_id": "hs_1"}),
-        ) as urlopen:
+        ) as opened:
             client.get_handshake("hs_1")
-        request = urlopen.call_args.args[0]
+        request = opened.call_args.args[0]
         self.assertEqual(request.get_header("Authorization"), "Bearer secret")
         self.assertEqual(
             request.get_header("User-agent"),
@@ -194,7 +194,7 @@ class TestClientConfigurationAndTransport(unittest.TestCase):
                 "detail": "The action hash differs",
             },
         )
-        with patch("urllib.request.urlopen", side_effect=error):
+        with patch("urllib.request.OpenerDirector.open", side_effect=error):
             with self.assertRaises(EPError) as raised:
                 client.get_handshake("hs_1")
         self.assertEqual(raised.exception.status, 409)
@@ -204,15 +204,15 @@ class TestClientConfigurationAndTransport(unittest.TestCase):
     def test_get_retries_but_post_does_not(self) -> None:
         client = EPClient(api_key="secret", retries=2)
         unavailable = urllib.error.URLError("offline")
-        with patch("urllib.request.urlopen", side_effect=unavailable) as urlopen:
+        with patch("urllib.request.OpenerDirector.open", side_effect=unavailable) as opened:
             with self.assertRaises(EPError):
                 client.get_handshake("hs_1")
-        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(opened.call_count, 3)
 
-        with patch("urllib.request.urlopen", side_effect=unavailable) as urlopen:
+        with patch("urllib.request.OpenerDirector.open", side_effect=unavailable) as opened:
             with self.assertRaises(EPError):
                 client.gate("entity-1", "purchase")
-        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(opened.call_count, 1)
 
 
 class TestCoreRouteContracts(unittest.TestCase):

@@ -1,6 +1,6 @@
 {
   "name": "@emilia-protocol/openai-guard",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Guard OpenAI-compatible tool calls (OpenAI, xAI Grok, Together, …) with EMILIA Protocol — block irreversible agent actions until a named human signs off.",
   "type": "module",
   "main": "index.js",

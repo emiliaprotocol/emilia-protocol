@@ -116,7 +116,7 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: OPENAI_GUARD_METADATA,
         directory: 'packages/openai-guard',
-        version: '0.5.5',
+        version: '0.5.6',
         expectedPins: [{
           spec: '@emilia-protocol/require-receipt@0.9.2',
           sha256: 'c384ec940cabdd800069b90fca668df2fd6dd6d16f158f748389c89ff3da2c04',

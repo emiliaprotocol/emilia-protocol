@@ -13,6 +13,7 @@
 import { bindToolAction, isCanonicalizable, pinnedAudience, requiredAssuranceClass } from '../../require-receipt/index.js';
 import { makeReceiptGate } from '../../require-receipt/gate.js';
 import { strictJsonGate } from '../../require-receipt/strict-json.js';
+import { redirectTarget } from './redirect.js';
 const DEFAULT_GATE = 'https://www.emiliaprotocol.ai/api/trust/gate';
 const receiptStates = new Map();
 const processLocalStore = {
@@ -100,6 +101,7 @@ export async function guardAction({ actor, entityId, action, context = {}, apiKe
         res = await doFetch(endpoint, {
             method: 'POST',
             headers,
+            redirect: 'manual',
             body: JSON.stringify({
                 entity_id,
                 action,
@@ -111,6 +113,8 @@ export async function guardAction({ actor, entityId, action, context = {}, apiKe
     catch {
         return denyResult('gate_unavailable');
     }
+    if (redirectTarget(res, endpoint))
+        return denyResult('redirect_refused');
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
         return denyResult('malformed_gate_response');
     const decision = String(raw.decision || raw.verdict || '');

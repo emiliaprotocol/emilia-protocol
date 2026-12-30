@@ -286,12 +286,20 @@ export async function guardAction({ actor, action, context = {}, gateUrl = DEFAU
         res = await doFetch(gateUrl, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
+            // Refused below. 'error' would hide the reason, and Cloudflare Workers
+            // reject it before compatibility date 2026-12-22.
+            redirect: 'manual',
             body: JSON.stringify({ actor, action, context }),
         });
         raw = await res.json().catch(() => ({}));
     }
     catch {
         return { allow: false, deny: true, signoffRequired: false, reason: 'gate_unavailable', raw: {} };
+    }
+    // Only the configured gate may answer. Browsers hide the status of a
+    // redirect they did not follow.
+    if (res?.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(res?.status)) {
+        return { allow: false, deny: true, signoffRequired: false, reason: 'redirect_refused', raw: {} };
     }
     const decision = String(raw.decision || raw.verdict || '');
     const httpOk = res?.ok === true

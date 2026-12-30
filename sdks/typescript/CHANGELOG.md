@@ -25,6 +25,10 @@
   and `fetch` drops the `Authorization` header when a redirect changes host, so
   authenticated calls arrived without the API key. If you set `baseUrl` or
   `EP_BASE_URL` to `https://emiliaprotocol.ai`, change it to the `www` address.
+- Refuse every redirect, as the CLI and MCP server do. The call throws an
+  `EPError` with code `redirect_refused` that names the host the redirect points
+  to. With `https://emiliaprotocol.ai` as the base URL, every request now fails,
+  so the change above is required.
 
 ## 0.11.1 (2026-10-04)
 

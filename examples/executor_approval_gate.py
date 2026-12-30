@@ -392,7 +392,7 @@ def fetch_well_known_signer_keys(base_url: str, timeout: int = 10) -> "list[str]
         raise ValueError(f"refusing non-https URL: {url!r}")
     req = urllib.request.Request(url, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosemgrep
+        with _opener.open(req, timeout=timeout) as resp:
             doc = json.loads(resp.read() or b"{}")
     except urllib.error.URLError as e:
         raise EmiliaAPIError(f"cannot fetch {url}: {e.reason}") from e
@@ -413,6 +413,20 @@ def fetch_well_known_signer_keys(base_url: str, timeout: int = 10) -> "list[str]
 
 
 # ── Minimal HTTP (stdlib). Replace with requests/httpx in your backend. ──────
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """SECURITY: only the configured host may get the token or give an answer.
+    Leaves a redirect to the caller, as an HTTPError."""
+
+    def http_error_302(self, *_args: Any) -> None:
+        return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+_REDIRECTS = (301, 302, 303, 307, 308)
+
+
 def _http(
     method: str,
     url: str,
@@ -440,9 +454,13 @@ def _http(
     # server-issued ids, never end-user input — so the CWE-939 custom-scheme
     # vector the linter warns about is closed.
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosemgrep
+        with _opener.open(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
+        if e.code in _REDIRECTS:
+            # Set EMILIA_BASE_URL to the address that serves the API.
+            e.close()
+            return e.code, {"error": "redirect_refused"}
         # A 4xx/5xx is a normal outcome callers interpret (e.g. a policy deny).
         # Return it as data, never raise — the agent gets a structured
         # "blocked", not a crash.
@@ -501,8 +519,7 @@ class EmiliaGuard:
         max_receipt_age_s: Optional[int] = 900,
         audience: "Optional[str | list[str]]" = None,
     ):
-        # Use the www host: the apex 307-redirects, and urllib would drop the
-        # Authorization header on the cross-origin hop.
+        # Use the www host: the apex redirects to it, and redirects are refused.
         self.base_url = (
             base_url or os.environ.get("EMILIA_BASE_URL", "https://www.emiliaprotocol.ai")
         ).rstrip("/")
@@ -1196,9 +1213,13 @@ async def _ahttp(
             content=(json.dumps(body).encode("utf-8") if body is not None else None),
             headers=headers,
             timeout=timeout,
+            # SECURITY: as in the sync path, even if the client's default is to follow.
+            follow_redirects=False,
         )
     except httpx.HTTPError as e:  # type: ignore[union-attr]  # no response at all (network/DNS/TLS)
         raise EmiliaAPIError(f"cannot reach EMILIA at {url}: {e}") from e
+    if resp.status_code in _REDIRECTS:
+        return resp.status_code, {"error": "redirect_refused"}
     # A 4xx/5xx is a normal outcome the caller interprets (e.g. a policy deny).
     # Return it as data, never raise — the agent gets a structured "blocked".
     try:
@@ -1235,8 +1256,7 @@ class AsyncEmiliaGuard:
                 "AsyncEmiliaGuard requires httpx (pip install httpx). "
                 "The synchronous EmiliaGuard is stdlib-only and needs nothing extra."
             )
-        # Use the www host: the apex 307-redirects, and a redirect would drop the
-        # Authorization header on the cross-origin hop.
+        # Use the www host: the apex redirects to it, and redirects are refused.
         self.base_url = (
             base_url or os.environ.get("EMILIA_BASE_URL", "https://www.emiliaprotocol.ai")
         ).rstrip("/")
