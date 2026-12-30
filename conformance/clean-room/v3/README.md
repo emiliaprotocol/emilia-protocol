@@ -5,7 +5,7 @@ reinterpreting any historical v2 result. The v2 evaluator handed the
 runner each complete vector, including `id`, `description`, and `expect`. A
 runner could therefore pass by copying `expect` without implementing EMILIA.
 
-V3 uses the same current 21-suite, 340-vector corpus as the v2 input kit but changes the evaluation
+V3 uses the same current 21-suite, 394-vector corpus as the v2 input kit but changes the evaluation
 protocol:
 
 - expectations and original vector IDs stay in evaluator memory;
@@ -37,7 +37,7 @@ have matching permissive-parser digests, so digest comparison alone cannot
 pass them.
 
 `EP-CLEAN-ROOM-CANONICALIZATION-CHALLENGE-v2` versions the generator and its
-PRNG domain only. The v3 runner protocol, schemas, pinned 340-vector corpus, and
+PRNG domain only. The v3 runner protocol, schemas, pinned 394-vector corpus, and
 historical reports (including the external Rust results) keep their meaning.
 `replayPostBuildChallengesV1` is for historical replay, not current submission
 acceptance. The completed report records `paired_cases: 64` and

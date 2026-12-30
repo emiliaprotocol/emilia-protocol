@@ -9,7 +9,7 @@ This is a partial integrity repair. It does not close issue #250 because it
 does not isolate the runner from evaluator files, other host paths, or the
 network.
 
-V3 evaluates the same pinned 21-suite, 340-vector corpus. Before each runner
+V3 evaluates the same pinned 21-suite, 394-vector corpus. Before each runner
 invocation it builds a new execution envelope that:
 
 1. removes `expect`, the catalogue vector ID, descriptions, failure classes,
@@ -55,7 +55,7 @@ the test merely by finding a digest mismatch.
 
 The current generator is `EP-CLEAN-ROOM-CANONICALIZATION-CHALLENGE-v2`.
 This changes the challenge and its PRNG domain, not the v3 runner protocol,
-schemas, or pinned 21-suite, 340-vector corpus. The exported
+schemas, or pinned 21-suite, 394-vector corpus. The exported
 `replayPostBuildChallengesV1` function preserves historical challenge replay;
 submission acceptance cannot select it. Historical reports, including the
 external Rust results and their original pins, are not upgraded by this change.

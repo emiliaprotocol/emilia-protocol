@@ -11,14 +11,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE_RELATIVE_PATH = 'conformance/clean-room/v2/bundle.v2.json';
-// The corpus is pinned here: 21 suites, 340 vectors, the Authority
+// The corpus is pinned here: 21 suites, 394 vectors, the Authority
 // companion, and the canonical digest of the bundle's exact suite list and
 // totals (paths, vector digests, counts, result contracts, companion). These
 // move only with a reviewed corpus revision. The current manifest is pinned
 // once, by the bundle's derived source_manifest, which every loader holds to
 // the manifest's bytes and claim (validateSourceManifestV2), so a
 // packages/verify change re-pins the bundle, not this file.
-const EXPECTED_CORPUS_SHA256 = '128eafcb0555ee25b660a54f886351e30ceabe57ed01ad429b5428b7031055df';
+const EXPECTED_CORPUS_SHA256 = '203f6280c65cd558e8c5ce991bf91f7b3fad1c4d427876a5238a875607b416f1';
 const EXPECTED_AUTHORITY_COMPANION_SHA256 = '121a358459ffed223a41a79570cc5307693eaa89a59b3ad330710c5e2f286959';
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const GIT_OID_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -135,8 +135,8 @@ export function validateBundleDefinitionV2(bundle) {
         throw new Error('bundle runner protocol is not the strict v2 typed-result protocol');
     }
     exactKeys(bundle.totals, ['suites', 'vectors'], ['suites', 'vectors'], 'bundle.totals');
-    if (bundle.totals.suites !== 21 || bundle.totals.vectors !== 340) {
-        throw new Error('bundle must pin exactly 21 suites and 340 vectors');
+    if (bundle.totals.suites !== 21 || bundle.totals.vectors !== 394) {
+        throw new Error('bundle must pin exactly 21 suites and 394 vectors');
     }
     if (!Array.isArray(bundle.suites) || bundle.suites.length !== 21) {
         throw new Error('bundle must contain exactly 21 suites');
@@ -175,8 +175,8 @@ export function validateBundleDefinitionV2(bundle) {
             authorityCompanion = executionHash;
         }
     }
-    if (vectorCount !== 340 || vectorCount !== bundle.totals.vectors) {
-        throw new Error('bundle suite total is not exactly 340 vectors');
+    if (vectorCount !== 394 || vectorCount !== bundle.totals.vectors) {
+        throw new Error('bundle suite total is not exactly 394 vectors');
     }
     if (authorityCompanion !== EXPECTED_AUTHORITY_COMPANION_SHA256) {
         throw new Error('bundle Authority Document execution companion hash is not pinned');
@@ -221,8 +221,8 @@ export function validateSourceManifestV2(bundle, bytes, manifest) {
     if (canonicalDigest(unsigned) !== manifest.manifest_sha256) {
         throw new Error('current conformance manifest canonical claim hash is invalid');
     }
-    if (manifest.totals?.suites !== 21 || manifest.totals?.vectors !== 340) {
-        throw new Error('current conformance manifest is not the pinned 21-suite/340-vector set');
+    if (manifest.totals?.suites !== 21 || manifest.totals?.vectors !== 394) {
+        throw new Error('current conformance manifest is not the pinned 21-suite/394-vector set');
     }
     if (!Array.isArray(manifest.suites) || manifest.suites.length !== bundle.suites.length) {
         throw new Error('current conformance manifest suite list is incomplete');
@@ -708,8 +708,8 @@ export function verifyCleanRoomSubmissionV2({ manifestPath, runnerPath, attestat
     finally {
         fs.rmSync(temporary, { recursive: true, force: true });
     }
-    if (suites.length !== 21 || vectorCount !== 340) {
-        throw new Error('external clean-room evaluation did not complete all 21 suites and 340 vectors');
+    if (suites.length !== 21 || vectorCount !== 394) {
+        throw new Error('external clean-room evaluation did not complete all 21 suites and 394 vectors');
     }
     const report = {
         '@version': 'EP-CLEAN-ROOM-EVALUATION-v2',

@@ -3,8 +3,8 @@
   "claim_scope": "expectation-separated evaluation of the pinned v2 corpus with opaque run handles and fresh canonicalization challenges; independent construction acceptance requires a separate trusted-attestor signature",
   "source_manifest": {
     "path": "conformance/conformance-manifest.json",
-    "sha256": "f4160439a5503bd7fbbd3205ad5dccd2f777da0b6afb114b8525e81b70fd9c12",
-    "manifest_sha256": "cc5c13b11dd5f0f094f3a006975d6377e9ec097c829fa29e3eea144c8620d5a3"
+    "sha256": "7eb7283722c069d02837d9313d85bba9d99926840be5ab86025b1c7a25dbf140",
+    "manifest_sha256": "fb2f02e369276e21a9a0a869d2732f048b442aeb112c8818a2c6945f1d4b2dd7"
   },
   "runner_protocol": {
     "version": "EP-CONFORMANCE-FILE-RUNNER-v3",
@@ -16,8 +16,8 @@
   "suites": [
     {
       "path": "conformance/vectors/receipts.v1.json",
-      "sha256": "e27b31759c9c901f5cd6e2986758a249175ea14dbc818e401d42fb71280aa83b",
-      "vectors": 14,
+      "sha256": "08f9b269709ca8ebd7d54961592fc87b02ab8775b14ebd36e4749e2501246c3d",
+      "vectors": 21,
       "result_contract": "typed_object"
     },
     {
@@ -34,13 +34,13 @@
     },
     {
       "path": "conformance/vectors/quorum.v1.json",
-      "sha256": "f8149c155003a2a5de7e4c1d869244d775000aa2237a9c40f0de7b7f01fea2c4",
-      "vectors": 24,
+      "sha256": "b67aa2e6f05844eadbf2c4c7d4f73fb4c938022396b6bcc1bf02170bc42add88",
+      "vectors": 39,
       "result_contract": "typed_object"
     },
     {
       "path": "conformance/vectors/revocation.exec.v2.json",
-      "sha256": "84df5f5a9057878f77a556faccfb0a4fb45f92f87edd02dc679294fa8367f115",
+      "sha256": "00b354a86fc6e3f03d2092fdc850dcfad71b9c2534b554f056571f1f567c73ac",
       "vectors": 19,
       "result_contract": "typed_object"
     },
@@ -72,8 +72,8 @@
     },
     {
       "path": "conformance/vectors/trust-receipt.exec.v1.json",
-      "sha256": "f7c88e60ebfa21788700485d72573506b824d315c8acf5a10751acb106700bcc",
-      "vectors": 16,
+      "sha256": "13b9202d82afb0b0297348e3916434493166cdb5d6fb0812c911b001684bd545",
+      "vectors": 48,
       "result_contract": "typed_object"
     },
     {
@@ -145,6 +145,6 @@
   ],
   "totals": {
     "suites": 21,
-    "vectors": 340
+    "vectors": 394
   }
 }

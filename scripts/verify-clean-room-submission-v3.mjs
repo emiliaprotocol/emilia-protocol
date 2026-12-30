@@ -651,8 +651,8 @@ export function verifyCleanRoomSubmissionV3({ manifestPath, runnerPath, attestat
     finally {
         fs.rmSync(temporary, { recursive: true, force: true });
     }
-    if (suites.length !== 21 || vectorCount !== 340) {
-        throw new Error('external clean-room evaluation did not complete all 21 suites and 340 vectors');
+    if (suites.length !== 21 || vectorCount !== 394) {
+        throw new Error('external clean-room evaluation did not complete all 21 suites and 394 vectors');
     }
     const report = {
         '@version': 'EP-CLEAN-ROOM-EVALUATION-v3',

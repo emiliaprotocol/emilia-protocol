@@ -267,7 +267,7 @@ export function buildCleanRoomKitV3({
         authority_document_execution_companion_sha256:
           authority.execution_sha256,
         suites: 21,
-        vectors: 340,
+        vectors: 394,
       },
       archive: {
         file: path.basename(target),
