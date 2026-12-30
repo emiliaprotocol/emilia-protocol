@@ -3,8 +3,8 @@
   "claim_scope": "source-free current-bundle conformance input; independent construction acceptance requires a separate trusted-attestor signature",
   "source_manifest": {
     "path": "conformance/conformance-manifest.json",
-    "sha256": "9f670aca961295da4c2965c8adb62edbd19031f1f2d3c7e3e98bcf13043fe425",
-    "manifest_sha256": "af7da3ffa8cb66b6ada8ef5a8f69488e65eaeede1c57b45e4fe1a7d29d00c5a5"
+    "sha256": "b890c4f940ae2f99e8704ca593d24bb82d91904a6cdc4b7fae48b6b26fe3bb67",
+    "manifest_sha256": "3356e9965c3e55dfedbe30d608e71fae2bceaf3a0ed5a24ec02105063b4ddfa0"
   },
   "runner_protocol": {
     "version": "EP-CONFORMANCE-FILE-RUNNER-v2",

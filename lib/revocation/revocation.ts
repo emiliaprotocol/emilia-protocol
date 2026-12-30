@@ -203,7 +203,7 @@ function verifyEd25519(
   signatureB64u: string | null | undefined,
 ): boolean {
   try {
-    if (!bytes || !publicKeyB64u || !signatureB64u) return false;
+    if (!bytes || typeof publicKeyB64u !== 'string' || typeof signatureB64u !== 'string') return false;
     const key = crypto.createPublicKey({
       key: Buffer.from(publicKeyB64u, 'base64url'),
       format: 'der',

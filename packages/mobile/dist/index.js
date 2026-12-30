@@ -550,6 +550,8 @@ function refused(verdict, reason, checks, extra = {}) {
     return { valid: false, verdict, decision: null, checks, reason, ...extra };
 }
 function parseClientData(signoff) {
+    if (typeof signoff.webauthn?.client_data_json !== 'string')
+        return null;
     try {
         const bytes = Buffer.from(signoff.webauthn.client_data_json, 'base64url');
         if (bytes.length === 0 || bytes.length > 16 * 1024)

@@ -429,6 +429,27 @@ test('hostile malformed input never throws', async () => {
   }
 });
 
+test('client data that is not text is refused as an unpinned origin, not decoded', async () => {
+  for (const client_data_json of [{ length: 4 }, ['AA'], 7, null]) {
+    const item = fixture();
+    item.response.signoff.webauthn.client_data_json = client_data_json as any;
+    const original = Buffer.from;
+    let decodes = 0;
+    (Buffer as any).from = (value: any, ...rest: any[]) => {
+      if (value === client_data_json) decodes += 1;
+      return (original as any)(value, ...rest);
+    };
+    try {
+      const result = await verifyMobileCeremony({ ...item, now: NOW });
+      assert.equal(result.valid, false);
+      assert.equal(result.verdict, 'refuse_origin');
+      assert.equal(decodes, 0);
+    } finally {
+      Buffer.from = original;
+    }
+  }
+});
+
 function durableChallengeStore() {
   const backend = createMemoryBackend();
   backend.durable = true;

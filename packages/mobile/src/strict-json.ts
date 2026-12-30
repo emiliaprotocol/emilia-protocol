@@ -161,6 +161,18 @@ function countString(value: string, path: string, state: CanonicalState): void {
   }
 }
 
+/**
+ * Charge a container's members to the node budget before any per-member work.
+ * Comparing the count without charging it would not bound nested arrays: each
+ * level would be enumerated against budget its ancestors had not yet spent.
+ */
+function reserveNodes(count: number, path: string, state: CanonicalState): void {
+  if (!Number.isSafeInteger(count) || count < 0 || count > state.maxNodes - state.nodes) {
+    throw canonicalDomainError(path, `node count exceeds ${state.maxNodes}`);
+  }
+  state.nodes += count;
+}
+
 function canonicalizeValue(
   value: unknown,
   path: string,
@@ -168,8 +180,6 @@ function canonicalizeValue(
   depth: number,
   state: CanonicalState,
 ): string {
-  state.nodes += 1;
-  if (state.nodes > state.maxNodes) throw canonicalDomainError(path, `node count exceeds ${state.maxNodes}`);
   if (depth > state.maxDepth) throw canonicalDomainError(path, `nesting depth exceeds ${state.maxDepth}`);
   if (value === null) return 'null';
   if (typeof value === 'string') {
@@ -200,17 +210,19 @@ function canonicalizeValue(
   ancestors.add(object);
   try {
     if (Array.isArray(value)) {
+      const { length } = value;
+      reserveNodes(length, path, state);
       const ownKeys = Reflect.ownKeys(value);
       if (ownKeys.some((key) => typeof key !== 'string')) {
         throw canonicalDomainError(path, 'symbol members are not JSON');
       }
-      const expectedKeys = new Set(['length', ...Array.from({ length: value.length }, (_, index) => String(index))]);
+      const expectedKeys = new Set(['length', ...Array.from({ length }, (_, index) => String(index))]);
       if (ownKeys.length !== expectedKeys.size
           || ownKeys.some((key) => !expectedKeys.has(key as string))) {
         throw canonicalDomainError(path, 'sparse arrays and arrays with extra members are not permitted');
       }
       const entries: string[] = [];
-      for (let index = 0; index < value.length; index += 1) {
+      for (let index = 0; index < length; index += 1) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
         if (!descriptor || !('value' in descriptor)) {
           throw canonicalDomainError(`${path}[${index}]`, 'array holes and accessors are not permitted');
@@ -225,6 +237,7 @@ function canonicalizeValue(
       throw canonicalDomainError(path, 'only plain objects are permitted');
     }
     const ownKeys = Reflect.ownKeys(value);
+    reserveNodes(ownKeys.length, path, state);
     if (ownKeys.some((key) => typeof key !== 'string')) {
       throw canonicalDomainError(path, 'symbol members are not JSON');
     }
@@ -291,7 +304,7 @@ function canonicalizeJsonDomain(
     throw new TypeError('strict canonical JSON limits must be non-negative safe integers');
   }
   return canonicalizeValue(value, '$', new Set<object>(), 0, {
-    nodes: 0,
+    nodes: 1, // the root; every other value is charged by its container
     stringBytes: 0,
     maxDepth,
     maxNodes,

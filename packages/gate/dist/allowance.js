@@ -548,6 +548,7 @@ export async function executeWithGateAllowance({ allowance, capabilityReceipt, s
     if (!riskRecord(capability)
         || !riskRecord(scope)
         || !riskRecord(signature)
+        || typeof signature.public_key !== 'string'
         || scope.profile !== CAPABILITY_ALLOWANCE_SCOPE_PROFILE
         || scope.profile_id !== `${body.tenant_id}/${body.allowance_id}`
         || scope.profile_digest !== allowanceDigest(verifiedArtifact)

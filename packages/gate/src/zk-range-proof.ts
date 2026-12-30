@@ -35,7 +35,8 @@ const TEXT_ENCODER = new TextEncoder();
  * @returns {Uint8Array}
  */
 function bytes(value, label, length: number | null = null) {
-  const out = value instanceof Uint8Array ? new Uint8Array(value) : Buffer.from(value, 'base64url');
+  if (!(value instanceof Uint8Array) && typeof value !== 'string') throw new TypeError(`${label} must be bytes or base64url text`);
+  const out = new Uint8Array(typeof value === 'string' ? Buffer.from(value, 'base64url') : value);
   if (length !== null && out.length !== length) throw new TypeError(`${label} must be ${length} bytes`);
   return out;
 }
@@ -218,14 +219,14 @@ export async function verifyZkRangeReceipt(receipt, { backend = null } = {}) {
       numBits,
     });
     const bases = deriveZkRangeBases(receipt.domain);
-    const commitments = receipt.commitments?.map((value) => bytes(Buffer.from(value, 'base64url'), 'commitment', 32));
+    const commitments = receipt.commitments?.map((value) => bytes(value, 'commitment', 32));
     if (!Array.isArray(commitments) || commitments.length !== 2) return { ok: false, reason: 'commitments_malformed' };
     if (!equalBytes(commitments[1], linkedSecondCommitment(max, commitments[0], bases.valBase))) return { ok: false, reason: 'commitment_relation_invalid' };
     const expectedBinding = `sha256:${sha256Hex(canonicalize({ statement, commitments: envelopeCommitments(commitments), nonce: receipt.nonce, domain: receipt.domain }))}`;
     if (expectedBinding !== receipt.binding) return { ok: false, reason: 'zk_binding_invalid' };
     const engine = requireBackend(backend || await loadBulletproofBackend());
     const valid = await engine.batchVerifyProof({
-      proof: bytes(Buffer.from(receipt.proof || '', 'base64url'), 'proof'),
+      proof: bytes(receipt.proof || '', 'proof'),
       comms: commitments,
       valBase: bases.valBase,
       randBase: bases.randBase,
