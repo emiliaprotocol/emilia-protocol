@@ -256,7 +256,12 @@ describe('a payment that needs two people', () => {
       ask(id, { approver_ids: [cleo.approverId, ada.approverId] }),
     ]);
     expect(answers.map(({ status: code }) => code).sort()).toEqual([409, 'pending']);
-    expect(db.events('guard.signoff.requested')).toHaveLength(2);
+    // guard_signoff_request_once has one place for a request without a quorum
+    // approver. The first of a pair always takes it, so no second call fits.
+    const [first, second, ...others] = db.events('guard.signoff.requested').map((row) => row.after_state);
+    expect(first.quorum).toEqual({ required: 2 });
+    expect(second.quorum).toEqual({ required: 2, approver_id: second.approver_id });
+    expect(others).toEqual([]);
     expect(await ask(id, { approver_ids: [ada.approverId, ben.approverId] })).toMatchObject({ status: 409 });
   });
 

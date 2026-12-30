@@ -2804,6 +2804,92 @@ describe.skipIf(SKIP)('DB invariant: generic Trust Receipt consume is atomic', (
     })).rejects.toThrow('trust_receipt_registry_facts_invalid');
   });
 
+  it('stores both requests of a two-person receipt or neither, and consumes it for both approvers', async () => {
+    const suffix = crypto.randomBytes(8).toString('hex');
+    const pairOrganizationId = `org-two-people-${suffix}`;
+    const pairActionHash = crypto.randomBytes(32).toString('hex');
+    const receiptId = `tr_${crypto.randomBytes(16).toString('hex')}`;
+    const people = ['ada', 'ben', 'cleo'].map((name) => ({
+      approver_id: `approver-${name}-${suffix}`,
+      authority_id: crypto.randomUUID(),
+      credential_id: `credential-${name}-${suffix}`,
+    }));
+    for (const person of people) {
+      await query(
+        `INSERT INTO approver_credentials
+           (organization_id, approver_id, credential_id, public_key_spki, key_class, valid_from)
+         VALUES ($1, $2, $3, 'pair-spki', 'A', now() - interval '1 day')`,
+        [pairOrganizationId, person.approver_id, person.credential_id],
+      );
+      await query(
+        `INSERT INTO authorities
+           (authority_id, key_id, public_key, role, status, valid_from,
+            organization_id, subject_type, subject_ref, assurance_class)
+         VALUES ($1, $2, 'pair-pk', 'approver', 'active', now() - interval '1 day', $3, 'human_approver', $4, 'A')`,
+        [person.authority_id, `authority-key-${person.approver_id}`, pairOrganizationId, person.approver_id],
+      );
+    }
+    const record = (rows) => query(
+      `INSERT INTO audit_events (event_type, actor_id, actor_type, target_type, target_id, action, after_state)
+       SELECT row ->> 'event_type', row ->> 'actor_id', 'principal', 'trust_receipt', $1, 'test', row -> 'after_state'
+       FROM jsonb_array_elements($2::jsonb) AS row`,
+      [receiptId, JSON.stringify(rows)],
+    );
+    await record([{
+      event_type: 'guard.trust_receipt.created',
+      actor_id: 'pair-creator',
+      after_state: {
+        organization_id: pairOrganizationId,
+        action_type: 'large_payment_release',
+        action_hash: pairActionHash,
+        signoff_required: true,
+        signoff_tier: 'dual',
+        required_assurance: 'A',
+        quorum_policy: null,
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      },
+    }]);
+
+    // The rows POST /api/v1/signoffs/request writes for approver_ids, in one
+    // statement (tests/two-person-approval.test.ts pins their shape).
+    const requests = (pair) => pair.map((person, index) => ({
+      event_type: 'guard.signoff.requested',
+      actor_id: 'pair-creator',
+      after_state: {
+        signoff_id: `sig-${person.approver_id}`,
+        approver_id: person.approver_id,
+        action_hash: pairActionHash,
+        quorum: { required: 2, ...(index > 0 ? { approver_id: person.approver_id } : {}) },
+      },
+    }));
+    const [ada, ben, cleo] = people;
+    await record(requests([ada, ben]));
+    for (const again of [requests([ada, ben]), requests([cleo, ada]), requests([cleo])]) {
+      await expect(record(again)).rejects.toMatchObject({ code: '23505' });
+    }
+    const asked = await query(
+      `SELECT after_state ->> 'approver_id' AS approver_id FROM audit_events
+       WHERE target_id = $1 AND event_type = 'guard.signoff.requested' ORDER BY 1`,
+      [receiptId],
+    );
+    expect(asked.rows.map((row) => row.approver_id)).toEqual([ada.approver_id, ben.approver_id]);
+
+    await record([ada, ben].map((person) => ({
+      event_type: 'guard.signoff.approved',
+      actor_id: person.approver_id,
+      after_state: {
+        signoff_id: `sig-${person.approver_id}`, approver_id: person.approver_id, approved_action_hash: pairActionHash,
+      },
+    })));
+    const consumed = await consumeTrustReceiptAsServiceRole({
+      receiptId,
+      actionHash: pairActionHash,
+      organizationId: pairOrganizationId,
+      registryBindings: [ada, ben].map((person) => ({ ...person, role: null, required_assurance: 'A' })),
+    });
+    expect(consumed.rows[0].consumed).toMatchObject({ receipt_id: receiptId });
+  });
+
   it('uses post-lock wall clock when a bound Class-A credential expires while consume waits', async () => {
     const suffix = crypto.randomBytes(8).toString('hex');
     const expiringOrganizationId = `org-expiring-consume-${suffix}`;
