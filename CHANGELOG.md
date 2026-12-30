@@ -8,6 +8,26 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### A stolen operator key verifies nothing
+
+- The federation verifier honours `compromised_at`, `revoked_at` and `status` in
+  an operator's key document; see `packages/verify/CHANGELOG.md`.
+- `/.well-known/ep-keys.json` publishes `retired_at` for a key retired by
+  rotation, so receipts from before a rotation verify again. A key retired for
+  any other reason is published with `status: "compromised"` and `revoked_at`,
+  and without `retired_at`.
+- The `verify-receipt` GitHub Action applies the same rules to the key set it
+  fetches: a key marked as compromised or revoked verifies nothing, and a
+  retired key verifies only receipts with an `issued_at` up to its `retired_at`.
+  A workflow that pins `public-key` is not affected.
+- `fetch_well_known_signer_keys` in `examples/executor_approval_gate.py` leaves
+  out keys that the document marks as compromised, revoked or retired.
+- `conformance/federation.mjs`, the check an operator runs to join, gives its
+  pre-rotation receipt the `issued_at` that the retirement rule needs, and checks
+  the compromised case.
+- What to change: operators follow `docs/FEDERATION-REGISTRY.md` sections 1.2
+  and 5 for keys that were stolen or retired.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

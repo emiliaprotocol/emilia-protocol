@@ -822,6 +822,7 @@ const verdict = await verifyFederatedReceipt(receipt, {
   statusVerifier: verifyPinnedCurrentStatus,
 });
 // { accepted, verified, revoked, signer, keyMatched: 'current'|'historical', checks }
+// plus historical_key when a retired key matched
 
 // If the live revocation surface is unavailable, a valid signature remains
 // verified:true but accepted is false until status can be confirmed.
@@ -836,10 +837,26 @@ hostname TLS/SNI validation, report the connected address, and refuse
 redirects. A plain injected `fetch` is deliberately insufficient against DNS
 rebinding.
 
-`resolveOperatorKeys(discoveryDoc, signerId)` is also exported (current keys
-first, then `historical_keys` whose signed `issued_at` is no later than a valid
-`retired_at`). See
-`docs/FEDERATION-REGISTRY.md` for the operator discovery convention.
+**Retired and stolen operator keys.** A key in `historical_keys` verifies only a
+receipt whose signed `issued_at` is no later than a valid `retired_at`. A key the
+document marks as compromised or revoked (`compromised_at`, `revoked_at`, or a
+`status` with that meaning) verifies nothing, whatever date the receipt claims;
+a marker that cannot be understood counts as compromised. The result is then
+`verified: false` with an error that begins `operator_key_compromised`.
+
+`issued_at` is the signer's own statement, so a match against a historical key is
+reported as such: `keyMatched: 'historical'` and
+`historical_key: { retired_at, issued_at, time_basis: 'signer_claim' }`. To ask
+for independent proof of time, pass `requireHistoricalKeyTimestamp: true` with
+`historicalKeyTimestamp: { token, pinnedTsaKeys }`, an RFC 3161 token over
+`federatedReceiptTimestampDigest(receipt)` that is no later than `retired_at`.
+
+`resolveOperatorKeys(discoveryDoc, signerId)` is also exported: current keys
+first, then historical ones. It keeps compromised keys in its answer, with their
+markers and with `unusable` saying why the key verifies nothing; do not verify
+with a key that has `unusable` set. See
+[`docs/FEDERATION-REGISTRY.md`](../../docs/FEDERATION-REGISTRY.md) for the
+operator discovery convention and for what an operator publishes after a theft.
 
 ## Design Principles
 

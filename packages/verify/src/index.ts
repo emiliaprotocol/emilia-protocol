@@ -2384,6 +2384,7 @@ export function evaluateAgentBinding(context: any, opts: Obj = {}): Obj {
 // alongside the single-operator primitives above. See ./federation.js.
 export {
   resolveOperatorKeys,
+  federatedReceiptTimestampDigest,
   verifyFederatedReceiptOffline,
   verifyFederatedReceipt,
 } from './federation.js';

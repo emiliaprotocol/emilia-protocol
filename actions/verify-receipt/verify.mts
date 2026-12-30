@@ -26,39 +26,89 @@ if (!receiptPath) fail(2, 'receipt input is required (path to an EP-RECEIPT-v1 J
 
 const { verifyReceipt } = await import('@emilia-protocol/verify');
 
-let receipt;
+let receipt: any;
 try {
   receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
 } catch (e) {
   fail(2, `Cannot read receipt at ${receiptPath}: ${(e as Error).message}`);
 }
 
+type JsonObject = Record<string, unknown>;
+
+/** What the key set says about one key: withdrawn, or retired at some date. */
+interface KeyNote { withdrawn: boolean; retired: boolean; retiredAt: unknown }
+
+const KEY = /^[A-Za-z0-9_-]{40,}$/;
+const HARMLESS_STATUS = /^(active|current|valid|retired|rotated|superseded|historical|expired|inactive)$/i;
+const isSet = (value: unknown): boolean => value !== undefined && value !== null;
+
+// The same markers as @emilia-protocol/verify reads (docs/FEDERATION-REGISTRY.md
+// section 1.2), checked here so that every `version` of the package honours them.
+// A marker that is present but not understood counts as compromised.
+function isWithdrawn(entry: JsonObject): boolean {
+  return isSet(entry.compromised_at) || isSet(entry.revoked_at)
+    || [entry.compromised, entry.revoked].some((flag) => isSet(flag) && flag !== false)
+    || /compromis/i.test(String(entry.retire_reason ?? ''))
+    || (isSet(entry.status) && !(typeof entry.status === 'string' && HARMLESS_STATUS.test(entry.status.trim())));
+}
+
 // Recursively collect base64url-looking strings — schema-agnostic so the action
-// keeps working if the published key-set format changes.
-function collectKeys(node: unknown, out: string[] = []): string[] {
+// keeps working if the published key-set format changes — together with what the
+// object around each one says about it.
+function collectKeys(node: unknown, note: KeyNote, out: Map<string, KeyNote[]> = new Map()): Map<string, KeyNote[]> {
   if (typeof node === 'string') {
-    if (/^[A-Za-z0-9_-]{40,}$/.test(node)) out.push(node);
+    if (KEY.test(node)) out.set(node, [...(out.get(node) ?? []), note]);
   } else if (Array.isArray(node)) {
-    for (const v of node) collectKeys(v, out);
+    for (const v of node) collectKeys(v, note, out);
   } else if (node && typeof node === 'object') {
-    for (const v of Object.values(node)) collectKeys(v, out);
+    const entry = node as JsonObject;
+    const holdsKey = Object.values(entry).some((v) => typeof v === 'string' && KEY.test(v));
+    const own = !holdsKey ? note : {
+      withdrawn: isWithdrawn(entry),
+      retired: note.retired || isSet(entry.retired_at),
+      retiredAt: entry.retired_at,
+    };
+    for (const [name, v] of Object.entries(entry)) {
+      collectKeys(v, name === 'historical_keys' ? { ...own, retired: true } : own, out);
+    }
   }
   return out;
 }
 
-let candidates: string[] = [];
+// RFC 3339 with an explicit offset; anything else is not a date to rely on.
+function instant(value: unknown): number {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.test(value)
+    ? Date.parse(value)
+    : NaN;
+}
+
+// Why a key that matches the signature must still not be used, or null. One
+// marker covers every copy of a key; a retired key verifies only receipts that
+// were issued no later than its retirement.
+function keyRefusal(notes: KeyNote[]): string | null {
+  if (notes.some((note) => note.withdrawn)) {
+    return 'operator_key_compromised: the key set marks the signing key as compromised or revoked';
+  }
+  const issuedAt = instant(receipt?.payload?.issued_at);
+  return notes.some((note) => !note.retired || issuedAt <= instant(note.retiredAt))
+    ? null
+    : 'retired_key: the signing key is retired, and the receipt does not show an issued_at up to its retired_at';
+}
+
+const UNMARKED: KeyNote = { withdrawn: false, retired: false, retiredAt: undefined };
+let candidates: Map<string, KeyNote[]> = new Map();
 if (explicitKey) {
-  candidates = [explicitKey];
+  candidates.set(explicitKey, [UNMARKED]);
 } else {
   try {
     const res = await fetch(keysUrl);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    candidates = [...new Set(collectKeys(await res.json()))];
+    candidates = collectKeys(await res.json(), UNMARKED);
   } catch (e) {
     fail(2, `Could not fetch keys from ${keysUrl}: ${(e as Error).message}. Pass public-key explicitly.`);
   }
 }
-if (candidates.length === 0) fail(2, 'No public keys available to verify against.');
+if (candidates.size === 0) fail(2, 'No public keys available to verify against.');
 
 interface ReceiptVerificationResult {
   valid: boolean;
@@ -71,10 +121,14 @@ interface ReceiptVerificationResult {
 }
 
 let result: ReceiptVerificationResult | null = null;
-for (const key of candidates) {
+for (const [key, notes] of candidates) {
   try {
     const r = verifyReceipt(receipt, key) as ReceiptVerificationResult;
-    if (r && r.valid) { result = r; break; }
+    if (r && r.valid) {
+      const refusal = keyRefusal(notes);
+      result = refusal ? { ...r, valid: false, error: refusal } : r;
+      break;
+    }
     if (!result) result = r;
   } catch {
     // try the next candidate key

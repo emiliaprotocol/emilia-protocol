@@ -22,8 +22,11 @@ import { getCommitSigningConfig } from '@/lib/env';
  *                      only — never the seed; omitted when no real key is
  *                      configured so an ephemeral dev key is never advertised.
  *   - keys:            currently-valid federation signing keys, by entity_id
- *   - historical_keys: retired keys, by entity_id, so receipts signed before a
- *                      rotation remain verifiable (key-rotation safety)
+ *   - historical_keys: retired keys, by entity_id. A key retired by rotation
+ *                      carries retired_at, so receipts signed before the rotation
+ *                      remain verifiable. A key retired for any other reason
+ *                      carries status "compromised" and revoked_at instead, and
+ *                      verifies nothing (docs/FEDERATION-REGISTRY.md §1.2)
  *   - cache_ttl_seconds: how long a relying party MAY cache this document
  *   - verify_url_template: the verifier-of-record / revocation surface
  *
@@ -100,15 +103,22 @@ export async function GET(): Promise<NextResponse> {
     try {
       const { data: retired } = await supabase
         .from('entity_signing_key_history')
-        .select('entity_id, public_key, algorithm')
+        .select('entity_id, public_key, algorithm, retired_at, retire_reason')
         .order('retired_at', { ascending: false })
         .limit(1000);
       if (Array.isArray(retired)) {
         for (const r of retired) {
           if (!r.public_key) continue;
+          // The table records why a key was retired. Only 'rotation' leaves its
+          // old receipts verifiable. Anything else is published as compromised,
+          // and without retired_at: a verifier that does not know the marker
+          // then refuses the key too, because it has no retirement date.
           (historical_keys[r.entity_id] ||= []).push({
             public_key: r.public_key,
             algorithm: r.algorithm || 'Ed25519',
+            ...(r.retire_reason === 'rotation'
+              ? { retired_at: r.retired_at }
+              : { status: 'compromised', revoked_at: r.retired_at }),
           });
         }
       }

@@ -5,6 +5,29 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: a compromised or revoked operator key verifies nothing
+
+- `verifyFederatedReceipt` and `verifyFederatedReceiptOffline` now read what the
+  operator's key document says about a key. A current or historical key marked
+  with `compromised_at`, `revoked_at`, or a `status` with that meaning verifies
+  no receipt, whatever `issued_at` the receipt claims, exactly as approver keys
+  are treated in `verifyTrustReceipt`. A marker that cannot be understood counts
+  as compromised, and one marker covers every copy of the key in the document.
+  The result is `verified: false` with an error that begins
+  `operator_key_compromised`. An entry in `keys` that says it is retired is held
+  to the rule for historical keys.
+- `resolveOperatorKeys` keeps such keys in its answer, with their markers and
+  with `unusable` saying why the key verifies nothing.
+- A match against a historical key is reported in `historical_key`, with
+  `time_basis: 'signer_claim'`, because `issued_at` is the signer's own
+  statement. `requireHistoricalKeyTimestamp` and `historicalKeyTimestamp` ask
+  for an RFC 3161 token over the new `federatedReceiptTimestampDigest(receipt)`
+  that is no later than `retired_at`.
+- What to change: an operator marks a stolen key as described in
+  `docs/FEDERATION-REGISTRY.md` sections 1.2 and 5, and uses only the `status`
+  words listed there. Callers of `resolveOperatorKeys` that verify by themselves
+  skip keys with `unusable`. Callers of the two verify functions change nothing.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

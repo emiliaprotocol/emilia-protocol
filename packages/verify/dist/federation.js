@@ -13,6 +13,7 @@
  * receipt from Operator A, Operator B MUST:
  *   1. Resolve A's verification key from A's /.well-known/ep-keys.json
  *      (current key, or a historical key if the receipt predates a rotation).
+ *      A key the document marks compromised or revoked verifies nothing.
  *   2. Verify the Ed25519 signature over the canonical receipt payload.
  *   3. Confirm the receipt is not in A's revocation set.
  *   4. Apply B's *local* trust policy to the verified receipt.
@@ -61,11 +62,68 @@
  *
  * @license Apache-2.0
  */
+import { createHash } from 'node:crypto';
 import { verifyReceipt } from './index.js';
+import { verifyTimestampProof } from './timestamp-proof.js';
 /** @typedef {import('./index.js').IssuerPin} IssuerPin */
 // =============================================================================
 // KEY RESOLUTION
 // =============================================================================
+// Words in a key entry's `status` that say nothing against the key. Any other
+// value makes the key unusable: "compromised" and "revoked" mean exactly that,
+// and a word this verifier does not know must not be guessed to be harmless.
+const CURRENT_KEY_STATUSES = new Set(['active', 'current', 'valid']);
+const RETIRED_KEY_STATUSES = new Set(['retired', 'rotated', 'superseded', 'historical', 'expired', 'inactive']);
+const isSet = (value) => value !== undefined && value !== null;
+const statusWord = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+/**
+ * Why the document says this key must not be used, or null. Read as the approver
+ * directory reads `compromised_at`: the marker is terminal, whatever its date,
+ * and a marker that cannot be understood counts as compromised.
+ */
+function keyWithdrawal(entry) {
+    for (const word of ['compromised', 'revoked']) {
+        const date = entry[`${word}_at`];
+        if (isSet(date)) {
+            return parseBoundTimestamp(date) === null
+                ? `carries a malformed ${word}_at, which counts as compromised`
+                : `is marked ${word} (${word}_at ${date})`;
+        }
+        if (isSet(entry[word]) && entry[word] !== false)
+            return `is marked ${word}`;
+    }
+    if (statusWord(entry.retire_reason).includes('compromis'))
+        return 'was retired because of a compromise';
+    if (!isSet(entry.status))
+        return null;
+    const word = statusWord(entry.status);
+    if (CURRENT_KEY_STATUSES.has(word) || RETIRED_KEY_STATUSES.has(word))
+        return null;
+    return word === 'compromised' || word === 'revoked'
+        ? `is marked ${word}`
+        : 'has a status this verifier does not know, which counts as compromised';
+}
+/** The key's bytes, so that two spellings of one public key compare equal. */
+const keyBytes = (publicKey) => Buffer.from(String(publicKey), 'base64url').toString('hex');
+/**
+ * Every key the document marks as compromised or revoked, in any list and under
+ * any signer. Theft is a fact about the key, so one marker covers all its copies.
+ */
+function withdrawnKeys(discoveryDoc) {
+    const withdrawn = new Map();
+    for (const list of [discoveryDoc.keys, discoveryDoc.historical_keys, discoveryDoc.operator_signing_keys]) {
+        if (!list || typeof list !== 'object')
+            continue;
+        for (const entry of Object.values(list).flat()) {
+            if (!entry?.public_key)
+                continue;
+            const reason = keyWithdrawal(entry);
+            if (reason)
+                withdrawn.set(keyBytes(entry.public_key), reason);
+        }
+    }
+    return withdrawn;
+}
 /**
  * Resolve the candidate verification keys an operator advertises for a signer.
  *
@@ -75,37 +133,59 @@ import { verifyReceipt } from './index.js';
  * verifiable keys. A receipt signed before a rotation must remain verifiable,
  * so we return current keys first and historical keys after, in that order.
  *
+ * A key marked compromised or revoked stays in the list, with its markers and
+ * with `unusable` set, so that a caller can see why it verifies nothing. An
+ * entry in `keys` that says it is retired is returned as historical.
+ *
  * @param {object} discoveryDoc - parsed /.well-known/ep-keys.json
  * @param {string} signerId - the issuing operator's entity_id (receipt.signature.signer)
- * @returns {Array<{ public_key: string, status: 'current'|'historical', algorithm: string, retired_at?: string }>}
+ * @returns {OperatorKey[]}
  */
 export function resolveOperatorKeys(discoveryDoc, signerId) {
     const candidates = [];
     if (!discoveryDoc || typeof discoveryDoc !== 'object' || !signerId)
         return candidates;
+    const withdrawn = withdrawnKeys(discoveryDoc);
+    const add = (entry, status) => {
+        const unusable = withdrawn.get(keyBytes(entry.public_key));
+        candidates.push({
+            public_key: entry.public_key,
+            status,
+            algorithm: entry.algorithm || 'Ed25519',
+            ...(status === 'historical' ? { retired_at: entry.retired_at } : {}),
+            ...(isSet(entry.compromised_at) ? { compromised_at: entry.compromised_at } : {}),
+            ...(isSet(entry.revoked_at) ? { revoked_at: entry.revoked_at } : {}),
+            ...(isSet(entry.status) ? { document_status: entry.status } : {}),
+            ...(unusable ? { unusable } : {}),
+        });
+    };
     const current = discoveryDoc.keys?.[signerId];
     if (current?.public_key) {
-        candidates.push({
-            public_key: current.public_key,
-            status: 'current',
-            algorithm: current.algorithm || 'Ed25519',
-        });
+        const retired = isSet(current.retired_at) || RETIRED_KEY_STATUSES.has(statusWord(current.status));
+        add(current, retired ? 'historical' : 'current');
     }
     // historical_keys[signerId] = [{ public_key, algorithm?, retired_at? }, ...]
     const historical = discoveryDoc.historical_keys?.[signerId];
     if (Array.isArray(historical)) {
         for (const h of historical) {
-            if (h?.public_key) {
-                candidates.push({
-                    public_key: h.public_key,
-                    status: 'historical',
-                    algorithm: h.algorithm || 'Ed25519',
-                    retired_at: h.retired_at,
-                });
-            }
+            if (h?.public_key)
+                add(h, 'historical');
         }
     }
     return candidates;
+}
+/**
+ * The digest a timestamp must cover to show when a federated receipt was signed:
+ * SHA-256 over the signature bytes (base64url-decoded `signature.value`), as
+ * "sha256:<hex>". The signature commits to the payload, and unlike the payload
+ * it cannot have existed before the receipt was signed.
+ */
+export function federatedReceiptTimestampDigest(receipt) {
+    const value = receipt?.signature?.value;
+    if (typeof value !== 'string' || value.length === 0) {
+        throw new TypeError('receipt has no signature.value to timestamp');
+    }
+    return `sha256:${createHash('sha256').update(Buffer.from(value, 'base64url')).digest('hex')}`;
 }
 // Parse a strict RFC 3339 timestamp to nanoseconds so sub-millisecond issuance
 // cannot slip past a retirement boundary through Date's millisecond truncation.
@@ -144,6 +224,38 @@ function parseBoundTimestamp(value) {
             0n;
     return BigInt(utcMilliseconds) * 1000000n + fractionalNanoseconds + signedOffset;
 }
+/**
+ * The time rule for a historical key: what the match rests on, or, as a string,
+ * why it is refused. `issued_at` is chosen by the signer. A relying party that
+ * needs more supplies, or requires, a timestamp over this signature from an
+ * authority it pins; a token that is supplied but does not hold is a refusal.
+ */
+function historicalKeyReport(receipt, key, opts) {
+    const matchedBut = 'Historical key matched the signature, but';
+    const issuedAt = parseBoundTimestamp(receipt?.payload?.issued_at);
+    const retiredAt = parseBoundTimestamp(key.retired_at);
+    if (issuedAt === null)
+        return `${matchedBut} payload.issued_at is missing or malformed; refusing verification`;
+    if (retiredAt === null)
+        return `${matchedBut} retired_at is missing or malformed; refusing verification`;
+    if (issuedAt > retiredAt)
+        return `${matchedBut} payload.issued_at is after retired_at; refusing verification`;
+    const report = {
+        retired_at: key.retired_at,
+        issued_at: receipt.payload.issued_at,
+        time_basis: 'signer_claim',
+    };
+    const evidence = opts.historicalKeyTimestamp;
+    if (evidence === undefined && opts.requireHistoricalKeyTimestamp !== true)
+        return report;
+    const stamp = verifyTimestampProof(evidence?.token, federatedReceiptTimestampDigest(receipt), evidence?.pinnedTsaKeys);
+    const timestampedAt = stamp.verified ? parseBoundTimestamp(stamp.gen_time) : null;
+    if (!stamp.verified || timestampedAt === null || timestampedAt > retiredAt) {
+        const why = stamp.verified ? 'the timestamp is later than retired_at' : stamp.reason;
+        return `historical_key_time_unproven: no trusted timestamp shows that this receipt was signed before the key was retired (${why})`;
+    }
+    return { ...report, time_basis: 'independent_timestamp', timestamped_at: stamp.gen_time };
+}
 // =============================================================================
 // OFFLINE VERIFICATION
 // =============================================================================
@@ -161,6 +273,11 @@ function parseBoundTimestamp(value) {
  * `accepted: false` — the receipt's own `signature.signer` can be anything an
  * attacker chooses, so it can never, by itself, establish trust.
  *
+ * COMPROMISED KEYS VERIFY NOTHING. A key the document marks compromised or
+ * revoked (`compromised_at`, `revoked_at`, or a `status` with that meaning)
+ * gives `verified: false` whatever `issued_at` the receipt claims. A marker
+ * that cannot be understood counts as compromised.
+ *
  * @param {object} receipt - EP-RECEIPT-v1 document. MUST carry
  *   `signature.signer` (issuing operator entity_id) per PIP-006.
  * @param {object} discoveryDoc - the issuing operator's parsed ep-keys.json
@@ -176,6 +293,12 @@ function parseBoundTimestamp(value) {
  *   publicKeys }). A pin binding pins the KEY SOURCE, not just the id: when a
  *   pinned public key is supplied here, the matched verifying key MUST be one
  *   of the pinned keys or acceptance fails closed.
+ * @param {{token:(string|Buffer), pinnedTsaKeys:(string|string[]|object)}} [opts.historicalKeyTimestamp] -
+ *   an RFC 3161 token over `federatedReceiptTimestampDigest(receipt)` from a
+ *   time-stamping authority the relying party pins. Read only when a historical
+ *   key matches; the token must then hold and be no later than `retired_at`.
+ * @param {boolean} [opts.requireHistoricalKeyTimestamp=false] - refuse a receipt
+ *   under a historical key unless that token is supplied and holds
  * @returns {{
  *   accepted: boolean,
  *   verified: boolean,
@@ -183,6 +306,7 @@ function parseBoundTimestamp(value) {
  *   trusted: boolean,
  *   signer: string|null,
  *   keyMatched: 'current'|'historical'|null,
+ *   historical_key?: { retired_at: string, issued_at: string, time_basis: 'signer_claim'|'independent_timestamp', timestamped_at?: string },
  *   checks: object,
  *   error?: string,
  * }}
@@ -218,37 +342,36 @@ export function verifyFederatedReceiptOffline(receipt, discoveryDoc, opts = {}) 
     // operator's key matches none of them.
     let matched = null;
     let lastChecks = null;
-    let historicalKeyError = null;
+    let keyError = null;
     for (const cand of candidates) {
         const v = verifyReceipt(receipt, cand.public_key);
         lastChecks = v.checks;
-        if (v.valid) {
-            // Only inspect issued_at after the signature verifies: payload.issued_at
-            // is then cryptographically bound to this receipt. A historical key has
-            // no authority after retirement, and an absent/malformed boundary on
-            // either side is not evidence that issuance preceded retirement.
-            if (cand.status === 'historical') {
-                const issuedAt = parseBoundTimestamp(receipt?.payload?.issued_at);
-                const retiredAt = parseBoundTimestamp(cand.retired_at);
-                if (issuedAt === null) {
-                    historicalKeyError =
-                        'Historical key matched the signature, but payload.issued_at is missing or malformed; refusing verification';
-                    continue;
-                }
-                if (retiredAt === null) {
-                    historicalKeyError =
-                        'Historical key matched the signature, but retired_at is missing or malformed; refusing verification';
-                    continue;
-                }
-                if (issuedAt > retiredAt) {
-                    historicalKeyError =
-                        'Historical key matched the signature, but payload.issued_at is after retired_at; refusing verification';
-                    continue;
-                }
-            }
-            matched = cand;
-            break;
+        if (!v.valid)
+            continue;
+        // Compromise and revocation are terminal and retroactive, as they are for
+        // approver keys in verifyTrustReceipt. Whoever holds a stolen key also
+        // chooses issued_at, so no date in the receipt can clear the marker.
+        if (cand.unusable) {
+            result.checks.key_not_compromised = false;
+            keyError =
+                `operator_key_compromised: the key that signed this receipt ${cand.unusable}; ` +
+                    'it verifies nothing, whatever date the receipt claims';
+            continue;
         }
+        // Only inspect issued_at after the signature verifies: payload.issued_at
+        // is then cryptographically bound to this receipt. A historical key has
+        // no authority after retirement, and an absent/malformed boundary on
+        // either side is not evidence that issuance preceded retirement.
+        if (cand.status === 'historical') {
+            const report = historicalKeyReport(receipt, cand, opts);
+            if (typeof report === 'string') {
+                keyError = report;
+                continue;
+            }
+            result.historical_key = report;
+        }
+        matched = cand;
+        break;
     }
     if (lastChecks) {
         result.checks.version = lastChecks.version === true;
@@ -256,11 +379,12 @@ export function verifyFederatedReceiptOffline(receipt, discoveryDoc, opts = {}) 
     if (!matched) {
         return {
             ...result,
-            error: historicalKeyError || 'Signature does not verify against any key the operator advertises',
+            error: keyError || 'Signature does not verify against any key the operator advertises',
         };
     }
     result.verified = true;
     result.checks.signature = true;
+    result.checks.key_not_compromised = true;
     result.checks.historical_key_time_valid = true;
     result.keyMatched = matched.status;
     // KEY-SOURCE PIN — fail closed. If the relying party pinned a specific public
@@ -441,6 +565,8 @@ function normalizeStringSet(input) {
  * @param {string} [opts.expectedSigner] - out-of-band single-issuer pin (id only;
  *   like a bare-id trustedIssuers entry, it does not bind the key source, so it
  *   does not by itself authorize fetching a receipt-supplied key_discovery)
+ * @param {object} [opts.historicalKeyTimestamp] - as in verifyFederatedReceiptOffline
+ * @param {boolean} [opts.requireHistoricalKeyTimestamp] - as in verifyFederatedReceiptOffline
  * @param {Function} [opts.statusVerifier] - relying-party configured verifier for
  *   the fetched status document. It receives `(status, { receiptId, signer,
  *   verifyUrl })` and MUST return explicit `authenticated: true`,
@@ -577,6 +703,8 @@ export async function verifyFederatedReceipt(receipt, opts = {}) {
         revokedReceiptIds,
         expectedSigner: opts.expectedSigner,
         trustedIssuers: opts.trustedIssuers,
+        historicalKeyTimestamp: opts.historicalKeyTimestamp,
+        requireHistoricalKeyTimestamp: opts.requireHistoricalKeyTimestamp,
     });
     const revoked = offline.revoked === true;
     const revocationStatus = revoked

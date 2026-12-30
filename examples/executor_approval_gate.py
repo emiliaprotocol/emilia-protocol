@@ -308,12 +308,28 @@ def load_trusted_signer_keys(
     return frozenset(normalized)
 
 
+_USABLE_KEY_STATUS = {"active", "current", "valid"}
+
+
+def _unusable_key(entry: dict) -> bool:
+    """True when the key document says anything against using this key now: it is
+    compromised, revoked or retired. A marker counts whatever its date, and one
+    that cannot be understood counts too (docs/FEDERATION-REGISTRY.md section 1.2)."""
+    status = entry.get("status")
+    return (
+        any(entry.get(name) is not None for name in ("compromised_at", "revoked_at", "retired_at"))
+        or any(entry.get(name) not in (None, False) for name in ("compromised", "revoked"))
+        or (status is not None and str(status).strip().lower() not in _USABLE_KEY_STATUS)
+    )
+
+
 def fetch_well_known_signer_keys(base_url: str, timeout: int = 10) -> "list[str]":
     """Bootstrap a pinned signer set from `{base_url}/.well-known/ep-keys.json`.
 
     Returns the base64url SPKI public keys the operator advertises — the operator
     commit signing key(s) under `operator_signing_keys` (ep-signing-key-1) plus
-    any federation `keys`. Seed the pinned set with it:
+    any federation `keys`. A key the document marks as compromised, revoked or
+    retired is left out. Seed the pinned set with it:
 
         keys = fetch_well_known_signer_keys("https://www.emiliaprotocol.ai")
         guard = EmiliaGuard(trusted_signer_keys=keys)
@@ -335,18 +351,20 @@ def fetch_well_known_signer_keys(base_url: str, timeout: int = 10) -> "list[str]
             doc = json.loads(resp.read() or b"{}")
     except urllib.error.URLError as e:
         raise EmiliaAPIError(f"cannot fetch {url}: {e.reason}") from e
-    out: list[str] = []
-    # Operator commit signing key(s) — the ones that sign /evidence receipts.
-    for _kid, entry in (doc.get("operator_signing_keys") or {}).items():
-        pk = (entry or {}).get("public_key")
-        if isinstance(pk, str) and pk:
-            out.append(pk)
-    # Federation entity keys (operators that issue receipts on this surface).
-    for _entity_id, entry in (doc.get("keys") or {}).items():
-        pk = (entry or {}).get("public_key")
-        if isinstance(pk, str) and pk:
-            out.append(pk)
-    return out
+
+    def entries(section: str) -> "list[dict]":
+        values = (doc.get(section) or {}).values()
+        flat = [e for v in values for e in (v if isinstance(v, list) else [v])]
+        return [e for e in flat if isinstance(e, dict) and isinstance(e.get("public_key"), str) and e["public_key"]]
+
+    # `operator_signing_keys` sign /evidence receipts; `keys` are the federation
+    # entity keys. What is said about one copy of a key holds for all its copies.
+    advertised = entries("operator_signing_keys") + entries("keys")
+    unusable = {
+        _normalize_b64url(e["public_key"])
+        for e in advertised + entries("historical_keys") if _unusable_key(e)
+    }
+    return [e["public_key"] for e in advertised if _normalize_b64url(e["public_key"]) not in unusable]
 
 
 # ── Minimal HTTP (stdlib). Replace with requests/httpx in your backend. ──────

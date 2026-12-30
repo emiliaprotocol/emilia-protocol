@@ -57,8 +57,9 @@ This upgrades PIP-006 acceptance gate #1 from a self-hosted synthetic harness to
   the all-public approved DNS set; plain/global fetch, redirects, private or
   mixed DNS answers, and an unapproved connected address are refused. Historical
   keys accept only receipts whose signed strict-RFC-3339 `issued_at` is no later
-  than the key's valid `retired_at`. The executable suite covers tamper,
-  wrong-operator, rotation, retirement, revocation, DNS rebinding, and status
+  than the key's valid `retired_at`, and a key marked compromised or revoked
+  accepts none. The executable suite covers tamper, wrong-operator, rotation,
+  retirement, key compromise, revocation, DNS rebinding, and status
   authentication. The path is also modeled and machine-checked in
   `formal/ep_federation.als` (seven safety assertions, no counterexample).
 

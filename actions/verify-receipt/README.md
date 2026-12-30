@@ -40,6 +40,18 @@ action was signed off, not just logged.
 - `1` — verification failed (signature/anchor did not check out)
 - `2` — usage or configuration error
 
+## Which keys of the key set count
+
+Without `public-key`, the action tries every key in the key set, with two limits:
+
+- A key the operator marks as compromised or revoked verifies nothing, whatever
+  date the receipt claims. A marker that cannot be understood counts too.
+- A retired key verifies only a receipt whose `issued_at` is no later than the
+  key's `retired_at`.
+
+The markers are described in
+[`docs/FEDERATION-REGISTRY.md`](../../docs/FEDERATION-REGISTRY.md), section 1.2.
+
 ## What it does not do
 
 This action verifies a receipt's **cryptographic integrity** — that a specific signer produced it

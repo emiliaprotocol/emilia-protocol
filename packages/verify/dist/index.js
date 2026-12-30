@@ -2167,7 +2167,7 @@ export function evaluateAgentBinding(context, opts = {}) {
 // Operator-B cross-operator verification. Re-exported from the main entry so a
 // relying party can `import { verifyFederatedReceipt } from '@emilia-protocol/verify'`
 // alongside the single-operator primitives above. See ./federation.js.
-export { resolveOperatorKeys, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
+export { resolveOperatorKeys, federatedReceiptTimestampDigest, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
 // EP-QUORUM-v1 — multi-party (M-of-N / ordered) approval, additive over EP-SIGNOFF-v1.
 export { verifyQuorum } from './quorum.js';
 // EP-AEB-CROSSING-RECORD-v1 — carrier-neutral evidence that one exact action

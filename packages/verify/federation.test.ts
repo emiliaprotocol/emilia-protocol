@@ -23,10 +23,12 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   resolveOperatorKeys,
+  federatedReceiptTimestampDigest,
   verifyFederatedReceiptOffline,
   verifyFederatedReceipt,
   _internals,
 } from './federation.js';
+import { createTestTsa } from './test-support/rfc3161-tsa.mjs';
 
 // ── Canonicalization (must match packages/verify/index.js canonicalize) ──────
 // Operator A signs canonical bytes; the verifier re-derives them identically.
@@ -298,6 +300,220 @@ test('resolveOperatorKeys returns current before historical', () => {
   assert.equal(keys.length, 2);
   assert.equal(keys[0].status, 'current');
   assert.equal(keys[1].status, 'historical');
+});
+
+// ── 4b. A compromised or revoked operator key verifies nothing ───────────────
+
+// A key that was retired on 2026-06-30, a new current key, and a receipt signed
+// with the old key that claims a date before the retirement.
+function rotatedOperator(retiredEntry = {}, { currentEntry = {}, currentIsOld = false } = {}) {
+  const old = makeOperator('ep_operator_a');
+  const fresh = makeOperator('ep_operator_a');
+  const receipt = issueReceipt(old, samplePayload('ep_receipt_old_key'));
+  const doc = {
+    operator_id: 'ep_operator_a',
+    keys: { ep_operator_a: { public_key: (currentIsOld ? old : fresh).publicKeyB64u, algorithm: 'Ed25519', ...currentEntry } },
+    ...(currentIsOld ? {} : {
+      historical_keys: {
+        ep_operator_a: [{ public_key: old.publicKeyB64u, algorithm: 'Ed25519', retired_at: '2026-06-30T00:00:00Z', ...retiredEntry }],
+      },
+    }),
+  };
+  return { old, fresh, receipt, doc };
+}
+const TRUST_A = { trustedIssuers: ['ep_operator_a'] };
+
+const COMPROMISE_MARKERS = [
+  ['compromised_at', { compromised_at: '2026-06-29T00:00:00Z' }],
+  ['compromised_at in the future', { compromised_at: '2099-01-01T00:00:00Z' }],
+  ['revoked_at', { revoked_at: '2026-06-30T00:00:00Z' }],
+  ['status compromised', { status: 'compromised' }],
+  ['status revoked, other spelling', { status: ' Revoked ' }],
+  ['compromised flag', { compromised: true }],
+  ['revoked flag', { revoked: true }],
+  ['retire_reason', { retire_reason: 'compromise' }],
+  // A marker nobody can read counts as compromised.
+  ['malformed compromised_at', { compromised_at: 'yesterday' }],
+  ['empty compromised_at', { compromised_at: '' }],
+  ['numeric compromised_at', { compromised_at: 0 }],
+  ['object revoked_at', { revoked_at: {} }],
+  ['status that is not a string', { status: 7 }],
+  ['empty status', { status: '' }],
+  ['status nobody knows', { status: 'suspended' }],
+];
+
+for (const [name, marker] of COMPROMISE_MARKERS) {
+  test(`a stolen retired key verifies nothing, whatever date the receipt claims: ${name}`, () => {
+    const { receipt, doc } = rotatedOperator(marker);
+    const result = verifyFederatedReceiptOffline(receipt, doc, TRUST_A);
+    assert.equal(result.verified, false);
+    assert.equal(result.accepted, false);
+    assert.equal(result.keyMatched, null);
+    assert.equal(result.checks.key_not_compromised, false);
+    assert.match(result.error, /^operator_key_compromised: /);
+  });
+
+  test(`a current key with the same marker verifies nothing: ${name}`, () => {
+    const { old, receipt, doc } = rotatedOperator({}, { currentIsOld: true, currentEntry: marker });
+    // Not even when the relying party pinned this very key.
+    for (const trustedIssuers of [['ep_operator_a'], pinFor(old, { pinKey: true })]) {
+      const result = verifyFederatedReceiptOffline(receipt, doc, { trustedIssuers });
+      assert.equal(result.verified, false);
+      assert.equal(result.accepted, false);
+      assert.match(result.error, /^operator_key_compromised: /);
+    }
+  });
+}
+
+test('a marker covers every copy of the key in the document', () => {
+  const marker = { compromised_at: '2026-06-29T00:00:00Z' };
+  const variants = {
+    'second historical entry': (doc, key) => doc.historical_keys.ep_operator_a.push({ public_key: key, ...marker }),
+    'entry under another signer': (doc, key) => { doc.historical_keys.ep_operator_z = [{ public_key: key, ...marker }]; },
+    'operator_signing_keys': (doc, key) => { doc.operator_signing_keys = { k1: { public_key: key, ...marker } }; },
+    'other spelling of the key': (doc, key) => {
+      const spki = Buffer.from(key, 'base64url').toString('base64');
+      doc.historical_keys.ep_operator_a.push({ public_key: `${spki}\n`, ...marker });
+    },
+  };
+  for (const [name, mark] of Object.entries(variants)) {
+    const { old, receipt, doc } = rotatedOperator();
+    assert.equal(verifyFederatedReceiptOffline(receipt, doc, TRUST_A).accepted, true, `${name}: control`);
+    mark(doc, old.publicKeyB64u);
+    const result = verifyFederatedReceiptOffline(receipt, doc, TRUST_A);
+    assert.equal(result.verified, false, name);
+    assert.match(result.error, /^operator_key_compromised: /, name);
+  }
+});
+
+test('an ordinary rotation stays usable: absent, null and harmless markers change nothing', () => {
+  for (const entry of [
+    {},
+    { compromised_at: null, revoked_at: null, status: null, compromised: false, revoked: false },
+    { status: 'retired', retire_reason: 'rotation' },
+    { status: 'Active' },
+  ]) {
+    const { fresh, receipt, doc } = rotatedOperator(entry, { currentEntry: { status: 'active' } });
+    const old = verifyFederatedReceiptOffline(receipt, doc, TRUST_A);
+    assert.equal(old.accepted, true, JSON.stringify(entry));
+    assert.equal(old.keyMatched, 'historical');
+    const now = verifyFederatedReceiptOffline(issueReceipt(fresh, samplePayload('ep_receipt_new_key')), doc, TRUST_A);
+    assert.equal(now.accepted, true);
+    assert.equal(now.keyMatched, 'current');
+    assert.equal('historical_key' in now, false);
+  }
+});
+
+test('an entry in keys that says it is retired is held to the retirement rule', () => {
+  const retired = (currentEntry) => {
+    const { receipt, doc } = rotatedOperator({}, { currentIsOld: true, currentEntry });
+    return verifyFederatedReceiptOffline(receipt, doc, TRUST_A); // issued_at 2026-06-11
+  };
+  assert.equal(retired({ retired_at: '2026-06-30T00:00:00Z' }).keyMatched, 'historical');
+  assert.match(retired({ retired_at: '2026-06-01T00:00:00Z' }).error, /after retired_at/);
+  assert.match(retired({ status: 'retired' }).error, /retired_at is missing/);
+});
+
+test('resolveOperatorKeys keeps what the document says about each key', () => {
+  const { doc } = rotatedOperator({ compromised_at: '2026-06-29T00:00:00Z', revoked_at: 'soon', status: 'compromised' });
+  const [current, historical] = resolveOperatorKeys(doc, 'ep_operator_a');
+  assert.deepEqual(Object.keys(current).sort(), ['algorithm', 'public_key', 'status']);
+  assert.equal(historical.status, 'historical');
+  assert.equal(historical.retired_at, '2026-06-30T00:00:00Z');
+  assert.equal(historical.compromised_at, '2026-06-29T00:00:00Z');
+  assert.equal(historical.revoked_at, 'soon');
+  assert.equal(historical.document_status, 'compromised');
+  assert.match(historical.unusable, /compromised/);
+});
+
+test('ONLINE: a marker in the fetched key document stops the receipt', async () => {
+  const { old, receipt, doc } = rotatedOperator({ status: 'compromised' });
+  const fetchImpl = async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => (url.endsWith('/ep-keys.json') ? doc : { receipt_id: 'ep_receipt_old_key', revoked: false }),
+  });
+  const result = await verifyFederatedReceipt(receipt, {
+    ...testNetworkFor(fetchImpl), trustedIssuers: pinFor(old), statusVerifier: verifyFreshStatus,
+  });
+  assert.equal(result.verified, false);
+  assert.equal(result.accepted, false);
+  assert.match(result.error, /^operator_key_compromised: /);
+});
+
+// ── 4c. A historical key is reported as such, and proof of time can be required
+
+test('a match against a historical key says that its date is only the signer\'s claim', () => {
+  const { receipt, doc } = rotatedOperator();
+  const result = verifyFederatedReceiptOffline(receipt, doc, TRUST_A);
+  assert.equal(result.accepted, true);
+  assert.deepEqual(result.historical_key, {
+    retired_at: '2026-06-30T00:00:00Z',
+    issued_at: '2026-06-11T12:00:00Z',
+    time_basis: 'signer_claim',
+  });
+});
+
+test('a relying party can require a trusted timestamp for a historical key', async () => {
+  const { old, receipt, doc } = rotatedOperator();
+  const tsa = createTestTsa();
+  const digest = federatedReceiptTimestampDigest(receipt);
+  const verify = (historicalKeyTimestamp, required = true) => verifyFederatedReceiptOffline(receipt, doc, {
+    ...TRUST_A, historicalKeyTimestamp, requireHistoricalKeyTimestamp: required,
+  });
+  const evidence = (token, pinnedTsaKeys = tsa.publicKey) => ({ token, pinnedTsaKeys });
+
+  const proven = verify(evidence(tsa.stamp(digest, '2026-06-12T00:00:00Z')));
+  assert.equal(proven.accepted, true, proven.error);
+  assert.equal(proven.historical_key.time_basis, 'independent_timestamp');
+  assert.equal(proven.historical_key.timestamped_at, '2026-06-12T00:00:00Z');
+  assert.equal(verify(evidence(tsa.stamp(digest, '2026-06-30T00:00:00Z'))).accepted, true, 'the retirement instant itself');
+
+  const payloadDigest = crypto.createHash('sha256').update(canonicalize(receipt.payload)).digest('hex');
+  const refusals = {
+    'no token': [undefined, /missing_token/],
+    'stamped after retirement': [evidence(tsa.stamp(digest, '2026-06-30T00:00:01Z')), /later than retired_at/],
+    'stamp over another receipt': [evidence(tsa.stamp(`sha256:${'ab'.repeat(32)}`, '2026-06-12T00:00:00Z')), /digest_mismatch/],
+    'stamp over the payload only': [evidence(tsa.stamp(payloadDigest, '2026-06-12T00:00:00Z')), /digest_mismatch/],
+    'authority not pinned': [evidence(tsa.stamp(digest, '2026-06-12T00:00:00Z'), []), /unpinned_tsa/],
+  };
+  for (const [name, [supplied, reason]] of Object.entries(refusals)) {
+    const refused = verify(supplied);
+    assert.equal(refused.verified, false, name);
+    assert.match(refused.error, /^historical_key_time_unproven: /, name);
+    assert.match(refused.error, reason, name);
+    // Evidence that is supplied but does not hold is refused, not ignored.
+    if (supplied) assert.equal(verify(supplied, false).verified, false, name);
+  }
+
+  // The rule is about historical keys only, and the online path honours it.
+  const fresh = makeOperator('ep_operator_a');
+  assert.equal(verifyFederatedReceiptOffline(issueReceipt(fresh, samplePayload('ep_receipt_current')), discoveryDoc(fresh), {
+    ...TRUST_A, requireHistoricalKeyTimestamp: true,
+  }).accepted, true);
+  const online = await verifyFederatedReceipt(receipt, {
+    ...testNetworkFor(async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (url.endsWith('/ep-keys.json') ? doc : { receipt_id: 'ep_receipt_old_key', revoked: false }),
+    })),
+    trustedIssuers: pinFor(old),
+    statusVerifier: verifyFreshStatus,
+    requireHistoricalKeyTimestamp: true,
+  });
+  assert.equal(online.accepted, false);
+  assert.match(online.error, /^historical_key_time_unproven: /);
+});
+
+test('no timestamp clears a compromised key', () => {
+  const { receipt, doc } = rotatedOperator({ compromised_at: '2026-06-29T00:00:00Z' });
+  const tsa = createTestTsa();
+  const result = verifyFederatedReceiptOffline(receipt, doc, {
+    ...TRUST_A,
+    historicalKeyTimestamp: { token: tsa.stamp(federatedReceiptTimestampDigest(receipt), '2026-06-12T00:00:00Z'), pinnedTsaKeys: tsa.publicKey },
+  });
+  assert.equal(result.verified, false);
+  assert.match(result.error, /^operator_key_compromised: /);
 });
 
 // ── 5. Revocation ────────────────────────────────────────────────────────────

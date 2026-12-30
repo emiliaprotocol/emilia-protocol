@@ -99,8 +99,9 @@ it cannot cause a downgrade because the crypto is pinned by key type. See §5.
 
 ## 4. Key resolution and trust pinning
 
-Keys are **always relying-party-supplied and pinned**; the verifier never
-resolves a key from the document, from an embedded field, or from the network:
+Keys are **always relying-party-supplied and pinned**; outside the federation
+client, which reads an operator's key document, the verifier never resolves a key
+from the document, from an embedded field, or from the network:
 
 - `verifyReceipt(doc, publicKeyBase64url)` — the caller passes the exact key.
 - `verifyTrustReceipt(receipt, { approverKeys, logPublicKey })` — approver keys
@@ -111,6 +112,10 @@ resolves a key from the document, from an embedded field, or from the network:
   approver. Missing or mismatched identity is a hard signature failure.
 - **Compromise is terminal and retroactive** (`compromised_at`), independent of
   the presenter-claimed `issued_at` window (`src/index.ts:1747`).
+- **Operator keys in a key document get the same treatment.**
+  `verifyFederatedReceipt*` refuses a key that the document marks as compromised
+  or revoked, in any list and under any entity, before it looks at a date. A
+  marker that cannot be understood counts as compromised.
 - `base64url` decoding is strict/canonical on both runtimes (round-trip check),
   killing malleability via non-canonical encodings.
 
