@@ -21,6 +21,7 @@ import {
 import { POST as createTrustReceipt } from '../../v1/trust-receipts/route.js';
 import { POST as requestSignoff } from '../../v1/signoffs/request/route.js';
 import { approvalActionHash } from '@emilia-protocol/require-receipt';
+import { hasHostileText } from '@emilia-protocol/verify';
 import { buildPaymentReleaseActionIdentity } from '@/lib/approval-acquisition/contract.js';
 
 const MAX_APPROVAL_REQUEST_BYTES = 32 * 1024;
@@ -93,8 +94,12 @@ function validateApprovalInput(
   if (typeof body.counterparty_name !== 'string'
       || !body.counterparty_name.trim()
       || body.counterparty_name.length > 160
-      || CONTROL_CHARACTERS.test(body.counterparty_name)) {
-    return ['invalid_counterparty_name', 'counterparty_name must be 1-160 printable characters'];
+      || CONTROL_CHARACTERS.test(body.counterparty_name)
+      || hasHostileText(body.counterparty_name)) {
+    return [
+      'invalid_counterparty_name',
+      'counterparty_name must be 1-160 printable characters without hidden or direction-changing characters',
+    ];
   }
   if (!APPROVER_ID_PATTERN.test(body.approver_id || '')) {
     return ['invalid_approver_id', 'approver_id must be 3-128 characters of [A-Za-z0-9:_.@-]'];

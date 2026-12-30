@@ -132,6 +132,10 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
     if (!targetResourceId) {
       return epProblem(400, `missing_${spec.targetResourceField}`, `${spec.targetResourceField} is required`);
     }
+    // Normalize like organization_id above. The signed action, and with it the
+    // "Target" line an approver reads, carries this value as target_resource_id,
+    // so the input checks below must see it under that name.
+    body.target_resource_id = targetResourceId;
     if (!body.before_state || !body.after_state) {
       return epProblem(400, 'missing_state', 'before_state and after_state are required');
     }

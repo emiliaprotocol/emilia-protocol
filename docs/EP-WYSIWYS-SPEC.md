@@ -130,6 +130,16 @@ The renderer reads a **fixed, closed set** of action fields, in fixed order:
   concern layered ABOVE the attested bytes, never inside them.** A UI may show
   "$82,000.00" to the human; the *attested* and *re-derived* bytes are the
   canonical form.
+- A surface MAY show more of the same signed action beside these lines. The
+  hosted approval page prints the payee and the destination next to amount and
+  currency. Such lines are not lines of this profile: `action_hash`, which
+  `display_hash` contains, covers their values. Moving them into the profile
+  would change `display_hash` for every payment already requested, so that takes
+  a new profile version.
+- The hosted service refuses a request whose labelled fields, payment fields
+  included, hold bidirectional controls, zero-width characters, or control
+  characters (`hostile_display_codepoints`). Any other member of the action is
+  shown with such a character made visible (`<U+202E>`).
 
 ### 3.3 Binding the rendering to the action
 

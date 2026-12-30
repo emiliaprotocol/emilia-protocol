@@ -34,6 +34,27 @@ Historical entries below retain the labels used when they were written.
   policy mismatch. Leave bookkeeping members such as `updated_at` out of the
   two states if a cosmetic benefit change should keep passing on its own.
 
+### Approval page: payee, destination, and hidden characters
+
+- The approval page prints payee and destination as labelled lines next to
+  amount and currency. An action that pays money or changes where it goes, but
+  leaves one of them out, says "not stated in this request".
+- A request is refused with `400 hostile_display_codepoints` when the payee
+  name or another payment field holds a hidden or direction-changing character:
+  bidirectional controls, zero-width characters, or control characters. The
+  same check now also sees the target an adapter takes from its own field, such
+  as `vendor_id` or `case_id`, and the two states of a policy rollout.
+  `POST /api/cloud/approvals` and `EP-APPROVAL-v1` requests refuse such a payee
+  name before anything is created.
+- Whatever else the page prints from the signed action shows such a character
+  as `<U+202E>` instead of applying it.
+- The signed rendering (`EP-WYSIWYS-RENDER-v1`) and its display hash are
+  unchanged, so approvals requested earlier stay valid.
+- What to change: remove such characters from names and references before you
+  send them. They often come along when text is copied from documents or web
+  pages. Names in any script are fine without them; the zero-width joiners some
+  scripts use inside a word count as hidden characters here.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

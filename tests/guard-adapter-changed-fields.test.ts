@@ -91,6 +91,16 @@ describe('GovGuard and FinGuard adapters: the caller cannot lower what the polic
     }
   });
 
+  // An adapter takes the target from its own field (vendor_id, case_id, ...) and
+  // signs it as target_resource_id, the "Target" line an approver reads.
+  it.each(Object.keys(REQUIRED))('%s refuses a target that would not read as it is signed', async (adapter) => {
+    const [targetField] = Object.keys(REQUIRED[adapter]);
+    const result = await call(adapter, { [targetField]: 'acct-9931\u202Elive' });
+    expect(result.status).toBe(400);
+    expect(result.type).toContain('hostile_display_codepoints');
+    expect(mocks.inserted).toEqual([]);
+  });
+
   it('still lets a cosmetic benefit change pass', async () => {
     const result = await call('gov/benefit-address-change', {
       target_changed_fields: ['display_name'],

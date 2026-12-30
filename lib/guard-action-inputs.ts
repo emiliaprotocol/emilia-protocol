@@ -214,7 +214,13 @@ export function validateGuardActionInput(
   // hostile bytes, so verification would pass on a display the human never saw.
   // Refusing here keeps the frozen render profile byte-identical; see
   // lib/wysiwys/neutralize.ts for why refusal rather than neutralization.
-  const hostileRefusal = hostileRenderedFieldRefusal(body);
+  // A policy rollout also renders its two states, under names the request does
+  // not use.
+  const hostileRefusal = hostileRenderedFieldRefusal(
+    actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT
+      ? { ...body, rollout_before_state: body.before_state, rollout_after_state: body.after_state }
+      : body,
+  );
   if (hostileRefusal) return hostileRefusal;
 
   if (body.amount !== undefined && !isFiniteNumber(body.amount)) {
