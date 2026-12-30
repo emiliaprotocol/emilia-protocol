@@ -2,7 +2,7 @@
 
 Zero-infrastructure verification of **EMILIA Protocol** trust receipts — pure Python,
 one dependency (`cryptography`). A faithful port of [`@emilia-protocol/verify`](https://www.npmjs.com/package/@emilia-protocol/verify):
-recursive canonical JSON + Ed25519 (SPKI-DER public key) + sorted-pair Merkle anchors.
+recursive canonical JSON + Ed25519 (SPKI-DER public key) + `EP-MERKLE-v2` anchors.
 
 **The guarantee:** a receipt signed on the Node side verifies here, and vice versa —
 proven by a cross-language test (`tests/test_verify.py` verifies a JS-signed fixture).
@@ -29,8 +29,16 @@ else:
 the version, the Ed25519 signature over the canonical payload, and (when present) the
 Merkle anchor. It never raises on bad input — a malformed receipt returns `valid=False`.
 
+An anchor's `alg` must be `EP-MERKLE-v2`. Its `leaf_hash` must equal hex
+`SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and its
+proof must fold back to `merkle_root`. Each step is hex `SHA-256(0x01 || left || right)`
+over the hex strings themselves; `position` says which side the sibling is on. An anchor
+without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the
+payload), which is refused unless you pass `allow_legacy_merkle=True`.
+
 Also exported: `verify_merkle_anchor(leaf_hash, proof, expected_root)` and
-`canonicalize(value)` (the exact canonical-JSON used for signing).
+`canonicalize(value)` (the exact canonical-JSON used for signing). `verify_merkle_anchor`
+only folds a proof, and it uses the legacy sorted-pair form unless you pass `v2=True`.
 
 `verify_trust_receipt(receipt, opts)` also accepts pinned `approverKeys`, a
 trusted `logPublicKey`, and an optional RFC 3339 `now`. A key entry containing

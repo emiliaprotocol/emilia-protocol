@@ -38,11 +38,14 @@ func main() {
 
 1. **Version** — the document is a supported receipt format.
 2. **Signature** — Ed25519 over the **recursive canonical JSON** of `payload`, using the signer's SPKI-DER public key.
-3. **Anchor** *(if present)* — the Merkle inclusion proof folds (sorted-pair SHA-256) back to the claimed root.
+3. **Anchor** *(if present)* — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)` over the hex strings themselves; `position` says which side the sibling is on. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `WithAllowLegacyMerkle()`.
 
 `Valid` is true when the version and signature pass and the anchor is either absent or valid.
 
 Also exported: `VerifyMerkleAnchor` and `Canonicalize` for lower-level use.
+`VerifyMerkleAnchor` folds only the legacy sorted-pair form. To check an
+`EP-MERKLE-v2` anchor, use `VerifyReceiptJSON` or `VerifyReceipt`.
+
 The v2 fixed-arity `VerifyWebAuthnSignoff` and `VerifyQuorum` APIs remain
 source-compatible. Relying parties that pin browser origins use
 `VerifyWebAuthnSignoffWithOrigins` and `VerifyQuorumWithOrigins`.
