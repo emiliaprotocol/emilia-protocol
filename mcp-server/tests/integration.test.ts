@@ -179,7 +179,7 @@ describe.skipIf(SKIP)('security boundaries', () => {
   });
 });
 
-describe.skipIf(SKIP)('a value of zero', () => {
+describe.skipIf(SKIP)('a value of zero and the key of the trust gate', () => {
   const sent = () => {
     const [url, options] = fetchSpy.mock.calls[0];
     return { url, headers: options.headers, body: JSON.parse(options.body) };
@@ -198,6 +198,12 @@ describe.skipIf(SKIP)('a value of zero', () => {
     }
   });
 
+  it('ep_trust_gate sends the API key', async () => {
+    mockOk({ decision: 'allow', entity_id: 'e1' });
+    await handleTool('ep_trust_gate', { entity_id: 'e1', action: 'purchase' });
+    expect(sent().url).toContain('/api/trust/gate');
+    expect(sent().headers.Authorization).toBe('Bearer ep_test_integration_key');
+  });
 });
 
 // ---------------------------------------------------------------------------

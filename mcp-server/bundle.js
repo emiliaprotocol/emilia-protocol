@@ -193,7 +193,7 @@ Status: ${data.status}`}case"ep_verify_delegation":{const params=new URLSearchPa
 `;if(data.expires_at)out+=`Expires: ${data.expires_at}
 `;if(data.action_type&&data.action_permitted!=null){out+=`Action "${data.action_type}": ${data.action_permitted?"\u2713 Permitted":"\u2717 Not in scope"}
 `}if(data.reason)out+=`Reason: ${data.reason}
-`;return out}case"ep_trust_gate":{const body={entity_id:args.entity_id,action:args.action,policy:args.policy||"standard",value_usd:args.value_usd??null,delegation_id:args.delegation_id||null};const data=await epFetch("/api/trust/gate",{method:"POST",body});let out=`Trust Gate: ${args.action}
+`;return out}case"ep_trust_gate":{const body={entity_id:args.entity_id,action:args.action,policy:args.policy||"standard",value_usd:args.value_usd??null,delegation_id:args.delegation_id||null};const data=await epFetch("/api/trust/gate",{method:"POST",auth:true,body});let out=`Trust Gate: ${args.action}
 `;out+=`\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 `;out+=`Entity: ${data.entity_id}
 `;out+=`Decision: ${data.decision==="allow"?"\u2713 ALLOW":data.decision==="review"?"\u26A0 REVIEW":"\u2717 DENY"}

@@ -5,6 +5,8 @@
 
 - `ep_create_delegation`, `ep_issue_commit` and `ep_trust_gate` send a value of 0 as 0.
   They sent it as no value, so a limit of 0 became no limit in the request.
+- `ep_trust_gate` sends `EP_API_KEY`. The service asks for a key there, so every call
+  was refused.
 - New tool `ep_report_outcome`, advertised by default: after an approved action has
   run, the agent states the values that were really used. A value it leaves out reads
   "not stated" and is never taken from the approval. A value that differs is recorded

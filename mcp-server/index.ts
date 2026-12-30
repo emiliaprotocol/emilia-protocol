@@ -1372,7 +1372,7 @@ async function handleTool(name, args) {
         value_usd: args.value_usd ?? null,
         delegation_id: args.delegation_id || null,
       };
-      const data = await epFetch('/api/trust/gate', { method: 'POST', body });
+      const data = await epFetch('/api/trust/gate', { method: 'POST', auth: true, body });
       let out = `Trust Gate: ${args.action}\n`;
       out += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
       out += `Entity: ${data.entity_id}\n`;
