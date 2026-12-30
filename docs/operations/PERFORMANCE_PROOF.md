@@ -5,6 +5,12 @@
 **Test tool:** k6 (Grafana)
 **Protocol version:** EP/1.1-v2
 
+> These are results of the load tests of 28 and 29 March 2026. Two things have
+> changed since. Handshake writes go through the rate limiter again (2 April),
+> and the overload guard that returned `503` with `Retry-After: 2` was removed
+> (7 April). [OVERLOAD_BEHAVIOR.md](OVERLOAD_BEHAVIOR.md) describes what happens
+> under load today.
+
 ---
 
 ## Target
@@ -98,7 +104,7 @@ The bypass lasted from 28 March to 2 April 2026, so it applies to v4 and to ever
 
 ---
 
-## v5 — Auth RPC + Overload Backpressure (Current)
+## v5 — Auth RPC + Overload Backpressure
 
 `resolve_authenticated_actor()` RPC collapses 3 serial auth DB calls (api_keys lookup + last_used_at update + entity fetch) into a single Postgres function. Overload guard returns 503 + Retry-After instead of queueing to timeout.
 
@@ -111,7 +117,7 @@ The bypass lasted from 28 March to 2 April 2026, so it applies to v4 and to ever
 | Req/s | **33.1** | **+25%** |
 | Total | **13,896** | **+25%** |
 
-The 79% success rate reflects **intentional 503 rejection under overload**, not failure. The system now prefers bounded rejection over unbounded queueing.
+The 79% success rate reflects **intentional 503 rejection under overload**, not failure. The guard preferred bounded rejection over unbounded queueing.
 
 ---
 
@@ -232,7 +238,7 @@ The system degrades safely:
 | Timeout collapse | Eliminated (fast-fail) |
 | Recovery | Immediate on load reduction |
 
-Above the supported band, the system prefers **bounded rejection over unbounded queueing**. No correctness violations under overload.
+Above the supported band, the guard preferred **bounded rejection over unbounded queueing**. No correctness violations under overload.
 
 ---
 

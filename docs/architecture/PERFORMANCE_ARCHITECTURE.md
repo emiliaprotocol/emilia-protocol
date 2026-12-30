@@ -75,13 +75,9 @@ Reads happen in JS (parties, presentations, binding, policy). Verification logic
 
 Unique constraint on `signoff_id` in `signoff_consumptions` enforces one-time consumption at the DB level.
 
-### 6. Overload Guard
+### 6. Overload Guard (removed)
 
-Per-instance concurrency counter (`MAX_CONCURRENT=50`). When exceeded:
-- Returns `503 Service Unavailable`
-- Includes `Retry-After: 2` header
-- No request queueing, no timeout collapse
-- Prefers bounded rejection over unbounded wait
+From 28 March to 7 April 2026, `POST /api/handshake` counted concurrent requests per instance (`MAX_CONCURRENT=50`) and refused more with `503` and `Retry-After: 2`. It was removed because each instance counted only its own requests. Rate limits (section 1) bound the load now; see [OVERLOAD_BEHAVIOR.md](../operations/OVERLOAD_BEHAVIOR.md).
 
 ---
 

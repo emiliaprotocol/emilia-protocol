@@ -70,7 +70,7 @@ export default function CloudPage(): React.ReactElement {
           <div style={s.card}>
             <div style={s.label}>Alerts</div>
             <div style={s.cardTitle}>Alerting and webhooks</div>
-            <div style={s.cardBody}>Configurable alerts on policy violations, signoff timeouts, consumption anomalies, and overload conditions. Webhook delivery with retry.</div>
+            <div style={s.cardBody}>Configurable alerts on policy violations, signoff timeouts, and consumption anomalies. Webhook delivery with retry.</div>
           </div>
         </div>
 

@@ -3,6 +3,12 @@
 **Date:** 2026-03-28
 **Environment:** Vercel Pro (pdx1) + Supabase (us-west-2) + Upstash Redis
 
+> These are results of the load tests of 28 and 29 March 2026. Two things have
+> changed since. Handshake writes go through the rate limiter again (2 April),
+> and the overload guard that returned `503` with `Retry-After: 2` was removed
+> (7 April). [OVERLOAD_BEHAVIOR.md](OVERLOAD_BEHAVIOR.md) describes what happens
+> under load today.
+
 ---
 
 ## Supported Band (up to ~50 concurrent users)
@@ -42,11 +48,11 @@ The system operates within design parameters at this concurrency level.
 
 ## Overload Band (50-500 concurrent users)
 
-The system degrades safely with explicit backpressure.
+The overload guard refused what it could not take, with explicit backpressure.
 
 ### Behavior
 
-| Behavior | Expected |
+| Behavior | With the guard |
 |----------|----------|
 | Admission control | HTTP 503 + Retry-After: 2 |
 | Response time | < 5ms for 503 rejection |
@@ -64,13 +70,13 @@ The system degrades safely with explicit backpressure.
 | Success rate | 86.6% |
 | Total requests | 6,727 |
 
-Above the supported band, the system prefers **bounded rejection over unbounded queueing**. No correctness violations occur under overload.
+Above the supported band, the guard preferred **bounded rejection over unbounded queueing**. No correctness violations occurred under overload.
 
 ---
 
 ## What "Supported" Means
 
-A concurrency level is "supported" only if:
+In these tests, a concurrency level is "supported" only if:
 
 1. Success rate is high (> 95%)
 2. Correctness assertions pass (zero violations)
