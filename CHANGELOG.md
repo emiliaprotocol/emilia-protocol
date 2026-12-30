@@ -185,6 +185,8 @@ Historical entries below retain the labels used when they were written.
   host that is itself cut off, a failed connection alone proves nothing.
 - `install.sh` refuses a `.env.airgap` that sets a secret twice, an address for browsers
   that does not start with `https://`, and three addresses that are not the same.
+- `authority.sh` refuses an option with an empty value, such as `--limit ""`, and a list of
+  actions with a space in it.
 - **What to change if you have an air-gapped install:** before you run the new `install.sh`,
   add `EP_SECRET_KEY` and `CRON_SECRET` to `.env.airgap` with the command under **Upgrade**
   in `deploy/airgap/README.md`. It adds only the secrets that your file does not have.

@@ -44,7 +44,7 @@ end of the last. Without --from it starts now.
 With a limit, every action of the entry has to state its amount and currency. Above
 the limit AGENT is refused, and PERSON's approval does not count. CODE is USD unless
 you name another.
-LIST is one or more of these, with commas in between:
+LIST is one or more of these, with commas in between and no spaces:
 $(printf '  %s\n' "${ACTIONS[@]}")
 EOF
 }
@@ -77,12 +77,13 @@ while [ $# -gt 0 ]; do
     "agent --currency" | "approver --currency") currency="${2:-}" ;;
     *) wrong "unknown option for $command: $1" ;;
   esac
-  [ $# -gt 1 ] || wrong "$1 needs a value"
+  [ -n "${2:-}" ] || wrong "$1 needs a value"
   shift 2
 done
 
 if [ "$command" = agent ] || [ "$command" = approver ]; then
   [ -n "$actions" ] || wrong "$command needs --actions"
+  [[ "$actions" != *[[:space:]]* ]] || wrong "--actions takes names with commas in between, without spaces"
   IFS=, read -ra asked <<<"$actions"
   for action in "${asked[@]}"; do
     [[ " ${ACTIONS[*]} " == *" $action "* ]] || wrong "unknown action type: $action"

@@ -274,6 +274,12 @@ describe('the files of the bundle', () => {
       [['approver', 'payments-agent', "jane'; --", ...actions, ...until], /needs AGENT PERSON/],
       [['approver', 'payments-agent', 'jane.chen', ...actions, ...until, '--limit', '5', '--currency', 'usd'], /--currency is a code/],
       [['admin-key', 'payments-agent'], /needs AGENT NAME/],
+      // An empty value is what a script passes when its variable is not set.
+      ...['--limit', '--from', '--until', '--currency', '--actions'].map(
+        (option) => [['agent', 'payments-agent', ...actions, ...until, option, ''], new RegExp(`${option} needs a value`)] as const),
+      [['agent', 'payments-agent', '--actions', 'ai_agent_payment_action beneficiary_creation', ...until], /without spaces/],
+      [['agent', 'payments-agent', '--actions', 'vendor_bank_account_change, large_payment_release', ...until], /without spaces/],
+      [['agent', 'payments-agent', '--actions', 'vendor_bank_account_change\nlarge_payment_release', ...until], /without spaces/],
       [['grant', 'payments-agent'], /unknown command/],
     ] as const) {
       const { status, stderr } = attempt(...args);
