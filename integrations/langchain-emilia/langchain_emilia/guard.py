@@ -401,14 +401,15 @@ class EmiliaGuard:
     def attest(self, tool_name: str, digest: str, payload: Any, result: Optional[GateResult]) -> None:
         if result is None or self.mode != "enforce":
             return
-        # Preserve server-bound authorization context, but overwrite the
-        # executor-observable action fields from the exact detached payload
-        # that was actually handed to the tool. This is not a read-after-write
-        # proof of real-world effects; it is an attributable executor report of
-        # the invocation and must not be synthesized solely from the plan.
-        observed_action = dict(result.canonical_action or {})
-        observed_action["action_type"] = self._action_type_for(tool_name)
-        observed_action["target_resource_id"] = f"{tool_name}#sha256:{digest}"
+        # Only what this guard saw: which tool ran, on exactly which payload (its
+        # digest is the target), and the amount in it. The other approved values stay
+        # out, because repeating them would report what nobody looked at. This is not
+        # a read-after-write proof of real-world effects. It is an attributable
+        # executor report of the invocation.
+        observed_action = {
+            "action_type": self._action_type_for(tool_name),
+            "target_resource_id": f"{tool_name}#sha256:{digest}",
+        }
         amount = self._amount_from(payload)
         if amount is not None:
             observed_action["amount"] = amount
