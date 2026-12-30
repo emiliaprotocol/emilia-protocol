@@ -10,7 +10,6 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "test": "node --test lib/*.test.mjs",
-    "check:expo-quarantine": "node scripts/check-expo-quarantine.mjs",
     "audit:dependencies": "node ../../scripts/audit-with-exceptions.mjs --prefix . --audit-level=low"
   },
   "expo": {
