@@ -505,6 +505,26 @@ test('REGRESSION: the MCP example pays once when a client of the installed MCP S
   await client.close();
 });
 
+test('the store example starts a gate with a backend that has exactly the members it names', async () => {
+  const example = exampleUnder('## Production custody', 1);
+  const rows = new Map();
+  const members = {
+    durable: true,
+    addIfAbsent: async (key, value) => !rows.has(key) && Boolean(rows.set(key, value)),
+    compareAndSet: async (key, expected, value) => rows.get(key) === expected && Boolean(rows.set(key, value)),
+    deleteIfValue: async (key, expected) => rows.get(key) === expected && rows.delete(key),
+    has: async (key) => rows.has(key),
+  };
+  const [, named] = example.match(/redisBackend: \{ ([^}]*) \}/);
+  assert.deepEqual(named.split(/(?:: true)?, /), Object.keys(members));
+  const { createDefaultActionRiskManifest, createGate, createKeyRegistry } = await import('./index.js');
+  const start = (redisBackend) => runExample(example, {
+    createGate, manifest: createDefaultActionRiskManifest(), keyRegistry: createKeyRegistry([]), redisBackend,
+  }, ['gate']);
+  assert.equal(typeof (await start(members)).gate.run, 'function');
+  await assert.rejects(start({ ...members, durable: undefined }), /requires a durable/, 'as the comment says');
+});
+
 test('the adapter examples call the provider only with a receipt for this exact operation', async () => {
   const heading = '## System-of-record adapters';
   const repo = { action_type: 'github.repo.delete', owner: 'acme', repo: 'prod' };

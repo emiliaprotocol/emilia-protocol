@@ -478,6 +478,9 @@ node custody-demo.mjs             # rotate, revoke a compromised issuer key live
 
 ### Use it
 
+> The option `audience` needs a version after 0.30.3. Versions up to 0.30.3 ignore it, and they
+> refuse a payment approval of the EMILIA hosted service.
+
 ```js
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 
@@ -534,6 +537,13 @@ the EMILIA hosted service (`EP-APPROVAL-v1`) that was given for exactly this pay
 With an issuer of your own, pin its key and name each entry as your receipts do in
 `approver_key_id`. `rpId` and `allowedOrigins` are then the site where your approvers use their
 passkey, such as `approvals.example.com` and `https://approvals.example.com`.
+
+The 428 answer of this example says that an approval is missing. It cannot be handed to
+`beginReceiptApproval` of `@emilia-protocol/require-receipt`: it names no address to ask at, and
+its digest is that of the facts above, while the hosted service approves an action of seven. When
+an agent has to get the approval itself, build the gate
+[with an action-control manifest](#with-an-action-control-manifest). Its answer can be handed on
+as it came.
 
 **How long an approval counts.** The person's passkey signature carries its own end: five minutes
 after the person began to approve. Until then the approval opens the gate, once. Afterwards the
@@ -2218,7 +2228,9 @@ conditional delete operations are atomic:
 
 ```js
 import { createDurableConsumptionStore } from '@emilia-protocol/gate';
-const store = createDurableConsumptionStore(redisBackend); // addIfAbsent + compareAndSet + deleteIfValue + has
+// redisBackend: { durable: true, addIfAbsent, compareAndSet, deleteIfValue, has }. Set `durable`
+// only on a store that survives a restart. Without it the gate does not start.
+const store = createDurableConsumptionStore(redisBackend);
 const gate = createGate({ manifest, keyRegistry, store });
 // A receipt consumed on one pod cannot be replayed on another.
 ```
