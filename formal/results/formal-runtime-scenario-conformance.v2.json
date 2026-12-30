@@ -1011,15 +1011,15 @@
     },
     {
       "path": "packages/require-receipt/dist/acquisition.js",
-      "sha256": "7fab123d302547129c03f7e7951ffaf7dcad2345b413ad82f68d6c54d075dbfb"
+      "sha256": "03240ef4c0b6213a4b663291fde5c00b6bef1230080ee509c16ad2969a01a9bf"
     },
     {
       "path": "packages/require-receipt/dist/gate.js",
-      "sha256": "57a87bea4ec3b76b5a070816e20028ab192c330c54bf40ab179500a70a16388e"
+      "sha256": "d35fb8ea2f7119728e7ca898df29f434e48776a3d1127f27011a71f87886e156"
     },
     {
       "path": "packages/require-receipt/dist/index.js",
-      "sha256": "c19562b050763c2a75ee35a26957e6125f3283e9a2c3c13770223601714edc31"
+      "sha256": "9bf2da07487630fe947cce92fe9ee681771d022c4243edf7a2684edfffc20ea9"
     },
     {
       "path": "packages/require-receipt/dist/jws.js",
@@ -1275,7 +1275,7 @@
     },
     {
       "path": "packages/verify/dist/provenance.js",
-      "sha256": "074c1750ba1fc5aeda927024f47926058c8b7048d839d86db58874c743d8e92a"
+      "sha256": "e46ab882e671d801536bd9a21a6b8681fed8962a96d2626d5ecec125836e83e0"
     },
     {
       "path": "packages/verify/dist/quorum.js",

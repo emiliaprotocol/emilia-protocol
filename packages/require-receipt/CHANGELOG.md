@@ -45,6 +45,9 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - With `allowInlineKey`, a `public_key` that is not a string, or is longer than
   an Ed25519 key, is refused as `malformed_receipt`. Inline keys are no longer
   kept in the parsed-key cache; pinned keys still are.
+- A signed `created_at`, `expires_at`, `claim.action_type` or `claim.outcome`,
+  or the `approver_key_id` of an attached assurance proof, that is not a string
+  is refused with a reason instead of raising an exception.
 - `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
   charge a container's members to `maxNodes` before enumerating them, so an
   oversized or deeply nested value is refused early. The same values are

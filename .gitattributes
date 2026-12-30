@@ -747,6 +747,7 @@ packages/require-receipt/manifest-assurance.test.js linguist-generated=true
 packages/require-receipt/recorded-approval.test.js linguist-generated=true
 packages/require-receipt/security-profile.test.js linguist-generated=true
 packages/require-receipt/selector-confusion.test.js linguist-generated=true
+packages/require-receipt/wrong-type-members.test.js linguist-generated=true
 packages/verify/a2a-evidence-challenge.test.js linguist-generated=true
 packages/verify/a2a-receipt-binding-v2.test.js linguist-generated=true
 packages/verify/a2a-receipt-binding.test.js linguist-generated=true

@@ -34,7 +34,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:742d836b3ead2a03
+//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:fd30f93f0c84fa26
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -893,6 +893,14 @@ function parseSpkiKey(b64) {
         return null;
     }
 }
+/** Epoch milliseconds of an ISO timestamp, NaN for anything that is not a string. */
+function parseInstant(value) {
+    return typeof value === 'string' ? Date.parse(value) : Number.NaN;
+}
+/** Quote a claim member in a refusal detail without calling into the value. */
+function quoteClaimMember(value) {
+    return `"${typeof value === 'string' ? value : JSON.stringify(value)}"`;
+}
 function asChallengeOptions(opts) {
     if (!opts)
         return {};
@@ -1288,7 +1296,7 @@ function verifyPinnedAssuranceProof(doc, opts = {}) {
     const valid = [];
     for (const s of signoffs) {
         const keyId = s?.approver_key_id;
-        const entry = keyId ? approverKeys[keyId] : null;
+        const entry = typeof keyId === 'string' ? approverKeys[keyId] : null;
         if (!entry?.public_key)
             continue;
         // The pinned directory entry is authoritative. A presenter-controlled
@@ -1307,7 +1315,7 @@ function verifyPinnedAssuranceProof(doc, opts = {}) {
         // under two names is ONE approver — it must not inflate the quorum count and
         // satisfy a two-person rule with a single key.
         valid.push({
-            keyId: String(keyId),
+            keyId,
             keyFingerprint,
             approver: typeof entry.approver_id === 'string' && entry.approver_id ? entry.approver_id : null,
             keyClass,
@@ -1558,7 +1566,7 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     // gate — matching what /api/v1/guarded enforces on the demand side.
     const nowMs = typeof now === 'function' ? now() : Number.NaN;
     if (maxAgeSec) {
-        const ageSec = (nowMs - Date.parse(payload.created_at)) / 1000;
+        const ageSec = (nowMs - parseInstant(payload.created_at)) / 1000;
         if (!Number.isFinite(ageSec) || ageSec > maxAgeSec)
             return { ok: false, reason: 'receipt_expired' };
         if (!Number.isFinite(maxFutureSkewSec) || maxFutureSkewSec < 0 || ageSec < -maxFutureSkewSec) {
@@ -1568,13 +1576,13 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     // A signed terminal expiry is an absolute validity boundary. Disabling the
     // relative-age policy must never revive a receipt after that boundary.
     if (payload.expires_at !== undefined) {
-        const expiresAt = Date.parse(payload.expires_at);
+        const expiresAt = parseInstant(payload.expires_at);
         if (!Number.isFinite(nowMs) || !Number.isFinite(expiresAt) || nowMs >= expiresAt) {
             return { ok: false, reason: 'receipt_expired' };
         }
     }
     if (action && payload.claim?.action_type !== action) {
-        return { ok: false, reason: 'action_mismatch', detail: `receipt is for "${payload.claim?.action_type}", required "${action}"` };
+        return { ok: false, reason: 'action_mismatch', detail: `receipt is for ${quoteClaimMember(payload.claim?.action_type)}, required "${action}"` };
     }
     const expectedFields = requiredFields ?? required_fields;
     const expectedCaidSelector = caidSelector ?? caid_selector;
@@ -1622,7 +1630,7 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     }
     const outcome = payload.claim?.outcome;
     if (allowedOutcomes && !allowedOutcomes.includes(outcome)) {
-        return { ok: false, reason: 'outcome_not_accepted', detail: `outcome "${outcome}" not in [${allowedOutcomes.join(', ')}]` };
+        return { ok: false, reason: 'outcome_not_accepted', detail: `outcome ${quoteClaimMember(outcome)} not in [${allowedOutcomes.join(', ')}]` };
     }
     // `deny` and `observe` never authorize: a caller that accepts one is reading a
     // record, not relying on an approval. Anything else must carry the approval its

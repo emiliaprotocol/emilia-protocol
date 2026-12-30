@@ -133,9 +133,17 @@ const CREDENTIAL: Readonly<AgentAdoptionCredentialMaterial> = Object.freeze({
   origin: ORIGIN,
 });
 
+// Encode a challenge as the library does: a string is UTF-8 text, and the bytes
+// go into the options as base64url. A mock that echoes its input hides a caller
+// that passes an already encoded string.
+function encodedChallenge(challenge: string | Uint8Array) {
+  const bytes = typeof challenge === 'string' ? Buffer.from(challenge, 'utf8') : Buffer.from(challenge);
+  return bytes.toString('base64url');
+}
+
 beforeEach(() => {
   mocks.generateRegistrationOptions.mockReset().mockImplementation(async (input) => ({
-    challenge: input.challenge,
+    challenge: encodedChallenge(input.challenge),
     rp: { id: input.rpID, name: input.rpName },
     user: { id: 'candidate', name: input.userName, displayName: input.userDisplayName },
   }));
@@ -157,7 +165,7 @@ beforeEach(() => {
     },
   }));
   mocks.generateAuthenticationOptions.mockReset().mockImplementation(async (input) => ({
-    challenge: input.challenge,
+    challenge: encodedChallenge(input.challenge),
     rpId: input.rpID,
     allowCredentials: input.allowCredentials,
     userVerification: input.userVerification,
@@ -273,7 +281,7 @@ describe('agent-adoption WebAuthn registration', () => {
       userID: Buffer.from('a'.repeat(64), 'hex'),
       userName: CONTEXT_INPUT.adoptionId,
       userDisplayName: CONTEXT_INPUT.adoptionId,
-      challenge: agentAdoptionWebAuthnChallenge(context),
+      challenge: Buffer.from(agentAdoptionWebAuthnChallenge(context), 'base64url'),
       attestationType: 'none',
       authenticatorSelection: {
         residentKey: 'preferred',
@@ -415,7 +423,7 @@ describe('agent-adoption WebAuthn assertion', () => {
 
     expect(mocks.generateAuthenticationOptions).toHaveBeenCalledWith({
       rpID: RP_ID,
-      challenge: agentAdoptionWebAuthnChallenge(context),
+      challenge: Buffer.from(agentAdoptionWebAuthnChallenge(context), 'base64url'),
       allowCredentials: [{
         id: CREDENTIAL.credential_id,
         transports: CREDENTIAL.transports,
