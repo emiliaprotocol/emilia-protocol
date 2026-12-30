@@ -214,7 +214,7 @@ and digests exercise the verify packages themselves. Regenerate with
 > *cannot* be consumed until the full quorum is satisfied — re-verified through
 > the same fail-closed predicate (distinct humans, roles, order, window,
 > action-binding, signatures), with an early-reject gate at signoff time
-> ([`e2e/multi-party-quorum.spec.js`](e2e/multi-party-quorum.spec.js)). What
+> ([`e2e/multi-party-quorum.spec.ts`](e2e/multi-party-quorum.spec.ts)). What
 > remains before calling it *fielded*: a production deployment of that flow and
 > (for defense) an accredited environment. The orchestration is built, merged,
 > and end-to-end verified; the verifier proves a quorum is satisfiable and
