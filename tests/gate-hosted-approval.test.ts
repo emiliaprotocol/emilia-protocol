@@ -41,12 +41,13 @@ import { GET as pollApproval } from '../app/api/v1/approvals/[requestId]/route.j
 import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
 import { approvalActionHash } from '../packages/require-receipt/index.js';
 import {
-  createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall,
+  createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall, MemoryConsumptionStore,
 } from '../packages/gate/index.js';
 
 const FIXTURE = new URL('../packages/gate/fixtures/hosted-approvals.json', import.meta.url);
 const published = (name: string) => JSON.parse(readFileSync(new URL(`../public/.well-known/${name}.json`, import.meta.url), 'utf8'));
 const RP = { rp_id: 'emiliaprotocol.ai', origin: 'https://www.emiliaprotocol.ai' };
+const AsyncFunction = (async () => {}).constructor as any;
 
 /** The payment of the Gate README, for a payee that exists only here. */
 const PAYMENT = {
@@ -179,6 +180,34 @@ const OTHER_PAYMENTS: [string, Record<string, unknown>][] = [
 ];
 
 describe('a hosted payment approval at the Gate', () => {
+  it('runs the example of the page /gate as it is written', async () => {
+    const page = readFileSync(new URL('../app/gate/page.tsx', import.meta.url), 'utf8');
+    const code = page.slice(page.indexOf('const CODE = `') + 14).split('`;')[0]!
+      .replace(/^import \{([^}]*)\} from '@emilia-protocol\/gate';$/m, 'const {$1} = gatePackage;');
+    const { key } = await hostedTrustReceipt('acme');
+    const { audience, approverKeys } = trustOf('acme', key);
+    const run = async (receipt: any, change: object = {}) => {
+      const released: any[] = [];
+      const standIns = {
+        gatePackage: { createTrustedActionFirewall },
+        process: { env: { EMILIA_ISSUER_PUBKEY: key, EMILIA_AUDIENCE: audience } },
+        enrolledApproverKeys: approverKeys,
+        sharedConsumptionStore: Object.assign(new MemoryConsumptionStore(), { durable: true, ownershipFenced: true, permanentConsumption: true }),
+        paymentSystem: {
+          describeRelease: async () => ({ ...pick(PAYMENT, LISTED), ...change }),
+          release: async (payment: any) => { released.push(payment); },
+        },
+        receipt,
+      };
+      const answered = await new AsyncFunction(...Object.keys(standIns), code)(...Object.values(standIns));
+      return released.length === 1 ? answered.verdict : answered.rejected?.detail ?? answered.detail;
+    };
+    const approval = await hostedApproval('acme');
+    expect(await run(approval)).toBe('rely');
+    expect(await run(approval, { amount_usd: 1 })).toBe('different in observedAction and in the receipt: "amount_usd"');
+    expect(await run(null)).toBe('receipt_required');
+  });
+
   it.each(MANIFESTS)('%s: it runs exactly the payment it was given for', async (_name, whole, selector, build) => {
     const { key } = await hostedTrustReceipt('acme');
     const ours = await hostedApproval('acme');
