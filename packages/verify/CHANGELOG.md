@@ -5,6 +5,17 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: presented fields are type-checked before they are decoded
+
+- `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`
+  and the quorum key check in `evaluateReliance` refuse a key, payload or
+  signature that is not a string without decoding it. Verdicts are unchanged.
+- `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
+  charge a container's members to `maxNodes` before enumerating them, so an
+  oversized or deeply nested value is refused early. The same values are
+  accepted, with the same canonical bytes; when a value breaks several rules at
+  once the error may name the node count instead.
+
 ## 8.0.0 (2026-10-06)
 
 Version type: major. Current issuance, parsing, and verification use the

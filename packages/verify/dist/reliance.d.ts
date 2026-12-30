@@ -6,7 +6,7 @@ export declare const RELIANCE_VERDICTS: readonly string[];
 declare function strictInstantMs(value: unknown): number;
 declare function toMs(t: unknown): number;
 declare function pubKeyB64u(pub: unknown): string | null;
-declare function spkiFingerprint(value: string): string | null;
+declare function spkiFingerprint(value: unknown): string | null;
 declare function validateQuorumPolicy(policy: Obj): string[];
 declare function digestHex(value: unknown): string | null;
 declare function parseNonNegativeDecimal(value: unknown): {
