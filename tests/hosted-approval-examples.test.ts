@@ -278,6 +278,8 @@ describe('a payment on a hosted approval, with makeReceiptGate as the README sho
     }
     const targeted = example().replace('{ observedAction }', '{ target: observedAction.payment_instruction_id, observedAction }');
     await expect(run(targeted, standIns)).rejects.toThrow('action_mismatch');
+    // Nobody has asked for an approval yet, so there is no reason to read, only the demand.
+    await expect(run(example(), { ...standIns, receipt: undefined })).rejects.toThrow('payment refused: This action requires');
     expect(paid).toEqual([]);
 
     await run(example(), standIns);

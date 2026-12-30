@@ -302,7 +302,7 @@ const gate = makeReceiptGate({
 // observedAction is the payment you are about to make, from your own system of record:
 // the whole action, with all seven members.
 const run = await gate.run(receipt, { observedAction }, () => releasePayment(observedAction));
-if (!run.ok) throw new Error(`payment refused: ${run.body.rejected.reason}`);
+if (!run.ok) throw new Error(`payment refused: ${run.body.detail}`);
 ```
 
 Give no `target`. It becomes part of the action name, and a hosted approval is for
