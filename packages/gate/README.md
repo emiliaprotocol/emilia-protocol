@@ -1614,6 +1614,9 @@ const report = await gateConformance({ gate, harness });
 // report.passed === true; report.badge === 'EG-1 Enforced'
 ```
 
+If your gate sets `audience`, give the harness the same value, `createEg1Harness({ audience: MY_AUDIENCE })`:
+its test receipts name nobody otherwise, and such a gate refuses them (`receipt_rejected:audience_missing`).
+
 For a custom integration (an HTTP service, another language), provide your own `invoke` to
 `runEg1({ invoke, harness })` — it drives the same eight scenarios. `node eg1.mjs` self-certifies the
 reference gate and exits non-zero on any failure, so it drops straight into CI. This turns an open PR

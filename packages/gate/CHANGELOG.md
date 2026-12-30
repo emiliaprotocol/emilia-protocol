@@ -96,6 +96,7 @@ change. Publish that first, then move this package's pin to it.
   `rejected.detail` of the 428 body, in the error of `guard()` and of the adapters, and in
   the answer of a wrapped MCP tool. `reason` stays the code that programs compare.
 - `observedAction` and `receipt` of `gateMcpTool()` may be async functions.
+- `createEg1Harness({ audience })` makes test receipts for a gate that sets `audience`.
 
 ### Security: the reliance kernel names every approval that is used up
 

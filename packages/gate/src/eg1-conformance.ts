@@ -174,12 +174,22 @@ export const EG1_CHECKS = Object.freeze([
 /**
  * Create an EG-1 harness: a throwaway issuer key + a receipt minter for the
  * scenarios. Configure the subject's gate to trust `publicKey` for the run.
+ *
+ * `audience` is what the test receipts name as the party they are for. A gate that was
+ * built with its own `audience` refuses a receipt that names nobody, so give the harness
+ * the same value, or one of them when the gate accepts several.
  */
 export function createEg1Harness({
   now = Date.now,
   action = EG1_DEFAULT_ACTION,
   idPrefix = 'eg1',
-}: { now?: () => number; action?: Record<string, unknown>; idPrefix?: string } = {}) {
+  audience = null,
+}: { now?: () => number; action?: Record<string, unknown>; idPrefix?: string; audience?: string | null } = {}) {
+  if (audience !== null && (typeof audience !== 'string' || audience.trim() === '')) {
+    throw Object.assign(new TypeError('createEg1Harness: audience_option_invalid: audience must be one non-empty string'), {
+      code: 'audience_option_invalid',
+    });
+  }
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const approverA = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -311,6 +321,7 @@ export function createEg1Harness({
       receipt_id: string;
       subject: string;
       issuer: string;
+      audience?: string;
       created_at: string;
       claim: Record<string, any>;
       quorum?: any;
@@ -321,6 +332,7 @@ export function createEg1Harness({
       receipt_id: `${idPrefix}_${++counter}`,
       subject: 'agent:eg1-conformance',
       issuer: 'ep:org:eg1',
+      ...(audience === null ? {} : { audience }),
       created_at: new Date(nowMs()).toISOString(),
       claim,
     };
@@ -357,7 +369,7 @@ export function createEg1Harness({
     return receipt;
   }
 
-  return { publicKey: pub, approverKeys, quorumPolicy, mint, action, actionHash, now: nowMs, rpId: RP_ID, allowedOrigins: [RP_ORIGIN] };
+  return { publicKey: pub, approverKeys, quorumPolicy, mint, action, actionHash, audience, now: nowMs, rpId: RP_ID, allowedOrigins: [RP_ORIGIN] };
 }
 
 /**

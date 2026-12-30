@@ -244,6 +244,18 @@ test('the function example runs once with a receipt and throws without one', asy
   assert.deepEqual(released, [40000]);
 });
 
+test('the EG-1 example earns it, also for a gate that sets an audience', async () => {
+  const example = exampleUnder('## Earn EG-1');
+  const { report } = await runExample(example, {}, ['report']);
+  assert.equal(report.badge, 'EG-1 Enforced');
+  const withAudience = (code) => code.replace('allowEphemeralStore: true,', 'allowEphemeralStore: true, audience: MY_AUDIENCE,');
+  const [line] = README.match(/createEg1Harness\(\{ audience: MY_AUDIENCE \}\)/);
+  for (const [code, badge] of [[example, 'EG-1 not earned'], [example.replace('createEg1Harness();', `${line};`), 'EG-1 Enforced']]) {
+    const run = await runExample(withAudience(code), { MY_AUDIENCE: AUDIENCE }, ['report']);
+    assert.equal(run.report.badge, badge);
+  }
+});
+
 test('the examples for harmless and unlisted actions do what the text says', async () => {
   const heading = '## Actions the manifest does not list';
   const { gate: listing } = await runExample(exampleUnder(heading), { trust: await trustFromReadme() }, ['gate']);
