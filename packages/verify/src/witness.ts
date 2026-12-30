@@ -59,6 +59,7 @@
 
 import crypto from 'crypto';
 import { canonicalize } from './index.js';
+import { shown } from './presented-text.js';
 import {
   verifyAgileSignatureSet,
   signAgileSet,
@@ -84,7 +85,7 @@ export interface WitnessCosignature { witness_id?: unknown; signature?: unknown;
 export interface PinnedWitnessKey { witness_id?: unknown; public_key?: unknown; [key: string]: unknown }
 
 function hexOf(h: unknown): string {
-  return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+  return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 
 // The committed bytes: the checkpoint the log signed, i.e. WITHOUT its own
@@ -107,9 +108,11 @@ function committedCheckpoint(checkpoint: unknown): Record<string, unknown> | nul
 export function witnessSigningDigest(checkpoint: unknown): Buffer | null {
   const signed = committedCheckpoint(checkpoint);
   if (signed === null) return null;
+  let canonical: string;
+  try { canonical = canonicalize(signed); } catch { return null; }
   const preimage = Buffer.concat([
     Buffer.from(WITNESS_DOMAIN_TAG, 'utf8'),
-    Buffer.from(canonicalize(signed), 'utf8'),
+    Buffer.from(canonical, 'utf8'),
   ]);
   return crypto.createHash('sha256').update(preimage).digest();
 }
@@ -510,7 +513,7 @@ export async function verifyWitnessCosignatureV2(
   // 1. Version marker. A v1 cosignature handed to the v2 verifier refuses
   //    here, the mirror image of v1 refusing a v2 cosignature.
   if (cosignature.alg !== WITNESS_V2_VERSION) {
-    fail('version', `unsupported version: ${String(cosignature.alg)} (expected ${WITNESS_V2_VERSION})`);
+    fail('version', `unsupported version: ${shown(cosignature.alg)} (expected ${WITNESS_V2_VERSION})`);
   }
 
   // 2. Witness pin: identified-but-not-trusted. BOTH halves must be pinned

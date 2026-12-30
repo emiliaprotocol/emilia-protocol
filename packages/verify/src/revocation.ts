@@ -25,6 +25,7 @@
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import {
   verifyAgileSignatureSet,
   ML_DSA_65_PUBLIC_KEY_BYTES,
@@ -72,7 +73,7 @@ export interface RevocationOptions {
 // Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
 // fail closed (never match a real digest) and stay cross-language consistent. (HI-2)
 const hexOf = (h: unknown): string => {
-  const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
+  const s = (typeof h === 'string' ? h : '').replace(/^sha256:/, '').toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
 
@@ -180,7 +181,7 @@ export function verifyRevocation(target: RevocationTarget | null | undefined, st
   }
 
   if (statement['@version'] !== REVOCATION_VERSION) {
-    fail('version', `unsupported version: ${statement['@version']}`);
+    fail('version', `unsupported version: ${shown(statement['@version'])}`);
   }
   const proof = statement.proof || null;
   if (!exactKeys(statement, STATEMENT_KEYS) || !exactKeys(proof, PROOF_KEYS)) {
@@ -203,10 +204,10 @@ export function verifyRevocation(target: RevocationTarget | null | undefined, st
       fail('target_bound', 'revocation statement target is incomplete or malformed');
     } else if (statement.target_type !== target.target_type) {
       fail('target_bound',
-        `statement target_type "${statement.target_type}" != handed "${target.target_type}"`);
+        `statement target_type "${shown(statement.target_type)}" != handed "${shown(target.target_type)}"`);
     } else if (statement.target_id !== target.target_id) {
       fail('target_bound',
-        `statement target_id "${statement.target_id}" != handed "${target.target_id}"`);
+        `statement target_id "${shown(statement.target_id)}" != handed "${shown(target.target_id)}"`);
     } else if (statementHash !== heldHash) {
       fail('target_bound',
         `statement action_hash ${hexOf(statement.action_hash)} != handed ${hexOf(target.action_hash)} `
@@ -488,7 +489,7 @@ export async function verifyRevocationV2(
   // 1. Version marker. A v1 statement handed to the v2 verifier refuses here,
   //    the mirror image of the v1 verifier refusing a v2 statement.
   if (statement['@version'] !== REVOCATION_V2_VERSION) {
-    fail('version', `unsupported version: ${statement['@version']}`);
+    fail('version', `unsupported version: ${shown(statement['@version'])}`);
   }
   const proof = (statement.proof || null) as RevocationV2Proof | null;
   if (!exactKeys(statement, STATEMENT_V2_KEYS) || !exactKeys(proof, PROOF_V2_KEYS)) {
@@ -514,9 +515,9 @@ export async function verifyRevocationV2(
       || !statementHash) {
       fail('target_bound', 'revocation statement target is incomplete or malformed');
     } else if (statement.target_type !== target.target_type) {
-      fail('target_bound', `statement target_type "${statement.target_type}" != handed "${target.target_type}"`);
+      fail('target_bound', `statement target_type "${shown(statement.target_type)}" != handed "${shown(target.target_type)}"`);
     } else if (statement.target_id !== target.target_id) {
-      fail('target_bound', `statement target_id "${statement.target_id}" != handed "${target.target_id}"`);
+      fail('target_bound', `statement target_id "${shown(statement.target_id)}" != handed "${shown(target.target_id)}"`);
     } else if (statementHash !== heldHash) {
       fail('target_bound',
         `statement action_hash ${hexOf(statement.action_hash)} != handed ${hexOf(target.action_hash)} `

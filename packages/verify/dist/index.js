@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import { canonicalizeStrictJson, isStrictCanonicalJson, strictJsonGate, } from './strict-json.js';
 import { verifyAgileSignatureSync, mldsaRawPublicKeyFromSpki, } from './pq-signature-agility.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 export { AGENTROA_DRAFT, verifyAgentROA } from './agentroa.js';
@@ -272,7 +273,7 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
         };
     }
     if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-        return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+        return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
     }
     checks.version = true;
     if (!doc.payload || !doc.signature?.value || !doc.signature?.algorithm) {
@@ -287,7 +288,7 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
         return {
             valid: false,
             checks,
-            error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+            error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
         };
     }
     if (!isCanonicalizable(doc.payload)) {
@@ -692,7 +693,7 @@ export function verifyCommitmentProof(proof, publicKeyBase64url = null, options 
         return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
     }
     if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-        return refuse(`Unsupported version: ${proof?.['@version']}`);
+        return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
     }
     const hasPublicKey = !!publicKeyBase64url;
     const hasSignature = !!proof.signature?.value;
@@ -700,7 +701,7 @@ export function verifyCommitmentProof(proof, publicKeyBase64url = null, options 
     if (signed) {
         try {
             if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
-                return refuse(`Unsupported signature algorithm '${proof.signature.algorithm}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+                return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
             }
             const keyObject = crypto.createPublicKey({ key: decodeBase64url(publicKeyBase64url), format: 'der', type: 'spki' });
             if (keyObject.asymmetricKeyType !== 'ed25519')
@@ -786,7 +787,7 @@ export function verifyReceiptBundle(bundle, publicKeyBase64url) {
 //     WITHOUT log_signature (i.e. {log_key_id, root_hash, tree_size}).
 const HASH_PREFIX = /^sha256:/;
 function hexOf(h) {
-    return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+    return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 function sha256Bytes(input) {
     return crypto.createHash('sha256').update(input, 'utf8').digest();

@@ -181,9 +181,12 @@ What to change: write times as `Date.prototype.toISOString()` does.
   expect text. They now return a refusal. Values from the document go into
   messages as they are when they are text and as JSON otherwise, each cut at
   200 characters.
+- The other verifiers in this package return their refusal for such a value as
+  well, in the browser build too, and `evaluateCurrency` answers `unknown` for a
+  clock beyond every date.
 - In `verifyTrustReceipt`, contexts and signoffs must be objects, and their ids,
-  digests and signatures must be text. A list holding one text is no longer read
-  as that text.
+  digests and signatures must be text. There, and wherever else a digest is
+  expected, a list holding one text is no longer read as that text.
 - A `delegation_chain` that is present but is not a list of objects in numeric
   `sequence` is refused; it used to count as no chain at all, or to throw.
   Constraints that are not an object of named limits must be repeated unchanged by

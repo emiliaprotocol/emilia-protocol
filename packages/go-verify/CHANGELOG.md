@@ -86,6 +86,12 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   ignored a genuine revocation. The time is read to the millisecond. The spec, the
   JSON Schema and the vectors say the same.
 
+### Security: a leaf hash that cannot be read is not an absent one
+
+- `VerifyTrustReceipt` refuses a `log_proof.leaf_hash` that is there but is not a
+  digest, as the JavaScript and Python verifiers do. The leaf itself was and is
+  always recomputed.
+
 ### Security: a misplaced value in a delegation chain is refused
 
 - `VerifyProvenanceOffline` refuses a `delegation_chain` that is present but is not

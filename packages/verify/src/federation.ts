@@ -364,7 +364,7 @@ function historicalKeyReport(receipt: Obj, key: OperatorKey, opts: FederationOpt
     time_basis: 'signer_claim',
   };
   const evidence = opts.historicalKeyTimestamp;
-  if (evidence === undefined && opts.requireHistoricalKeyTimestamp !== true) return report;
+  if (evidence === undefined && !opts.requireHistoricalKeyTimestamp) return report;
 
   const stamp = verifyTimestampProof(
     evidence?.token,

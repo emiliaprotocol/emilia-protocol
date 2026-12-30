@@ -424,9 +424,11 @@ func VerifyTrustReceipt(receipt map[string]any, opts map[string]any) TrustReceip
 				checks["inclusion"] = false
 			} else if merkleAlg == MerkleV2Alg {
 				leafHash := leafHashV2(Canonicalize(leaf))
-				presented := hexStrip(lp["leaf_hash"])
-				if presented == "" {
-					presented = leafHash
+				// A leaf hash that is there but cannot be read binds nothing. It is
+				// not the same as none.
+				presented := leafHash
+				if value := lp["leaf_hash"]; value != nil && value != "" {
+					presented = hexStrip(value)
 				}
 				checks["inclusion"] = presented == leafHash && verifyMerkleAnchorMode(leafHash, ipath, hexStrip(cp["root_hash"]), true)
 			} else if opts != nil && (opts["allowLegacyMerkle"] == true || opts["allowLegacyTrustReceiptMerkle"] == true) {

@@ -22,6 +22,8 @@ export const OUTCOME_BINDING_SET_RESULT_VERSION = 'EP-OUTCOME-BINDING-SET-RESULT
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 const KEY_ID_RE = /^ep:executor-key:sha256:[0-9a-f]{64}$/;
 const SOURCE_KEY_ID_RE = /^ep:outcome-source-key:sha256:[0-9a-f]{64}$/;
+/** Pattern tests turn a list or an object into text first; only text can match here. */
+const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
 const TOP_KEYS = new Set([
     '@version', 'receipt_id', 'receipt_digest', 'action_hash', 'consumption_nonce', 'execution_id',
     'executor_id', 'executed_at', 'observed_effects', 'observed_effects_digest', 'proof',
@@ -301,10 +303,10 @@ export function verifyOutcomeAttestation(attestation, opts = {}) {
         || typeof attestation.consumption_nonce !== 'string' || !attestation.consumption_nonce
         || typeof attestation.execution_id !== 'string' || !attestation.execution_id
         || typeof attestation.executor_id !== 'string' || !attestation.executor_id
-        || !DIGEST_RE.test(attestation.observed_effects_digest || '')
+        || !matches(DIGEST_RE, attestation.observed_effects_digest)
         || !exactKeys(attestation.proof, PROOF_KEYS)
         || attestation.proof.algorithm !== 'Ed25519'
-        || !KEY_ID_RE.test(attestation.proof.key_id || '')
+        || !matches(KEY_ID_RE, attestation.proof.key_id)
         || typeof attestation.proof.public_key !== 'string'
         || typeof attestation.proof.signature_b64u !== 'string') {
         errors.push('malformed_outcome_attestation');
@@ -451,10 +453,10 @@ export function verifyOutcomeObservation(observation, opts = {}) {
         || typeof observation.source?.source_class !== 'string' || !observation.source.source_class
         || (observation.source?.facility_id !== undefined
             && (typeof observation.source.facility_id !== 'string' || !observation.source.facility_id))
-        || !DIGEST_RE.test(observation.observed_effects_digest || '')
+        || !matches(DIGEST_RE, observation.observed_effects_digest)
         || !exactKeys(observation.proof, PROOF_KEYS)
         || observation.proof.algorithm !== 'Ed25519'
-        || !SOURCE_KEY_ID_RE.test(observation.proof.key_id || '')
+        || !matches(SOURCE_KEY_ID_RE, observation.proof.key_id)
         || typeof observation.proof.public_key !== 'string'
         || typeof observation.proof.signature_b64u !== 'string') {
         errors.push('malformed_outcome_observation');
@@ -1198,10 +1200,10 @@ export async function verifyOutcomeAttestationV2(attestation, opts = {}) {
         || typeof attestation.consumption_nonce !== 'string' || !attestation.consumption_nonce
         || typeof attestation.execution_id !== 'string' || !attestation.execution_id
         || typeof attestation.executor_id !== 'string' || !attestation.executor_id
-        || !DIGEST_RE.test(attestation.observed_effects_digest || '')
+        || !matches(DIGEST_RE, attestation.observed_effects_digest)
         || !exactKeys(attestation.proof, PROOF_V2_KEYS)
-        || !KEY_ID_RE.test(attestation.proof.key_id || '')
-        || !PQ_KEY_ID_RE.test(attestation.proof.pq_key_id || '')
+        || !matches(KEY_ID_RE, attestation.proof.key_id)
+        || !matches(PQ_KEY_ID_RE, attestation.proof.pq_key_id)
         || typeof attestation.proof.public_key !== 'string'
         || typeof attestation.proof.pq_public_key !== 'string'
         || !Array.isArray(attestation.proof.signatures) || attestation.proof.signatures.length !== 2) {
@@ -1381,10 +1383,10 @@ export async function verifyOutcomeObservationV2(observation, opts = {}) {
         || typeof observation.source?.source_class !== 'string' || !observation.source.source_class
         || (observation.source?.facility_id !== undefined
             && (typeof observation.source.facility_id !== 'string' || !observation.source.facility_id))
-        || !DIGEST_RE.test(observation.observed_effects_digest || '')
+        || !matches(DIGEST_RE, observation.observed_effects_digest)
         || !exactKeys(observation.proof, PROOF_V2_KEYS)
-        || !SOURCE_KEY_ID_RE.test(observation.proof.key_id || '')
-        || !PQ_SOURCE_KEY_ID_RE.test(observation.proof.pq_key_id || '')
+        || !matches(SOURCE_KEY_ID_RE, observation.proof.key_id)
+        || !matches(PQ_SOURCE_KEY_ID_RE, observation.proof.pq_key_id)
         || typeof observation.proof.public_key !== 'string'
         || typeof observation.proof.pq_public_key !== 'string'
         || !Array.isArray(observation.proof.signatures) || observation.proof.signatures.length !== 2) {

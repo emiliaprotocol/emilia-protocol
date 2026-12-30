@@ -32,13 +32,14 @@
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyTimeAttestation, timeAttestationSignedBytes } from './time-attestation.js';
 import { AGILE_SIGNATURE_ALGORITHMS, signAgile, verifyAgileSignature, verifyAgileSignatureSet, } from './pq-signature-agility.js';
 export const EVIDENCE_RECORD_VERSION = 'EP-EVIDENCE-RECORD-v1';
 const SUPPORTED_HASH = new Set(['sha256', 'sha384', 'sha512']);
 // Parse "sha384:<hex>" (or bare hex, defaulting to sha256) -> { alg, hex }.
 function algOf(hashed) {
-    const s = String(hashed ?? '');
+    const s = typeof hashed === 'string' ? hashed : '';
     const i = s.indexOf(':');
     if (i < 0)
         return { alg: 'sha256', hex: s.toLowerCase() };
@@ -81,7 +82,7 @@ function walkEvidenceRecord(record, opts, attestationValid) {
     const fail = (k, m) => { checks[k] = false; errors.push(m); };
     try {
         if (record?.['@version'] !== EVIDENCE_RECORD_VERSION) {
-            errors.push(`unsupported version: ${record?.['@version']}`);
+            errors.push(`unsupported version: ${shown(record?.['@version'])}`);
             return { valid: false, checks, errors };
         }
         checks.version = true;

@@ -111,3 +111,33 @@ func TestRuleVectorsBreakOneCheckAndNoOther(t *testing.T) {
 		t.Errorf("rule vectors cover %d checks, want 6: %v", len(covered), covered)
 	}
 }
+
+// test_receipt_shapes.py runs the same table.
+func TestTrustReceiptLeafHashIsReadOrRefused(t *testing.T) {
+	const absent = "absent"
+	for _, tc := range []struct {
+		leafHash any
+		valid    bool
+	}{
+		{absent, true}, {nil, true}, {"", true},
+		{"x", false}, {"sha256:", false}, {json.Number("0"), false}, {false, false},
+		{[]any{}, false}, {map[string]any{}, false}, {[]any{nil}, false},
+	} {
+		vector := loadTrustReceiptVector(t, "accept_valid_receipt")
+		proof := vector.TrustReceipt["log_proof"].(map[string]any)
+		delete(proof, "leaf_hash")
+		if tc.leafHash != absent {
+			proof["leaf_hash"] = tc.leafHash
+		}
+		opts := map[string]any{
+			"approverKeys": vector.Verification["approver_keys"],
+			"logPublicKey": vector.Verification["log_public_key"],
+		}
+		for key, value := range vector.VerifyOpts {
+			opts[key] = value
+		}
+		if got := VerifyTrustReceipt(vector.TrustReceipt, opts); got.Valid != tc.valid {
+			t.Errorf("leaf_hash %#v: valid = %v, want %v", tc.leafHash, got.Valid, tc.valid)
+		}
+	}
+}

@@ -246,7 +246,7 @@ function historicalKeyReport(receipt, key, opts) {
         time_basis: 'signer_claim',
     };
     const evidence = opts.historicalKeyTimestamp;
-    if (evidence === undefined && opts.requireHistoricalKeyTimestamp !== true)
+    if (evidence === undefined && !opts.requireHistoricalKeyTimestamp)
         return report;
     const stamp = verifyTimestampProof(evidence?.token, federatedReceiptTimestampDigest(receipt), evidence?.pinnedTsaKeys);
     const timestampedAt = stamp.verified ? parseBoundTimestamp(stamp.gen_time) : null;

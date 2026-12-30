@@ -87,8 +87,12 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
 
 ### Security: a misplaced value is refused, never raised
 
-- `verify_provenance_offline` and `verify_trust_receipt` return a refusal for a
-  value of the wrong kind anywhere in the document. They used to raise.
+- `verify_provenance_offline`, `verify_trust_receipt` and
+  `verify_time_attestation` return a refusal for a value of the wrong kind
+  anywhere in the document. They used to raise. `evaluate_currency` answers
+  `unknown` for a clock beyond every date instead of raising.
+- `verify_trust_receipt` refuses a `log_proof.leaf_hash` that is there but is not a
+  digest. An empty list, `0` or `false` used to count as none.
 - A `delegation_chain` that is present but is not a list of objects in numeric
   `sequence`, and a `scope` that is not a list, are refused by name. Constraints
   that are not an object of named limits must be repeated unchanged by the next

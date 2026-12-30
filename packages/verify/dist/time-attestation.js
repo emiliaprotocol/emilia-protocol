@@ -31,12 +31,13 @@
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyAgileSignatureSet, signAgileSet, ML_DSA_65_PUBLIC_KEY_BYTES, ML_DSA_65_SECRET_KEY_BYTES, } from './pq-signature-agility.js';
 export const TIME_ATTESTATION_VERSION = 'EP-TIME-ATTESTATION-v1';
 // Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
 // fail closed (never match a real digest) and stay cross-language consistent. (HI-2)
 const hexOf = (h) => {
-    const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
+    const s = (typeof h === 'string' ? h : '').replace(/^sha256:/, '').toLowerCase();
     return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
 function instantMs(s) {
@@ -79,7 +80,8 @@ function checkBounds(ms, opts, fail) {
 export function timeAttestationSignedBytes(att) {
     return timeSignedPayload(att);
 }
-// The fixed bytes the TSA signature is bound to, recomputed independently.
+// The fixed bytes the TSA signature is bound to, recomputed independently. Throws
+// for a value that has no canonical form.
 function timeSignedPayload(att) {
     return Buffer.from(canonicalize({
         '@version': TIME_ATTESTATION_VERSION,
@@ -88,10 +90,11 @@ function timeSignedPayload(att) {
         ts_authority_id: att.ts_authority_id ?? null,
     }), 'utf8');
 }
-function verifyEd25519(bytes, publicKeyB64u, signatureB64u) {
+function verifyEd25519(att, publicKeyB64u, signatureB64u) {
     try {
-        if (!bytes || !publicKeyB64u || !signatureB64u)
+        if (!publicKeyB64u || !signatureB64u)
             return false;
+        const bytes = timeSignedPayload(att);
         const key = crypto.createPublicKey({ key: Buffer.from(String(publicKeyB64u), 'base64url'), format: 'der', type: 'spki' });
         return crypto.verify(null, bytes, key, Buffer.from(String(signatureB64u), 'base64url'));
     }
@@ -126,7 +129,7 @@ export function verifyTimeAttestation(att, opts = {}) {
         return { valid: false, checks, errors };
     }
     if (att['@version'] !== TIME_ATTESTATION_VERSION)
-        fail('version', `unsupported version: ${att['@version']}`);
+        fail('version', `unsupported version: ${shown(att['@version'])}`);
     const proof = att.proof || null;
     const authorityId = typeof att.ts_authority_id === 'string' ? att.ts_authority_id : '';
     const pinned = tsaKeys[authorityId]?.public_key;
@@ -138,7 +141,7 @@ export function verifyTimeAttestation(att, opts = {}) {
     const ms = instantMs(att.time);
     if (ms === null)
         fail('time_present', 'time is absent or not a well-formed RFC 3339 instant');
-    const sigOk = pinned && verifyEd25519(timeSignedPayload(att), pinned, proof?.signature_b64u);
+    const sigOk = pinned && verifyEd25519(att, pinned, proof?.signature_b64u);
     if (!sigOk)
         fail('signature_valid', 'TSA signature does not verify under the pinned key over the recomputed bytes');
     if (typeof opts.expectedHash === 'string') {
@@ -277,7 +280,7 @@ export async function verifyTimeAttestationV2(att, opts = {}) {
     // 1. Version marker. A v1 attestation handed to the v2 verifier refuses
     //    here, the mirror image of the v1 verifier refusing a v2 attestation.
     if (att['@version'] !== TIME_ATTESTATION_V2_VERSION) {
-        fail('version', `unsupported version: ${att['@version']}`);
+        fail('version', `unsupported version: ${shown(att['@version'])}`);
     }
     const proof = (att.proof || null);
     const requiredAlgorithms = proof?.required_algorithms;

@@ -17,6 +17,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { shown } from './presented-text.js';
 import {
   verifyAgileSignatureSet,
   ML_DSA_65_PUBLIC_KEY_BYTES,
@@ -367,7 +368,7 @@ export async function verifyAuthorityProofV2(
   // 1. Version marker. A v1 proof handed here refuses on the marker, the
   //    mirror image of the v1 verifiers refusing a v2 proof.
   if (proof['@type'] !== AUTHORITY_PROOF_V2_VERSION) {
-    fail('version', `unsupported_version: ${String(proof['@type'])}`);
+    fail('version', `unsupported_version: ${shown(proof['@type'])}`);
   }
   const sig = (proof.signature || null) as AuthorityProofV2SignatureBlock | null;
   if (!exactKeys(sig, AUTHORITY_PROOF_V2_SIGNATURE_KEYS)) {

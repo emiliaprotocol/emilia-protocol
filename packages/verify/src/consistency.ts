@@ -39,7 +39,7 @@ export const CONSISTENCY_ALG = 'EP-MERKLE-v2';
 const HASH_PREFIX = /^sha256:/i;
 
 function hexOf(h: unknown): string {
-  return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+  return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 
 // EP-MERKLE-v2 branch hash: SHA-256(0x01 || leftHex || rightHex) -> hex.

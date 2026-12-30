@@ -1041,7 +1041,7 @@ def _time_signed_payload(att: dict) -> bytes:
 def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     """Mirror of packages/verify/time-attestation.js verifyTimeAttestation."""
     opts = opts or {}
-    tsa_keys = opts.get("tsaKeys") or {}
+    tsa_keys = opts.get("tsaKeys") if isinstance(opts.get("tsaKeys"), dict) else {}
     checks = {"version": True, "tsa_key_pinned": True, "time_present": True,
               "signature_valid": True, "hash_bound": True, "within_bounds": True}
     errors = []
@@ -1056,11 +1056,13 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if att.get("@version") != TIME_ATTESTATION_VERSION:
         fail("version", f"unsupported version: {att.get('@version')}")
 
-    proof = att.get("proof") or None
-    pinned = (tsa_keys.get(att.get("ts_authority_id")) or {}).get("public_key")
-    presented = (proof or {}).get("public_key")
+    proof = att.get("proof") if isinstance(att.get("proof"), dict) else {}
+    authority_id = att.get("ts_authority_id") if isinstance(att.get("ts_authority_id"), str) else ""
+    entry = tsa_keys.get(authority_id)
+    pinned = entry.get("public_key") if isinstance(entry, dict) else None
+    presented = proof.get("public_key")
     if not pinned:
-        fail("tsa_key_pinned", f"no pinned key for ts_authority {att.get('ts_authority_id')}")
+        fail("tsa_key_pinned", f"no pinned key for ts_authority {authority_id}")
     elif presented and pinned != presented:
         fail("tsa_key_pinned", "presented TSA key != pinned key")
 
@@ -1068,7 +1070,11 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if ms is None:
         fail("time_present", "time absent or malformed")
 
-    if not (pinned and _ed25519_verify(_time_signed_payload(att), pinned, (proof or {}).get("signature_b64u"))):
+    try:
+        signed = bool(pinned) and _ed25519_verify(_time_signed_payload(att), pinned, proof.get("signature_b64u"))
+    except Exception:  # a value without a canonical form, so nobody signed it
+        signed = False
+    if not signed:
         fail("signature_valid", "TSA signature does not verify under the pinned key")
 
     if isinstance(opts.get("expectedHash"), str):
@@ -1360,7 +1366,9 @@ def _verify_trust_receipt(receipt: Any, opts: dict, checks: dict) -> dict:
             errors.append(empty_path_refusal)
         elif merkle_alg == MERKLE_V2_ALG:
             leaf_hash = _leaf_hash_v2(canonical_leaf)
-            presented_leaf = _hex_of(lp.get("leaf_hash")) if lp.get("leaf_hash") else leaf_hash
+            # A leaf hash that is there but cannot be read binds nothing. It is not
+            # the same as none.
+            presented_leaf = leaf_hash if lp.get("leaf_hash") in (None, "") else _hex_of(lp["leaf_hash"])
             checks["inclusion"] = (presented_leaf == leaf_hash) and verify_merkle_anchor(
                 leaf_hash, lp["inclusion_path"], _hex_of(lp["checkpoint"].get("root_hash")), v2=True)
         elif opts.get("allowLegacyMerkle") is True or opts.get("allow_legacy_merkle") is True or opts.get("allowLegacyTrustReceiptMerkle") is True:
@@ -2501,6 +2509,10 @@ CURRENCY_REASON = {
 _CURRENCY_HEX64 = _re.compile(r"^[0-9a-f]{64}$")
 
 
+# The furthest instant JavaScript's Date can hold. A clock beyond it is not usable.
+_MAX_INSTANT_MS = 8.64e15
+
+
 def _currency_hex_of(h: Any) -> str:
     s = str(h if h is not None else "")
     if s.startswith("sha256:"):
@@ -2554,7 +2566,7 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
         import time as _t
         now_ms: Optional[float] = _t.time() * 1000
     elif isinstance(now, (int, float)) and not isinstance(now, bool):
-        now_ms = float(now)
+        now_ms = float(now) if abs(now) <= _MAX_INSTANT_MS else None
     else:
         now_ms = _instant_ms(now)
     now_finite = now_ms is not None and math.isfinite(now_ms)

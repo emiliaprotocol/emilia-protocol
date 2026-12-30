@@ -116,7 +116,7 @@ const HASH_PREFIX = /^sha256:/i;
 const HEX_ONLY = /^[0-9a-f]+$/;
 
 function hexOf(h: unknown): string {
-  return String(h == null ? '' : h).replace(HASH_PREFIX, '').toLowerCase();
+  return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 
 function isHex64(h: unknown): h is string {

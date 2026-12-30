@@ -22,6 +22,7 @@ import {
   type AgilityOptions,
 } from './pq-signature-agility.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 
@@ -441,7 +442,7 @@ export function verifyReceipt(doc: any, publicKeyBase64url: string, opts: any = 
   }
 
   if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-    return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+    return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
   }
   checks.version = true;
 
@@ -457,7 +458,7 @@ export function verifyReceipt(doc: any, publicKeyBase64url: string, opts: any = 
     return {
       valid: false,
       checks,
-      error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+      error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
     };
   }
   if (!isCanonicalizable(doc.payload)) {
@@ -891,7 +892,7 @@ export function verifyCommitmentProof(
     return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
   }
   if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-    return refuse(`Unsupported version: ${proof?.['@version']}`);
+    return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
   }
 
   const hasPublicKey = !!publicKeyBase64url;
@@ -901,7 +902,7 @@ export function verifyCommitmentProof(
   if (signed) {
     try {
       if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
-        return refuse(`Unsupported signature algorithm '${proof.signature.algorithm}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+        return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
       }
       const keyObject = crypto.createPublicKey({ key: decodeBase64url(publicKeyBase64url), format: 'der', type: 'spki' });
       if (keyObject.asymmetricKeyType !== 'ed25519') return refuse('EP-PROOF-v1 requires an Ed25519 key');
@@ -991,7 +992,7 @@ export function verifyReceiptBundle(bundle: any, publicKeyBase64url: string): Ob
 const HASH_PREFIX = /^sha256:/;
 
 function hexOf(h: any): string {
-  return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+  return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 
 function sha256Bytes(input: string): Buffer {
