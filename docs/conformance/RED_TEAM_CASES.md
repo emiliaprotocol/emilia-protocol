@@ -59,10 +59,10 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 ### RT-007: Revoked authority used for presentation
 
 - **Threat class**: Stale authority root
-- **Attack description**: Presentation references an authority whose status has been set to `revoked` in the registry.
+- **Attack description**: Presentation references an authority whose status has been set to `revoked` in the registry, before or after the presentation was made.
 - **Expected result**: Presentation marked unverified; verification adds `issuer_revoked_{role}` reason code, handshake rejected.
-- **Test coverage**: `handshake-attack.test.js` line 785 -- "presentation from revoked authority is rejected"; line 835 -- "authority revoked before presentation is added"
-- **Code mitigation**: `lib/handshake/invariants.js` `checkAuthorityNotRevoked()`; `lib/handshake/verify.js` revocation_status check
+- **Test coverage**: `handshake-attack.test.js` line 785 -- "presentation from revoked authority is rejected"; line 835 -- "authority revoked before presentation is added"; `live-state-postgres.test.ts` -- "does not accept a presentation whose issuer was revoked after it was made"
+- **Code mitigation**: `lib/handshake/invariants.js` `checkAuthorityNotRevoked()`; `lib/handshake/verify.js` asks the registry again and checks revocation_status
 
 ### RT-007A: Registered key reference without issuer proof
 

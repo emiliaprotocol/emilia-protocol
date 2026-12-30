@@ -29,6 +29,23 @@ export interface HandshakeIssuerAuthority {
   algorithm: string;
 }
 
+/** What the authority registry says about the validity of an issuer. */
+export interface IssuerValidity {
+  status: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  revoked_at?: string | null;
+}
+
+/** Why an issuer cannot vouch for a presentation now, or null if it can. */
+export function issuerProblem(authority: IssuerValidity | null | undefined, now = new Date()): string | null {
+  if (!authority) return 'authority_not_found';
+  if (authority.status !== 'active' || authority.revoked_at) return 'authority_revoked';
+  if (authority.valid_to && new Date(authority.valid_to) < now) return 'authority_expired';
+  if (authority.valid_from && new Date(authority.valid_from) > now) return 'authority_not_yet_valid';
+  return null;
+}
+
 export function handshakeIssuerProofStatement(input: HandshakeIssuerProofStatementInput) {
   return {
     '@version': HANDSHAKE_ISSUER_PROOF_PROFILE,

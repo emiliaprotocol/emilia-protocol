@@ -153,7 +153,7 @@ In delegated handshake mode, the presenter must match either the declared party 
 3. At verification time, delegation-specific checks are applied:
    - Delegation expiry validation
    - Delegation scope validation (action must be in scope)
-   - These are steps 9 in the verification pipeline (see HANDSHAKE.md)
+   - This is step 10 of the verification pipeline (see HANDSHAKE.md)
 
 If delegation verification fails, the handshake is rejected with delegation-specific reason codes.
 

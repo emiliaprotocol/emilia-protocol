@@ -30,6 +30,7 @@ import {
   handshakeIssuerProofDigest,
   handshakeIssuerProofStatement,
   handshakePresentationHash,
+  issuerProblem,
   verifyHandshakeIssuerProof,
 } from './issuer-proof.js';
 
@@ -253,16 +254,10 @@ export async function _handleAddPresentation(command: AddPresentationCommand): P
       issuerTrustReason = 'authority_not_found';
     } else {
       resolvedAuthorityId = authority.authority_id;
-      const now = new Date();
-      if (authority.status !== 'active' || authority.revoked_at) {
+      const problem = issuerProblem(authority);
+      if (problem) {
         issuerTrusted = false;
-        issuerTrustReason = 'authority_revoked';
-      } else if (authority.valid_to && new Date(authority.valid_to) < now) {
-        issuerTrusted = false;
-        issuerTrustReason = 'authority_expired';
-      } else if (authority.valid_from && new Date(authority.valid_from) > now) {
-        issuerTrusted = false;
-        issuerTrustReason = 'authority_not_yet_valid';
+        issuerTrustReason = problem;
       } else if (!command.input.issuer_proof) {
         issuerTrusted = false;
         issuerTrustReason = 'issuer_proof_missing';

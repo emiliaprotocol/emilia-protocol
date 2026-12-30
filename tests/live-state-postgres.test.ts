@@ -279,6 +279,32 @@ suite('a handshake check', () => {
     expect(await other.check({ ...other.question, payload: { amount: 2 ** 53 } }))
       .toMatchObject({ http: 200, outcome: 'rejected', reason_codes: ['payload_hash_mismatch'] });
   });
+
+  it.each([
+    ['was revoked', `status = 'revoked', revoked_at = now()`, 'rejected', ['issuer_revoked_initiator']],
+    ['has expired', `valid_to = now() - interval '1 second'`, 'partial', []],
+  ])('does not accept a presentation whose issuer %s after it was made', async (_when, change, outcome, reasons) => {
+    const { id, issued, present: presentIt, check } = await handshake();
+    expect(await presentIt()).toMatchObject({ verified: true });
+    await sql(`UPDATE authorities SET ${change} WHERE key_id = $1`, [issued.key_id]);
+
+    const answer = await check();
+    expect(answer).toMatchObject({ http: 200, outcome });
+    expect(answer.reason_codes.sort()).toEqual(['assurance_not_met_initiator', ...reasons, 'unverified_presentation_initiator']);
+    expect(await sql('SELECT status FROM handshakes WHERE handshake_id = $1', [id])).toEqual([{ status: 'rejected' }]);
+  });
+
+  it('is not answered while the issuers cannot be looked up, and can be repeated', async () => {
+    const { present: presentIt, check } = await handshake();
+    await presentIt();
+    await sql('REVOKE SELECT ON authorities FROM service_role');
+    try {
+      expect((await check()).http).toBe(500);
+    } finally {
+      await sql('GRANT SELECT ON authorities TO service_role');
+    }
+    expect(await check()).toMatchObject({ http: 200, outcome: 'accepted' });
+  });
 });
 
 suite('the event of a handshake check', () => {
