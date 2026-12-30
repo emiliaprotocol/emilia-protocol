@@ -8,7 +8,7 @@ export const metadata = {
   title: 'Authorization Receipt Format (EP-RECEIPT-v1)',
   description:
     'The EP-RECEIPT-v1 specification: recursive canonical JSON, Ed25519 signatures, and '
-    + 'sorted-pair Merkle anchors. Implementable in any language; verifiable offline in JS and Python.',
+    + 'EP-MERKLE-v2 anchors. Implementable in any language; verifiable offline in JS and Python.',
   alternates: { canonical: '/spec/trust-receipt' },
   openGraph: {
     images: ['/opengraph-image'],
@@ -26,7 +26,7 @@ const ARTICLE_JSONLD = {
   headline: 'Authorization Receipt Format (EP-RECEIPT-v1)',
   description:
     'Specification for EMILIA Protocol authorization receipts: recursive canonical JSON, Ed25519 signatures over the '
-    + 'canonical payload, and sorted-pair Merkle anchors. Two interoperating reference implementations (JS, Python).',
+    + 'canonical payload, and EP-MERKLE-v2 anchors. Two interoperating reference implementations (JS, Python).',
   about: 'Cryptographic authorization receipts for AI agent actions',
   url: 'https://www.emiliaprotocol.ai/spec/trust-receipt',
   author: { '@type': 'Organization', name: 'EMILIA Protocol' },
@@ -56,11 +56,14 @@ const P = ({ children }: { children: React.ReactNode }) => (
 
 const mono = { fontFamily: font.mono, fontSize: 13, color: color.t1 };
 
+// Both examples repeat docs/trust-receipt-spec.md. tests/trust-receipt-spec.test.ts
+// keeps the two in step, builds a receipt from them and runs it through the verifiers.
 const DOC = `{
   "@version": "EP-RECEIPT-v1",
-  "payload":   { ... the signed claim ... },
-  "signature": { "algorithm": "ed25519", "value": "<base64url>" },
-  "anchor": {                                  // OPTIONAL
+  "payload":   { "...": "the signed claim (see §2)" },
+  "signature": { "algorithm": "Ed25519", "value": "<base64url>" },
+  "anchor": {
+    "alg":          "EP-MERKLE-v2",
     "leaf_hash":    "<hex sha-256>",
     "merkle_proof": [ { "hash": "<hex>", "position": "left|right" } ],
     "merkle_root":  "<hex>"
@@ -69,18 +72,24 @@ const DOC = `{
 
 const PAYLOAD = `{
   "receipt_id": "ep_...",
-  "issued_at":  "2026-06-04T00:00:00Z",
+  "created_at": "2026-06-04T00:00:00Z",
+  "expires_at": "2026-06-04T00:15:00Z",
   "claim": {
-    "action":   "payment.release",
-    "outcome":  "allow | allow_with_signoff | deny",
-    "approver": "operator:<named human>",
-    "context":  { "amount": 50000, "destination": "acct_9f12", "currency": "USD" }
+    "action_type": "payment.release",
+    "outcome":     "allow | allow_with_signoff | deny",
+    "approver":    "operator:<named human>",
+    "canonical_action": {
+      "action_type": "payment.release",
+      "amount": 50000, "destination": "acct_9f12", "currency": "USD"
+    },
+    "action_hash": "sha256:<hex sha-256 of canonicalize(canonical_action)>"
   }
 }`;
 
 const CANON = `object  -> "{" + keys.sort().map(k => json(k) ":" canon(v[k])).join(",") + "}"
 array   -> "[" + elements.map(canon).join(",") + "]"
-scalar  -> JSON encoding (UTF-8; non-ASCII NOT escaped)`;
+scalar  -> JSON encoding (UTF-8; non-ASCII NOT escaped)
+number  -> safe integers only; write any other quantity as a string`;
 
 export default async function TrustReceiptSpecPage() {
   const nonce = (await headers()).get('x-nonce') ?? '';
@@ -111,8 +120,16 @@ export default async function TrustReceiptSpecPage() {
           <Pre>{DOC}</Pre>
 
           <H2>2. Payload</H2>
-          <P>The payload is application-defined; the signature covers it whole. EP&rsquo;s convention:</P>
+          <P>The payload is application-defined; the signature covers it whole. A receipt that is presented to authorize an action uses these member names, because the relying party&rsquo;s verifier reads them:</P>
           <Pre>{PAYLOAD}</Pre>
+          <P>
+            <code style={mono}>created_at</code> and the optional <code style={mono}>expires_at</code> decide freshness;
+            a receipt without <code style={mono}>created_at</code> is refused. <code style={mono}>claim.action_type</code> must
+            equal the action about to run, and <code style={mono}>canonical_action</code> with its <code style={mono}>action_hash</code> bind
+            the exact parameters. <code style={mono}>claim.outcome</code> is the issuer&rsquo;s decision, not proof that a human
+            signed off. The <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/trust-receipt-spec.md" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>source document</a> lists
+            what a verifier does with each member.
+          </P>
 
           <H2>3. Canonicalization</H2>
           <P>The exact bytes that get signed. Recursive, depth-first key sort at every level — byte-identical on signer and verifier for any nesting depth. A shallow sort is <em>not</em> sufficient; nested keys must be ordered too.</P>
@@ -121,25 +138,28 @@ export default async function TrustReceiptSpecPage() {
           <H2>4. Signature</H2>
           <P>
             Algorithm <strong>Ed25519</strong>, over <code style={mono}>canonicalize(payload)</code> as UTF-8 bytes.
-            The public key is the <strong>base64url</strong> of its <strong>SPKI DER</strong> encoding;
-            <code style={mono}> signature.value</code> is the base64url of the 64-byte signature.
+            The public key is the unpadded <strong>base64url</strong> of its <strong>SPKI DER</strong> encoding;
+            <code style={mono}> signature.value</code> is the unpadded base64url of the 64-byte signature.
           </P>
 
           <H2>5. Merkle anchor (optional)</H2>
           <P>
-            <code style={mono}>leaf_hash</code> is a hex SHA-256. Each proof step folds the running hash with a
-            sibling: <code style={mono}>sorted([a, b])</code> then <code style={mono}>SHA-256(lo ‖ hi)</code> (hex);
-            <code style={mono}> position: &quot;left&quot;</code> means the sibling is on the left. The reconstructed
+            <code style={mono}>alg</code> is <code style={mono}>EP-MERKLE-v2</code>; verifiers refuse an anchor without it
+            unless the caller opts in to the legacy form. <code style={mono}>leaf_hash</code> is the
+            hex <code style={mono}>SHA-256(0x00 ‖ canonicalize(payload))</code>, which binds the anchor to this receipt. Each proof
+            step folds the running hash with a sibling: hex <code style={mono}>SHA-256(0x01 ‖ left ‖ right)</code> over the hex
+            strings themselves; <code style={mono}>position: &quot;left&quot;</code> means the sibling is on the left. The reconstructed
             value must equal <code style={mono}>merkle_root</code>. Proof length is bounded (≤ 20).
           </P>
 
           <H2>6. Verification algorithm</H2>
           <ol style={{ fontSize: 15.5, color: color.t2, lineHeight: 1.8, paddingLeft: 22, margin: '0 0 16px' }}>
-            <li><code style={mono}>@version</code> ∈ {'{'}<code style={mono}>EP-RECEIPT-v1</code>{'}'}, else invalid.</li>
+            <li><code style={mono}>@version</code> ∈ {'{'}<code style={mono}>EP-RECEIPT-v1</code>{'}'}, <code style={mono}>signature.algorithm</code> names Ed25519, and the payload satisfies §3, else invalid.</li>
             <li>Ed25519-verify <code style={mono}>signature.value</code> over <code style={mono}>canonicalize(payload)</code> with the signer&rsquo;s key.</li>
-            <li>If <code style={mono}>anchor</code> is present, reconstruct the root from <code style={mono}>leaf_hash</code> + <code style={mono}>merkle_proof</code>; it must equal <code style={mono}>merkle_root</code>.</li>
+            <li>If <code style={mono}>anchor</code> is present, <code style={mono}>leaf_hash</code> must equal the leaf recomputed from the payload, and the root reconstructed from <code style={mono}>leaf_hash</code> + <code style={mono}>merkle_proof</code> must equal <code style={mono}>merkle_root</code>.</li>
             <li><strong>Valid</strong> iff version holds, signature verifies, and (anchor absent OR anchor reconstructs). A malformed receipt verifies as invalid — never raises.</li>
           </ol>
+          <P>Valid is not accepted. These steps show that the holder of a key signed these bytes. Before acting, a relying party also checks that the key is one it pinned and that the payload members match the action in front of it.</P>
 
           <H2>7. Reference implementations</H2>
           <P>Interop is tested: a receipt signed on the JS side verifies under the Python implementation, and vice versa.</P>
