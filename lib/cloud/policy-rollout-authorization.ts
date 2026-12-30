@@ -3,6 +3,7 @@
 // Exact-action preparation and consume-time verification for Accountable
 // Signoff on policy rollout activation.
 
+import { withDecimalStrings } from '../canonical-json.js';
 import { hashCanonicalAction } from '../guard-policies.js';
 import { boundSignoffDecisionEvents, findBoundSignoffDecision } from '../guard-signoff-binding.js';
 import { deriveSignoffUserVerification } from '../guard-signoff-uv.js';
@@ -428,8 +429,10 @@ export function verifyPolicyRolloutEvidenceShape(events, {
     rollout_before_state: beforeState,
     rollout_after_state: afterState,
   };
+  // The action carries a decimal as a string, so 0.85 and "0.85" look alike in
+  // it. The state hashes above cover the values themselves, with their types.
   for (const [field, expected] of Object.entries(expectedFields)) {
-    if (!sameCanonical(action[field], expected)) {
+    if (!sameCanonical(action[field], withDecimalStrings(expected))) {
       return failure(403, 'rollout_authorization_action_mismatch', `The authorization receipt does not bind ${field}`);
     }
   }

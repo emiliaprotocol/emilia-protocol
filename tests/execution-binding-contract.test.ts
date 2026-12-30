@@ -64,6 +64,27 @@ describe('execution-binding contract', () => {
     expect(check).toMatchObject({ ok: mismatched_fields.length === 0, missing_fields: [], mismatched_fields });
   });
 
+  it('compares numbers inside a structured field in the same form', () => {
+    const scope = { limits: [1, 0.5], per_day: 2.25 };
+    const action = enrichCanonicalActionForExecution({ ...BASE, action_type: 'permission_grant' }, { scope });
+    expect(action.scope).toEqual({ limits: [1, '0.5'], per_day: '2.25' });
+    const contract = buildExecutionBindingContract({ canonicalAction: action, decision: { signoffRequired: true } });
+    const check = (observed: object) => verifyExecutionBindingContract({
+      contract, executedAction: action, observedAction: { ...action, scope: observed },
+    });
+    expect(check(scope)).toMatchObject({ ok: true });
+    expect(check({ ...scope, per_day: 2.26 })).toMatchObject({ ok: false, mismatched_fields: ['scope'] });
+    expect(check({ ...scope, limits: [0.5, 1] })).toMatchObject({ ok: false, mismatched_fields: ['scope'] });
+  });
+
+  it('states that an immediate rollout has no canary percentage, and says nothing for other absent fields', () => {
+    const rollout = { ...BASE, action_type: 'policy_rollout' };
+    expect(enrichCanonicalActionForExecution(rollout, { rollout_canary_pct: null, amount: null })).toEqual({ ...rollout, rollout_canary_pct: null });
+    expect(enrichCanonicalActionForExecution(rollout, { rollout_canary_pct: 10 })).toEqual({ ...rollout, rollout_canary_pct: 10 });
+    expect(enrichCanonicalActionForExecution(rollout, {})).toEqual(rollout);
+    expect(enrichCanonicalActionForExecution(BASE, { rollout_canary_pct: null, environment: null })).toEqual(BASE);
+  });
+
   it('rejects a permission/role drift, not only amount drift', () => {
     const action = enrichCanonicalActionForExecution({
       ...BASE,

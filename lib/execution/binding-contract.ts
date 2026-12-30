@@ -7,7 +7,7 @@
 // fields (money, destination, record, permission, policy, state hashes, etc.)
 // match the fields the receipt authorized.
 
-import { canonicalAmount } from '../canonical-json.js';
+import { withDecimalStrings } from '../canonical-json.js';
 import { GUARD_ACTION_TYPES, hashCanonicalAction } from '../guard-policies.js';
 
 export const EXECUTION_BINDING_CONTRACT_VERSION = 'EP-EXECUTION-BINDING-v1';
@@ -163,13 +163,14 @@ function isPlainObject(value: any): boolean {
 
 /**
  * The form in which a field is approved, and in which an executor's observation is
- * compared with it. An amount such as 129.99 becomes "129.99" on both sides.
+ * compared with it. An amount such as 129.99 becomes "129.99" on both sides, and so
+ * does a number inside a structured field, such as a rule of a policy.
  */
 function normalizeValue(value: any): any {
   if (Array.isArray(value)) {
     return [...new Set(value.map((v) => String(v)))].sort();
   }
-  return typeof value === 'number' ? canonicalAmount(value) : value;
+  return withDecimalStrings(value);
 }
 
 function hasValue(value: any): boolean {
@@ -234,6 +235,9 @@ export function enrichCanonicalActionForExecution(canonicalAction: any, actionDe
     if (Object.prototype.hasOwnProperty.call(enriched, field)) continue;
     const value = valueFrom(field, actionDetails);
     if (hasValue(value)) enriched[field] = normalizeValue(value);
+    // An immediate rollout has no canary percentage, and says so: activation
+    // compares every rollout field and does not take a missing one for null.
+    else if (POLICY_ROLLOUT_FIELDS.includes(field) && ownValue(actionDetails, field) === null) enriched[field] = null;
   }
   return enriched;
 }

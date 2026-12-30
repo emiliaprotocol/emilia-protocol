@@ -30,7 +30,8 @@
     "20261230070000",
     "20261230080000",
     "20261230090000",
-    "20261230100000"
+    "20261230100000",
+    "20261230113000"
   ],
   "deployment_sequence": [
     "20261230050000",
@@ -38,7 +39,8 @@
     "20261230070000",
     "20261230080000",
     "20261230090000",
-    "20261230100000"
+    "20261230100000",
+    "20261230113000"
   ],
   "requires_include_all": false,
   "remote_versions": [
@@ -510,6 +512,7 @@
     "20261230070000_handshake_verification_reason_codes.sql": "073aab50f1667a9e1cadb29c01692e017910136189870d221260a54c81928bb1",
     "20261230080000_restore_declared_schema.sql": "5e49f7fc29a2d1c77ef73b6854f064ac6128ca807ad8cde71eb715605d838775",
     "20261230090000_release_lock_function_repairs.sql": "ed1d6a2d54d8c571aa2dfe3a6d9e14111f42843d1098f2bc084a509f9acdca65",
-    "20261230100000_protocol_event_types_of_every_command.sql": "8b2e1aed40b782313cb4d5bfd3a5befd25702ef1204caaeaf06e686fc3ea8096"
+    "20261230100000_protocol_event_types_of_every_command.sql": "8b2e1aed40b782313cb4d5bfd3a5befd25702ef1204caaeaf06e686fc3ea8096",
+    "20261230113000_policy_rollout_decimal_rules.sql": "97588dd45f4c540d404ca78a6b0b89e26dbdd1747c12ae737b7056d41cc2212b"
   }
 }

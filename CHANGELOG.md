@@ -417,6 +417,24 @@ What you have to change:
   `invalid_action_material`. An EP-APPROVAL-v1 receipt signs it as a JSON
   number, so it cannot carry cents. Before, the request ended `indeterminate`.
 
+### Policy rollouts: decimals, and immediate rollouts
+
+- The rules, the metadata and the replaced rollouts of a policy rollout may hold
+  decimals, such as a minimum score of 0.85. Before, the receipt was created, but
+  the approver's page failed, so nobody could approve it.
+- The signed action states each decimal as a string, `"0.85"`, like an amount with
+  cents. The two state hashes still cover the values themselves, and those are what
+  is activated. What a rollout without decimals puts into these fields does not
+  change.
+- An immediate rollout can be activated. Its signed action left out the empty
+  `rollout_canary_pct`, and activation refused every one of them as 403
+  `rollout_authorization_action_mismatch`. The action now states it as `null`.
+- A number that JSON may not hold exactly is refused when the receipt is created, as
+  400 `invalid_rollout_policy_rules`, `invalid_rollout_metadata`,
+  `invalid_before_state` or `invalid_after_state`, with its place.
+- **If you run your own database:** apply migration `20261230113000`. Until then a
+  rollout with decimals is refused at activation. All others work without it.
+
 ### Approver page
 
 - `/signoff/<id>` opens. It answered "Signoff not found" to every link, because

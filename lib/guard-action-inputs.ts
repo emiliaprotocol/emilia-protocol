@@ -143,6 +143,23 @@ const ROUTING_FIELDS: readonly string[] = Object.freeze([
   ...GUARD_POLICY_CONTENT.benefit_identity_routing_fields,
 ]);
 
+/** The members of a policy rollout request that hold JSON of the caller's own. */
+const ROLLOUT_STRUCTURES = Object.freeze(['rollout_policy_rules', 'rollout_metadata', 'before_state', 'after_state']);
+
+/**
+ * Where a value holds a number that signed material cannot carry, such as
+ * ".limits[0]"; "" for the value itself, and null when it holds none.
+ */
+function unsignableNumber(value: unknown): string | null {
+  if (typeof value === 'number') return isCanonicalizable(canonicalAmount(value)) ? null : '';
+  if (value === null || typeof value !== 'object') return null;
+  for (const [name, member] of Object.entries(value)) {
+    const place = unsignableNumber(member);
+    if (place !== null) return `${Array.isArray(value) ? `[${name}]` : `.${name}`}${place}`;
+  }
+  return null;
+}
+
 /** Top-level members that differ between the two states of one request. */
 function changedStateMembers(before: unknown, after: unknown): string[] {
   const left = before ?? {};
@@ -240,14 +257,18 @@ export function validateGuardActionInput(
     return { status: 400, code: 'invalid_benefit_amount', detail: 'benefit_amount must be a finite JSON number' };
   }
 
-  // The receipt binds the exact amount. A JSON number beyond these limits may
+  // The receipt binds the exact number. A JSON number beyond these limits may
   // already differ from the one the caller wrote.
-  for (const field of ['amount', 'benefit_amount'] as const) {
-    if (body[field] !== undefined && !isCanonicalizable(canonicalAmount(body[field]))) {
+  const boundNumbers = actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT
+    ? ['amount', 'benefit_amount', ...ROLLOUT_STRUCTURES]
+    : ['amount', 'benefit_amount'];
+  for (const field of boundNumbers) {
+    const place = unsignableNumber(body[field]);
+    if (place !== null) {
       return {
         status: 400,
         code: `invalid_${field}`,
-        detail: `${field} must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`,
+        detail: `${field}${place} must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`,
       };
     }
   }

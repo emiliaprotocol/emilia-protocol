@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { canonicalAmount, canonicalize, isCanonicalizable } from '@/lib/canonical-json';
+import { canonicalAmount, canonicalize, canonicalizeFinite, isCanonicalizable, withDecimalStrings } from '@/lib/canonical-json';
 import {
   canonicalize as verifierCanonicalize,
   isCanonicalizable as verifierIsCanonicalizable,
@@ -117,5 +117,27 @@ describe('canonicalAmount', () => {
     for (const amount of [2 ** 53, 1e21, 0.1 + 0.2, 1234567890.123456, 0.0000001, 0.1234567, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(isCanonicalizable(canonicalAmount(amount))).toBe(false);
     }
+  });
+});
+
+describe('withDecimalStrings', () => {
+  it('gives every number at every depth the form of an amount, and changes nothing else', () => {
+    const value = { b: [2.5, 1, [0.1, '0.1']], a: { x: -0.25, y: null, z: true }, n: 85 };
+    const kept = structuredClone(value);
+    expect(withDecimalStrings(value)).toEqual({ b: ['2.5', 1, ['0.1', '0.1']], a: { x: '-0.25', y: null, z: true }, n: 85 });
+    expect(value).toEqual(kept);
+    expect([129.99, 'text', null, false, 7].map(withDecimalStrings)).toEqual(['129.99', 'text', null, false, 7]);
+  });
+
+  it('gives back the same bytes for any JSON without decimals', () => {
+    fc.assert(fc.property(fc.jsonValue({ depthSize: 'small' }), (value) => {
+      const whole = JSON.parse(JSON.stringify(value), (_name, member) => (typeof member === 'number' ? Math.trunc(member % 1e15) : member));
+      expect(canonicalize(withDecimalStrings(whole))).toBe(canonicalize(whole));
+    }), { numRuns: 1_000 });
+  });
+
+  it('keeps a member named __proto__ as a member', () => {
+    const value = JSON.parse('{"__proto__": {"limit": 0.5}, "constructor": 1.5}');
+    expect(canonicalizeFinite(withDecimalStrings(value))).toBe('{"__proto__":{"limit":"0.5"},"constructor":"1.5"}');
   });
 });

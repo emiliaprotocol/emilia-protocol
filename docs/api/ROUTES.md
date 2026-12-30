@@ -796,6 +796,14 @@ policy row and rules, environment, strategy, canary percentage, metadata,
 current quorum policy, and the complete before/after rollout state. Changing
 any of it after approval is refused.
 
+Rules and metadata may hold decimals. Signed material holds whole numbers only,
+so the signed action, and with it the approver's page, states a decimal as a
+string: a rule of `0.85` reads `"0.85"`. The state hashes in the same action
+cover the stored values with their types, and the stored values are what is
+activated. A number that is not exact in JSON (a whole one above 2^53 - 1, or one
+with more than 15 digits or 6 decimals) is refused when the receipt is created,
+with 400 and its place, such as `rollout_policy_rules.limits[0]`.
+
 **Response** (200): The active rollout plus its
 `authorization_receipt_id`, `authorization_action_hash`, and
 `authorization_execution_reference_id`. Receipt replay and stale before-state
