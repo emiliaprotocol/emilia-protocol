@@ -26,14 +26,19 @@ the following independent checks passes — any failure fails CLOSED:
      (`untrusted_signer`) because that key is not pinned. If NO pinned set is
      available the guard fails CLOSED — it never falls back to trusting the
      inline key.
-  3. REQUEST BINDING — the signed receipt_id / amount / currency / destination /
+  3. AUDIENCE — the operator signs the receipts of all its customers with one
+     key and names the customer in every one (`audience`). Set yours with
+     `EP_RECEIPT_AUDIENCE` or `audience=`: `ep:org:<organization id>:<environment>`.
+     A receipt for somebody else is refused (`audience_mismatch`), and so is every
+     receipt that names an audience while none is set here (`audience_unpinned`).
+  4. REQUEST BINDING — the signed receipt_id / amount / currency / destination /
      approver equal what THIS agent actually requested. A genuinely-signed $1
      receipt can no longer approve an $82k wire, and a real receipt for a
      different action cannot be substituted (`claim_mismatch`).
-  4. REPLAY — a receipt_id is single-use within the injected `replay_store`;
+  5. REPLAY — a receipt_id is single-use within the injected `replay_store`;
      re-presenting it is rejected (`replay`). The receipt_status `consumed`
      (already spent) is treated as a non-approval (`already_consumed`).
-  5. ANCHOR (optional, `require_anchor=True`) — the Merkle inclusion proof must
+  6. ANCHOR (optional, `require_anchor=True`) — the Merkle inclusion proof must
      be present and valid; a stripped/partial anchor is rejected
      (`anchor_required`).
 
@@ -70,9 +75,9 @@ The real flow:
   5. VERIFY   GET  /api/v1/trust-receipts/{id}/evidence   (Bearer EP_API_KEY)
                 -> evidence packet; if it carries a signed { document, public_key }
                    the guard verifies the Ed25519 signature OFFLINE, pins the
-                   signer, binds the claim to the request, enforces single-use
-                   (and optionally the anchor) before ever returning
-                   verified=True.
+                   signer, compares the audience, binds the claim to the request,
+                   enforces single-use (and optionally the anchor) before ever
+                   returning verified=True.
 
 Offline verification needs the verifier on the path:
 
@@ -311,6 +316,43 @@ def load_trusted_signer_keys(
     return frozenset(normalized)
 
 
+# ── Audience (for whom the receipt is) ───────────────────────────────────────
+# One operator key signs for every customer, so a pinned key alone also lets the
+# receipts of the others through. The operator names the customer in the signed
+# member `audience`. These are the rules of @emilia-protocol/require-receipt.
+def load_audience(
+    explicit: "Optional[str | list[str]]" = None,
+    env_var: str = "EP_RECEIPT_AUDIENCE",
+) -> "Optional[frozenset[str]]":
+    """The value, or values, that name you in receipts. None when none is set.
+
+    Take yours from your own account: the answer that issues a Cloud API key has it
+    as `receipt_audience`, the answer to every receipt you create as `audience`. Do not
+    copy it from a receipt somebody presents. An explicit value wins over the env var,
+    which may list several, separated by commas. A setting that names nobody raises
+    ValueError.
+    """
+    if explicit is None:
+        raw = os.environ.get(env_var, "").strip()
+        if not raw:
+            return None
+        explicit = [part.strip() for part in raw.split(",") if part.strip()]
+    values = list(explicit) if isinstance(explicit, (list, tuple, set, frozenset)) else [explicit]
+    if not values or any(not isinstance(v, str) or not v.strip() for v in values):
+        raise ValueError("audience must be a non-empty string or a non-empty list of them")
+    return frozenset(values)
+
+
+def _audience_refusal(payload: dict, accepted: "Optional[frozenset[str]]") -> Optional[str]:
+    """Why the signed payload is not for us, or None. Values are compared whole."""
+    if "audience" not in payload:
+        return "audience_missing" if accepted is not None else None
+    if accepted is None:
+        return "audience_unpinned"
+    named = payload["audience"]
+    return None if isinstance(named, str) and named in accepted else "audience_mismatch"
+
+
 _USABLE_KEY_STATUS = {"active", "current", "valid"}
 
 
@@ -422,6 +464,7 @@ class VerifiedReceipt:
     #                                (+ replay + optional anchor) all passed, here, in-process.
     status: str                    # "verified" | "unsigned_evidence" | "verifier_unavailable"
     #                                | "signature_invalid" | "untrusted_signer" | "claim_mismatch"
+    #                                | "audience_mismatch" | "audience_unpinned" | "audience_missing"
     #                                | "anchor_required" | "expired" | "not_yet_valid"
     #                                | "replay" | "already_consumed"
     #                                | "verifier_error" | "no_evidence" | "rejected" | "timeout"
@@ -456,6 +499,7 @@ class EmiliaGuard:
         require_anchor: bool = False,
         replay_store: Optional[ReplayStore] = None,
         max_receipt_age_s: Optional[int] = 900,
+        audience: "Optional[str | list[str]]" = None,
     ):
         # Use the www host: the apex 307-redirects, and urllib would drop the
         # Authorization header on the cross-origin hop.
@@ -472,6 +516,7 @@ class EmiliaGuard:
         # FIX 2: server-independent pinned signer set (explicit list +
         # EP_TRUSTED_SIGNER_KEYS env). Empty => the offline check fails closed.
         self.trusted_signer_keys = load_trusted_signer_keys(trusted_signer_keys)
+        self.audience = load_audience(audience)
         # FIX 3: opt-in anchor enforcement (see verify_receipt_offline note on
         # why this defaults off) and the single-use ledger.
         self.require_anchor = require_anchor
@@ -601,8 +646,8 @@ class EmiliaGuard:
         expected: Optional[dict] = None,
     ) -> VerifiedReceipt:
         """Poll the receipt to a terminal state, then — on approval — FETCH and
-        VERIFY the signed evidence OFFLINE (signature + signer pinning + request
-        binding + single-use + optional anchor). Returns a VerifiedReceipt whose
+        VERIFY the signed evidence OFFLINE (signature + signer pinning + audience +
+        request binding + single-use + optional anchor). Returns a VerifiedReceipt whose
         `.verified` is True only when ALL of those checks passed in this process.
         A timeout, a rejection, an already-consumed receipt, or any failed check
         all yield verified=False.
@@ -646,16 +691,16 @@ class EmiliaGuard:
         self, receipt_id: str, expected: Optional[dict] = None
     ) -> VerifiedReceipt:
         """Fetch the evidence packet and verify it locally: Ed25519 signature,
-        server-independent signer pinning, request binding to `expected`,
+        server-independent signer pinning, audience, request binding to `expected`,
         single-use, and (if self.require_anchor) the Merkle anchor.
 
         The /evidence endpoint returns the evidence packet. When that packet
         carries a signed EP-RECEIPT-v1 `document` plus the signer's `public_key`
         (base64url SPKI), we run emilia_verify.verify_receipt over it — the SAME
         check anyone can run offline with `pip install emilia-verify`. `verified`
-        is True only if the signature is valid, the signer is pinned, the claim
-        matches the request, the receipt is unspent, and (when required) the
-        anchor verifies.
+        is True only if the signature is valid, the signer is pinned, the receipt
+        is for us, the claim matches the request, the receipt is unspent, and (when
+        required) the anchor verifies.
         """
         status, ev = _http(
             "GET",
@@ -674,6 +719,7 @@ class EmiliaGuard:
             require_anchor=self.require_anchor,
             replay_store=self.replay_store,
             max_receipt_age_s=self.max_receipt_age_s,
+            audience=self.audience,
         )
 
 
@@ -843,9 +889,10 @@ def _verify_evidence_offline(
     replay_store: Optional[ReplayStore] = None,
     evaluated_at: Optional[str] = None,
     max_receipt_age_s: Optional[int] = None,
+    audience: "Optional[frozenset[str]]" = None,
 ) -> VerifiedReceipt:
     """Pure function: given an evidence packet, verify the signed receipt inside
-    it offline AND enforce signer pinning, request binding, single-use, and
+    it offline AND enforce signer pinning, audience, request binding, single-use, and
     (optionally) the Merkle anchor. Extracted so the sync and async guards share
     one implementation and tests can exercise it without any network.
 
@@ -856,6 +903,8 @@ def _verify_evidence_offline(
       - Ed25519 signature invalid                      -> "signature_invalid"
       - require_anchor and anchor not True             -> "anchor_required"
       - signer not in pinned set (or no set configured)-> "untrusted_signer"
+      - signed for somebody else, or audience not set  -> "audience_mismatch" /
+                                          "audience_unpinned" / "audience_missing"
       - signed claim != requested claim                -> "claim_mismatch"
       - signed payload records no given approval       -> "approval_not_recorded" /
                                           "approval_not_granted" / "already_consumed"
@@ -977,6 +1026,25 @@ def _verify_evidence_offline(
             raw=evidence,
         )
 
+    # AUDIENCE: a pinned key says who signed. It signs for other customers too, so
+    # the receipt also has to say that it is for us.
+    audience_status = _audience_refusal(_signed_payload(document), audience)
+    if audience_status is not None:
+        named = _signed_payload(document).get("audience")
+        logger.warning("emilia: receipt is for %r — %s", named, audience_status)
+        return VerifiedReceipt(
+            verified=False,
+            status=audience_status,
+            detail={
+                "audience_mismatch": f"the receipt is for {named!r}, not for us",
+                "audience_unpinned": "the receipt names an audience and none is set here — "
+                                     "set EP_RECEIPT_AUDIENCE (or pass audience=) to your own value",
+                "audience_missing": "the receipt does not say for whom it is",
+            }[audience_status],
+            checks=checks,
+            raw=evidence,
+        )
+
     # FIX 1 (request binding): the signed claim must equal what we requested.
     if expected:
         mismatch = _bind_claim(_signed_payload(document), expected)
@@ -1075,7 +1143,7 @@ def _verify_evidence_offline(
         )
 
     logger.info(
-        "emilia: OFFLINE signature VERIFIED + signer pinned + request bound + single-use — checks=%s",
+        "emilia: OFFLINE signature VERIFIED + signer pinned + for us + request bound + single-use — checks=%s",
         checks,
     )
     return VerifiedReceipt(
@@ -1160,6 +1228,7 @@ class AsyncEmiliaGuard:
         require_anchor: bool = False,
         replay_store: Optional[ReplayStore] = None,
         max_receipt_age_s: Optional[int] = 900,
+        audience: "Optional[str | list[str]]" = None,
     ):
         if not _HAVE_HTTPX:
             raise ImportError(
@@ -1184,6 +1253,7 @@ class AsyncEmiliaGuard:
         # single-use ledger as the sync guard — the two share the pure verify
         # function so they cannot diverge on what counts as verified.
         self.trusted_signer_keys = load_trusted_signer_keys(trusted_signer_keys)
+        self.audience = load_audience(audience)
         self.require_anchor = require_anchor
         self.replay_store = replay_store if replay_store is not None else _DEFAULT_REPLAY_STORE
         self.max_receipt_age_s = max_receipt_age_s
@@ -1372,9 +1442,9 @@ class AsyncEmiliaGuard:
     ) -> VerifiedReceipt:
         """Async fetch of the evidence packet; the OFFLINE check itself is the
         SAME pure function the sync path uses (_verify_evidence_offline) with the
-        SAME pinned signer set, request binding, anchor policy, and single-use
-        ledger — so the async and sync guards cannot diverge on what counts as
-        verified."""
+        SAME pinned signer set, audience, request binding, anchor policy, and
+        single-use ledger — so the async and sync guards cannot diverge on what
+        counts as verified."""
         status, ev = await _ahttp(
             self._client,
             "GET",
@@ -1393,6 +1463,7 @@ class AsyncEmiliaGuard:
             require_anchor=self.require_anchor,
             replay_store=self.replay_store,
             max_receipt_age_s=self.max_receipt_age_s,
+            audience=self.audience,
         )
 
 
@@ -1699,7 +1770,9 @@ async def resume_release_large_payment(
 #   # a fully compromised EMILIA server cannot make the agent proceed. (Without
 #   # it the offline check fails closed with status=untrusted_signer.)
 #   #   export EP_TRUSTED_SIGNER_KEYS="<base64url SPKI>,<sha256-fingerprint>"
-#   guard = EmiliaGuard()  # or EmiliaGuard(trusted_signer_keys=[...], require_anchor=True)
+#   # The key signs for every customer of the operator. Say which receipts are yours:
+#   #   export EP_RECEIPT_AUDIENCE="ep:org:<organization id>:production"
+#   guard = EmiliaGuard()  # or EmiliaGuard(trusted_signer_keys=[...], audience="ep:org:...")
 #
 #   messages = [{"role": "user", "content": "Pay the $82k Acme invoice to the new account."}]
 #   resp = client.chat.completions.create(
@@ -1730,6 +1803,7 @@ if __name__ == "__main__":
     # EMILIA_BASE_URL). For offline verification, put the verifier on the path:
     #   PYTHONPATH=packages/python-verify EP_API_KEY=ep_live_... \
     #     EP_TRUSTED_SIGNER_KEYS="<base64url SPKI or sha256 fingerprint>" \
+    #     EP_RECEIPT_AUDIENCE="ep:org:<organization id>:production" \
     #     python examples/executor_approval_gate.py
     # Mints an $82k release, opens a signoff, prints the (opaque) approval URL,
     # then blocks (wait=True, worker mode) until you approve it in the browser —
@@ -1737,7 +1811,8 @@ if __name__ == "__main__":
     # SIGNER is pinned (EP_TRUSTED_SIGNER_KEYS), and the signed claim matches the
     # requested $82k action. Without EP_TRUSTED_SIGNER_KEYS the offline check
     # fails CLOSED (status=untrusted_signer) by design — that is the secure
-    # default, not a bug.
+    # default, not a bug. Without EP_RECEIPT_AUDIENCE it does so too, with
+    # status=audience_unpinned.
     if not os.environ.get("EP_API_KEY"):
         raise SystemExit(
             "Set EP_API_KEY (and optionally EMILIA_BASE_URL), then re-run.\n"
@@ -1748,6 +1823,10 @@ if __name__ == "__main__":
         print("[warn] EP_TRUSTED_SIGNER_KEYS not set — offline verification will "
               "fail closed with status=untrusted_signer (secure default). Set it "
               "to the operator's pinned signer key(s) to allow proceed=true.")
+    if load_audience() is None:
+        print("[warn] EP_RECEIPT_AUDIENCE not set — a receipt that says for whom it "
+              "is will fail closed with status=audience_unpinned. Set it to your own "
+              "value, ep:org:<organization id>:<environment>.")
     if not _HAVE_VERIFIER:
         print("[warn] emilia_verify not importable — receipts will be marked "
               "'unverified'. Install with: pip install emilia-verify")
