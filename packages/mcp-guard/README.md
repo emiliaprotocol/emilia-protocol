@@ -242,7 +242,9 @@ measurements are accepted and bound to their exact JSON representation.
 If you want the system-of-record guarantee, use `withMcpReceiptGuard` with
 `@emilia-protocol/sdk`. The MCP wrapper classifies the tool call; the SDK drives
 the live v1 loop: create receipt → request signoff if required → consume before
-the write → run the tool → emit execution attestation.
+the write → run the tool. It attests the execution only when you say what really
+happened: `receiptParams: { observedAction: ({ result }) => ({ ... }) }`. The example
+below does not.
 
 ```js
 import { EPClient } from '@emilia-protocol/sdk';

@@ -196,9 +196,15 @@ export default function AgentGuardPage() {
                 policy and trust inputs configured for that mediated path.
               </p>
               <ReceiptAudienceNote style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: '0 0 14px' }} />
-              <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: 0 }}>
+              <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: '0 0 14px' }}>
                 The HTTP call below is live with your API key (signup is free). The wrapper below it ships today on npm and PyPI.
                 Exact signatures in the <Link href="/docs" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>docs</Link>.
+              </p>
+              <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: 0 }}>
+                The wrapper runs a tool only on a receipt for this one call with its arguments. A payment approval of the
+                hosted EMILIA service is for <span style={{ fontFamily: font.mono, color: color.t1 }}>payment.release</span> alone,
+                so the wrapper refuses it (<span style={{ fontFamily: font.mono, color: color.t1 }}>action_mismatch</span>). To run a
+                payment on such an approval, use <Link href="/gate" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>EMILIA Gate</Link>.
               </p>
             </div>
             <div style={{ display: 'grid', gap: 16 }}>
@@ -227,6 +233,11 @@ export default function AgentGuardPage() {
                 exactly what to bring &mdash; a well-behaved agent obtains one and retries, and you verify it offline.
                 The agent follows a pinned acquisition endpoint, a named human reviews the exact action,
                 and the agent retries without a human operating the integration or support loop.
+              </p>
+              <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, marginBottom: 18 }}>
+                This checks only that a payment was approved. It does not compare amount or payee with the
+                request, and it takes the same approval again. To run a payment, use{' '}
+                <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval" target="_blank" rel="noopener noreferrer" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>makeReceiptGate</a>.
               </p>
               <Link href="/guides/require-receipt" style={{ fontFamily: font.mono, fontSize: 13, color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>
                 Add Receipt Required to an MCP server &rarr;

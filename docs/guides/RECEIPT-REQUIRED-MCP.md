@@ -62,10 +62,10 @@ requires proof, and what proof the caller must bring.
 `execution_binding.required_fields` is mandatory on every guarded entry.
 Without it a receipt is bound to the action TYPE only, so a claim signed for
 "$1.00 to acct_OK" also authorizes "$999,999.99 to acct_ATTACKER". Name the
-material fields the executor reads from its system of record. A gate that gets
-them as `requiredFields`, and the payment as `observedAction`, refuses unless the
-signed claim and the observed action agree on every one of them. The gate in
-step 2 does not get them: it is bound to the payment's ID.
+material fields the executor reads from its system of record. The gate in step 2
+gets them as `requiredFields`, and the payment from your own records as
+`observedAction`. It refuses unless the approved action has every one of them and
+is exactly the observed one.
 
 ## 2. Wrap the dispatcher
 
@@ -74,6 +74,8 @@ Install the demand-side verifier:
 ```bash
 npm i @emilia-protocol/require-receipt
 ```
+
+The option `audience` below needs version 0.10.0 or later. Versions up to 0.9.2 ignore it.
 
 Then resolve the current tool from the manifest and fail closed before the
 mutation.
@@ -106,6 +108,7 @@ function gateFor(req) {
       assuranceClass: req.assurance_class,
       quorum: req.quorum,
       quorumPolicy: req.quorum?.required ? PINNED_QUORUM_POLICIES[req.id] : undefined,
+      requiredFields: req.execution_binding.required_fields, // what the approval must cover
       maxAgeSec: req.max_age_sec,
       manifestUrl: '/.well-known/agent-actions.json',
       store,
@@ -128,10 +131,13 @@ export async function guardedCallTool(name, args, extra = {}) {
 
   const receipt = args.__ep?.receipt || args.emilia_receipt || extra._meta?.emilia_receipt;
   const clean = stripEpControlArgs(args);
+  // Look the action up in your own records, once: the whole action that was approved.
+  const observedAction = await readExactActionFromSystemOfRecord(req.action_type, clean);
   const result = await gateFor(req).run(
     receipt,
-    { target: clean.payment_id },
-    () => handleTool(name, clean, extra),
+    { observedAction },
+    // The tool acts on what was compared. A second lookup can find another payment.
+    () => handleTool(name, clean, { ...extra, observedAction }),
   );
   return result.ok ? result.result : result.body;
 }
@@ -140,7 +146,8 @@ export async function guardedCallTool(name, args, extra = {}) {
 `productionReceiptStore` must implement atomic, ownership-fenced
 `{ reserve, commit, release }` operations. The gate verifies issuer trust,
 WebAuthn assurance under the relying party's approver directory and RP/origin
-scope, exact target binding, and one-time consumption before invoking the tool.
+scope, that the approved action is exactly the observed one, and one-time
+consumption before invoking the tool.
 
 `audience` says whose receipts you accept. An issuer that signs for many customers with one key
 names the one it means in every receipt, and the hosted EMILIA service is one. Its values have the
@@ -150,14 +157,13 @@ somebody else is refused as `audience_mismatch`. Until you set a value, every re
 audience is refused as `audience_unpinned`. Leave it out only if your issuer signs for nobody else
 and names no audience.
 
-**Which receipts open this gate.** `target` puts the payment's ID into the action name, so the gate
-takes only a receipt that your issuer signed for `payment.release:<payment_id>`. It compares that ID,
-not the amount or the payee. A payment approval of the hosted EMILIA service is for `payment.release` and
-not for this tool call with its arguments, so it is refused as `action_mismatch`. To run a payment on such
-an approval, and to compare the whole payment, use
-[`makeReceiptGate`](../../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) without
-`target`, with the five fields of the manifest above as `requiredFields` and the whole action as
-`observedAction`.
+**Which receipts open this gate.** One for `payment.release` whose signed action,
+`claim.canonical_action`, is exactly `observedAction`. A payment approval of the hosted EMILIA service is
+such a receipt. Return all [seven members](../RECEIPT-REQUIRED.md#the-action-of-the-hosted-service) of its
+action from your records; the five fields of the manifest are only the ones that it must have. Another
+amount or payee, or a member more or less, is refused as `action_hash_mismatch`, and a lookup that finds
+nothing as `observed_action_required`. What to put into the variables for the hosted service is in
+[this table](../../packages/require-receipt/README.md#with-the-emilia-hosted-service).
 
 ## 3. Prove it cold
 
@@ -180,8 +186,10 @@ Each demo proves four things:
 
 For system-of-record enforcement, use `withMcpReceiptGuard` from
 `@emilia-protocol/mcp-guard` with the SDK. It drives the live v1 flow:
-require receipt, request signoff if needed, consume before mutation, run the
-tool, then emit execution evidence.
+require receipt, request signoff if needed, consume before mutation, then run the
+tool. It reports the execution to the service only when you say what really
+happened: give `observedAction` in the option `receiptParams`. The example below
+does not.
 
 ```js
 import { EPClient } from '@emilia-protocol/sdk';
@@ -229,6 +237,10 @@ app.post(
   (req, res) => res.json({ released: true, receipt: req.emiliaReceipt.receipt_id }),
 );
 ```
+
+This checks only that a payment was approved. It does not compare amount or payee
+with the request, and it takes the same approval again. To run a payment, use
+[`makeReceiptGate`](../../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval).
 
 Omit `statusCode` only when you deliberately need the legacy 402/x402-compatible
 shape.

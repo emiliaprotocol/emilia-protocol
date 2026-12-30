@@ -40,7 +40,6 @@ import { POST as consume } from '../app/api/v1/trust-receipts/[receiptId]/consum
 import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
 import { getEvidenceSigningKeypair } from '../lib/guard-evidence-receipt.js';
 import * as requireReceipt from '../packages/require-receipt/index.js';
-import { canonicalizeStrictJson } from '../packages/require-receipt/index.js';
 import * as gatePackage from '../packages/gate/index.js';
 import * as caid from '../caid/impl/js/caid.mjs';
 import * as caidRegistry from '../caid/registry/enum-snapshots.mjs';
@@ -66,6 +65,7 @@ const MCP_GUIDE = 'docs/guides/RECEIPT-REQUIRED-MCP.md';
 
 const MODULES: Record<string, unknown> = {
   '@emilia-protocol/require-receipt': requireReceipt,
+  '@emilia-protocol/gate': gatePackage,
   '@emilia-protocol/mcp-guard': mcpGuard,
   '@emilia-protocol/sdk': sdk,
   './caid/impl/js/caid.mjs': caid,
@@ -77,14 +77,14 @@ const run = (code: string, standIns: Record<string, unknown>, keep?: string[]) =
 function expressStandIn() {
   let handlers: any[] = [];
   const app = { post(_path: string, ...given: any[]) { handlers = given; } };
-  async function request(headers: Record<string, string> = {}) {
+  async function request(headers: Record<string, string> = {}, body: unknown = {}) {
     const answer: { status: number; body?: any } = { status: 200 };
     const response = {
       setHeader() {},
       status(code: number) { answer.status = code; return response; },
       json(body: unknown) { answer.body = JSON.parse(JSON.stringify(body)); return response; },
     };
-    const req = { headers, body: {} };
+    const req = { headers, body };
     for (const handler of handlers) {
       let next = false;
       await handler(req, response, () => { next = true; });
@@ -103,16 +103,22 @@ const PINNED = { authorization_endpoint: ENDPOINT, flow: 'EP-APPROVAL-v1' };
 const AUDIENCE = 'ep:org:org_acme:production';
 let db: MemoryDatabase;
 let approver: Approver;
+/** How many times the agent asks before the approver has decided. */
+let unanswered: number;
 
-/** What `fetch` reaches. The approver decides while the agent waits between asking and polling. */
+/** What `fetch` reaches. The approver decides while the agent waits, before one of its polls. */
 async function hosted(url: string, init: any): Promise<Response> {
   const request = new Request(url, init) as any;
   if (init.method === 'POST' && url === ENDPOINT) return askForApproval(request);
   const requestId = url.startsWith(`${ENDPOINT}/`) ? url.slice(ENDPOINT.length + 1) : '';
   if (init.method !== 'GET' || !requestId) throw new Error(`the example asked for ${init.method} ${url}`);
-  const [asked] = db.events('guard.signoff.requested').slice(-1);
-  const decision = await decideWithPasskey(db, { options, decide } as any, approver, asked.after_state.signoff_id);
-  expect(decision.status, JSON.stringify(decision.body)).toBe(200);
+  if (unanswered > 0) {
+    unanswered -= 1;
+  } else {
+    const [asked] = db.events('guard.signoff.requested').slice(-1);
+    const decision = await decideWithPasskey(db, { options, decide } as any, approver, asked.after_state.signoff_id);
+    expect(decision.status, JSON.stringify(decision.body)).toBe(200);
+  }
   return pollApproval(request, { params: Promise.resolve({ requestId }) });
 }
 
@@ -130,6 +136,7 @@ beforeEach(() => {
   vi.stubEnv('EP_APPROVAL_TOKEN_ENCRYPTION_KEYRING', JSON.stringify({ '2026-07-v1': Buffer.alloc(32, 11).toString('base64') }));
   vi.stubEnv('EP_APPROVAL_PUBLIC_ORIGIN', HOST);
   vi.stubGlobal('fetch', hosted);
+  unanswered = 0;
   db = createMemoryDatabase();
   world.db = db;
   approver = enrollApprover(db, 'org_acme', 'approver@example.com');
@@ -163,13 +170,20 @@ async function readmeClient(challenge: any): Promise<any> {
 /** The client of the guide. It hands the receipt to `retryOriginalCall`. */
 async function guideClient(challenge: any): Promise<any> {
   let receipt: any;
+  let address = '';
+  const waits: number[] = [];
+  unanswered = 2; // people take their time
   await run(snippet(GUIDE, 'ACQUIRE'), {
     challenge,
     process: environment(),
     configuredApprovalEndpoint: PINNED,
     exactSystemOfRecordAction: await readmeAction(),
+    sendToApprover: async (url: string) => { expect(waits).toEqual([]); address = url; },
+    setTimeout: (resolve: () => void, delay: number) => { waits.push(delay); resolve(); },
     retryOriginalCall: (retry: any) => { receipt = retry.receipt; },
   });
+  expect(address, 'the approver is told where to decide').toMatch(/^https:\/\/approve\.example\.com\/signoff\/sig_/);
+  expect(waits, 'it asks again until the approver has answered').toEqual([5000, 5000, 5000]);
   return receipt;
 }
 
@@ -182,6 +196,23 @@ describe('a hosted approval, from the refused call to the call that runs', () =>
     ['the guide', () => snippet(GUIDE, 'HTTP'), guideClient],
     ['the Agent Guard page', () => snippet(AGENT_GUARD, 'REQUIRE_SNIPPET'), readmeClient],
   ];
+
+  it('the middleware compares no payment and takes an approval again, and each text that shows it says so', async () => {
+    const receipt = await hostedApproval();
+    for (const [path, example] of [
+      [REQUIRE_RECEIPT, routes[0][1]()], [GUIDE, routes[1][1]()], [AGENT_GUARD, routes[2][1]()],
+      [MCP_GUIDE, block(MCP_GUIDE, 'app.post(', 'requireEmiliaReceipt({')],
+    ]) {
+      const { app, request } = expressStandIn();
+      await run(example, { app, process: environment(), handler: (_req: unknown, res: any) => res.json({ released: true }) });
+      const carrier = { 'x-emilia-receipt': Buffer.from(JSON.stringify(receipt)).toString('base64') };
+      for (let time = 0; time < 2; time += 1) {
+        expect((await request(carrier, { ...receipt.payload.claim.canonical_action, amount_usd: 999_999 })).status, path).toBe(200);
+      }
+      expect(words(path), path).toMatch(/does not compare (?:them with the payment you make|amount or payee with the request, and it takes the same approval again)/);
+      expect(read(path).includes(path === REQUIRE_RECEIPT ? '### Run a payment on a hosted approval' : '#run-a-payment-on-a-hosted-approval'), path).toBe(true);
+    }
+  });
 
   it.each(routes)('%s', async (_name, example, client) => {
     const { app, request } = expressStandIn();
@@ -376,65 +407,89 @@ describe('a hosted payment approval at the guards that bind one call', () => {
     expect(mcpGuard.demandReceipt({ action: 'record.delete', args, verifyOpts: trust }).refusal.rejected.reason).toBe('action_mismatch');
   });
 
-  /** The dispatcher of the MCP guide, over the manifest of the MCP guide. */
-  async function guideDispatcher(issuerKey: string, handleTool: unknown, level?: string) {
-    const manifest = JSON.parse(read(MCP_GUIDE).match(/```json\n([\s\S]*?)```/)![1]);
-    expect(manifest.actions[0].execution_binding.required_fields).toEqual([...APPROVAL_REQUIRED_FIELDS]);
-    if (level) manifest.actions[0].assurance_class = level;
-    vi.stubGlobal('fetch', async () => Response.json(manifest));
-    return (await run(block(MCP_GUIDE, 'makeReceiptGate({').replace('export async function', 'async function'), {
-      process: { env: {
-        EMILIA_ISSUER_PUBKEY: issuerKey, EMILIA_AUDIENCE: AUDIENCE,
-        EMILIA_APPROVER_KEYS_JSON: '{}', EMILIA_ALLOWED_ORIGINS: HOST, EMILIA_RP_ID: 'approve.example.com',
-      } },
-      productionReceiptStore: sharedStore(),
-      PINNED_QUORUM_POLICIES: {},
-      handleTool,
-    }, ['guardedCallTool'])).guardedCallTool;
-  }
-
-  it('the MCP guide refuses it, because its target is part of the action', async () => {
-    const receipt = await hostedApproval();
-    const callTool = await guideDispatcher(environment().env.EMILIA_ISSUER_PUBKEY, mustNotRun);
-    const answer = await callTool('release_payment', { ...call, payment_id: 'payment:bike:0001', emilia_receipt: receipt });
-    expect(answer.rejected.reason).toBe('action_mismatch');
-  });
-
-  it('the gate of the MCP guide compares the ID of the payment and not its amount, and the guide says so', async () => {
-    const issuer = crypto.generateKeyPairSync('ed25519');
-    const signed = () => {
-      const payload = {
-        receipt_id: crypto.randomUUID(), subject: 'agent:acme', created_at: new Date().toISOString(), audience: AUDIENCE,
-        claim: { ...call, action_type: 'payment.release:payment:bike:0001', outcome: 'allow' },
-      };
-      const value = crypto.sign(null, Buffer.from(canonicalizeStrictJson(payload)), issuer.privateKey).toString('base64url');
-      return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
-    };
-    const ran: unknown[] = [];
-    const callTool = await guideDispatcher(
-      issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
-      async (_tool: string, args: any) => { ran.push(args.amount_usd); return { ok: true }; },
-      'software', // the level decides who has to have signed, not what is compared
-    );
-    const ask = (payment: object) => callTool('release_payment', { ...call, payment_id: 'payment:bike:0001', ...payment, emilia_receipt: signed() });
-    expect((await ask({ payment_id: 'payment:bike:0002' })).rejected.reason).toBe('action_mismatch');
-    expect(ran).toEqual([]);
-    await ask({ amount_usd: 201 });
-    expect(ran).toEqual([201]);
-
-    const text = read(MCP_GUIDE).replace(/\s+/g, ' ');
-    expect(text).toContain('The gate in step 2 does not get them: it is bound to the payment\'s ID.');
-    expect(text).toContain('It compares that ID, not the amount or the payee.');
-  });
-
   it('every one of these texts names the gate that takes it', () => {
-    for (const path of [...guards.map(([folder]) => `${folder}/README.md`), 'packages/crewai/README.md', 'packages/smolagents/README.md', MCP_GUIDE]) {
+    for (const path of [...guards.map(([folder]) => `${folder}/README.md`), 'packages/crewai/README.md', 'packages/smolagents/README.md']) {
       const text = read(path).replace(/\s+/g, ' ');
-      const [, rest = ''] = text.split(/A payment approval of the (?:EMILIA hosted|hosted EMILIA) service is for `payment\.release`/);
+      const [, rest = ''] = text.split(/A payment approval of the EMILIA hosted service is for `payment\.release`/);
       for (const part of ['makeReceiptGate', 'without `target`', '`requiredFields`', '`observedAction`']) {
         expect(rest.slice(0, 900), `${path}: ${part}`).toContain(part);
       }
     }
+  });
+});
+
+describe('a hosted approval at the dispatchers of the two guides', () => {
+  /** What the guides call the reader's own: his settings, his records and his tool. */
+  function reader(records: Record<string, unknown>, handleTool: (...args: any[]) => unknown) {
+    const { env } = environment();
+    return {
+      process: { env: {
+        ...env,
+        EMILIA_APPROVER_KEYS_JSON: JSON.stringify({
+          [approver.credential.credential_id]: { approver_id: approver.approverId, key_class: 'A', public_key: approver.credential.public_key_spki },
+        }),
+        EMILIA_ALLOWED_ORIGINS: 'https://www.emiliaprotocol.ai',
+        EMILIA_RP_ID: 'emiliaprotocol.ai',
+      } },
+      productionReceiptStore: Object.assign(new gatePackage.MemoryConsumptionStore(), { durable: true, ownershipFenced: true, permanentConsumption: true }),
+      PINNED_QUORUM_POLICIES: {},
+      readExactActionFromSystemOfRecord: async (_type: string, args: any) => records[args.payment_id], // a database takes a moment
+      handleTool,
+    };
+  }
+  const dispatcher = async (code: string, manifest: unknown, standIns: object) => {
+    vi.stubGlobal('fetch', async () => Response.json(manifest));
+    return (await run(code.replace('export async function', 'async function'), standIns as any, ['guardedCallTool'])).guardedCallTool;
+  };
+  const guides: [string, () => string, () => any][] = [
+    ['the MCP guide', () => block(MCP_GUIDE, 'makeReceiptGate({'), () => JSON.parse(read(MCP_GUIDE).match(/```json\n([\s\S]*?)```/)![1])],
+    ['the guide on the site', () => snippet(GUIDE, 'MCP_GATE'), () => JSON.parse(snippet(GUIDE, 'MANIFEST'))],
+  ];
+
+  it.each(guides)('%s runs exactly the approved payment, once, and hands the tool what was compared', async (_name, code, manifest) => {
+    const receipt = await hostedApproval();
+    const payment = await readmeAction();
+    const { amount_usd, currency, payment_instruction_id, beneficiary_account_hash, action_type } = payment;
+    const ran: any[] = [];
+    const records: Record<string, unknown> = {
+      approved: payment,
+      'another amount': { ...payment, amount_usd: 201 },
+      'another payee': { ...payment, beneficiary_account_hash: `sha256:${'b'.repeat(64)}` },
+      'another name': { ...payment, counterparty_name: 'Mallory Ltd' },
+      'the five listed fields': { action_type, amount_usd, currency, payment_instruction_id, beneficiary_account_hash },
+    };
+    const callTool = await dispatcher(code(), manifest(), reader(records, async (_tool, args, extra) => {
+      ran.push([args, extra.observedAction, extra.request]);
+      return { content: 'paid' };
+    }));
+    const ask = (payment_id: string, proof: unknown = receipt) => callTool('release_payment', { payment_id, emilia_receipt: proof }, { request: 7 });
+
+    for (const other of [...Object.keys(records).slice(1), 'nothing in the records']) expect((await ask(other)).status, other).toBe(428);
+    expect((await ask('approved', null)).status, 'no receipt').toBe(428);
+    expect((await callTool('drop_table', {})).status, 'a tool that is not listed').toBe(403);
+    expect(ran).toEqual([]);
+    expect(await ask('approved')).toEqual({ content: 'paid' });
+    expect(ran).toEqual([[{ payment_id: 'approved' }, payment, 7]]);
+    expect((await ask('approved')).status, 'the same approval again').toBe(428);
+    expect(ran).toHaveLength(1);
+  });
+
+  it('the MCP guide names the answers its gate gives', async () => {
+    const payment = await readmeAction();
+    const [, code, manifest] = guides[0];
+    const callTool = await dispatcher(code(), manifest(), reader({ other: { ...payment, amount_usd: 201 } }, mustNotRun));
+    const receipt = await (async () => { vi.stubGlobal('fetch', hosted); return hostedApproval(); })();
+    const text = words(MCP_GUIDE);
+    for (const [payment_id, reason] of [['other', 'action_hash_mismatch'], ['unknown', 'observed_action_required']]) {
+      expect((await callTool('release_payment', { payment_id, emilia_receipt: receipt })).rejected.reason).toBe(reason);
+      expect(text).toContain(`\`${reason}\``);
+    }
+  });
+
+  it('the guide on the site installs the package that its dispatcher imports', () => {
+    const page = read(GUIDE);
+    const step = page.slice(page.indexOf('STEP 2'), page.indexOf('STEP 3'));
+    expect(step).toContain(`>${/from '(@emilia-protocol\/[\w-]+)'/.exec(snippet(GUIDE, 'MCP_GATE'))![1]}<`);
   });
 });
 
@@ -446,25 +501,38 @@ describe('the live guard, which asks the hosted service itself', () => {
   ])('%s names an action the service knows, and runs the tool after the approval', async (_name, example) => {
     db.insert('entities', { key: 'ep_live_acme', entity_id: 'agent:acme', organization_id: 'org_acme' });
     const controller = enrollApprover(db, 'org_acme', 'ap_controller_jane');
+    const reported: any[] = [];
     vi.stubGlobal('fetch', async (url: string, init: any) => {
       const [, , , resource, receiptId, step] = new URL(url).pathname.split('/');
       const request = new Request(url, init) as any;
       if (resource === 'signoffs') return requestSignoff(request);
+      if (step === 'execution') { reported.push(JSON.parse(init.body).observed_action); return Response.json({ status: 'executed' }); }
       return step === 'consume' ? consume(request, { params: Promise.resolve({ receiptId }) } as any) : createReceipt(request);
     });
     const ran: unknown[] = [];
-    const { guardedHandleTool } = await run(example(), {
+    const standIns = {
       apiKey: 'ep_live_acme',
       process: { env: { EP_API_KEY: 'ep_live_acme', EP_BASE_URL: 'https://www.emiliaprotocol.ai' } },
       handleTool: async (tool: string, args: any) => { ran.push([tool, args.payment_id]); return { ok: true }; },
       waitForApprovedSignoff: async (signoffId: string) => {
-        expect(ran).toEqual([]);
         expect((await decideWithPasskey(db, { options, decide } as any, controller, signoffId)).status).toBe(200);
         return true;
       },
-    }, ['guardedHandleTool']);
-    expect(await guardedHandleTool('release_payment', { payment_id: 'pi_1', amount: 200, currency: 'USD' })).toEqual({ ok: true });
+    };
+    const release = async (code: string, payment_id: string) => (
+      (await run(code, standIns, ['guardedHandleTool'])).guardedHandleTool('release_payment', { payment_id, amount: 200, currency: 'USD' }));
+    expect(await release(example(), 'pi_1')).toEqual({ ok: true });
     expect(ran).toEqual([['release_payment', 'pi_1']]);
+    // The texts say that the example reports no execution, and which option does.
+    expect(reported).toEqual([]);
+    await release(example().replace('client: ep,', 'client: ep, receiptParams: { observedAction: ({ result }) => ({ amount: 200, ...result }) },'), 'pi_2');
+    expect(reported).toEqual([{ amount: 200, ok: true }]);
+  });
+
+  it.each([GUIDE, MCP_GUIDE, 'packages/mcp-guard/README.md'])('%s says when the execution is reported', (path) => {
+    expect(words(path)).toMatch(/only when you say what really happened/);
+    expect(words(path)).toMatch(/This example does not\.|The example below does not\./);
+    expect(read(path)).toContain('receiptParams');
   });
 });
 
@@ -564,6 +632,18 @@ describe('what the README tells a customer of the hosted service to fill in', ()
     expect(read(REQUIRE_RECEIPT)).toContain('An excerpt,');
     expect(() => start(JSON.parse(snippet(GUIDE, 'MANIFEST')))).not.toThrow();
     expect(() => start(JSON.parse(read('public/.well-known/agent-action-control.json')))).not.toThrow();
+  });
+
+  // These texts are public before the packages are.
+  it.each([
+    ['packages/require-receipt/README.md', 'needs version 0.10.0 or later. Versions up to 0.9.2 ignore it'],
+    [MCP_GUIDE, 'needs version 0.10.0 or later. Versions up to 0.9.2 ignore it'],
+    ['packages/gate/README.md', 'needs a version after 0.30.3. Versions up to 0.30.3 ignore it'],
+    [GUIDE, 'a version after 0.30.3: up to 0.30.3 it ignores audience'],
+  ])('%s says from which version on audience counts, before the first example with it', (path, note) => {
+    const text = words(path);
+    expect(text).toContain(note);
+    if (path.endsWith('.md')) expect(read(path).indexOf('Versions up to')).toBeLessThan(read(path).search(/^\s+audience: /m));
   });
 });
 
