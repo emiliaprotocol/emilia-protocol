@@ -102,6 +102,8 @@ function pubKeyB64u(pub) {
     return null;
 }
 function spkiFingerprint(value) {
+    if (typeof value !== 'string')
+        return null;
     try {
         const key = crypto.createPublicKey({
             key: Buffer.from(value, 'base64url'),

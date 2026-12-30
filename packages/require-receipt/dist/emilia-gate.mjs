@@ -34,7 +34,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:485a702ca851751f
+//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:11f3e08c43eb66bb
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -190,10 +190,18 @@ function countString(value, path, state) {
         throw canonicalDomainError(path, `string bytes exceed ${state.maxStringBytes}`);
     }
 }
-function canonicalizeValue(value, path, ancestors, depth, state) {
-    state.nodes += 1;
-    if (state.nodes > state.maxNodes)
+/**
+ * Charge a container's members to the node budget before any per-member work.
+ * Comparing the count without charging it would not bound nested arrays: each
+ * level would be enumerated against budget its ancestors had not yet spent.
+ */
+function reserveNodes(count, path, state) {
+    if (!Number.isSafeInteger(count) || count < 0 || count > state.maxNodes - state.nodes) {
         throw canonicalDomainError(path, `node count exceeds ${state.maxNodes}`);
+    }
+    state.nodes += count;
+}
+function canonicalizeValue(value, path, ancestors, depth, state) {
     if (depth > state.maxDepth)
         throw canonicalDomainError(path, `nesting depth exceeds ${state.maxDepth}`);
     if (value === null)
@@ -225,17 +233,19 @@ function canonicalizeValue(value, path, ancestors, depth, state) {
     ancestors.add(object);
     try {
         if (Array.isArray(value)) {
+            const { length } = value;
+            reserveNodes(length, path, state);
             const ownKeys = Reflect.ownKeys(value);
             if (ownKeys.some((key) => typeof key !== 'string')) {
                 throw canonicalDomainError(path, 'symbol members are not JSON');
             }
-            const expectedKeys = new Set(['length', ...Array.from({ length: value.length }, (_, index) => String(index))]);
+            const expectedKeys = new Set(['length', ...Array.from({ length }, (_, index) => String(index))]);
             if (ownKeys.length !== expectedKeys.size
                 || ownKeys.some((key) => !expectedKeys.has(key))) {
                 throw canonicalDomainError(path, 'sparse arrays and arrays with extra members are not permitted');
             }
             const entries = [];
-            for (let index = 0; index < value.length; index += 1) {
+            for (let index = 0; index < length; index += 1) {
                 const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
                 if (!descriptor || !('value' in descriptor)) {
                     throw canonicalDomainError(`${path}[${index}]`, 'array holes and accessors are not permitted');
@@ -249,6 +259,7 @@ function canonicalizeValue(value, path, ancestors, depth, state) {
             throw canonicalDomainError(path, 'only plain objects are permitted');
         }
         const ownKeys = Reflect.ownKeys(value);
+        reserveNodes(ownKeys.length, path, state);
         if (ownKeys.some((key) => typeof key !== 'string')) {
             throw canonicalDomainError(path, 'symbol members are not JSON');
         }
@@ -305,7 +316,7 @@ function canonicalizeJsonDomain(value, limits, safeIntegersOnly) {
         throw new TypeError('strict canonical JSON limits must be non-negative safe integers');
     }
     return canonicalizeValue(value, '$', new Set(), 0, {
-        nodes: 0,
+        nodes: 1, // the root; every other value is charged by its container
         stringBytes: 0,
         maxDepth,
         maxNodes,
@@ -735,6 +746,12 @@ const ASSURANCE_RANK = { software: 0, class_a: 1, quorum: 2 };
 const FLAG_UP = 0x01;
 const FLAG_UV = 0x04;
 const RECEIPT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+// An Ed25519 signature is 64 bytes, so its one canonical base64url spelling is
+// 86 characters, the last of which carries only two bits: A, Q, g or w. This is
+// the encoding the core verifier requires (packages/verify decodeBase64url).
+const ED25519_SIGNATURE_B64URL = /^[A-Za-z0-9_-]{85}[AQgw]$/;
+// An Ed25519 SPKI is 44 bytes: 59 base64url characters, or 60 with padding.
+const MAX_ED25519_SPKI_CHARS = 60;
 /**
  * Decode an HTTP/MCP receipt carrier without inheriting Buffer's permissive
  * base64 behavior. The bytes must use one canonical alphabet, be valid UTF-8,
@@ -784,26 +801,28 @@ export function isCanonicalizable(value) {
     return isStrictCanonicalJson(value);
 }
 /**
- * Parse a base64url SPKI-DER public key into a KeyObject, cached by string so a
- * given key is parsed once (not once per verification). Beyond the perf win this
- * removes the per-key DER-parsing work from the verify loop, shrinking the timing
- * difference between "key matched early" and "key matched late". Trusted keys are
- * public, so this is defense-in-depth, not a secret-dependent path. Returns null
- * for an unparseable key (treated as "no match").
+ * Parse a pinned base64url SPKI-DER public key into a KeyObject, cached by
+ * string so a given key is parsed once (not once per verification). Beyond the
+ * perf win this removes the per-key DER-parsing work from the verify loop,
+ * shrinking the timing difference between "key matched early" and "key matched
+ * late". Trusted keys are public, so this is defense-in-depth, not a
+ * secret-dependent path. Returns null for an unparseable key (treated as "no
+ * match"). Only pinned keys are cached: a receipt's own inline key is presenter
+ * input and must not be retained.
  */
 const _keyCache = new Map();
+function parsePinnedKey(b64) {
+    if (!_keyCache.has(b64))
+        _keyCache.set(b64, parseSpkiKey(b64));
+    return _keyCache.get(b64);
+}
 function parseSpkiKey(b64) {
-    if (_keyCache.has(b64))
-        return _keyCache.get(b64);
-    let key = null;
     try {
-        key = crypto.createPublicKey({ key: Buffer.from(b64, 'base64url'), format: 'der', type: 'spki' });
+        return crypto.createPublicKey({ key: Buffer.from(b64, 'base64url'), format: 'der', type: 'spki' });
     }
     catch {
-        key = null;
+        return null;
     }
-    _keyCache.set(b64, key);
-    return key;
 }
 function asChallengeOptions(opts) {
     if (!opts)
@@ -1390,26 +1409,32 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
         || doc.signature.algorithm.toLowerCase() !== 'ed25519') {
         return { ok: false, reason: 'unsupported_signature_algorithm' };
     }
+    // The signature and the inline key are unsigned, so settle their type and size
+    // here, before anything decodes them: Buffer.from() also accepts any object
+    // with a `length` and allocates that many bytes for it.
+    const signature = doc.signature.value;
+    if (typeof signature !== 'string' || !ED25519_SIGNATURE_B64URL.test(signature)) {
+        return { ok: false, reason: 'bad_signature_encoding' };
+    }
+    const inlineKey = allowInlineKey && doc.public_key ? doc.public_key : null;
+    if (inlineKey !== null && (typeof inlineKey !== 'string' || inlineKey.length > MAX_ED25519_SPKI_CHARS)) {
+        return { ok: false, reason: 'malformed_receipt' };
+    }
     const payload = doc.payload;
     if (!isCanonicalizable(payload)) {
         return { ok: false, reason: 'payload_outside_ijson_profile' };
     }
     const candidates = [...trustedKeys];
-    if (allowInlineKey && doc.public_key)
-        candidates.push(doc.public_key);
+    if (inlineKey !== null)
+        candidates.push(inlineKey);
     if (candidates.length === 0)
         return { ok: false, reason: 'no_trusted_keys_configured' };
     const data = Buffer.from(canonicalize(payload), 'utf8');
-    let sig;
-    try {
-        sig = Buffer.from(doc.signature.value, 'base64url');
-    }
-    catch {
-        return { ok: false, reason: 'bad_signature_encoding' };
-    }
+    const sig = Buffer.from(signature, 'base64url');
     let signer = null;
     for (const k of candidates) {
-        const pub = parseSpkiKey(k); // cached parse — avoids per-call DER parsing + the timing variance it adds
+        // cached parse — avoids per-call DER parsing + the timing variance it adds
+        const pub = k === inlineKey ? parseSpkiKey(k) : parsePinnedKey(k);
         // crypto.verify(null, ...) dispatches on the key type; accepting another
         // key would silently verify a different algorithm from this profile.
         if (!pub || pub.asymmetricKeyType !== 'ed25519')

@@ -4,6 +4,20 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Security: presented fields are type-checked before they are decoded
+
+- Embedded approver keys, re-performed evidence, range-proof receipts and the
+  capability issuer key in `executeWithGateAllowance` are refused without being
+  decoded when they are not strings. An allowance whose capability issuer key is
+  not a string now returns `allowance_capability_binding_mismatch`.
+- `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
+  charge a container's members to `maxNodes` before enumerating them, so an
+  oversized or deeply nested value is refused early. The same values are
+  accepted, with the same canonical bytes; when a value breaks several rules at
+  once the error may name the node count instead.
+
 ## 0.30.2
 
 - Includes the approval fix below. The 0.30.1 release stopped before publication.

@@ -287,7 +287,7 @@ function executionSignedPayload(att: ExecutionIntegrityAttestation): Buffer {
  */
 function verifyEd25519(bytes: Buffer, publicKeyB64u: string | null | undefined, signatureB64u: string | null | undefined): boolean {
   try {
-    if (!publicKeyB64u || !signatureB64u) return false;
+    if (typeof publicKeyB64u !== 'string' || typeof signatureB64u !== 'string') return false;
     const key = crypto.createPublicKey({
       key: Buffer.from(publicKeyB64u, 'base64url'),
       format: 'der',

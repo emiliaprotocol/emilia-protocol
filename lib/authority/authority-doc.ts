@@ -80,9 +80,14 @@ interface AuthorityDoc {
 // byte-identical to lib/evidence/admissibility.js canon().
 const canon = canonicalize;
 const sha256hex = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const toKey = (b64url) => crypto.createPublicKey({ key: Buffer.from(b64url, 'base64url'), type: 'spki', format: 'der' });
+// Keys and signatures are read out of documents nobody has authenticated yet.
+const fromB64url = (value) => {
+  if (typeof value !== 'string') throw new TypeError('expected base64url text');
+  return Buffer.from(value, 'base64url');
+};
+const toKey = (b64url) => crypto.createPublicKey({ key: fromB64url(b64url), type: 'spki', format: 'der' });
 export const authorityIssuerKeyId = (b64url) => (
-  `ep:authority-issuer-key:sha256:${sha256hex(Buffer.from(b64url, 'base64url'))}`
+  `ep:authority-issuer-key:sha256:${sha256hex(fromB64url(b64url))}`
 );
 const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const UNSTABLE_IDENTIFIER_CHAR = /[\s\u0000-\u001f\u007f]/u;
@@ -269,7 +274,7 @@ export function verifyAuthorityChain(docs) {
     }
     const { sig, continuity_sig, endorsements, ...core } = d;
     let selfOk = false;
-    try { selfOk = crypto.verify(null, Buffer.from(canon(core), 'utf8'), toKey(d.root_key), Buffer.from(sig, 'base64url')); } catch { selfOk = false; }
+    try { selfOk = crypto.verify(null, Buffer.from(canon(core), 'utf8'), toKey(d.root_key), fromB64url(sig)); } catch { selfOk = false; }
     if (!selfOk) { reasons.push(`doc ${i}: self-signature invalid`); return { verified: false, head: null, breaks, reasons }; }
     if (i === 0) {
       if (d.prev_doc_digest !== null) { reasons.push('doc 0: unexpected prev digest'); return { verified: false, head: null, breaks, reasons }; }
@@ -354,7 +359,7 @@ export function resolveIssuerKeyAt(docs, kid, atISO) {
 /** Verify one endorsement against the doc it claims to endorse. */
 export function verifyEndorsement(e, doc) {
   if (e?.doc_digest !== docCoreDigest(doc)) return false;
-  try { return crypto.verify(null, Buffer.from(e.doc_digest, 'utf8'), toKey(e.by_key), Buffer.from(e.sig, 'base64url')); }
+  try { return crypto.verify(null, Buffer.from(e.doc_digest, 'utf8'), toKey(e.by_key), fromB64url(e.sig)); }
   catch { return false; }
 }
 

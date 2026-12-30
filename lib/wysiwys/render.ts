@@ -246,6 +246,7 @@ function verifyDetachedEd25519(proof, expectedPayloadB64u) {
   // named signer before invoking this cryptographic check.
   if (!proof || proof.algorithm !== 'Ed25519') return { ok: false, reason: 'proof_algorithm' };
   if (proof.signed_payload_b64u !== expectedPayloadB64u) return { ok: false, reason: 'proof_payload_mismatch' };
+  if (typeof proof.signature_b64u !== 'string') return { ok: false, reason: 'proof_signature' };
   try {
     const pub = crypto.createPublicKey({
       key: Buffer.from(proof.public_key, 'base64url'),
