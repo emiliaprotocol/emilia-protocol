@@ -412,10 +412,13 @@ export default function GatePage() {
             <p style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }}>
               The example takes a payment approval of the hosted EMILIA service. Your payment system has to describe
               the release with at least <code>action_type</code>, <code>amount_usd</code>, <code>currency</code>,{' '}
-              <code>payment_instruction_id</code> and <code>beneficiary_account_hash</code>. A refusal names the field
-              that is missing or different. The{' '}
+              <code>payment_instruction_id</code> and <code>beneficiary_account_hash</code>. Give{' '}
+              <code>counterparty_name</code> as well: it is the payee as the approver reads it. A refusal names the
+              field that is missing or different. The{' '}
+              <a href="/approvers/enroll" style={{ color: color.gold }}>enrollment page</a> shows the entry for{' '}
+              <code>approverKeys</code>. The{' '}
               <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/gate/README.md#use-it" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>README</a>{' '}
-              says where each value comes from, also for an issuer of your own.
+              says where the other values come from, also for an issuer of your own.
             </p>
             <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }} />
             <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>

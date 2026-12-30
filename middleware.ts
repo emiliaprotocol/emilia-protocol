@@ -218,6 +218,7 @@ const ROUTE_POLICIES = {
   'POST /api/v1/signoffs/*/approve-webauthn':      { rateCategory: 'submit', useAuth: false }, // device-key decision
   'POST /api/v1/approvers/webauthn/register-options': { rateCategory: 'submit', useAuth: true }, // begin passkey enrollment
   'POST /api/v1/approvers/webauthn/register-verify':  { rateCategory: 'submit', useAuth: true }, // complete enrollment
+  'GET /api/v1/approvers/webauthn/credentials':       { rateCategory: 'read',   useAuth: true }, // public keys of enrolled passkeys
 
   // Native approval reference apps. Pairing creation and demo injection use
   // organization API keys. Pairing exchange is capability-code authenticated;
