@@ -72,6 +72,9 @@ change. Publish that first, then move this package's pin to it.
 - `run()`, `guard()`, `route()` and `gateMcpTool()` compare `observedAction` once more right
   before the action runs. If the object was edited in place meanwhile, the call is refused as
   `observed_action_changed`, and the receipt can be used again.
+  With a capability the answer is `effect_indeterminate`: the action does not run, but the
+  store has recorded the spend by then, and it stays used. The evidence says
+  `observed_action_changed`.
 - A capability is compared with the scope that its issuer signed, as before. `check()`
   called directly with a `capability` compares the fields with the base receipt. A call that
   passes a capability and an `observedAction` of `undefined` or `null` is refused

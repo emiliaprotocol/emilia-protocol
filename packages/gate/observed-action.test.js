@@ -444,7 +444,7 @@ test('safe mode compares what a harmless action observes, too', async () => {
     assert.equal(other.detail, 'different in observedAction and in the receipt: "account"');
 });
 /** A budget of 100 USD for exactly this spend, at a gate with these listed fields or without a manifest. */
-function budget(spend, claim = {}, fields = null) {
+function budget(spend, claim = {}, fields = null, prepare = () => { }) {
     const base = receipt({ capability_only: true, ...claim });
     const minted = mintCapabilityReceipt(base, {
         issuerPrivateKey: issuer.privateKey, budget: { amount: 100, currency: 'USD' }, expiry: Date.now() + 60_000, revocationMode: 'direct',
@@ -453,6 +453,7 @@ function budget(spend, claim = {}, fields = null) {
     });
     const capabilityStore = createMemoryCapabilityStore();
     assert.equal(capabilityStore.registerCapability(minted.capabilityReceipt), true);
+    prepare(capabilityStore);
     const gate = gateFor(fields, { capabilityStore, capabilityTrustedIssuerKeys: [ISSUER] });
     const capability = { capabilityReceipt: minted.capabilityReceipt, secret: minted.secret, action: { amount: 40, currency: 'USD' }, operationId: 'spend_1' };
     return { base, gate, capability };
@@ -478,6 +479,33 @@ test('REGRESSION: with a capability, too, a lookup that finds nothing is refused
         assert.equal(paid, 0);
         assert.equal((await gate.run({ selector, observedAction: SPEND, capability }, pay)).ok, true, 'and no budget was spent');
     }
+});
+test('REGRESSION: with a capability, too, a record that is edited in place while the store answers is not run', async () => {
+    for (const [change, runs] of [[{ amount: 999_999 }, false], [{ later: () => 'not data any more' }, false], [{ amount: 40 }, true]]) {
+        // The action comes from the lookup, or from the capability when there is none.
+        for (const lookedUp of [true, false]) {
+            const live = { ...SPEND };
+            const { gate, capability } = budget(SPEND, {}, null, (store) => {
+                const enter = store.beginProviderEntry.bind(store);
+                store.beginProviderEntry = async (entry) => { const entered = await enter(entry); Object.assign(live, change); return entered; };
+            });
+            const paid = [];
+            const out = await gate.run(lookedUp ? { selector: TYPE, observedAction: live, capability } : { selector: TYPE, capability: { ...capability, action: live } }, async () => { paid.push(live.amount); return 'paid'; });
+            assert.deepEqual([out.ok, paid], [runs, runs ? [40] : []]);
+            if (runs)
+                continue;
+            // The store has recorded that the spend was entered, so it stays used.
+            assert.equal(out.refusal.reason, 'effect_indeterminate');
+            assert.equal(out.evidence.detail.receipt_revalidation_reason, 'observed_action_changed');
+            assert.equal(out.evidence.detail.code, 'provider_entry_committed_effect_not_invoked');
+        }
+    }
+    // An object of a class is compared by its data, as the scope compares it.
+    class Row {
+        constructor(data) { Object.assign(this, data); }
+    }
+    const { gate, capability } = budget(SPEND);
+    assert.equal((await gate.run({ selector: TYPE, observedAction: new Row(SPEND), capability }, async () => 'paid')).result, 'paid');
 });
 test('the receipt behind a capability says what the budget is for, and need not name the single spend', async () => {
     // It signs an amount of 100. The spend is one of 40, and the scope that the issuer signed names it.

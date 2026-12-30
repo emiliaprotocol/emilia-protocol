@@ -2600,11 +2600,18 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         throw error;
       }
       const entryReceipt = providerEntryReceiptChecks.get(authorization)?.();
-      if (entryReceipt && !entryReceipt.ok) {
+      // The scope matched a copy that nobody can edit. The caller still holds the original,
+      // and fn may act on it.
+      const copyHash = (value: unknown) => {
+        try { return hashCanonical(structuredClone(value)); } catch { return null; }
+      };
+      const unchanged = copyHash(observedAction ?? context.action) === copyHash(executionContext.observed_action);
+      if ((entryReceipt && !entryReceipt.ok) || !unchanged) {
         // The capability store has already durably entered its provider phase.
-        // Do not invoke fn with expired base authority, and do not reopen that
-        // phase: the capability executor will preserve an indeterminate spend.
-        providerEntryReceiptReason = `receipt_rejected:${entryReceipt.reason}`;
+        // Do not invoke fn with expired base authority or for a changed action, and do
+        // not reopen that phase: the capability executor will preserve an indeterminate spend.
+        providerEntryReceiptReason = entryReceipt && !entryReceipt.ok
+          ? `receipt_rejected:${entryReceipt.reason}` : OBSERVED_ACTION_CHANGED;
         runtimeMonitor?.effectFailed(runtimeCycleId);
         throw new Error(`EMILIA Gate ${providerEntryReceiptReason}`);
       }
