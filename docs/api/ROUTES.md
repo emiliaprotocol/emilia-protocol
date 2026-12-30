@@ -400,6 +400,8 @@ Bind a receipt to a commit and mark it as fulfilled.
 
 **Auth**: Required. Only the issuing entity may bind a receipt.
 
+The receipt has to exist. It has to be about the entity of the commit, or about the agent that acted for that entity under the delegation of the commit. A receipt that is refused leaves the commit active.
+
 **Request body**:
 
 | Field | Type | Required | Description |
@@ -416,7 +418,7 @@ Bind a receipt to a commit and mark it as fulfilled.
 }
 ```
 
-**Error codes**: `missing_receipt_id` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404)
+**Error codes**: `missing_receipt_id` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404), `receipt_not_found` (404), `receipt_entity_mismatch` (409), `receipt_already_bound` (409), `invalid_state_for_receipt` (409)
 
 ---
 

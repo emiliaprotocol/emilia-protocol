@@ -437,6 +437,8 @@ Response (201):
 
 ### Step 7: Bind Receipt to Commit (Fulfillment)
 
+The receipt has to exist and to be about `vendor-corp`, the entity of the commit.
+
 ```
 POST /api/commit/epc_4d5df23ad95540fda9e6bcdfb6d28160/receipt
 ```

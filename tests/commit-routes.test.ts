@@ -80,6 +80,7 @@ import {
   revokeCommit,
   bindReceiptToCommit,
   fulfillCommit,
+  CommitError,
   _internals as commitInternals,
 } from '@/lib/commit';
 import { authorizeCommitIssuance, authorizeCommitAccess } from '@/lib/commit-auth';
@@ -598,5 +599,33 @@ describe('POST /api/commit/[commitId]/receipt — response shape', () => {
     const res = await receiptRoute(req, makeParams('epc_test_123'));
 
     expect(res.status).toBe(400);
+  });
+
+  it.each([
+    [404, 'RECEIPT_NOT_FOUND', 'Receipt not found'],
+    [409, 'RECEIPT_ENTITY_MISMATCH', 'The receipt is about another entity than this commit'],
+  ])('answers %i and leaves the commit open when the library refuses the receipt (%s)', async (status, code, message) => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    bindReceiptToCommit.mockRejectedValue(new CommitError(message, status, code));
+
+    const res = await receiptRoute(makeRequest({ receipt_id: 'no-such-receipt' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({
+      type: `https://emiliaprotocol.ai/errors/${code.toLowerCase()}`, status, detail: message,
+    });
+    expect(fulfillCommit).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 without the message of the database', async () => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    bindReceiptToCommit.mockRejectedValue(
+      new CommitError('Failed to bind receipt: relation "secret_table" does not exist', 500, 'DB_ERROR'));
+
+    const res = await receiptRoute(makeRequest({ receipt_id: 'ep_rcpt_abc' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('secret_table');
+    expect(fulfillCommit).not.toHaveBeenCalled();
   });
 });

@@ -1147,9 +1147,64 @@ export async function getCommitStatus(commit_id: string): Promise<CommitRecord |
   return commit;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Refuses a receipt that does not exist, or that is about somebody else: it has
+ * to be about the entity of the commit, or about the agent that acted for that
+ * entity under the commit's delegation. A lookup that fails is not an answer, so
+ * nothing is bound then.
+ */
+async function assertReceiptBelongsToCommit(
+  supabase: ReturnType<typeof getServiceClient>,
+  commit: { entity_id: string; delegation_id: string | null },
+  receipt_id: string,
+): Promise<void> {
+  const lookupFailed = (what: string, cause: unknown) => new ProtocolWriteError(
+    `Failed to fetch the ${what} for receipt binding`,
+    { status: 500, code: 'BIND_RECEIPT_FETCH_FAILED', cause: cause as any },
+  );
+
+  const { data: receipt, error: receiptError } = await supabase
+    .from('receipts')
+    .select('entity_id')
+    .eq('receipt_id', receipt_id)
+    .maybeSingle();
+  if (receiptError) throw lookupFailed('receipt', receiptError);
+  if (!receipt) throw new CommitError('Receipt not found', 404, 'RECEIPT_NOT_FOUND');
+
+  const about = [commit.entity_id];
+  if (commit.delegation_id) {
+    const { data: delegation, error: delegationError } = await supabase
+      .from('delegations')
+      .select('principal_id, agent_entity_id')
+      .eq('delegation_id', commit.delegation_id)
+      .maybeSingle();
+    if (delegationError) throw lookupFailed('delegation', delegationError);
+    if (delegation?.principal_id === commit.entity_id) about.push(delegation.agent_entity_id);
+  }
+
+  // A receipt names its entity by the row ID, a commit by the entity ID.
+  const rowIds = new Set(about.filter((value) => UUID.test(value)).map((value) => value.toLowerCase()));
+  const entityIds = about.filter((value) => !UUID.test(value));
+  if (entityIds.length > 0) {
+    const { data: entities, error: entityError } = await supabase
+      .from('entities')
+      .select('id')
+      .in('entity_id', entityIds);
+    if (entityError) throw lookupFailed('entity', entityError);
+    for (const entity of entities ?? []) rowIds.add(entity.id);
+  }
+  if (!rowIds.has(receipt.entity_id)) {
+    throw new CommitError('The receipt is about another entity than this commit', 409, 'RECEIPT_ENTITY_MISMATCH');
+  }
+}
+
 /**
  * Bind a receipt to an ACTIVE commit for post-action accountability.
  * This links the pre-action authorization (commit) to the post-action record (receipt).
+ * The receipt has to exist and to be about the commit's entity, or about the
+ * agent that acted for it under the commit's delegation.
  *
  * The link is append-only: once a commit reaches a terminal state
  * (fulfilled/revoked/expired) its receipt is immutable and cannot be rebound.
@@ -1172,7 +1227,7 @@ export async function bindReceiptToCommit(
   // and 409'd instead of returning success. (Bug surfaced by lib/ type-checking.)
   const { data: commit, error: fetchError } = await supabase
     .from('commits')
-    .select('status, receipt_id')
+    .select('status, receipt_id, entity_id, delegation_id')
     .eq('commit_id', commit_id)
     .maybeSingle();
 
@@ -1198,17 +1253,22 @@ export async function bindReceiptToCommit(
   }
 
   // First-write-wins: the link is append-only even WHILE the commit is
-  // active. Re-binding the SAME receipt is an idempotent retry (the
-  // bind->fulfill flow may legitimately be re-run when fulfillment fails);
-  // binding a DIFFERENT receipt over one already recorded is refused.
-  if (commit.receipt_id) {
-    if (commit.receipt_id === receipt_id) {
-      return { success: true, commit_id, receipt_id };
-    }
+  // active. Binding a DIFFERENT receipt over one already recorded is refused.
+  if (commit.receipt_id && commit.receipt_id !== receipt_id) {
     throw new CommitError(
       'Cannot bind receipt: a different receipt is already bound to this commit',
       409, 'RECEIPT_ALREADY_BOUND'
     );
+  }
+
+  await assertReceiptBelongsToCommit(supabase, commit, receipt_id);
+
+  // Re-binding the SAME receipt is an idempotent retry (the bind->fulfill flow
+  // may legitimately be re-run when fulfillment fails). It is checked like a
+  // first bind, so a commit cannot be completed with a receipt that an earlier
+  // version stored unchecked.
+  if (commit.receipt_id === receipt_id) {
+    return { success: true, commit_id, receipt_id };
   }
 
   // Guard the MUTATION, not just the response: the UPDATE is atomic on

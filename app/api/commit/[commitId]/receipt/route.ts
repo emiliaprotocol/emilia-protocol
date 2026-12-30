@@ -54,7 +54,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       receipt_id: bindResult.receipt_id,
     });
   } catch (err) {
-    if (err instanceof CommitError) {
+    // The message of a server error can come from the database.
+    if (err instanceof CommitError && err.status < 500) {
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
     logger.error('Commit receipt error:', err);
