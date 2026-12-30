@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityActor } from '@/lib/auth-projections.js';
 import { denyChallenge } from '@/lib/signoff/deny';
+import { SignoffError } from '@/lib/signoff/errors.js';
 import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
@@ -53,6 +54,10 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
+    // A refusal has its own status. A 5xx carries database text and stays opaque.
+    if (err instanceof SignoffError && err.status < 500) {
+      return epProblem(err.status, err.code.toLowerCase(), err.message);
+    }
     logger.error('Signoff denial error:', err);
     return EP_ERRORS.INTERNAL();
   }

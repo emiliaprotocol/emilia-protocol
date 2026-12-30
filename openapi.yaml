@@ -4217,6 +4217,10 @@ paths:
           description: Authentication required
         '403':
           description: Not authorized to deny this challenge
+        '404':
+          description: Challenge not found
+        '409':
+          description: Challenge was already approved, denied, revoked or used
         '500':
           description: Denial failed
 
@@ -4309,6 +4313,10 @@ paths:
           description: Authentication required
         '403':
           description: Not authorized to consume this signoff
+        '404':
+          description: Signoff not found
+        '409':
+          description: Signoff was already used or revoked
         '500':
           description: Consumption failed
 

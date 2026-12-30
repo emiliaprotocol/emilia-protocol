@@ -14,6 +14,7 @@ const MAX_BODY_BYTES = 32 * 1024;
  * POST /api/handshake/[handshakeId]/revoke
  *
  * Revoke an active handshake. Only parties to the handshake may revoke it.
+ * One that is revoked, expired or used is answered with 409.
  */
 export async function POST(
   request: NextRequest,

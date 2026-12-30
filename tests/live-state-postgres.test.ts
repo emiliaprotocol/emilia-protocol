@@ -16,9 +16,12 @@ import { POST as respondToDispute } from '@/app/api/disputes/respond/route';
 import { POST as withdrawDispute } from '@/app/api/disputes/withdraw/route';
 import { POST as initiate } from '@/app/api/handshake/route';
 import { POST as present } from '@/app/api/handshake/[handshakeId]/present/route';
+import { POST as revokeHandshake } from '@/app/api/handshake/[handshakeId]/revoke/route';
 import { POST as checkHandshake } from '@/app/api/handshake/[handshakeId]/verify/route';
 import { POST as autoSubmit } from '@/app/api/receipts/auto-submit/route';
 import { POST as submitReceipt } from '@/app/api/receipts/submit/route';
+import { POST as useSignoff } from '@/app/api/signoff/[challengeId]/consume/route';
+import { POST as denySignoff } from '@/app/api/signoff/[challengeId]/deny/route';
 import { POST as trustGate } from '@/app/api/trust/gate/route';
 import { canonicalizeFinite } from '@/lib/canonical-json';
 import { handshakeIssuerProofBytes, handshakePresentationHash } from '@/lib/handshake/issuer-proof';
@@ -566,6 +569,33 @@ suite('a request that is sent again', () => {
     });
     await expect(protocolWrite(approve)).rejects.toMatchObject({ status: 409, code: 'INVALID_CHALLENGE_STATE' });
     await expect(ask()).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+suite('the refusal of a repeat has a status of its own', () => {
+  it('when a signoff was already used', async () => {
+    const { by, human, ask, approval } = await toApprove();
+    const { signoff_id } = await protocolWrite(await approval((await ask()).challenge_id));
+    const use = (as: Caller) => post(useSignoff, { executionRef: 'payment-1' }, as, { challengeId: signoff_id });
+    expect(await use(by)).toMatchObject({ http: 403, type: expect.stringContaining('/errors/forbidden') });
+    expect(await use(human)).toMatchObject({ http: 201 });
+    expect(await use(human)).toMatchObject({ http: 409, type: expect.stringContaining('/errors/invalid_attestation_state') });
+  });
+
+  it('when an action was already denied', async () => {
+    const { ask, human } = await toApprove();
+    const { challenge_id } = await ask();
+    const deny = () => post(denySignoff, { reason: 'no' }, human, { challengeId: challenge_id });
+    expect(await deny()).toMatchObject({ http: 200, status: 'denied' });
+    expect(await deny()).toMatchObject({ http: 409, type: expect.stringContaining('/errors/invalid_state_for_denial') });
+  });
+
+  it('when a handshake was already revoked', async () => {
+    const { id, by } = await handshake();
+    const end = () => post(revokeHandshake, { reason: 'changed plans' }, by, { handshakeId: id });
+    expect(await end()).toMatchObject({ http: 200, status: 'revoked' });
+    onAnotherServer();
+    expect(await end()).toMatchObject({ http: 409, type: expect.stringContaining('/errors/invalid_state') });
   });
 });
 

@@ -262,7 +262,7 @@ Revoke a handshake that is open, or that is accepted and not used yet.
 
 **Response** (200): `handshake_id`, `status: "revoked"` and `reason`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409, the handshake was used, was not accepted, or was revoked before)
 
 ---
 
