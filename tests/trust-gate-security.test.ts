@@ -163,6 +163,34 @@ describe('POST /api/trust/gate security boundary', () => {
     expect(mocks.protocolWrite).not.toHaveBeenCalled();
   });
 
+  const limited = {
+    valid: true, action_permitted: true, agent_entity_id: 'caller-1', principal_id: 'agent-1', max_value_usd: 1000,
+  };
+
+  it.each([
+    ['above the limit of the delegation', 1500, /exceeds the delegation limit of 1000 USD/],
+    ['without a value under a limited delegation', undefined, /states no value/],
+  ])('denies a delegated action %s, and issues nothing', async (_, value_usd, reason) => {
+    mocks.verifyDelegation.mockResolvedValue(limited);
+
+    const response = await POST(request({ entity_id: 'agent-1', action: 'transact', delegation_id: 'ep_dlg_1', value_usd }));
+    const body = await response.json();
+
+    expect(body.decision).toBe('deny');
+    expect(body.delegation_verified).toBe(false);
+    expect(body.reasons.join(' ')).toMatch(reason);
+    expect(mocks.protocolWrite).not.toHaveBeenCalled();
+  });
+
+  it('allows a delegated action within the limit, and puts its value on the commit', async () => {
+    mocks.verifyDelegation.mockResolvedValue(limited);
+
+    const response = await POST(request({ entity_id: 'agent-1', action: 'transact', delegation_id: 'ep_dlg_1', value_usd: 1000 }));
+
+    expect((await response.json()).decision).toBe('allow');
+    expect(mocks.protocolWrite.mock.calls[0][0].input).toMatchObject({ delegation_id: 'ep_dlg_1', max_value_usd: 1000 });
+  });
+
   it('refuses when commit issuance fails instead of returning an unbacked allow', async () => {
     mocks.protocolWrite.mockRejectedValue(new Error('database unavailable'));
 

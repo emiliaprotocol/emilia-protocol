@@ -195,6 +195,35 @@ describe('createDelegation', () => {
     expect(result).toEqual(record);
   });
 
+  // 0 is a limit of nothing. It was stored as no limit.
+  it.each([0, 250.5])('stores a limit of %d as given', async (maxValueUsd) => {
+    let payload;
+    const insertFn = vi.fn((row) => {
+      payload = row;
+      return { select: () => ({ single: vi.fn().mockResolvedValue({ data: makeDelegationRecord(), error: null }) }) };
+    });
+    let calls = 0;
+    mockSupabase.from = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) return buildQueryChain({ data: { id: 1, entity_id: 'agent-ent-1' }, error: null });
+      if (calls === 2) return { select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) }) };
+      return { insert: insertFn };
+    });
+
+    await createDelegation({ principalId: 'p-1', agentEntityId: 'agent-ent-1', scope: ['read'], maxValueUsd });
+
+    expect(payload.max_value_usd).toBe(maxValueUsd);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, '100', 'all of it', true])(
+    'refuses %j as a limit before it reads or writes anything', async (maxValueUsd) => {
+      mockSupabase.from = vi.fn();
+
+      await expect(createDelegation({ principalId: 'p-1', agentEntityId: 'agent-ent-1', scope: ['read'], maxValueUsd }))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+      expect(mockSupabase.from).not.toHaveBeenCalled();
+    });
+
   it('defaults expiry to roughly 24 hours when expiresAt is null', async () => {
     const record = makeDelegationRecord();
     const agentChain = buildQueryChain({ data: { id: 1, entity_id: 'agent-ent-1', display_name: 'Agent' }, error: null });

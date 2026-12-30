@@ -240,3 +240,27 @@ describe('authorizeCommitIssuance', () => {
     expect(mockVerifyDelegation).not.toHaveBeenCalled();
   });
 });
+
+describe('authorizeCommitIssuance — the value limit of a delegation', () => {
+  beforeEach(() => {
+    mockVerifyDelegation.mockReset();
+    mockVerifyDelegation.mockResolvedValue({
+      valid: true, action_permitted: true, agent_entity_id: 'agent', principal_id: 'boss', max_value_usd: 1000,
+    });
+  });
+  const ask = (value) => authorizeCommitIssuance(makeAuth('agent'), 'boss', 'ep_dlg_1', 'install', value);
+
+  it.each([0, 999, 1000])('authorizes a value of %d', async (value) => {
+    await expect(ask(value)).resolves.toEqual({ authorized: true });
+  });
+
+  it.each([
+    [1001, /exceeds the delegation limit of 1000 USD/],
+    [undefined, /states no value/],
+    ['5', /states no value/],
+  ])('refuses a value of %j', async (value, reason) => {
+    const result = await ask(value);
+    expect(result.authorized).toBe(false);
+    expect(result.reason).toMatch(reason);
+  });
+});

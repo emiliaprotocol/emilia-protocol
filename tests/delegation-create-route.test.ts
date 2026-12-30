@@ -153,3 +153,15 @@ describe('POST /api/delegations/create — principal resolution', () => {
     expect(mocks.createDelegation).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/delegations/create — the value limit', () => {
+  it.each([[0, 0], [1000, 1000], [undefined, null]])('passes %j on as %j', async (max_value_usd, expected) => {
+    mocks.authenticateRequest.mockResolvedValue({ entity: { entity_id: CALLER } });
+    mocks.createDelegation.mockResolvedValue({ delegation_id: 'ep_dlg_1' });
+    const { POST } = await import('../app/api/delegations/create/route.js');
+
+    await POST(req({ agent_entity_id: 'ep_entity_agent', scope: ['payments.execute'], max_value_usd }) as never);
+
+    expect(mocks.createDelegation.mock.calls[0][0].maxValueUsd).toBe(expected);
+  });
+});

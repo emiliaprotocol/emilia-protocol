@@ -364,7 +364,8 @@ paths:
         - the entity meets the limits of `policy`. For more than $10,000, its
           evidence has to meet those of `strict`.
         - a delegation, if the request names one, is valid, covers the action, and
-          has the caller as its agent and `entity_id` as its principal.
+          has the caller as its agent and `entity_id` as its principal. One with a
+          `max_value_usd` also needs a `value_usd` of at most that.
         - a handshake, if the request names one, was initiated by `entity_id`, for
           this action, and is accepted, not expired and not used yet.
         - a commit can be issued for it, which also applies the trust policy of the
@@ -403,7 +404,7 @@ paths:
                 value_usd:
                   type: number
                   minimum: 0
-                  description: Value of the transaction in US dollars
+                  description: Value of the transaction in US dollars. Required under a delegation that has a `max_value_usd`.
                 delegation_id:
                   type: string
                   description: Delegation under which the caller acts for `entity_id`
@@ -2284,7 +2285,13 @@ paths:
                   description: List of permitted action types
                 max_value_usd:
                   type: number
-                  description: Optional value cap in USD
+                  minimum: 0
+                  description: |
+                    Highest value in US dollars of one action under this delegation; 0
+                    allows only actions of no value. A request under a limited
+                    delegation has to state its value, to the trust gate as `value_usd`
+                    and to commit issuance as `max_value_usd`. Without a value, or with a
+                    higher one, it is refused.
                 expires_at:
                   type: string
                   format: date-time
@@ -2294,6 +2301,8 @@ paths:
       responses:
         '201':
           description: Delegation created
+        '400':
+          description: A field is missing or invalid, for example a `max_value_usd` that is not a number of 0 or more
         '401':
           description: Authentication required
 

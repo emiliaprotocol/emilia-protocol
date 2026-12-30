@@ -28,6 +28,7 @@ import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { verifyDelegation } from '@/lib/delegation';
+import { delegationLimitRefusal } from '@/lib/delegation-limit';
 import {
   DEFAULT_SIGNING_KEY_ID,
   getCommitSigningConfig,
@@ -540,6 +541,10 @@ export async function issueCommit({
         `Action "${action_type}" not permitted by delegation: ${delegationResult.reason}`,
         403, 'DELEGATION_SCOPE_DENIED'
       );
+    }
+    const overLimit = delegationLimitRefusal(delegationResult, max_value_usd);
+    if (overLimit) {
+      throw new CommitError(overLimit, 403, 'DELEGATION_LIMIT_EXCEEDED');
     }
   }
 

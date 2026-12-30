@@ -440,6 +440,27 @@ describe('issueCommit', () => {
     expect(commit.delegation_id).toBe('del_abc');
   });
 
+  it.each([
+    ['above the limit of the delegation', 1500, /exceeds the delegation limit of 1000 USD/],
+    ['without a value under a limited delegation', undefined, /states no value/],
+  ])('refuses a commit %s', async (_, max_value_usd, reason) => {
+    mockVerifyDelegation.mockResolvedValue({ valid: true, action_permitted: true, max_value_usd: 1000 });
+
+    const refused = issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd });
+
+    await expect(refused).rejects.toMatchObject({ code: 'DELEGATION_LIMIT_EXCEEDED', status: 403 });
+    await expect(issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd }))
+      .rejects.toThrow(reason);
+  });
+
+  it('issues a commit within the limit of the delegation', async () => {
+    mockVerifyDelegation.mockResolvedValue({ valid: true, action_permitted: true, max_value_usd: 1000 });
+
+    const commit = await issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd: 900 });
+
+    expect(commit.max_value_usd).toBe(900);
+  });
+
   it('throws when delegation is invalid', async () => {
     mockVerifyDelegation.mockResolvedValue({ valid: false, reason: 'expired delegation' });
 

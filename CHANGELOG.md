@@ -8,6 +8,17 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: the value limit of a delegation applies
+
+- A delegation's `max_value_usd` was stored and not applied. The trust gate and
+  `POST /api/commit/issue` now refuse a request under a limited delegation that states a
+  higher value, or none.
+- **What to change if you act under a limited delegation:** send `value_usd` to the gate and
+  `max_value_usd` to commit issuance, `0` for an action of no value.
+- A limit of `0` was stored as no limit, and delegations made with one before this change
+  still have none: revoke them and create them again. `POST /api/delegations/create` now
+  refuses a limit that is not a number of 0 or more.
+
 ### An entity ID is not a UUID
 
 - `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
