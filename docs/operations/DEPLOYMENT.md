@@ -13,6 +13,14 @@ through a reviewed update to the private application's `source-lock.json`.
 Moving the Works source does not remove its production database tables or
 relax their live schema, access-control, or migration-journal checks.
 
+Every build of the company site must name the public commit from that lock in
+`NEXT_PUBLIC_EMILIA_SOURCE_REVISION`, so that `/proof` can pin its source links
+to the code it runs. Read the value from the lock in the build itself: one kept
+by hand names the wrong revision after the next update. Do not use
+`VERCEL_GIT_COMMIT_SHA`, which is a commit of the deployed repository and does
+not open for visitors when that repository is private. Without the variable the
+links follow `main`, and the page says so.
+
 ## Prerequisites
 
 | Requirement | Version | Notes |
@@ -64,6 +72,7 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | `EP_BLOCKCHAIN_SIGNING_KEY_ID` | Auditable external signer key id; required for `kms`/`hsm` | N/A |
 | `OPENAI_API_KEY` | OpenAI key (if AI features are enabled) | `null` |
 | `GITHUB_TOKEN` | GitHub token for CI/integration features | `null` |
+| `NEXT_PUBLIC_EMILIA_SOURCE_REVISION` | Full commit of this public repository that the build's code came from; `/proof` pins its source links to it. Read at build time | Unset: the links follow `main`, and the page says so |
 
 ## Environment Setup
 
@@ -317,6 +326,8 @@ npm run start
 4. **Rate limiting**: Send requests exceeding the configured limit for any category. Confirm `429` responses with `X-RateLimit-*` headers.
 
 5. **Cron execution**: Manually trigger `/api/blockchain/anchor` and `/api/cron/expire` to verify they complete without errors.
+
+6. **Proof links**: Open `/proof`. It must name the public commit that was deployed as its source revision, and a source link must open without signing in to GitHub.
 
 ## Health Check Endpoint
 

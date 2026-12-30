@@ -664,6 +664,34 @@ export function getGitHubToken(): string | null {
 }
 
 // =============================================================================
+// PUBLIC SOURCE REVISION
+// =============================================================================
+
+/**
+ * The commit of the public emiliaprotocol/emilia-protocol repository that this
+ * build's code came from, or null when the build names none. /proof states it
+ * and pins its source links to it.
+ *
+ * VERCEL_GIT_COMMIT_SHA is no substitute: it is a commit of the deployed
+ * repository, which may be private. That commit is refused here as well, unless
+ * this repository is the one deployed.
+ *
+ * The NEXT_PUBLIC_ prefix makes Next inline the value into server code, so one
+ * set only for the build still reaches a page that renders per request.
+ */
+export function getPublicSourceRevision(): string | null {
+  const revision = process.env.NEXT_PUBLIC_EMILIA_SOURCE_REVISION;
+  if (!revision) return null;
+  const deployedRepository = `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`;
+  if (!/^[0-9a-f]{40}$/.test(revision)
+      || (revision === process.env.VERCEL_GIT_COMMIT_SHA && deployedRepository !== 'emiliaprotocol/emilia-protocol')) {
+    envLogger.warn('ENV WARNING: NEXT_PUBLIC_EMILIA_SOURCE_REVISION is not a full public commit id, ignoring');
+    return null;
+  }
+  return revision;
+}
+
+// =============================================================================
 // NODE_ENV HELPER
 // =============================================================================
 
