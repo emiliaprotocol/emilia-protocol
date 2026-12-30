@@ -81,14 +81,14 @@ Compared with the plugin:
 Verify any receipt offline — no account, no network trust:
 `npx @emilia-protocol/verify <receipt.json>`.
 
-## Tools that change where money goes
+## Tools that change where money goes or comes from
 
 Held as well is every `mcp__*` tool whose name says that it changes a bank account,
-an IBAN, a routing number, a wallet, a funding source, a payee, or the record of a
-vendor or supplier, such as `update_vendor` or `change_bank_details`. A tool whose
-name says that it only reads one, such as `get_vendor`, passes. The guard goes by
-the name: a general tool such as `update_record` does not say that it was handed
-bank details.
+an IBAN, a routing number, a wallet, a payment card, a funding source, a payee, or
+the record of a vendor or supplier, such as `update_vendor` or
+`change_bank_details`. A tool whose name says that it only reads one, such as
+`get_vendor`, passes. The guard goes by the name: a general tool such as
+`update_record` does not say that it was handed bank details.
 
 ## Tools that make a commitment, or change rights, limits, keys or routing
 
@@ -107,7 +107,7 @@ something, so `list_roles` and `get_api_key` pass. `add_user`, `update_contact` 
 Held as well is a tool that spends, lends or gives away money under a name without
 "pay": `buy_token`, `checkout`, `book_flight`, `deposit_funds`, `approve_loan`,
 `leave_tip`. Harmless twins of these words pass: `git_checkout`, `book_meeting`,
-`reorder_list`.
+`reorder_list`, `review_checkout`.
 
 ## Tools that only read
 

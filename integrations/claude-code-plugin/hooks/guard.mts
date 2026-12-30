@@ -169,14 +169,15 @@ function shellTexts(command: string): string[] {
 
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
-// A tool that changes where money goes: a bank account, a wallet, a funding source, or
-// the record of somebody who gets paid. It is held unless its name says that it only
-// reads, so a verb that nobody listed is held too. The Agent SDK guard and
-// langchain-emilia use the same words, here and below, and
+// A tool that changes where money goes or comes from: a bank account, a wallet, a card,
+// a funding source, or the record of somebody who gets paid. It is held unless its name
+// says that it only reads, so a verb that nobody listed is held too. The Agent SDK
+// guard and langchain-emilia use the same words, here and below, and
 // tests/agent-guard-destinations.test.ts puts one table of names to all of them. Each
 // pattern takes time in proportion to the name.
-const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings|settlement)_(?:accounts?|details?|instructions?|methods?|sources?))_/;
-const OTHER_BANKS = /(?:memory|knowledge|question)_?banks?/g;
+const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings|settlement)_(?:accounts?|details?|instructions?|methods?|sources?)|link_account(?=_$)|add_(?:credit_|debit_)?card(?=_$)|default_card)_/;
+// A memory bank holds no money, and a flashcard pays for nothing.
+const SOUND_ALIKES = /(?:memory|knowledge|question)_?banks?|_(?:anki|flash_?cards?|trello)_(?:[a-z0-9]+_){0,3}add_card_$/g;
 const READS = /_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary|transactions?|view)_/;
 const CHANGES = /_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload|upsert|write)_/;
 /** The name in lower case, with _ around every word. */
@@ -184,7 +185,7 @@ const spelled = (name: string) => `_${name.replace(/2(?:FA|fa)(?![a-z])/g, '_2fa
   .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
   .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_`;
 function changesDestination(name: string): boolean {
-  const words = spelled(name).replace(OTHER_BANKS, '');
+  const words = spelled(name).replace(SOUND_ALIKES, '');
   // Whether it reads is up to the tool's own name, not the name of its server.
   return DESTINATION.test(words) && (CHANGES.test(words) || !READS.test(spelled(name.replace(/^mcp__.*?__/, ''))));
 }
@@ -230,12 +231,15 @@ const NO_SHOP = /_(?:books?|branch|commits?|documents?|files?|git[a-z]*|library|
 function ownName(name: string): string {
   const [, server = '', tool = name] = /^mcp__(.*?)__(.*)$/.exec(name) ?? [];
   const own = spelled(tool);
-  const words = spelled(server);
+  const words = spelled(server).replace(/(?:_(?:mcp|server)){1,3}_$/, '_'); // slack-mcp-server is slack
   const last = words.slice(words.lastIndexOf('_', words.length - 2));
   return own.startsWith(last) ? own.slice(last.length - 1) : own;
 }
+// A preview or a review looks, unless a third word acts: review_checkout, book_preview.
+const LOOKS_AHEAD = /^_(?:p?review_[a-z0-9]+|[a-z0-9]+_p?review)_$/;
 function spends(name: string): boolean {
   const own = ownName(name);
+  if (LOOKS_AHEAD.test(own)) return false;
   const words = spelled(name);
   return SPENDS.test(words) || SPENDING.some((pattern) => pattern.test(own))
     || (/_check_?outs?_/.test(own) && !NO_SHOP.test(words));

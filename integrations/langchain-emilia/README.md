@@ -84,7 +84,7 @@ for r in guard.records:
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
-| `match` | names of money/external actions (pay, buy, book, checkout, send, delete, …), and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read, and names that make a commitment or change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
+| `match` | names of money/external actions (pay, buy, book, checkout, send, delete, …), and names that change where money goes or comes from (bank account, IBAN, routing number, wallet, payment card, funding source, payee, vendor, supplier, …), both unless they only read, and names that make a commitment or change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
 | `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`). With the default `match`, a tool with an entry here always goes to the gate, even one that only reads or would be held without asking EMILIA |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
