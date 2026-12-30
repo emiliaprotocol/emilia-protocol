@@ -72,6 +72,7 @@ try it once: rename the script for a moment, and a command must be refused.
 |---|---|---|
 | Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real, formally-modeled one) |
 | `--action` with a hard-deny risk flag (impossible travel, compromised device) | `deny` | **guard-policies engine** |
+| `--action` with an action type the engine does not know, a misspelled one included | refused, exit 2, with the known types | agent-gate |
 | `rm -rf` of `/`, `~`, `*`, `.git`; force-push; `DROP TABLE`; destructive Supabase | `allow_with_signoff` | agent-gate high-risk rule |
 | A command on the read-only list (`ls`, `cat`, `git status`, …) | `allow` | agent-gate |
 | Any other command | `allow_with_signoff` | agent-gate (not recognized) |

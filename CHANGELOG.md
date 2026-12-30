@@ -204,6 +204,10 @@ Historical entries below retain the labels used when they were written.
   a person.
 - The dual-authorization tier (≥ $1M) depends on the action type and the
   amount only. A release that also names a money-destination field keeps it.
+- The policy engine needs a named person for an action type it has no rule for,
+  a misspelled one included. The hosted routes refuse such a type before that,
+  with `400 invalid_action_type`. So does `scripts/emilia-gate.mjs --action`,
+  with exit 2 and the list of the types it knows.
 - A request that carries both `target_changed_fields` and its older name
   `changed_fields` with different contents is refused with
   `400 ambiguous_changed_fields`.
@@ -216,21 +220,25 @@ Historical entries below retain the labels used when they were written.
   policy mismatch. Leave bookkeeping members such as `updated_at` out of the
   two states if a cosmetic benefit change should keep passing on its own.
 
-### A change of bank account waits for a person in the exchange and the agent guards, too
+### Changes of a bank account or an order wait for a person in the exchange, and the agent guards hold tools that change where money goes
 
-- The exchange clears `supplier.bank_account.change` only after the person behind
-  the agent has approved that exact request with a passkey, whatever rule either
-  company chose. `GET /api/v1/exchange/terms` and the company page say so. For
-  every other kind of request the rule stays the choice of the two companies.
+- The exchange clears `supplier.bank_account.change` and `order.change` only after
+  the person behind the agent has approved that exact request with a passkey,
+  whatever rule either company chose. `GET /api/v1/exchange/terms` and the company
+  page say so. These are the requests that an agent cannot sign with a company's own
+  key either. For every other kind the rule stays the choice of the two companies.
+- Where a company chose a limit, a person approves an order or an accepted quote
+  with a total of 0, as one without a total. A return or a cancellation may say 0.
 - The Claude Code plugin, the Agent SDK guard and `langchain-emilia` hold every
   tool whose name says that it changes where money goes: a bank account, an IBAN,
   a routing number, a payee, or the record of a vendor or supplier. A tool whose
   name says that it only reads one is not held for that. The guards report such a
   call as `vendor_bank_account_change` and name the changed field.
-- What to change: an agent that changes bank accounts through the exchange asks
-  its person when the answer is `person_must_approve`, as
-  `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. In
-  the guards, expect a question before tools such as `update_vendor`.
+- What to change: an agent that changes orders or bank accounts through the
+  exchange asks its person when the answer is `person_must_approve`, as
+  `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. Give
+  the real total of an order or a quote. In the guards, expect a question before
+  tools such as `update_vendor`.
 
 ### The sign-up page hands out a key that works
 

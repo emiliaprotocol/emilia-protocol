@@ -230,19 +230,28 @@ const CLASS_A_ACTIONS: readonly string[] = Object.freeze([
 ]);
 
 /**
+ * True for the action types this policy has rules for, spelled exactly like
+ * this. A name with a typing error is an unknown one.
+ */
+export function isKnownGuardAction(actionType: unknown): actionType is GuardActionType {
+  return (Object.values(GUARD_ACTION_TYPES) as unknown[]).includes(actionType);
+}
+
+/**
  * Class A by default. Stamp `requiredAssurance: 'A'` on any signoff-requiring
  * decision for a high-risk action (the CLASS_A_ACTIONS set, or any money-
  * destination change). This is recorded on the receipt and is the flag the
  * consume gate / strict verifier enforce against — a software signer stays
  * valid only for low-risk or observe-mode actions. Purely additive: callers
- * that don't read it are unchanged.
+ * that don't read it are unchanged. An action type the engine does not know is
+ * high-risk as well: nobody has said that it is not.
  */
 function stampAssurance(decision: GuardPolicyDecision, input: GuardPolicyInput): GuardPolicyDecision {
   if (!decision?.signoffRequired) return decision;
   const touchesMoneyDestination = (input.targetChangedFields || []).some((f) =>
     MONEY_DESTINATION_FIELDS.includes(f),
   );
-  if (CLASS_A_ACTIONS.includes(input.actionType) || touchesMoneyDestination) {
+  if (CLASS_A_ACTIONS.includes(input.actionType) || touchesMoneyDestination || !isKnownGuardAction(input.actionType)) {
     return { ...decision, requiredAssurance: 'A' };
   }
   return decision;
@@ -326,9 +335,9 @@ function applyCriticalKeyClassFloor(decision: GuardPolicyDecision, input: GuardP
  * rule material changes meaningfully.
  *
  * v3: vendor_bank_account_change always needs a person, a benefit_address_change
- * passes only on the closed cosmetic list, and the value tier survives a named
- * money-destination field. The two lists that decide this are part of the
- * content from v3 on.
+ * passes only on the closed cosmetic list, the value tier survives a named
+ * money-destination field, and an action type the engine does not know needs a
+ * person. The lists that decide this are part of the content from v3 on.
  */
 export const GUARD_POLICY_CONTENT = Object.freeze({
   policy_engine: 'EP-GUARD-POLICY-v3',
@@ -340,6 +349,8 @@ export const GUARD_POLICY_CONTENT = Object.freeze({
   dual_auth_threshold_usd: DUAL_AUTH_THRESHOLD_USD,
   class_a_actions: [...CLASS_A_ACTIONS],
   mint_critical_floor_actions: [...MINT_CRITICAL_FLOOR_ACTIONS],
+  known_actions: Object.values(GUARD_ACTION_TYPES),
+  unknown_action_decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF,
 });
 
 /** SHA-256 of the canonical guard policy content (hex). */
@@ -556,7 +567,20 @@ function basePolicy(input: GuardPolicyInput): GuardPolicyDecision {
     };
   }
 
-  // ── Layer 4: default-allow ─────────────────────────────────────────────
+  // ── Layer 4: an action type no rule was written for ────────────────────
+  // Reaching this point says that an action is harmless only if the rules above
+  // had it in mind. For any other name, a misspelled one included, it says
+  // nothing, so a person decides.
+  if (!isKnownGuardAction(input.actionType)) {
+    reasons.push('The guard policy has no rule for this action type; an action it does not know requires accountable signoff.');
+    return {
+      decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF,
+      reasons,
+      signoffRequired: true,
+    };
+  }
+
+  // ── Layer 5: default-allow ─────────────────────────────────────────────
   return {
     decision: GUARD_DECISIONS.ALLOW,
     reasons: ['Policy satisfied.'],

@@ -33,12 +33,14 @@ export const SAYS: Readonly<Record<string, string>> = Object.freeze({
   'supplier.bank_account.change': 'Pay us into this bank account from now on. If we signed a newer one, the newer one counts.',
   'terms.agree': 'We agree to the document with this fingerprint.',
 });
-const COSTS_MONEY = ['order.place', 'order.change', 'quote.accept'];
+/** These cost something, so they say how much, and never 0. The exchange reads the same list: see ./instruction. */
+export const COSTS_MONEY = ['order.place', 'order.change', 'quote.accept'];
 /**
  * An AI agent cannot say these for a company, whatever its key allows. A change
- * can send somebody else's order to another address, however little it costs.
+ * can send somebody else's order to another address, however little it costs. In
+ * the exchange a person approves every one of them.
  */
-const PEOPLE_ONLY = ['order.change', 'supplier.bank_account.change', 'terms.agree'];
+export const PEOPLE_ONLY = ['order.change', 'supplier.bank_account.change', 'terms.agree'];
 /** About an earlier order, so they name it. */
 export const ABOUT_AN_ORDER = ['order.change', 'order.cancel'];
 export const sentence = (action: string, of = '…'): string => SAYS[action].replace('{of}', () => of);

@@ -16,6 +16,7 @@ import {
   hashCanonicalAction,
   computeGuardPolicyHash,
   guardPolicyContentHash,
+  isKnownGuardAction,
   GUARD_POLICY_CONTENT,
   ATTESTATION_STATEMENT_MAX,
   GUARD_DECISIONS,
@@ -433,6 +434,28 @@ describe('evaluateGuardPolicy: the changed-field list cannot talk the policy dow
     }
   });
 
+  it('needs a person for an action type it has no rule for, however harmless the rest looks', () => {
+    const names = [
+      'authorized_signer_change', 'credit_limit_change', 'read_balance', '', undefined, null, 7,
+      // Close to a known one is not known.
+      'vendor_bank_acount_change', 'Benefit_Address_Change', ' benefit_address_change', 'benefit_address_change ', 'benefit-address-change',
+      // Names every object has.
+      'constructor', 'toString', '__proto__',
+    ];
+    for (const actionType of names) {
+      expect(isKnownGuardAction(actionType)).toBe(false);
+      for (const rest of [{}, { targetChangedFields: ['display_name'] }, { targetChangedFields: ['display_name'], amount: 0 }, { targetChangedFields: ['iban'] }]) {
+        expect(outcome({ actionType, ...rest }), JSON.stringify([actionType, rest])).toBe(PERSON);
+      }
+    }
+    for (const actionType of Object.values(GUARD_ACTION_TYPES)) expect(isKnownGuardAction(actionType)).toBe(true);
+    // It never relaxes a refusal, and observing blocks nothing.
+    expect(evaluateGuardPolicy({ actionType: 'x', riskFlags: ['impossible_travel'] }).decision).toBe(GUARD_DECISIONS.DENY);
+    const observed = applyEnforcementMode(evaluateGuardPolicy({ actionType: 'x' }), ENFORCEMENT_MODES.OBSERVE);
+    expect(observed).toMatchObject({ decision: GUARD_DECISIONS.OBSERVE, observed_decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF });
+    expect(buildInitiatorAttestation(evaluateGuardPolicy({ actionType: 'x' }), { actionType: 'x', policyId: 'p' })).toMatchObject({ escalation_trigger: 'policy_rule' });
+  });
+
   it('lets a benefit address change pass only when every named field is cosmetic', () => {
     const actionType = GUARD_ACTION_TYPES.BENEFIT_ADDRESS_CHANGE;
     expect(evaluateGuardPolicy({ actionType, targetChangedFields: ['display_name'] }).decision).toBe(GUARD_DECISIONS.ALLOW);
@@ -476,6 +499,8 @@ describe('evaluateGuardPolicy: the changed-field list cannot talk the policy dow
     expect(GUARD_POLICY_CONTENT.policy_engine).toBe('EP-GUARD-POLICY-v3');
     expect(GUARD_POLICY_CONTENT.mint_critical_floor_actions).toContain(GUARD_ACTION_TYPES.VENDOR_BANK_ACCOUNT_CHANGE);
     expect(GUARD_POLICY_CONTENT.benefit_cosmetic_fields).toEqual(['display_name']);
+    expect(GUARD_POLICY_CONTENT.known_actions).toEqual(Object.values(GUARD_ACTION_TYPES));
+    expect(GUARD_POLICY_CONTENT.unknown_action_decision).toBe(GUARD_DECISIONS.ALLOW_WITH_SIGNOFF);
   });
 });
 

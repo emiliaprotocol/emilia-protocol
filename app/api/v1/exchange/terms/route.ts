@@ -30,7 +30,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     how: {
       sign: 'A JWT signed with the key your company registered for you. Send it with your request to this company.',
       header: { typ: INSTRUCTION_TYPE, alg: 'EdDSA or ES256', kid: 'your agent id' },
-      claims: { iss: 'your company domain', aud: domain, iat: 'now', exp: 'at most 7 days later', jti: 'random', action: 'one of the above', job: "your company's own number for this work, such as the purchase order", details: 'exactly the fields above', terms: 'copied from above, so that nobody can rename a field later', total: 'the most this can cost your company, as { amount, currency }. Without it a person has to approve wherever there is a limit' },
+      claims: { iss: 'your company domain', aud: domain, iat: 'now', exp: 'at most 7 days later', jti: 'random', action: 'one of the above', job: "your company's own number for this work, such as the purchase order", details: 'exactly the fields above', terms: 'copied from above, so that nobody can rename a field later', total: 'the most this can cost your company, as { amount, currency }. Without it, or with 0 for an order or a quote, a person has to approve wherever there is a limit' },
       if_a_person_must_approve: `${exchangeAddress()}/approvals`,
     },
   }));
