@@ -107,6 +107,15 @@ test('REGRESSION: a quorum for an unrelated or expired action earns no quorum', 
   }
 });
 
+test('a quorum refused by the quorum verifier is refused by its reason', async () => {
+  const { doc, options } = quorum(hash(WIRE));
+  const evidence = structuredClone((doc.payload as any).quorum);
+  evidence.members[0].signoff.context.authorization_instance = 'another-ceremony';
+  const out = await run(receipt({ quorum: evidence }), options, 'quorum');
+  assert.deepEqual([out.ok, out.effects], [false, 0]);
+  assert.equal(out.authorization.evidence.tier_evidence.quorum.refusal, 'quorum_authorization_instance_mismatch');
+});
+
 test('an approval that expires during reservation is refused at provider entry', async () => {
   const start = Date.now();
   let clock = start;

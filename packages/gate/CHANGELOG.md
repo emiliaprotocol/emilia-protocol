@@ -15,6 +15,8 @@ This package follows [Semantic Versioning](https://semver.org/).
 - Everything in this package that calls `verifyQuorum` from
   `@emilia-protocol/verify` follows its new rule: all members approve, and all
   name the same `authorization_instance` and `audience` where one of them does.
+- Where a receipt's quorum evidence is refused by that verifier, the tier evidence
+  carries its reason in `quorum.refusal`.
 - `reperformEvidence` reports a genuine signed denial attached to an entry that
   let the action run as `signoff:decision_not_approved`. Under an entry that
   refused the action it still counts as re-verified evidence.

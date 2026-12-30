@@ -868,7 +868,7 @@ export function receiptAssuranceTier(doc: any, opts: ReceiptAssuranceOpts = {}) 
       return entry ? { ...member, approver_public_key: entry.public_key } : null;
     }) : [];
     const membersTrusted = trustedMembers.length > 0 && trustedMembers.every(Boolean);
-    const qr = policy.ok && membersTrusted
+    const qr: { valid: boolean; checks: Obj; reason?: string } = policy.ok && membersTrusted
       ? verifyQuorum({ ...q, policy: policy.policy, members: trustedMembers }, verifyOpts)
       : { valid: false, checks: {} };
     // Every member must have approved THIS action, now. verifyQuorum proves the
@@ -891,7 +891,7 @@ export function receiptAssuranceTier(doc: any, opts: ReceiptAssuranceOpts = {}) 
         }))
         : [],
       refusal: !policy.ok ? policy.reason
-        : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? null)),
+        : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? qr.reason ?? null)),
     };
     if (qr.valid && policy.ok && membersTrusted && membersBound) {
       detail.tier = 'quorum';
