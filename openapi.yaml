@@ -344,7 +344,7 @@ paths:
                   type: object
       responses:
         '200':
-          description: Preflight decision (allow/review/deny)
+          description: Preflight decision. `allow` only if the trust policy and every software check pass, otherwise `deny`
 
   /api/trust/gate:
     post:

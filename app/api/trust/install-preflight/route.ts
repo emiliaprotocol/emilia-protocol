@@ -54,15 +54,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     const pr = result.policyResult;
     const swChecks = pr?.softwareChecks || { passed: [], failed: [] };
 
-    // Decision logic
-    let decision: 'allow' | 'review' | 'deny';
-    if (pr?.pass && (pr?.softwarePass !== false)) {
-      decision = 'allow';
-    } else if (!pr?.pass && swChecks.failed.length > 0) {
-      decision = 'deny';
-    } else {
-      decision = 'review';
-    }
+    // `pass` covers the trust policy and the software checks. Whatever fails denies:
+    // callers are told to block on `deny`, so a softer answer would let it through.
+    const decision = pr?.pass ? 'allow' : 'deny';
 
     const reasons = [
       ...(swChecks.passed || []).map(r => `\u2713 ${r}`),
@@ -86,8 +80,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       extensions: {
         entity_type: result.entity_type,
         display_name: result.display_name,
-        decision: pr?.trustPass ? 'allow' : 'deny',
-        trust_pass: pr?.trustPass ?? false, // DEPRECATED: derived from decision for backward compat
+        trust_pass: pr?.trustPass ?? false, // DEPRECATED: the trust policy alone; act on `decision`
         score: result.score,
         effective_evidence: result.effectiveEvidence,
         trust_failures: pr?.failures || [],

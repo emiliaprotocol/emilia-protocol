@@ -78,6 +78,12 @@ Historical entries below retain the labels used when they were written.
 - What to change: if you run this endpoint for an action of your own, pin a quorum policy
   for exactly that name in `EP_QUORUM_POLICIES`.
 
+### `POST /api/trust/install-preflight`: one decision for every check
+
+- `decision` is `allow` only if the trust policy and every software check pass, otherwise
+  `deny`. `trust_pass` stands for the trust policy alone.
+- What to change: act on `decision`.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`
