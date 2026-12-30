@@ -5,6 +5,16 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+### Security: an approver key counts only as a named entry of your directory
+
+- A receipt names the approver key that signed it. `evaluateReceiptAssurance`,
+  `receiptAssuranceTier`, `makeReceiptGate` and `requireEmiliaReceipt` now match
+  that name only against the entries of `approverKeys` itself. An empty or blank
+  name identifies nobody, and a member that the directory object merely inherits
+  is not a pinned key. Neither earns an assurance level.
+- What to change: give every entry in `approverKeys` a non-empty name. Plain
+  objects and parsed JSON work as before.
+
 ### Security: unsigned receipt fields are validated before they are decoded
 
 - `verifyEmiliaReceipt` checks the type and encoding of `signature.value`, and

@@ -6,6 +6,14 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: an approver key counts only as a named entry of your directory
+
+- `approverKeys` is matched by the names you put there yourself. An entry under
+  an empty or blank name, or a member that the directory object merely inherits,
+  earns no human assurance (`assurance_too_low`).
+- What to change: give every entry in `approverKeys` a non-empty name. Plain
+  objects and parsed JSON work as before.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - Embedded approver keys, re-performed evidence, range-proof receipts and the

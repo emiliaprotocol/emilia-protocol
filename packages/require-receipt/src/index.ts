@@ -314,6 +314,18 @@ function normalizeApproverKeys(input: any): AnyRecord {
   return input;
 }
 
+/**
+ * Find the pinned approver key that a receipt names. The name is presenter
+ * input, so an empty name identifies nobody, and only entries the relying party
+ * itself put into the directory count: a member the directory object merely
+ * inherits was never pinned.
+ */
+function pinnedApproverEntry(directory: AnyRecord, keyId: unknown): AnyRecord | null {
+  if (typeof keyId !== 'string' || keyId.trim() === '' || !Object.hasOwn(directory, keyId)) return null;
+  const entry = directory[keyId];
+  return isObject(entry) ? entry : null;
+}
+
 // Claim members that describe the approval or the issuer's envelope rather than
 // the action itself. Everything else in a claim that carries no
 // `canonical_action` is action material the human must have signed.
@@ -469,8 +481,8 @@ function verifyEmbeddedClassASignoff(doc: AnyRecord, opts: AssuranceOptions = {}
   const signoff = payload?.signoff || payload?.claim?.signoff;
   const keyId = payload?.approver_key_id || payload?.claim?.approver_key_id;
   const keys = normalizeApproverKeys(opts.approverKeys || opts.approver_keys);
-  const entry = typeof keyId === 'string' ? keys[keyId] : null;
-  if (!isObject(signoff) || !isObject(entry) || entry.key_class !== 'A'
+  const entry = pinnedApproverEntry(keys, keyId);
+  if (!isObject(signoff) || !entry || entry.key_class !== 'A'
       || typeof entry.public_key !== 'string') {
     return { ok: false, tier: 'software', reason: 'assurance_proof_required' };
   }
@@ -551,10 +563,10 @@ function verifyPinnedAssuranceProof(doc: AnyRecord, opts: AssuranceOptions = {})
     return { ok: false, tier: 'software', reason: 'assurance_context_mismatch' };
   }
   const digest = Buffer.from(contextHash.replace(/^sha256:/, ''), 'hex');
-  const valid = [];
+  const valid: AnyRecord[] = [];
   for (const s of signoffs) {
     const keyId = s?.approver_key_id;
-    const entry = typeof keyId === 'string' ? approverKeys[keyId] : null;
+    const entry = pinnedApproverEntry(approverKeys, keyId);
     if (!entry?.public_key) continue;
     // The pinned directory entry is authoritative. A presenter-controlled
     // key_class must never upgrade a software key into a human ceremony.

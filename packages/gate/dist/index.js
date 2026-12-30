@@ -488,9 +488,12 @@ export function receiptAssuranceTier(doc, opts = {}) {
     if ((TIER_RANK[detail.tier] ?? 0) < TIER_RANK.class_a) {
         const so = p.signoff || p.claim?.signoff;
         if (isSignoffEvidence(so)) {
+            // The key id is presenter input: only a named entry the relying party
+            // itself put into its directory counts, never an inherited member.
             const keyId = p.approver_key_id || p.claim?.approver_key_id;
-            const pinnedById = typeof keyId === 'string' && opts.approverKeys
+            const pinnedById = typeof keyId === 'string' && keyId.trim() !== '' && opts.approverKeys
                 && typeof opts.approverKeys === 'object' && !Array.isArray(opts.approverKeys)
+                && Object.hasOwn(opts.approverKeys, keyId)
                 ? opts.approverKeys[keyId]
                 : null;
             const key = pinnedById?.public_key
@@ -543,10 +546,11 @@ function findPinnedApproverKey(approverKeys, presentedKey, approver) {
     const presentedFingerprint = spkiFingerprint(presentedKey);
     if (!presentedFingerprint || typeof approver !== 'string' || !approver)
         return null;
-    const matches = Object.values(approverKeys).filter((entry) => entry && typeof entry === 'object'
+    const matches = Object.entries(approverKeys).filter(([name, entry]) => name.trim() !== ''
+        && entry && typeof entry === 'object'
         && entry.approver_id === approver
         && spkiFingerprint(entry.public_key) === presentedFingerprint);
-    return matches.length === 1 ? matches[0] : null;
+    return matches.length === 1 ? matches[0][1] : null;
 }
 /** A quorum evidence doc must carry members with per-signer signoffs to be verifiable. */
 function isQuorumEvidence(q) {
