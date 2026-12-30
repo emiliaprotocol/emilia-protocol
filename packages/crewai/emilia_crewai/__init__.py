@@ -17,6 +17,10 @@ This mirrors, in Python, the canonical @emilia-protocol/require-receipt
 ``makeReceiptGate`` + ``verifyEmiliaReceipt`` semantics:
   * TARGET BINDING   — a receipt binds the exact action ("action" or "action:target").
   * AGE / OUTCOME    — reject stale receipts and non-allow outcomes.
+  * APPROVAL STATE   — reject a receipt whose signed payload records that its
+                       approval is open, refused or still required. A receipt
+                       that says nothing about its signoff is accepted on the
+                       issuer's word; use assurance_class to require proof.
   * REPLAY SAFETY    — reserve before execution; commit after any execution attempt.
   * SANITIZED REASON — refusals expose only a reason code, never signer detail.
 
@@ -56,6 +60,17 @@ __all__ = [
 DEFAULT_MAX_AGE_SEC = 900
 DEFAULT_ALLOWED_OUTCOMES = ("allow", "allow_with_signoff")
 RECEIPT_VERSION = "EP-RECEIPT-v1"
+# How an issuer records the state of the human approval in the signed
+# ``payload.authorization`` block. Mirrors recordedApprovalRefusal in
+# packages/require-receipt. ``signoff_required`` stays true after the approval is
+# given, and one granted state is spelled ``approved_pending_consume``, so neither
+# the flag nor the word "pending" means anything on its own.
+_APPROVAL_GRANTED_STATES = frozenset({"approved", "approved_pending_consume", "consumed"})
+_APPROVAL_NOT_GRANTED_STATES = frozenset({
+    "pending", "pending_signoff", "challenge_issued", "challenge_viewed",
+    "denied", "rejected", "declined", "amended", "expired", "revoked", "cancelled",
+    "indeterminate", "observed",
+})
 _RFC3339_INSTANT = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
 )
@@ -149,6 +164,36 @@ def _parse_iso_epoch(s: Any) -> Optional[float]:
 
 def _now() -> float:
     return datetime.now(timezone.utc).timestamp()
+
+
+def _recorded_approval_refusal(payload: dict) -> Optional[str]:
+    """Reason to refuse a payload that itself records no granted approval.
+
+    None means nothing is recorded against the approval. It is not proof that
+    anyone approved. The payload is application-defined, so an ``authorization``
+    block in another vocabulary is not read as a missing approval.
+    """
+    record = payload.get("authorization")
+    if isinstance(record, dict):
+        state = record.get("status")
+        status = state.lower() if isinstance(state, str) else ""
+        granted = status in _APPROVAL_GRANTED_STATES or (state is None and all(
+            isinstance(record.get(member), str) and record[member]
+            for member in ("approver_id", "approved_at")
+        ))
+        required = record.get("signoff_required")
+        required = required is not None and required is not False
+        if status in _APPROVAL_NOT_GRANTED_STATES or (required and not granted):
+            return "approval_not_granted"
+    # An embedded human signoff states its own decision. One that states none
+    # predates the member and is left to assurance verification.
+    claim = payload.get("claim")
+    for holder in (payload, claim if isinstance(claim, dict) else {}):
+        signoff = holder.get("signoff")
+        context = signoff.get("context") if isinstance(signoff, dict) else None
+        if isinstance(context, dict) and "decision" in context and context["decision"] != "approved":
+            return "assurance_decision_not_approved"
+    return None
 
 
 def bind_call_action(
@@ -311,6 +356,13 @@ class ReceiptGate:
 
         if self._outcomes and claim.get("outcome") not in self._outcomes:
             return (False, "outcome_not_accepted", None)
+
+        # ``deny`` and ``observe`` never authorize: a caller that accepts one is
+        # reading a record, not relying on an approval.
+        if claim.get("outcome") not in ("deny", "observe"):
+            refusal = _recorded_approval_refusal(payload)
+            if refusal is not None:
+                return (False, refusal, None)
 
         if self._assurance_class != "software":
             if not callable(self._verify_assurance):

@@ -34,7 +34,7 @@ def _b64u(b: bytes) -> str:
 _UNSET = object()
 
 
-def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSET):
+def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSET, members=None):
     payload = {
         "receipt_id": "rcpt_" + uuid.uuid4().hex,
         "subject": "alice@futureenterprises.example",
@@ -43,6 +43,7 @@ def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSE
     }
     if expires_at is not _UNSET:
         payload["expires_at"] = expires_at
+    payload.update(members or {})
     sig = _SK.sign(canonicalize(payload).encode("utf-8"))
     return {
         "@version": "EP-RECEIPT-v1",
@@ -138,6 +139,103 @@ def test_outcome_not_accepted_refused():
         assert False, "expected outcome rejection"
     except ReceiptRequired as e:
         assert e.reason == "outcome_not_accepted"
+
+
+# ``allow_with_signoff`` is the issuer's policy decision, not the human's answer.
+# The same records are exercised against the JavaScript verifier in
+# packages/require-receipt/recorded-approval.test.ts.
+_NOT_GRANTED = (
+    {"status": "pending_signoff", "signoff_required": True},
+    {"status": "pending_signoff"},
+    {"status": "PENDING_SIGNOFF"},
+    {"status": "pending", "signoff_required": True},
+    {"status": "challenge_viewed", "signoff_required": True},
+    {"status": "denied", "signoff_required": True},
+    {"status": "denied", "signoff_required": False},
+    {"status": "rejected", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "expired", "signoff_required": True},
+    {"status": "revoked", "signoff_required": True, "approved_at": "2026-01-01T00:00:00Z"},
+    {"status": "cancelled"},
+    {"status": "indeterminate"},
+    {"status": "observed", "signoff_required": True},
+    {"signoff_required": True},
+    {"signoff_required": True, "status": None, "approver_id": None, "approved_at": None},
+    {"signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "issued", "signoff_required": True},
+    {"status": "escalated", "signoff_required": True, "approver_id": "a", "approved_at": "b"},
+    {"status": {"value": "approved"}, "signoff_required": True},
+    {"signoff_required": "true"},
+)
+_GRANTED = (
+    {"status": "approved", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "approved_pending_consume", "signoff_required": True},
+    {"status": "consumed", "signoff_required": True},
+    {"status": "approved_pending_consume", "signoff_required": False, "approver_id": None},
+    {"status": "issued", "signoff_required": False},
+    {"signoff_required": True, "approver_id": "ep:approver:cfo", "approved_at": "2026-01-01T00:00:00Z"},
+    {"scheme": "oauth2", "status": "active", "scopes": ["payments"]},
+    # Not a record at all.
+    None,
+    "Bearer example",
+    ["pending_signoff"],
+)
+
+
+def test_recorded_open_or_refused_approval_is_refused_before_reservation():
+    class Store:
+        reserved = 0
+
+        def reserve(self, _receipt_id):
+            self.reserved += 1
+            return True
+
+        def commit(self, _receipt_id):
+            return True
+
+        release = commit
+
+    store, ran = Store(), []
+    cases = [({"authorization": record}, "approval_not_granted") for record in _NOT_GRANTED]
+    for decision in ("denied", "declined", "amended", "rejected", None, "APPROVED"):
+        signoff = {"context": {"approver": "ep:approver:cfo", "decision": decision}}
+        claim = {"action_type": "payment.release", "outcome": "allow_with_signoff", "signoff": signoff}
+        cases += [({"signoff": signoff}, "assurance_decision_not_approved"),
+                  ({"claim": claim}, "assurance_decision_not_approved")]
+    for members, reason in cases:
+        for outcomes in (("allow", "allow_with_signoff"), None):
+            result = gate(store=store, allowed_outcomes=outcomes).check(mint("payment.release", members=members))
+            assert result["ok"] is False, members
+            assert result["reason"] == reason, (members, result)
+    try:
+        gate(store=store).run(mint("payment.release", members=cases[0][0]), lambda: ran.append(1))
+        assert False, "expected a refusal"
+    except ReceiptRequired as e:
+        assert e.reason == "approval_not_granted"
+    assert store.reserved == 0 and ran == []
+
+
+def test_recorded_approval_and_unrelated_records_still_run():
+    for record in _GRANTED:
+        out = gate().run(mint("payment.release", members={"authorization": record}), lambda: "ran")
+        assert out == "ran", record
+    for context in ({"decision": "approved"}, {"approver": "ep:approver:cfo"}):
+        out = gate().run(mint("payment.release", members={"signoff": {"context": context}}), lambda: "ran")
+        assert out == "ran", context
+
+
+def test_deny_receipt_can_be_read_as_a_record():
+    denied = mint("payment.release", outcome="deny", members={"authorization": {"status": "denied"}})
+    assert gate().check(denied)["reason"] == "outcome_not_accepted"
+    assert gate(allowed_outcomes=("deny",)).check(denied)["ok"] is True
+
+
+def test_default_accepts_allow_with_signoff_on_the_issuers_word():
+    # The documented default (README). Change it on purpose or not at all.
+    names_nobody = {"claim": {"action_type": "payment.release", "outcome": "allow_with_signoff"}}
+    for members in (None, names_nobody):
+        assert gate().run(mint("payment.release", members=members), lambda: "ran") == "ran"
+        refused = gate(allowed_outcomes=("allow",)).check(mint("payment.release", members=members))
+        assert refused["reason"] == "outcome_not_accepted"
 
 
 def test_indeterminate_failure_consumes_and_refuses_retry():

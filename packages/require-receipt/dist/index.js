@@ -19,8 +19,8 @@
  */
 import crypto from 'node:crypto';
 import { canonicalizeFiniteJson, canonicalizeStrictJson, isStrictCanonicalJson, strictJsonGate, } from './strict-json.js';
-export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
-import { approvalActionHash, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, } from './acquisition.js';
+export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
+import { approvalActionHash, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, } from './acquisition.js';
 export const LEGACY_RECEIPT_REQUIRED_STATUS = 402;
 export const RECEIPT_REQUIRED_STATUS = 428;
 export const RECEIPT_REQUIRED_HEADER = 'Receipt-Required';
@@ -668,6 +668,18 @@ export function receiptRequiredHeader(opts = {}) {
 }
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. By
+ * default `allow_with_signoff` is accepted on the issuer's word: this function
+ * does not check that the signoff took place, and a receipt that says nothing
+ * about it is accepted. A receipt whose own signed payload records that the
+ * approval is open, refused or still required is always refused
+ * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
+ * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
+ * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
+ * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
+ * `allowedOutcomes`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
@@ -675,7 +687,8 @@ export function receiptRequiredHeader(opts = {}) {
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc, opts = {}) {
@@ -795,6 +808,12 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     if (allowedOutcomes && !allowedOutcomes.includes(outcome)) {
         return { ok: false, reason: 'outcome_not_accepted', detail: `outcome "${outcome}" not in [${allowedOutcomes.join(', ')}]` };
     }
+    // `deny` and `observe` never authorize: a caller that accepts one is reading a
+    // record, not relying on an approval. For anything else, the payload must not
+    // contradict the approval it is presented as.
+    const refusal = outcome === 'deny' || outcome === 'observe' ? null : recordedApprovalRefusal(payload);
+    if (refusal)
+        return { ok: false, ...refusal };
     return { ok: true, outcome, subject: payload.subject, receipt_id: payload.receipt_id, signer: `${signer.slice(0, 16)}…` };
 }
 /**

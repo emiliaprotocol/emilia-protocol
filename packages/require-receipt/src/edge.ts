@@ -8,6 +8,10 @@
 
 import { approvalActionHash } from './acquisition.js';
 
+// An injected `verifyReceipt` that does not wrap verifyEmiliaReceipt must apply
+// this itself: `allow_with_signoff` does not say whether the signoff was given.
+export { recordedApprovalRefusal } from './acquisition.js';
+
 type JsonObject = Record<string, unknown>;
 type HeaderValue = string | string[] | undefined;
 type HeaderSource = Headers | Iterable<[string, string]> | Record<string, HeaderValue>;
@@ -111,6 +115,8 @@ const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const FORBIDDEN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const SAFE_VERIFIER_REASONS = new Set([
   'action_mismatch',
+  'approval_not_granted',
+  'assurance_decision_not_approved',
   'assurance_proof_required',
   'assurance_too_low',
   'bad_signature_encoding',

@@ -34,7 +34,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:485a702ca851751f
+//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:57f9783ff68a1b80
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -353,6 +353,19 @@ export const APPROVAL_STATUSES = Object.freeze([
     'expired',
     'cancelled',
 ]);
+// How an issuer records the state of the human approval in the signed
+// `payload.authorization` block (docs/EP-ENFORCEMENT-POINT-SPEC.md, section 4).
+// `signoff_required` stays true after the approval is given, and one granted
+// state is spelled `approved_pending_consume`, so neither the flag nor the word
+// "pending" means anything on its own.
+const APPROVAL_GRANTED_STATES = new Set([
+    'approved', 'approved_pending_consume', 'consumed',
+]);
+const APPROVAL_NOT_GRANTED_STATES = new Set([
+    'pending', 'pending_signoff', 'challenge_issued', 'challenge_viewed',
+    'denied', 'rejected', 'declined', 'amended', 'expired', 'revoked', 'cancelled',
+    'indeterminate', 'observed',
+]);
 const MAX_APPROVAL_RESPONSE_BYTES = 1024 * 1024;
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0-9]*:[a-z0-9]+(?:-[a-z0-9]+)*:[A-Za-z0-9_-]{43}$/;
@@ -434,6 +447,44 @@ function canonicalizeApprovalAction(value, path = '$', depth = 0, ancestors = ne
     finally {
         ancestors.delete(value);
     }
+}
+/**
+ * Does this signed payload itself record that its approval was not given?
+ *
+ * Returns a refusal when the issuer signed that the approval is open, refused
+ * or still required, and null when nothing is recorded against it. Null is not
+ * proof that anyone approved. The payload is application-defined, so an
+ * `authorization` block in another vocabulary is not read as a missing approval.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export function recordedApprovalRefusal(payload) {
+    if (!isPlainObject(payload))
+        return null;
+    const record = payload.authorization;
+    if (isPlainObject(record)) {
+        const status = typeof record.status === 'string' ? record.status.toLowerCase() : record.status ?? null;
+        if (APPROVAL_NOT_GRANTED_STATES.has(status)) {
+            return { reason: 'approval_not_granted', detail: `authorization.status is "${status}"` };
+        }
+        const required = ![undefined, null, false].includes(record.signoff_required);
+        const granted = APPROVAL_GRANTED_STATES.has(status)
+            || (status === null && [record.approver_id, record.approved_at]
+                .every((member) => typeof member === 'string' && member.length > 0));
+        if (required && !granted) {
+            return { reason: 'approval_not_granted', detail: 'authorization.signoff_required is set and no approval is recorded' };
+        }
+    }
+    // An embedded human signoff states its own decision. One that states none
+    // predates the member and is left to assurance evaluation.
+    for (const signoff of [payload.signoff, isPlainObject(payload.claim) ? payload.claim.signoff : null]) {
+        const context = isPlainObject(signoff) ? signoff.context : null;
+        if (isPlainObject(context) && Object.hasOwn(context, 'decision') && context.decision !== 'approved') {
+            return { reason: 'assurance_decision_not_approved', detail: 'the embedded signoff records a decision other than "approved"' };
+        }
+    }
+    return null;
 }
 export function approvalActionHash(action) {
     return `sha256:${crypto.createHash('sha256').update(canonicalizeApprovalAction(action), 'utf8').digest('hex')}`;
@@ -1369,6 +1420,18 @@ export function receiptRequiredHeader(opts = {}) {
 }
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. By
+ * default `allow_with_signoff` is accepted on the issuer's word: this function
+ * does not check that the signoff took place, and a receipt that says nothing
+ * about it is accepted. A receipt whose own signed payload records that the
+ * approval is open, refused or still required is always refused
+ * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
+ * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
+ * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
+ * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
+ * `allowedOutcomes`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
@@ -1376,7 +1439,8 @@ export function receiptRequiredHeader(opts = {}) {
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc, opts = {}) {
@@ -1496,6 +1560,12 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     if (allowedOutcomes && !allowedOutcomes.includes(outcome)) {
         return { ok: false, reason: 'outcome_not_accepted', detail: `outcome "${outcome}" not in [${allowedOutcomes.join(', ')}]` };
     }
+    // `deny` and `observe` never authorize: a caller that accepts one is reading a
+    // record, not relying on an approval. For anything else, the payload must not
+    // contradict the approval it is presented as.
+    const refusal = outcome === 'deny' || outcome === 'observe' ? null : recordedApprovalRefusal(payload);
+    if (refusal)
+        return { ok: false, ...refusal };
     return { ok: true, outcome, subject: payload.subject, receipt_id: payload.receipt_id, signer: `${signer.slice(0, 16)}…` };
 }
 /**
@@ -1922,7 +1992,9 @@ function normalizeGateAssuranceClass(value) {
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] the
+ *   default takes the issuer's word that a required signoff was given; see
+ *   verifyEmiliaReceipt. `assuranceClass` requires the approval itself.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
  * @param {string} [opts.assuranceClass]

@@ -1,4 +1,4 @@
-export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
+export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
 type AnyRecord = Record<string, any>;
 type AssuranceTier = 'software' | 'class_a' | 'quorum';
 type AssuranceOptions = AnyRecord;
@@ -87,6 +87,18 @@ export declare function evaluateReceiptAssurance(doc: AnyRecord, required: strin
 export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. By
+ * default `allow_with_signoff` is accepted on the issuer's word: this function
+ * does not check that the signoff took place, and a receipt that says nothing
+ * about it is accepted. A receipt whose own signed payload records that the
+ * approval is open, refused or still required is always refused
+ * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
+ * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
+ * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
+ * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
+ * `allowedOutcomes`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
@@ -94,7 +106,8 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {

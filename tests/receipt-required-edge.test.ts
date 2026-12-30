@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import crypto from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReceiptRequiredEdgeHandler } from '../packages/require-receipt/src/edge.js';
 import { approvalActionHash } from '../packages/require-receipt/src/acquisition.js';
+import { canonicalizeStrictJson } from '../packages/require-receipt/src/strict-json.js';
+import worker, { ReceiptConsumption } from '../examples/receipt-required-gateways/cloudflare/worker.js';
 
 const authorization = Object.freeze({
   authorization_endpoint: 'https://authorize.example.test/v1/approvals',
@@ -161,6 +164,19 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
     }
   });
 
+  it('names a recorded refusal of the approval instead of a generic rejection', async () => {
+    for (const reason of ['approval_not_granted', 'assurance_decision_not_approved']) {
+      const authorize = createReceiptRequiredEdgeHandler({
+        ...baseOptions,
+        verifyReceipt: vi.fn(async () => ({ ok: false, reason })),
+      });
+      const result = await authorize(request({ 'x-emilia-receipt': 'ZXhhY3Q=' }));
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('expected refusal');
+      expect(result.body.rejected?.reason).toBe(reason);
+    }
+  });
+
   it('requires an exact true result from atomic consumption and rejects missing receipt identity', async () => {
     const outcomes = [
       { verified: { ok: true, action: 'payment.release' }, consume: vi.fn(async () => true), reason: 'missing_receipt_id' },
@@ -251,5 +267,95 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
       actionHash: undefined,
       verifyReceipt,
     })).toThrow('projectAction_required_for_material_binding');
+  });
+});
+
+describe('Cloudflare Worker reference verifier', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const NodeRequest = globalThis.Request;
+  const issuer = crypto.generateKeyPairSync('ed25519');
+  const action = {
+    action_type: 'payment.release',
+    amount: 200,
+    currency: 'USD',
+    beneficiary_account_hash: `sha256:${'b'.repeat(64)}`,
+  };
+
+  /** Send one genuinely signed receipt through the Worker to a stub upstream. */
+  async function send(receiptId: string, members: Record<string, unknown>) {
+    const upstream = vi.fn(async (_request: Request) => new Response('released', { status: 200 }));
+    vi.stubGlobal('fetch', upstream);
+    // The Workers runtime streams a request body without the `duplex` member
+    // that Node insists on.
+    vi.stubGlobal('Request', class extends NodeRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        super(input, init?.body ? { ...init, duplex: 'half' } as RequestInit : init);
+      }
+    });
+    const payload = {
+      receipt_id: receiptId,
+      created_at: new Date(Date.now() - 1000).toISOString(),
+      claim: {
+        action_type: action.action_type,
+        outcome: 'allow_with_signoff',
+        canonical_action: action,
+        action_hash: approvalActionHash(action),
+      },
+      ...members,
+    };
+    const value = crypto.sign(null, Buffer.from(canonicalizeStrictJson(payload)), issuer.privateKey).toString('base64url');
+    const receipt = { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
+    const consumed = new Map<string, unknown>();
+    const durable = new ReceiptConsumption({
+      storage: {
+        transaction: async (run: (tx: unknown) => Promise<void>) => run({
+          get: async (key: string) => consumed.get(key),
+          put: async (key: string, entry: unknown) => { consumed.set(key, entry); },
+        }),
+      },
+    } as never);
+    const response = await worker.fetch(new Request('https://edge.example.test/v1/payments/release', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-emilia-receipt': Buffer.from(JSON.stringify(receipt)).toString('base64'),
+      },
+      body: JSON.stringify(action),
+    }), {
+      UPSTREAM_ORIGIN: 'https://merchant.example.test',
+      EP_ACTION: action.action_type,
+      EP_AUTHORIZATION_ENDPOINT: authorization.authorization_endpoint,
+      EP_REQUIRED_FIELDS: JSON.stringify(Object.keys(action)),
+      EP_TRUSTED_KEYS: JSON.stringify([issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')]),
+      RECEIPT_CONSUMPTION: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: (url: string, init: RequestInit) => durable.fetch(new Request(url, init)) }),
+      },
+    } as never);
+    return { response, upstream, consumed };
+  }
+
+  it('forwards an approved receipt once and consumes it', async () => {
+    const { response, upstream, consumed } = await send('rct_approved', {
+      authorization: { status: 'approved', signoff_required: true },
+    });
+    expect(response.status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(consumed.size).toBe(1);
+  });
+
+  it('refuses a receipt that records its approval as open or refused', async () => {
+    for (const [members, reason] of [
+      [{ authorization: { status: 'pending_signoff', signoff_required: true } }, 'approval_not_granted'],
+      [{ authorization: { status: 'denied' } }, 'approval_not_granted'],
+      [{ signoff: { context: { decision: 'denied' } } }, 'assurance_decision_not_approved'],
+    ] as const) {
+      const { response, upstream, consumed } = await send('rct_not_approved', members);
+      expect(response.status).toBe(428);
+      expect((await response.json()).rejected).toEqual({ reason });
+      expect(upstream).not.toHaveBeenCalled();
+      expect(consumed.size).toBe(0);
+    }
   });
 });

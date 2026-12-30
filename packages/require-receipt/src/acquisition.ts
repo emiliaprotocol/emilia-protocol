@@ -25,6 +25,20 @@ export const APPROVAL_STATUSES = Object.freeze([
   'cancelled',
 ] as const);
 
+// How an issuer records the state of the human approval in the signed
+// `payload.authorization` block (docs/EP-ENFORCEMENT-POINT-SPEC.md, section 4).
+// `signoff_required` stays true after the approval is given, and one granted
+// state is spelled `approved_pending_consume`, so neither the flag nor the word
+// "pending" means anything on its own.
+const APPROVAL_GRANTED_STATES: ReadonlySet<unknown> = new Set([
+  'approved', 'approved_pending_consume', 'consumed',
+]);
+const APPROVAL_NOT_GRANTED_STATES: ReadonlySet<unknown> = new Set([
+  'pending', 'pending_signoff', 'challenge_issued', 'challenge_viewed',
+  'denied', 'rejected', 'declined', 'amended', 'expired', 'revoked', 'cancelled',
+  'indeterminate', 'observed',
+]);
+
 const MAX_APPROVAL_RESPONSE_BYTES = 1024 * 1024;
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0-9]*:[a-z0-9]+(?:-[a-z0-9]+)*:[A-Za-z0-9_-]{43}$/;
@@ -114,6 +128,44 @@ function canonicalizeApprovalAction(
   } finally {
     ancestors.delete(value);
   }
+}
+
+/**
+ * Does this signed payload itself record that its approval was not given?
+ *
+ * Returns a refusal when the issuer signed that the approval is open, refused
+ * or still required, and null when nothing is recorded against it. Null is not
+ * proof that anyone approved. The payload is application-defined, so an
+ * `authorization` block in another vocabulary is not read as a missing approval.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export function recordedApprovalRefusal(payload: unknown): { reason: string; detail: string } | null {
+  if (!isPlainObject(payload)) return null;
+  const record = payload.authorization;
+  if (isPlainObject(record)) {
+    const status = typeof record.status === 'string' ? record.status.toLowerCase() : record.status ?? null;
+    if (APPROVAL_NOT_GRANTED_STATES.has(status)) {
+      return { reason: 'approval_not_granted', detail: `authorization.status is "${status}"` };
+    }
+    const required = ![undefined, null, false].includes(record.signoff_required);
+    const granted = APPROVAL_GRANTED_STATES.has(status)
+      || (status === null && [record.approver_id, record.approved_at]
+        .every((member) => typeof member === 'string' && member.length > 0));
+    if (required && !granted) {
+      return { reason: 'approval_not_granted', detail: 'authorization.signoff_required is set and no approval is recorded' };
+    }
+  }
+  // An embedded human signoff states its own decision. One that states none
+  // predates the member and is left to assurance evaluation.
+  for (const signoff of [payload.signoff, isPlainObject(payload.claim) ? payload.claim.signoff : null]) {
+    const context = isPlainObject(signoff) ? signoff.context : null;
+    if (isPlainObject(context) && Object.hasOwn(context, 'decision') && context.decision !== 'approved') {
+      return { reason: 'assurance_decision_not_approved', detail: 'the embedded signoff records a decision other than "approved"' };
+    }
+  }
+  return null;
 }
 
 export function approvalActionHash(action: unknown): string {

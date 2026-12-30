@@ -70,7 +70,9 @@ export { receiptAssuranceTier };
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] the
+ *   default takes the issuer's word that a required signoff was given; see
+ *   verifyEmiliaReceipt. `assuranceClass` requires the approval itself.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
  * @param {string} [opts.assuranceClass]

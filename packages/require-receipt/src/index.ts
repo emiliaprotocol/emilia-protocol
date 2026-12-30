@@ -31,6 +31,7 @@ export {
   APPROVAL_IDEMPOTENCY_KEY_PATTERN,
   APPROVAL_STATUSES,
   approvalActionHash,
+  recordedApprovalRefusal,
   validateApprovalAuthorization,
   validateRequiredFields,
   validateCaidSelector,
@@ -39,6 +40,7 @@ export {
 } from './acquisition.js';
 import {
   approvalActionHash,
+  recordedApprovalRefusal,
   validateApprovalAuthorization,
   validateRequiredFields,
   validateCaidSelector,
@@ -700,6 +702,18 @@ export function receiptRequiredHeader(opts: ChallengeOptions = {}) {
 
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. By
+ * default `allow_with_signoff` is accepted on the issuer's word: this function
+ * does not check that the signoff took place, and a receipt that says nothing
+ * about it is accepted. A receipt whose own signed payload records that the
+ * approval is open, refused or still required is always refused
+ * (`approval_not_granted`, or `assurance_decision_not_approved` for an embedded
+ * signoff). To require the approval itself, enforce `assuranceClass: 'class_a'`
+ * or `'quorum'` (`makeReceiptGate`, `requireEmiliaReceipt`,
+ * `evaluateReceiptAssurance`), or leave `allow_with_signoff` out of
+ * `allowedOutcomes`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
@@ -707,7 +721,8 @@ export function receiptRequiredHeader(opts: ChallengeOptions = {}) {
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
@@ -817,6 +832,11 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
   if (allowedOutcomes && !allowedOutcomes.includes(outcome)) {
     return { ok: false, reason: 'outcome_not_accepted', detail: `outcome "${outcome}" not in [${allowedOutcomes.join(', ')}]` };
   }
+  // `deny` and `observe` never authorize: a caller that accepts one is reading a
+  // record, not relying on an approval. For anything else, the payload must not
+  // contradict the approval it is presented as.
+  const refusal = outcome === 'deny' || outcome === 'observe' ? null : recordedApprovalRefusal(payload);
+  if (refusal) return { ok: false, ...refusal };
   return { ok: true, outcome, subject: payload.subject, receipt_id: payload.receipt_id, signer: `${signer.slice(0, 16)}…` };
 }
 

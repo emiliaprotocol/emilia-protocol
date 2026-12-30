@@ -18,7 +18,8 @@ function manifest(assurance: string) {
   return {
     '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
     actions: [{
-      id: 'w', match: SELECTOR, action_type: 'payment.release', receipt_required: true, risk: 'critical',
+      id: 'w', match: SELECTOR, action_type: 'payment.release', receipt_required: true,
+      risk: assurance === 'software' ? 'high' : 'critical',
       assurance_class: assurance, execution_binding: { required_fields: ['amount', 'destination'] },
     }],
   };
@@ -56,7 +57,6 @@ test('an approval of the exact action runs', async () => {
 });
 
 const refusals: [string, () => ReturnType<typeof single>, string][] = [
-  ['a DENIED signoff for this exact action', () => single(hash(WIRE), { decision: 'denied' }), 'assurance_decision_not_approved'],
   ['an approval of an unrelated action', () => single('0'.repeat(64)), 'assurance_action_mismatch'],
   ['an unrelated approval named as the source digest',
     () => single('0'.repeat(64), {}, { source_receipt_action_hash: `sha256:${'0'.repeat(64)}` }), 'assurance_action_mismatch'],
@@ -79,6 +79,32 @@ for (const [name, build, refusal] of refusals) {
     }
   });
 }
+
+// The receipt itself carries the refusal, so it is not a receipt of a lower
+// tier: it is refused before the tier check, whatever tier the action needs.
+test('REGRESSION: a DENIED signoff for this exact action is refused at every tier', async () => {
+  const { doc, options } = single(hash(WIRE), { decision: 'denied' });
+  for (const assurance of ['software', 'class_a']) {
+    const out = await run(structuredClone(doc), options, assurance);
+    assert.equal(out.ok, false, assurance);
+    assert.equal(out.effects, 0, assurance);
+    assert.equal(out.authorization.reason, 'receipt_rejected:assurance_decision_not_approved');
+  }
+});
+
+test('REGRESSION: a receipt that records its signoff as pending is refused at every tier', async () => {
+  const pending = { authorization: { status: 'pending_signoff', signoff_required: true } };
+  const { doc, options } = single(hash(WIRE));
+  for (const [assurance, evidence] of [
+    ['software', {}],
+    ['class_a', { signoff: doc.payload.signoff, approver_public_key: doc.payload.approver_public_key, approver_key_id: 'k1' }],
+  ] as const) {
+    const out = await run(receipt({ ...evidence, ...pending }), options, assurance);
+    assert.equal(out.ok, false, assurance);
+    assert.equal(out.effects, 0, assurance);
+    assert.equal(out.authorization.reason, 'receipt_rejected:approval_not_granted');
+  }
+});
 
 function quorum(actionHash: string, issuedAtMs = Date.now()) {
   const q = mintQuorumEvidence({ actionHash, threshold: 2, issuedAtMs });

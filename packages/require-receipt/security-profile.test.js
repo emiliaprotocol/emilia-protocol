@@ -91,7 +91,8 @@ test('embedded Class-A approved decision admits one provider call and refuses re
 });
 test('a genuinely signed embedded denial cannot admit a provider call', async () => {
     const { doc, pub, options } = embeddedDecision('denied');
-    assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, true);
+    assert.equal(verifyReceipt(doc, pub).valid, true, 'the denial is authentic evidence');
+    assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, false, 'it is not an approval');
     let effects = 0;
     const gate = makeReceiptGate({ action: ACTION, trustedKeys: [pub], assuranceClass: 'class_a', ...options });
     const result = await gate.run(doc, {}, () => { effects += 1; });
@@ -102,7 +103,9 @@ test('a genuinely signed embedded denial cannot admit a provider call', async ()
 for (const decision of ['declined', 'amended', 'rejected', undefined, null, true, 'allow', 'APPROVED', 'unknown']) {
     test(`embedded Class-A refuses signed non-approval decision ${String(decision)}`, async () => {
         const { doc, pub, options } = embeddedDecision(decision);
-        assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, true, 'the trusted outer issuer signature is valid; it does not establish human approval');
+        assert.equal(verifyReceipt(doc, pub).valid, true, 'the trusted outer issuer signature is valid; it does not establish human approval');
+        // Only a context that states no decision at all is left to the Class-A check.
+        assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, decision === undefined);
         let effects = 0;
         const gate = makeReceiptGate({ action: ACTION, trustedKeys: [pub], assuranceClass: 'class_a', ...options });
         const result = await gate.run(doc, {}, () => { effects += 1; });

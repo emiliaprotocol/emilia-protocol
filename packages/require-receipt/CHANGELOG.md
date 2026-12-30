@@ -5,6 +5,27 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+### Security: a receipt that records an open or refused approval is refused
+
+- `verifyEmiliaReceipt`, and with it `requireEmiliaReceipt` and
+  `makeReceiptGate`, accepted `allow_with_signoff` without reading what the same
+  signed payload says about the signoff. A receipt is now refused with
+  `approval_not_granted` when `payload.authorization` records the approval as
+  open, refused, lapsed, or required but not given, and with
+  `assurance_decision_not_approved` when an embedded signoff's signed decision
+  is anything but `approved`. `allowedOutcomes` does not waive this. A caller
+  that asks for `deny` or `observe` receipts can still read them.
+- Approved receipts are unaffected: `signoff_required` stays `true` on them, so
+  it is read together with `status`.
+- `@emilia-protocol/gate` already refused an embedded denial at the Class-A and
+  quorum tiers, as `assurance_too_low`. With this version it is refused at every
+  tier, as `receipt_rejected:assurance_decision_not_approved`.
+- The default is unchanged and now documented: a receipt that says nothing about
+  its signoff is accepted on the issuer's word. See "What `allow_with_signoff`
+  means here" in the README.
+- Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
+  also exported from `./edge`, whose handler now passes both reasons through.
+
 ## 0.9.1
 
 ### Security: an embedded human approval must approve this action, now

@@ -2,7 +2,10 @@
 // Reference / experimental. Not production audited.
 /// <reference path="./cloudflare-reference.d.ts" />
 
-import { createReceiptRequiredEdgeHandler } from '../../../packages/require-receipt/src/edge.js';
+import {
+  createReceiptRequiredEdgeHandler,
+  recordedApprovalRefusal,
+} from '../../../packages/require-receipt/src/edge.js';
 import { strictJsonGate } from '../../../packages/require-receipt/src/strict-json.js';
 import { canonicalize, verifyReceipt as verifyReceiptWeb } from '../../../packages/verify/src/web.js';
 
@@ -197,6 +200,10 @@ export default {
           if (result.valid) { valid = true; break; }
         }
         if (!valid) return { ok: false, reason: 'untrusted_or_invalid_signature' };
+        // The outcome above is the issuer's decision. The signed payload must not
+        // also record that the human approval is open, refused or still required.
+        const refusal = recordedApprovalRefusal(payload);
+        if (refusal) return { ok: false, reason: refusal.reason };
         return { ok: true, receipt_id: payload.receipt_id, action: context.action };
       },
       async consume(receiptId, context) {
