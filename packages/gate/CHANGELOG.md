@@ -30,6 +30,28 @@ then move this package's pin to it.
 - Re-performance does not re-judge an unrecorded approval, just as it does not
   re-judge freshness. Both were the relying party's policy at decision time.
 
+### Breaking: a receipt that names an audience runs an action only for that audience
+
+Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
+change. Publish that first, then move this package's pin to it.
+
+- `createGate` and `createTrustedActionFirewall` take the option `audience`: the value, or
+  a list of the values, that name you in receipts. A receipt that says for whom it is, in
+  its signed member `audience`, is accepted only when the option has exactly that value.
+  Otherwise it is refused as `receipt_rejected:audience_mismatch`, or as
+  `receipt_rejected:audience_unpinned` when the option is not set. A receipt that names
+  nobody runs as before, until the option is set: then it is
+  `receipt_rejected:audience_missing`. The rule holds at every tier, for capabilities, and
+  again at the recheck right before the provider call.
+- **What to change if you trust the key of the EMILIA hosted service: set `audience` to
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt
+  of the hosted service is refused as `audience_unpinned`.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- `reperformEvidence` takes the same option as an auditor's pin. Without it, a carried
+  receipt that names an audience is reported as `receipt:audience_unpinned`.
+- An `audience` that names nobody, such as an empty string, throws when the gate is built
+  (`audience_option_invalid`).
+
 ### Security: the reliance kernel names every approval that is used up
 
 - `createRelianceKernel().check()` returns `consumption_keys` with an allowed

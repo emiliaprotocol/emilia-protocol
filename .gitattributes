@@ -599,6 +599,7 @@ packages/gate/aeb-consumption-store.test.js linguist-generated=true
 packages/gate/allowance-v2.test.js linguist-generated=true
 packages/gate/allowance.test.js linguist-generated=true
 packages/gate/approval-binding.test.js linguist-generated=true
+packages/gate/audience.test.js linguist-generated=true
 packages/gate/authority-allocation.test.js linguist-generated=true
 packages/gate/autonomy-control-plane-profile.test.js linguist-generated=true
 packages/gate/bounded-execution-acceptance-v2.test.js linguist-generated=true

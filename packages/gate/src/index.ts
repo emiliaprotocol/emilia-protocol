@@ -41,6 +41,7 @@ import {
   receiptAssuranceTier as receiptAssuranceTierFromProof,
   verifyApprovalBinding,
   parseReceiptCarrier,
+  pinnedAudience,
   RECEIPT_REQUIRED_STATUS,
   RECEIPT_REQUIRED_HEADER,
 } from '@emilia-protocol/require-receipt';
@@ -1275,6 +1276,13 @@ export function verifyBusinessAuthorization({ requirement, receipt, assurance, t
  *   refused in both modes, and an entry with `receipt_required: false` passes in
  *   both.
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer keys you trust
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. A key says who issued a receipt, not for whom. An issuer that serves
+ *   several relying parties with one key, such as the EMILIA hosted service, names the
+ *   one it means in every receipt. Such a receipt runs an action here only when it names
+ *   a value given here (`receipt_rejected:audience_mismatch`, `..:audience_unpinned`).
+ *   Once this is set, a receipt that names nobody is refused (`..:audience_missing`).
+ *   An empty value throws when the gate is built (`audience_option_invalid`).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {object} [opts.store]         durable, ownership-fenced, permanent consumption store
  * @param {object} [opts.capabilityStore] Marvel capability budget store. A
@@ -1324,6 +1332,7 @@ interface CreateGateOptions {
   manifest?: Obj | null;
   unlistedActions?: 'refuse' | 'pass';
   trustedKeys?: readonly string[];
+  audience?: string | readonly string[] | null;
   maxAgeSec?: number;
   store?: any;
   log?: any;
@@ -1356,7 +1365,7 @@ interface CreateGateOptions {
   runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
   providerEntryGuard?: ProviderEntryGuard | null;
 }
-export function createGate({ manifest = null, unlistedActions = 'refuse', trustedKeys = [], maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowUnrecordedApproval = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
+export function createGate({ manifest = null, unlistedActions = 'refuse', trustedKeys = [], audience = null, maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowUnrecordedApproval = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
   // Keep provider-entry revalidation private and tied to the exact verified
   // receipt. Neither returned evidence nor an awaited integration hook can
   // replace these signed bytes with a different, later-expiring authorization.
@@ -1368,6 +1377,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
   // trustedKeys list. A flat list is coerced to an always-valid registry, so
   // existing callers are unchanged.
   const registry = keyRegistry ? asKeyRegistry(keyRegistry) : (trustedKeys.length ? asKeyRegistry(trustedKeys) : null);
+  const acceptedAudience = pinnedAudience({ audience }, 'EMILIA Gate');
   const usesActionControlManifest = manifest?.['@version'] === ACTION_CONTROL_MANIFEST_VERSION;
   if (!UNLISTED_ACTION_MODES.includes(unlistedActions)) {
     throw new Error("EMILIA Gate: unlistedActions must be 'refuse' (the default) or 'pass'");
@@ -1821,6 +1831,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     }
     const receiptPolicy = {
       trustedKeys: effectiveKeys,
+      audience: acceptedAudience,
       allowInlineKey,
       action,
       maxAgeSec,
@@ -1859,7 +1870,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     };
     const verifiedKeys = [...effectiveKeys];
     revalidateReceipt = () => verifyEmiliaReceipt(verifiedReceipt, {
-      trustedKeys: verifiedKeys, allowInlineKey, action, maxAgeSec, now,
+      trustedKeys: verifiedKeys, audience: acceptedAudience, allowInlineKey, action, maxAgeSec, now,
       allowUnrecordedApproval: approvalUnrecorded || allowUnrecordedApproval,
     });
     // Assurance tier. CRYPTOGRAPHICALLY VERIFIED — never inferred from

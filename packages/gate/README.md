@@ -484,6 +484,7 @@ import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 // Whom this gate trusts. The examples further down reuse this object.
 const trust = {
   trustedKeys: [ISSUER_PUBKEY_B64U],     // issuers whose receipts you accept
+  audience: MY_AUDIENCE,                 // the value that names you in receipts, see below
   approverKeys: ENROLLED_APPROVER_KEYS,  // { keyName: { approver_id, key_class: 'A', public_key } }
   rpId: 'approvals.example.com',         // where your approvers sign with their passkey
   allowedOrigins: ['https://approvals.example.com'],
@@ -514,6 +515,18 @@ const out = await gate.run({
 if (!out.ok) throw out.body; // 428 Receipt Required
 console.log(out.packet.verdict); // "rely"
 ```
+
+**`audience`: only receipts that are for you.** An issuer key says who issued a receipt,
+not for whom. The EMILIA hosted service signs for all its customers with one key, so every
+receipt it signs names the customer. The gate accepts such a receipt only when `audience`
+has exactly that value: yours, `ep:org:<organization id>:<environment>`, or a list of the
+values you accept. The
+[`require-receipt` README](../require-receipt/README.md#only-receipts-that-are-for-you)
+says where you find it. A receipt for somebody else is refused as
+`receipt_rejected:audience_mismatch`. Without the option it is
+`receipt_rejected:audience_unpinned`, and with the option a receipt that names nobody is
+`receipt_rejected:audience_missing`. If your issuer signs only for you and names no
+audience, leave the option out.
 
 The gate learns from its **manifest** which actions need a receipt. Without one
 of your own it uses the [default action packs](#default-action-packs), which guard
