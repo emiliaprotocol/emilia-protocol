@@ -37,7 +37,7 @@ Emilia Protocol (EP) is a **trust enforcement infrastructure layer** for AI agen
 | Framework | Next.js (App Router) | All routes under `app/api/` |
 | Runtime | Node.js 24 | Production build/runtime target; published packages retain Node.js 20+ compatibility |
 | Database | Supabase (Postgres 17) | Production project ref configured per environment |
-| Deployment | Vercel | Production branch: `main` |
+| Deployment | Vercel | `emiliaprotocol.ai` is not deployed from this repository; see section 8 |
 | Blockchain | Base L2 (Coinbase) | Merkle root anchoring, ~$0.60/mo |
 | Auth | Custom API key scheme | `ep_live_*` / `ep_test_*` prefixed keys |
 | Crypto | Node.js `crypto` + HMAC-SHA256 | Commitment proofs, timing-safe compares |
@@ -200,11 +200,16 @@ not otherwise need to rotate.
 
 ## 8. Deployment Architecture
 
+This is the layout of an independent deployment of this application.
+`emiliaprotocol.ai` is not deployed from this repository, so a push or merge to
+`main` here does not update it. See
+[Deployment ownership](operations/DEPLOYMENT.md#deployment-ownership).
+
 ```
-GitHub (main branch)
+GitHub (branch connected to your own Vercel project)
     │
     ▼
-Vercel (auto-deploy on push)
+Vercel
     ├── Next.js build
     ├── Serverless functions (Node.js 24)
     └── Cron jobs (via vercel.json)

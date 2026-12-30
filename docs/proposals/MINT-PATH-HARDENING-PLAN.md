@@ -1,6 +1,6 @@
 # Mint-Path Hardening: Verification Plan
 
-Run this before merging `mint-path-hardening.patch` to main. main deploys to production within minutes, and this patch touches the production authorization decision on the receipt-mint path, so verify in staging first.
+Run this before merging `mint-path-hardening.patch` to main. This patch touches the production authorization decision on the receipt-mint path, so verify in staging first.
 
 ## What changed and why
 

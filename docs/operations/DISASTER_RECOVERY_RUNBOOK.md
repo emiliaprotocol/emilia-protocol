@@ -34,7 +34,7 @@ It does **not** cover user data breach response (see `INCIDENT_RESPONSE.md`).
 Before any DR action, confirm you have access to:
 - [ ] Vercel dashboard (vercel.com/team)
 - [ ] Supabase dashboard (`<project-ref>`)
-- [ ] GitHub repo (emilia-protocol)
+- [ ] GitHub repos: `emilia-protocol`, and the company repository the live site is deployed from (see "Deployment ownership" in `DEPLOYMENT.md`)
 - [ ] Environment variable store (Vercel env settings)
 - [ ] Basescan (basescan.org) to verify anchor transactions
 
