@@ -367,11 +367,11 @@
     },
     {
       "path": "lib/authority/resolver.js",
-      "sha256": "f2995590d19c6a587d8835314d7d414f7abcef3d4b64cf8685abaa7e324c7a48"
+      "sha256": "cbcf326c29cbf188c1423bd2f9118ddf028450c1d8559f85b90b961c3d29342d"
     },
     {
       "path": "lib/authority/resolver.ts",
-      "sha256": "b121d02af201e70b2c47e46401217133b0a11e3784ce87265e7ba1e7405871ed"
+      "sha256": "451ff6b6512cdd385f409b00336a39d51666d463cf9e9872048edb23d387450b"
     },
     {
       "path": "lib/canonical-json.js",
