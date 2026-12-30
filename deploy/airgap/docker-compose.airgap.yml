@@ -77,6 +77,8 @@ services:
       WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
       EP_PUBLIC_BASE_URL: ${EP_PUBLIC_BASE_URL:-}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
+      # Starts the scheduled jobs (see README.md, "Scheduled jobs").
+      CRON_SECRET: ${CRON_SECRET:?missing in .env.airgap, see README.md}
       # The hosted service counts requests in Upstash, which needs egress.
       EP_RATE_LIMIT_BACKEND: postgres
       # Which header carries the client address, once your own proxy sets it.

@@ -149,7 +149,7 @@ Defined in `vercel.json`. Times are UTC.
 | `/api/cron/collusion-scan` | Mondays at 08:00 | Scans receipts for signs of collusion and records high and medium findings in `security_events` |
 | `/api/cron/webhook-retry` | Every 5 minutes | Sends failed webhook deliveries again when they are due, and marks them `failed` after the last attempt or after 24 hours ([Retry Policy](../api/WEBHOOKS.md#retry-policy)) |
 
-Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token. In production the anchor job also needs Upstash Redis, for the lease that keeps two runs from overlapping; `EP_RATE_LIMIT_BACKEND=postgres` does not replace it.
+Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token. In production the anchor job also needs Upstash Redis, for the lease that keeps two runs from overlapping; `EP_RATE_LIMIT_BACKEND=postgres` does not replace it. An [air-gapped install](../../deploy/airgap/README.md#scheduled-jobs) starts its jobs from the host's cron.
 
 Four of the five are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
 

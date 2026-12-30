@@ -100,6 +100,17 @@ describe('the air-gapped install', () => {
     }
   });
 
+  it('starts or names every scheduled job of the hosted service', () => {
+    const lines = [...readme.matchAll(/^(\S+ \S+ \S+ \S+ \S+) +\. \$BUNDLE\/\.env\.airgap .*\$JOBS\/(\S+)$/gm)];
+    const started = lines.map(([, schedule, job]) => ({ path: `/api/cron/${job}`, schedule }));
+    const hosted: { path: string; schedule: string }[] = JSON.parse(read('vercel.json')).crons;
+    expect(hosted).toEqual(expect.arrayContaining(started));
+    expect(started.map((job) => job.path)).toContain('/api/cron/webhook-retry');
+    for (const { path } of hosted) {
+      if (!started.some((job) => job.path === path)) expect(readme, path).toContain(`\`${path}\``);
+    }
+  });
+
   it('generates, asks for and checks the same secrets', () => {
     expect(Object.keys(generated).sort()).toEqual([...placeholders].sort());
     for (const name of placeholders) expect(readme, name).toMatch(new RegExp(`^\\|.*\`${name}\`.*\\|`, 'm'));

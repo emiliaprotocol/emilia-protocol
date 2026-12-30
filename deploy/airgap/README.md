@@ -73,6 +73,7 @@ policy. Have it pass the client address in a header and name that header in
 | `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; keep it for as long as anyone verifies them |
 | `EP_SECRET_KEY` | seals what the app may not store in the clear, such as the signing key of an account. **Keep it:** sealed data cannot be read without it, and nobody can restore it |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
+| `CRON_SECRET` | starts the scheduled jobs |
 
 They are made on the isolated host and never have to leave it. `install.sh` refuses
 to run while one of them is missing or malformed, and makes `.env.airgap` readable by
@@ -112,12 +113,31 @@ NEXT_PUBLIC_APP_URL=https://ep.enclave.example
 
 Passkeys belong to this name. If you change it later, every approver enrolls again.
 
+### Scheduled jobs
+
+Nothing in the bundle starts them. Let the host's cron do it, for the user who owns
+`.env.airgap` (`crontab -e`):
+
+```bash
+BUNDLE=/opt/ep-airgap-<version>
+JOBS=http://172.30.250.10:3000/api/cron
+0 * * * *    . $BUNDLE/.env.airgap && echo "authorization: Bearer $CRON_SECRET" | curl -fsS -o /dev/null -H @- $JOBS/expire
+*/5 * * * *  . $BUNDLE/.env.airgap && echo "authorization: Bearer $CRON_SECRET" | curl -fsS -o /dev/null -H @- $JOBS/webhook-retry
+0 8 * * 1    . $BUNDLE/.env.airgap && echo "authorization: Bearer $CRON_SECRET" | curl -fsS -o /dev/null -H @- $JOBS/collusion-scan
+```
+
+`expire` closes confirmations and claims past their deadline and escalates overdue
+disputes, `webhook-retry` sends failed webhook deliveries again and gives them up after
+the last attempt, and `collusion-scan` looks for signs of collusion among receipts. The
+two other jobs of the hosted service, `/api/blockchain/anchor` and
+`/api/cron/trust-desk-monitor`, need services outside and answer 500 here.
+
 ### Later
 
 - **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run its
   `install.sh`. It applies only the migrations that are new. If it asks for a secret
   that your file does not have yet, run `node scripts/airgap-keys.mjs` and add that
-  one line.
+  one line. Put the new directory into the crontab.
 - **Renew the tokens** within 90 days, on the isolated host. After that, the app
   refuses writes and is not ready until you do:
 
@@ -142,6 +162,8 @@ Passkeys belong to this name. If you change it later, every approver enrolls aga
   `emiliaprotocol.ai`, and a browser refuses to use a passkey for another domain than
   the one it shows. `/.well-known/ep-keys.json` also sends people there to check a
   receipt.
+- **Without the cron lines:** what has passed its deadline stays open, and failed
+  webhook deliveries stay marked for another attempt.
 - **Not in this install, because it needs a service outside or settings that the
   bundle does not pass on:** single sign-on, e-mail, Trust Desk, anchoring on the Base
   chain, and per-operator tokens with the actions that ask for one, such as deciding a

@@ -44,6 +44,7 @@ console.log((tokensOnly ? tokens : [
     `EP_COMMIT_SIGNING_KEY=${crypto.randomBytes(32).toString('base64')}`,
     `EP_SECRET_KEY=${randomHex(32)}`,
     `EP_AGENT_RECORD_CREATION_CAPABILITY=earc1_${randomHex(32)}`,
+    `CRON_SECRET=${randomHex(24)}`,
 ]).join('\n'));
 console.error(`The two tokens expire after ${TOKEN_DAYS} days. README.md, "Later", says how to renew them.`);
 if (!tokensOnly) {

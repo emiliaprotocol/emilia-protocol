@@ -48,6 +48,7 @@ require SUPABASE_ANON_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require EP_COMMIT_SIGNING_KEY '^[A-Za-z0-9+/]{43}=$'
 require EP_SECRET_KEY '^[0-9a-f]{64}$'
 require EP_AGENT_RECORD_CREATION_CAPABILITY '^earc1_[0-9a-f]{64}$'
+require CRON_SECRET '^[!-~]{16,}$'
 # The address for browsers: all four settings or none. A mistake here would show only
 # when somebody's browser refuses the passkey.
 if [ -n "${WEBAUTHN_ORIGIN:-}${WEBAUTHN_RP_ID:-}${EP_PUBLIC_BASE_URL:-}${NEXT_PUBLIC_APP_URL:-}" ]; then
