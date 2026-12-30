@@ -160,9 +160,9 @@ print(verification.outcome)
 ## Configuration and errors
 
 `EPClient` reads `EP_API_KEY` and `EP_BASE_URL` when constructor arguments are
-omitted. The default base URL is `https://emiliaprotocol.ai`. Remote cleartext
-HTTP is refused unless `allow_insecure_http=True`; loopback HTTP remains usable
-for local development.
+omitted. The default base URL is `https://www.emiliaprotocol.ai`. Remote
+cleartext HTTP is refused unless `allow_insecure_http=True`; loopback HTTP
+remains usable for local development.
 
 ```python
 from emilia_protocol import EPClient, EPError

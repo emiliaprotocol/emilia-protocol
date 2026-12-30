@@ -567,9 +567,9 @@ export function getSecretBoxKey(): string | null {
 
 export function getEPConfig(): { apiUrl: string; apiKey: string; baseUrl: string } {
   return {
-    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://emiliaprotocol.ai',
+    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://www.emiliaprotocol.ai',
     apiKey: process.env.EP_API_KEY || '',
-    baseUrl: process.env.EP_BASE_URL || 'https://emiliaprotocol.ai',
+    baseUrl: process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai',
   };
 }
 

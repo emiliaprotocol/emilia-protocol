@@ -51,7 +51,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema, } from '@modelcontextprotocol/sdk/types.js';
-import { AutoReceiptMiddleware } from './auto-receipt.js';
+import { AutoReceiptMiddleware, DEFAULT_API_URL } from './auto-receipt.js';
 /** @type {(raw: string) => { ok: boolean, reason?: string }} */
 let strictJsonGate;
 try {
@@ -60,8 +60,6 @@ try {
 catch {
     ({ strictJsonGate } = await import('../packages/verify/strict-json.js'));
 }
-// NOTE: use the www host. The apex 307-redirects to www, and fetch drops the
-// Authorization header on the cross-origin redirect — which would 401 authed calls.
 const MAX_API_RESPONSE_BYTES = 8 * 1024 * 1024;
 const API_TIMEOUT_MS = 15_000;
 /** @param {string} hostname */
@@ -83,7 +81,7 @@ export function normalizeSecureBaseUrl(value, label = 'EP_BASE_URL') {
     parsed.hash = '';
     return parsed.toString().replace(/\/+$/, '');
 }
-const BASE_URL = normalizeSecureBaseUrl(process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai');
+const BASE_URL = normalizeSecureBaseUrl(process.env.EP_BASE_URL || DEFAULT_API_URL);
 const API_KEY = process.env.EP_API_KEY || '';
 // =============================================================================
 // Auto-Receipt Middleware (Sprint 2)
@@ -96,7 +94,7 @@ const API_KEY = process.env.EP_API_KEY || '';
  * variables so the operator doesn't need to expose them to the agent.
  */
 const autoReceipt = new AutoReceiptMiddleware({
-    epApiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://emiliaprotocol.ai',
+    epApiUrl: process.env.EP_AUTO_RECEIPT_URL || DEFAULT_API_URL,
     epApiKey: process.env.EP_AUTO_RECEIPT_KEY || API_KEY,
     optIn: process.env.EP_AUTO_RECEIPT_OPT_IN === 'true',
     entityId: process.env.EP_AUTO_RECEIPT_ENTITY_ID || '',
@@ -1553,7 +1551,7 @@ function formatEvaluation(data) {
 // =============================================================================
 // Server
 // =============================================================================
-export const MCP_SERVER_VERSION = '2.1.4';
+export const MCP_SERVER_VERSION = '2.1.5';
 const server = new Server({ name: 'emilia-protocol', version: MCP_SERVER_VERSION }, { capabilities: { tools: {}, resources: {}, prompts: {} } });
 // The default surface is one protected-action front door. Identity, handshake,
 // commit, delegation, and registry/reputation tools remain implemented, but an

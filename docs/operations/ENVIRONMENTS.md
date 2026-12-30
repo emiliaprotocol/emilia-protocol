@@ -71,7 +71,7 @@ npm run dev
 | `OPENAI_API_KEY` | Optional | Optional | Optional |
 | `GITHUB_TOKEN` | Optional | Optional | Optional |
 | `EP_API_KEY` | Optional | Optional | Optional |
-| `EP_BASE_URL` | `http://localhost:3000` | Staging URL | `https://emiliaprotocol.ai` |
+| `EP_BASE_URL` | `http://localhost:3000` | Staging URL | `https://www.emiliaprotocol.ai` |
 
 ## Fail Modes by Environment
 

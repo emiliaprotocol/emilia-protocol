@@ -1,6 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## 0.11.2
+
+- Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
+  and `fetch` drops the `Authorization` header when a redirect changes host, so
+  authenticated calls arrived without the API key. If you set `baseUrl` or
+  `EP_BASE_URL` to `https://emiliaprotocol.ai`, change it to the `www` address.
+
 ## 0.11.1 (2026-10-04)
 
 - Remove trailing base URL slashes in linear time. Long interior slash runs

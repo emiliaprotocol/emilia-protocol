@@ -130,7 +130,7 @@ await guardedRelease({ id: 'payment_123', amount: 82000, currency: 'USD' });
 | Variable | Description | Default |
 |---|---|---|
 | `EP_API_KEY` | Your EP API key (`ep_live_...`). Required for protected reads and write operations. | — |
-| `EP_BASE_URL` | Override the API base URL (useful for local dev). | `https://emiliaprotocol.ai` |
+| `EP_BASE_URL` | Override the API base URL (useful for local dev). | `https://www.emiliaprotocol.ai` |
 
 You can also pass these directly to the constructor:
 

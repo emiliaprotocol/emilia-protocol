@@ -1,6 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## 2.1.5
+
+- Correct the `EP_BASE_URL` value in the README and SETUP examples. They set
+  `https://emiliaprotocol.ai`, which redirects to
+  `https://www.emiliaprotocol.ai`, and the server refuses redirects, so every
+  tool call failed with "fetch failed". If your MCP configuration has that value,
+  change it to the `www` address or remove it.
+- Send automatic receipts to `https://www.emiliaprotocol.ai` by default. The
+  redirect dropped them without an error. `AutoReceiptMiddleware` used on its own
+  no longer falls back to `api.emiliaprotocol.com`, which does not exist. Which
+  credentials the receipt endpoint accepts is unchanged.
+- Bundle MCP SDK 1.32.2 and depend on `@emilia-protocol/verify` 8.x. The server
+  uses only that package's strict JSON parser.
+
 ## 2.1.4 (2026-10-04)
 
 - Publish the rebuilt bundle with fast-uri 3.1.8 port validation and IP-literal

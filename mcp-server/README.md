@@ -53,7 +53,7 @@ Config file: `~/Library/Application Support/Claude/claude_desktop_config.json`
       "args": ["-y", "@emilia-protocol/mcp-server"],
       "env": {
         "EP_API_KEY": "ep_live_your_key_here (optional — only for signoffs/writes)",
-        "EP_BASE_URL": "https://emiliaprotocol.ai"
+        "EP_BASE_URL": "https://www.emiliaprotocol.ai"
       }
     }
   }
@@ -973,7 +973,7 @@ Use `ep_list_policies` to see the full set of currently available policies.
 | Variable | Description | Required |
 |----------|-------------|:--------:|
 | `EP_API_KEY` | Your API key (`ep_live_...`). Required for live guard/signoff and write operations. | For guard and writes |
-| `EP_BASE_URL` | API endpoint. Defaults to `https://emiliaprotocol.ai` | No |
+| `EP_BASE_URL` | API endpoint. Defaults to `https://www.emiliaprotocol.ai` | No |
 | `EP_INCLUDE_PROTOCOL_TOOLS` | Advertise handshake, commit, and delegation tools in addition to the three-tool action front door. | No |
 | `EP_INCLUDE_REGISTRY_TOOLS` | Advertise the complete 36-tool legacy catalog. | No |
 

@@ -13,7 +13,7 @@ Config file: `~/Library/Application Support/Claude/claude_desktop_config.json`
       "command": "npx",
       "args": ["-y", "@emilia-protocol/mcp-server"],
       "env": {
-        "EP_BASE_URL": "https://emiliaprotocol.ai",
+        "EP_BASE_URL": "https://www.emiliaprotocol.ai",
         "EP_API_KEY": "your_api_key_here"
       }
     }
@@ -32,7 +32,7 @@ Config file: `~/.cursor/mcp.json` (same format as above)
       "command": "npx",
       "args": ["-y", "@emilia-protocol/mcp-server"],
       "env": {
-        "EP_BASE_URL": "https://emiliaprotocol.ai",
+        "EP_BASE_URL": "https://www.emiliaprotocol.ai",
         "EP_API_KEY": "your_api_key_here"
       }
     }
@@ -90,7 +90,7 @@ EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 
 | Variable | Description | Required |
 |----------|-------------|:--------:|
-| `EP_BASE_URL` | EP API base URL (default: `https://emiliaprotocol.ai`) | No |
+| `EP_BASE_URL` | EP API base URL (default: `https://www.emiliaprotocol.ai`) | No |
 | `EP_API_KEY` | API key for authenticated operations — required for submitting receipts, filing disputes, creating delegations, filing appeals | For writes |
 | `EP_AUTO_RECEIPT_OPT_IN` | Set to `"true"` to enable automatic receipt generation at startup | No |
 | `EP_AUTO_RECEIPT_ENTITY_ID` | Entity ID to attribute auto-generated receipts to | No |

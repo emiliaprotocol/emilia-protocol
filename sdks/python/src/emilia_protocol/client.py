@@ -40,7 +40,8 @@ from .types import (
 )
 
 
-DEFAULT_BASE_URL = "https://emiliaprotocol.ai"
+# The bare domain redirects to www, and urllib refuses a redirected POST.
+DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _RECEIPT_ID = re.compile(r"^tr_[a-f0-9]{32}$")
 _ACTION_HASH = re.compile(r"^sha256:[a-f0-9]{64}$")
 

@@ -19,7 +19,7 @@
  *   import { AutoReceiptMiddleware } from './auto-receipt.js';
  *
  *   const middleware = new AutoReceiptMiddleware({
- *     epApiUrl: 'https://api.emiliaprotocol.com',
+ *     epApiUrl: 'https://www.emiliaprotocol.ai',
  *     epApiKey: process.env.EP_API_KEY,
  *     optIn: true,
  *     entityId: 'my-mcp-server',
@@ -36,6 +36,11 @@ const { strictJsonGate } = await import('@emilia-protocol/verify/strict-json')
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
+/**
+ * Default EP API base URL. The bare domain redirects to this host, and requests
+ * here and in index.ts refuse redirects, so the default must not redirect.
+ */
+export const DEFAULT_API_URL = 'https://www.emiliaprotocol.ai';
 /**
  * Default fields whose values should never appear in a stored receipt.
  * Matched case-insensitively against all keys in input/output objects.
@@ -96,7 +101,7 @@ export class AutoReceiptMiddleware {
      * Create an AutoReceiptMiddleware instance.
      *
      * @param {object} config
-     * @param {string}   [config.epApiUrl='https://api.emiliaprotocol.com']
+     * @param {string}   [config.epApiUrl='https://www.emiliaprotocol.ai']
      *   Base URL of the EP API. Must not include a trailing slash.
      * @param {string}   [config.epApiKey='']
      *   Bearer token for auto-submission. If omitted, receipts are generated
@@ -118,7 +123,7 @@ export class AutoReceiptMiddleware {
     _pending;
     _flushScheduled;
     constructor(config = {}) {
-        this.epApiUrl = secureApiUrl(config.epApiUrl || 'https://api.emiliaprotocol.com');
+        this.epApiUrl = secureApiUrl(config.epApiUrl || DEFAULT_API_URL);
         this.epApiKey = config.epApiKey || '';
         this.optIn = config.optIn === true;
         this.entityId = config.entityId || '';

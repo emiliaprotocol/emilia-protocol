@@ -51,8 +51,9 @@ import type {
 
 import { EPError } from './types.js';
 
-const SDK_VERSION = '0.11.1';
-const DEFAULT_BASE_URL = 'https://emiliaprotocol.ai';
+const SDK_VERSION = '0.11.2';
+// The bare domain redirects to www, and fetch drops Authorization on the way.
+const DEFAULT_BASE_URL = 'https://www.emiliaprotocol.ai';
 const DEFAULT_TIMEOUT = 30_000;
 
 // ----------------------------------------------------------------------------

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.2
+
+- Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
+  and `urllib` refuses a redirected `POST`, so every write failed with
+  `EP API error: 308`. If you set `base_url` or `EP_BASE_URL` to
+  `https://emiliaprotocol.ai`, change it to the `www` address.
+
 ## 0.11.1 (2026-09-13)
 
 - Use Twine 7 in the release pipeline to validate Hatchling's standard 2.5
