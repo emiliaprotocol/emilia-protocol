@@ -451,13 +451,15 @@ Verify an EP-RECEIPT-v1 document. Performs three independent checks:
 
 1. **Version** — Document format is EP-RECEIPT-v1
 2. **Signature** — Ed25519 signature over canonical payload
-3. **Anchor** (if present) — Merkle proof reconstructs claimed root
+3. **Anchor** (if present) — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)` over the hex strings themselves; `position` says which side the sibling is on. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `{ allowLegacyMerkle: true }` as the third argument.
 
 Returns `{ valid, checks, error? }`.
 
 ### `verifyMerkleAnchor(leafHash, proof, expectedRoot)`
 
 Verify a Merkle inclusion proof. The root can be independently checked on Base L2 via [Basescan](https://basescan.org).
+
+`verifyMerkleAnchor` only folds a proof, and it uses the legacy sorted-pair form unless you pass `{ v2: true }` as the fourth argument. To check a receipt's anchor, use `verifyReceipt`, which also checks the leaf against the payload.
 
 Returns `boolean`.
 
@@ -860,7 +862,8 @@ Receipt Document (EP-RECEIPT-v1)
 │   ├── signer: "ep_entity_..."
 │   └── value: base64url signature
 └── anchor (optional)
-    ├── leaf_hash: SHA-256 of receipt
+    ├── alg: "EP-MERKLE-v2"
+    ├── leaf_hash: hex SHA-256(0x00 || canonicalize(payload))
     ├── merkle_proof: [{hash, position}, ...]
     ├── merkle_root: root hash
     └── chain: "base-sepolia"
@@ -868,7 +871,8 @@ Receipt Document (EP-RECEIPT-v1)
 Verification:
 1. Canonicalize payload → sorted-key JSON
 2. Verify Ed25519(canonical_payload, signature, public_key)
-3. If anchor: reconstruct Merkle root from proof, compare
+3. If anchor: require alg "EP-MERKLE-v2", compare leaf_hash with the leaf
+   recomputed from payload, reconstruct Merkle root from proof, compare
 ```
 
 ## Getting Public Keys
