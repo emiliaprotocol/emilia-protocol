@@ -1,13 +1,40 @@
 # Assurance-Tier Enforcement at Consume (design note)
 
-**Status:** IMPLEMENTED and **default ON (fail-closed)** — see `lib/guard-tier.js`,
-the consume route's dual gate, and `tests/guard-tier.test.ts`. A receipt the policy
+**Status:** IMPLEMENTED and **default ON (fail-closed)** — see
+`lib/guard-approvals.ts`, which decides whether a receipt has its approvals, and
+`tests/two-person-approval.test.ts`. A receipt the policy
 labeled `dual` now requires two distinct Class-A approvers to consume by default;
 set `EP_TIER_QUORUM_ENFORCE=false` to explicitly opt out (permissive dev/demo).
 Scopes two requests into one mechanism: (1) value-tier → enforced quorum,
 (2) revocation-at-execution. Before flipping an already-live deployment, operators
 should audit in-flight `dual` receipts and either complete them under the old
 policy or require the second Class-A approval before consume.
+
+## The rule today
+One function, `decideReceiptApprovals`, decides whether the recorded approvals
+meet what a receipt requires: one person, two people (`signoff_tier: 'dual'`) or a
+`quorum_policy`. Consume, evidence and every status answer use it.
+
+- **Ask.** `POST /api/v1/signoffs/request` takes both people of a `dual` receipt in
+  one call: `approver_ids`, two different people, neither of them the creator. Both
+  requests are recorded together. Naming one person is refused with
+  `422 two_approvers_required`. `POST /api/cloud/approvals` takes the second person
+  as `second_approver_id` and refuses the amount without one.
+- **Count.** Two different people, each with a Class-A signature from a live key and
+  an authority that is valid at that moment.
+- **Before both approved**, consume refuses, the status is `pending_signoff` with
+  `approvals_counted` of `approvals_required`, and `/evidence` returns the unsigned
+  packet.
+- **After both approved**, `/evidence` signs the receipt. The signed `authorization`
+  states `approvals_required` and every counted approval in `approvals`.
+- **A quorum the caller declares** may ask for more people than the tier, not for
+  fewer: `422 quorum_policy_below_tier` when the receipt is created.
+
+`EP_TIER_QUORUM_ENFORCE=false` changes two things only: consume accepts one
+approval, and one person may be asked. Evidence is still signed, and the status
+still says approved, only with both.
+
+The rest of this note is the original design.
 
 ## What already exists (do NOT rebuild)
 - **Value tiers** (`lib/guard-policies.js`): payment release ≥ $50k → `single`,

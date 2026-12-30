@@ -120,10 +120,12 @@ round-trip test proves the mapped members pass the real `quorumGate`.
   - `canAccept()` early-reject gate in
     `app/api/v1/signoffs/[signoffId]/approve-webauthn/route.js`
     (409 `quorum_signer_rejected` for a bad/duplicate/out-of-order signer).
-  - `quorumGate()` consume gate in
-    `app/api/v1/trust-receipts/[receiptId]/consume/route.js`
+  - `quorumGate()` consume gate, in `lib/guard-approvals.ts`
     (403 `quorum_not_satisfied` until the full trail holds; single-signoff
-    challenges, `quorum_policy IS NULL`, skip the gate unchanged).
+    challenges, `quorum_policy IS NULL`, skip the gate unchanged). The evidence
+    route and the status answers use the same decision: a receipt is signed,
+    and called approved, only when the quorum is met. Until then they say how
+    many of how many people approved.
   - Quorum fan-out at `app/api/v1/signoffs/request/route.js` (one signoff per
     roster approver when a `quorum_policy` is present).
   - **Live multi-device E2E**: `e2e/multi-party-quorum.spec.ts` — three virtual

@@ -82,6 +82,27 @@ An optional `comment` is truncated to 500 characters. Input constraints are:
 - `payment_reference`: 3–200 safe identifier characters, starting with an
   alphanumeric character; `..` is forbidden.
 - `approver_id`: 3–128 characters from `[A-Za-z0-9:_.@-]`.
+- `second_approver_id`: the same form; only for amounts that need two people,
+  see below.
+
+### Amounts that need two people
+
+The policy puts payments of 1,000,000 and above in the two-person tier. For
+these amounts `second_approver_id` is required and must name a different person
+than `approver_id`. Both are asked, and both must approve.
+
+These requests are refused before anything is created:
+
+| Refusal | Reason |
+| --- | --- |
+| `422 second_approver_required` | The amount needs two people and only one is named |
+| `422 approvers_not_distinct` | Both names are the same person; upper and lower case count as the same |
+| `422 second_approver_not_applicable` | The amount takes one approver, so a second would never be asked |
+
+`EP-APPROVAL-v1` (`POST /api/v1/approvals`) names one approver. It refuses these
+amounts with `second_approver_required`; request them here.
+
+### Response
 
 The route creates a one-hour receipt and signoff window. It fails rather than
 continue if the receipt does not require Class-A assurance.
@@ -99,9 +120,22 @@ A successful `201` response has this shape:
   "required_assurance": "A",
   "status": "pending",
   "review_path": "/signoff/sig_<32-lowercase-hex>",
+  "approvals_required": 1,
+  "approvals_counted": 0,
+  "reviews": [
+    {
+      "approver_id": "approver:cfo@example.com",
+      "signoff_id": "sig_<32-lowercase-hex>",
+      "review_path": "/signoff/sig_<32-lowercase-hex>"
+    }
+  ],
   "implementation_status": "prototype"
 }
 ```
+
+`reviews` has one entry for each person who was asked. Send each of them their
+own `review_path`. `signoff_id`, `approver_id` and `review_path` at the top level
+are those of the first person.
 
 ## Class-A review
 
@@ -127,6 +161,14 @@ plus counts for:
 - `expired`
 - `consumed`
 
+`approved` means that everyone who must approve has. A payment that needs two
+people and has one approval is `pending`, with `approvals_counted: 1` of
+`approvals_required: 2`. An approval counts only while the consume step would
+accept it; `approval_refusal` names what is missing. `reviews` lists everyone who
+was asked and what they decided; `approver_id`, `signoff_id` and `review_path`
+are those of the person still to decide, or of the decision. When the approver
+registry cannot be read the queue is unavailable (`503`).
+
 Each queue item exposes `action_caid`, the fixed
 `action_type: "large_payment_release"`, the action hash, payment summary
 fields including `payment_destination_hash`, approver and signoff identifiers,
@@ -135,7 +177,7 @@ typed-content identifier, not an authorization result.
 
 ## One-time consume
 
-After a Class-A approval, call:
+After everyone who must approve has done so with a Class-A signoff, call:
 
 ```http
 POST /api/cloud/approvals/{receiptId}/consume
@@ -164,7 +206,9 @@ honestly produce them. In a signed packet, the server-computed CAID is bound at
 queue expose `action_caid` directly.
 
 A pending, rejected, expired, or incomplete receipt may have `signed: false`
-and null signed-document fields. Evidence export does not turn a prototype into
+and null signed-document fields. A receipt that needs two people is signed only
+after both approved; the signed `authorization` then states
+`approvals_required` and lists both in `approvals`. Evidence export does not turn a prototype into
 production, certify a deployment, or establish interoperability.
 
 ## Explicit non-claims

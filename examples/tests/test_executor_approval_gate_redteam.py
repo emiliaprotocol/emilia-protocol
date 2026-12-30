@@ -152,6 +152,53 @@ def test_control_proceeds_via_fingerprint_pin():
     assert r.verified is True, r
 
 
+def test_control_two_person_receipt_proceeds_and_half_approved_does_not():
+    """A receipt that needs two people names both in authorization.approvals.
+    The gate accepts the added members, which the signature covers, and refuses
+    the unsigned packet the server returns after the first of two approvals."""
+    ada = {"approver_id": "approver:ada", "approved_at": "2026-12-30T09:01:00Z", "approver_key_class": "A"}
+    ben = {"approver_id": "approver:ben", "approved_at": "2026-12-30T09:02:00Z", "approver_key_class": "A"}
+    payload = {
+        "receipt_id": "tr_two_people",
+        "claim": {
+            "action_type": "large_payment_release",
+            "canonical_action": {"amount": 5000000, "currency": "USD", "target_resource_id": "wire:42"},
+        },
+        "authorization": {
+            "status": "approved_pending_consume",
+            "signoff_required": True,
+            **ada,
+            "approvals_required": 2,
+            "approvals": [ada, ben],
+        },
+        "created_at": "2026-12-30T09:00:00Z",
+    }
+    expected = expected_from_args({
+        "action_type": "large_payment_release", "amount": 5000000, "currency": "USD",
+        "target_resource_id": "wire:42", "approver_id": "approver:ada",
+    }, "tr_two_people")
+    private_key, public_key = _attacker_keypair()
+
+    def verify(evidence):
+        return _verify_evidence_offline(
+            evidence, expected=expected, trusted_signer_keys=load_trusted_signer_keys([public_key]),
+            replay_store=InMemoryReplayStore(),
+        )
+
+    signed = _sign_doc(payload, private_key)
+    assert verify(_evidence(signed, public_key)).verified is True
+
+    one_removed = copy.deepcopy(signed)
+    one_removed["payload"]["authorization"]["approvals"].pop()
+    assert verify(_evidence(one_removed, public_key)).status == "signature_invalid"
+
+    half_approved = {
+        "schema_version": "ep-guard-evidence-v1", "signed": False, "document": None, "public_key": None,
+        "signoff": {"approvals_required": 2, "approvals_counted": 1, "approvals": [ada]},
+    }
+    assert verify(half_approved).status == "unsigned_evidence"
+
+
 # ── Vector 1: tampered action under the enrolled key ─────────────────────────
 def test_vector1_tampered_action_signature_invalid():
     """The amount is changed AFTER signing under the genuine enrolled key. The
@@ -610,6 +657,7 @@ def _run_all():
     tests = [
         ("CONTROL: genuine receipt proceeds", test_control_genuine_receipt_proceeds),
         ("CONTROL: fingerprint pin proceeds", test_control_proceeds_via_fingerprint_pin),
+        ("CONTROL: two-person receipt proceeds, half-approved does not", test_control_two_person_receipt_proceeds_and_half_approved_does_not),
         ("Vector 1: tampered action -> signature_invalid", test_vector1_tampered_action_signature_invalid),
         ("Vector 2: attacker key -> untrusted_signer", test_vector2_attacker_key_untrusted_signer),
         ("Vector 2b: no pinned set -> untrusted_signer (fail closed)", test_vector2b_no_pinned_set_fails_closed),

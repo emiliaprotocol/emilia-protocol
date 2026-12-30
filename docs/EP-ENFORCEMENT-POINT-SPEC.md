@@ -54,7 +54,7 @@ When `decision` is `allow_with_signoff`, the PDP MAY set `signoff_tier`:
 | `single` | One accountable senior human MUST approve. |
 | `dual` | A second, independent senior human (distinct from the first and from the initiator) MUST also approve. |
 
-The tier is computed by the formally-modeled engine. Enforcement that the second approver is a *different* person is performed at approval time in `lib/guard-signoff.js`, not in the PDP. See conformance items C-08 and C-09.
+The tier is computed by the formally-modeled engine. That two *different* people approved is decided in `lib/guard-approvals.ts`, not in the PDP: before consume, before a receipt is signed (Section 4), and for every status answer. Both people are asked in one call, `POST /api/v1/signoffs/request` with `approver_ids`. See conformance items C-08 and C-09.
 
 ---
 
@@ -176,7 +176,7 @@ The decision binds to the action through the authorization receipt (`EP-RECEIPT-
 3. The signature is **Ed25519 over the recursive-canonical-JSON of the payload**. A verifier re-derives `canonicalize(payload)` and re-derives the exact bytes the signature covers — without trusting the server.
 4. The signer is the EP operator's commit signing key (`ep-signing-key-1`, key class `C`, published at `/.well-known/ep-keys.json`). An offline verifier MUST pin the signer to a server-independent trust root and MUST NOT trust an inline key alone.
 
-**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`) **and** carries the `canonical_action`. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts. A signature asserts a fact that was actually true.
+**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`), everyone who must approve has (one person, two for `signoff_tier: "dual"`, or the whole `quorum_policy`), **and** it carries the `canonical_action`. One approval of a receipt that needs two is `pending`, also in a deployment whose consume step accepts it. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts. A signature asserts a fact that was actually true.
 
 Signed-document structure (abbreviated):
 
@@ -204,6 +204,14 @@ Signed-document structure (abbreviated):
       "approver_id": "ep:approver:jchen-controller",
       "approved_at": "2026-06-13T17:24:40Z",
       "approver_key_class": "A",
+      "approvals_required": 1,
+      "approvals": [
+        {
+          "approver_id": "ep:approver:jchen-controller",
+          "approved_at": "2026-06-13T17:24:40Z",
+          "approver_key_class": "A"
+        }
+      ],
       "consumed_at": null,
       "consumed_by_system": null,
       "execution_reference_id": null
@@ -222,6 +230,8 @@ Signed-document structure (abbreviated):
   "metadata": { "operator": "...", "issued_at": "2026-06-13T17:25:02Z" }
 }
 ```
+
+**Who approved.** `approvals_required` is the number of different people the receipt required (0 when none), and `approvals` lists every approval that counted, oldest first. `quorum_policy` is present when a quorum decided. `approver_id`, `approved_at` and `approver_key_class` describe the first entry; a verifier that needs two people MUST read `approvals`. Receipts signed before these members existed do not have them: their absence says nothing about how many people were required.
 
 **Binding consequence.** Because the signature covers the exact `canonical_action`, a tampered action cannot produce a valid signature. Replay of a receipt issued for `$1` cannot authorize `$82,000` — the `action_hash` will not match. Offline verifiers (`@emilia-protocol/verify`, the `emilia-verify` Python package; see `examples/executor_approval_gate.py`) re-canonicalize and verify the Ed25519 signature with no server round-trip.
 
@@ -301,7 +311,8 @@ Policy engine and binding:
 - `lib/guard-policies.js` — `GUARD_DECISIONS`, `GUARD_ACTION_TYPES`, `ENFORCEMENT_MODES`, `evaluateGuardPolicy()`
 - `lib/guard-adapter.js` — precheck/HTTP adapter
 - `lib/guard-evidence-receipt.js` — `signEvidenceReceipt()`, `EP-RECEIPT-v1`, honesty gate
-- `lib/guard-signoff.js` — approval-time self-approval and dual-tier enforcement
+- `lib/guard-signoff.js` — approval-time self-approval enforcement
+- `lib/guard-approvals.ts` — whether a receipt has its approvals (one person, two people, quorum); used by consume, evidence and status
 - `lib/write-guard.js` — `getGuardedClient()`, `TRUST_TABLES`
 - `lib/aml/screening.js` — `screenAml()`
 - `scripts/emilia-gate.mjs` — agent-gate non-formal rules

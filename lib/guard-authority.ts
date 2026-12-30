@@ -17,7 +17,7 @@ function meetsAssurance(have, required) {
   return (ASSURANCE_RANK[have] || 0) >= (ASSURANCE_RANK[required] || 0);
 }
 
-interface AuthorityCtx {
+export interface AuthorityCtx {
   role?: string;
   allowedRoles?: string[];
   actionType?: string;
@@ -26,7 +26,7 @@ interface AuthorityCtx {
   requiredAssurance?: string;
 }
 
-interface AuthorityVerdict {
+export interface AuthorityVerdict {
   authorized: boolean;
   reason: string;
   assurance_class: string | null;
@@ -98,6 +98,36 @@ export function evaluateAuthority(record: Record<string, any> | null, {
   };
 }
 
+/** Registry columns the decision reads. */
+export const AUTHORITY_COLUMNS = 'authority_id, role, assurance_class, action_scopes, status, valid_from, valid_to, revoked_at, organization_id, subject_type, subject_ref';
+
+/**
+ * Decide from registry rows that were already read. resolveGuardAuthority()
+ * reads one person's rows and calls this; a caller that has read several
+ * people's rows at once calls it directly, so both decide alike.
+ *
+ * @param rows  one person's authorities rows in one organization, newest first
+ */
+export function decideGuardAuthority(
+  rows: Record<string, any>[] | null | undefined,
+  { organizationId, approverId, ...ctx }: AuthorityCtx & { organizationId?: string; approverId?: string } = {},
+): AuthorityVerdict {
+  if (!organizationId || !approverId) {
+    return { authorized: false, reason: 'missing_authority_subject', assurance_class: null };
+  }
+  let firstRefusal: AuthorityVerdict | null = null;
+  for (const record of rows || []) {
+    const verdict = evaluateAuthority(record, ctx);
+    if (verdict.authorized) return verdict;
+    if (!firstRefusal) firstRefusal = verdict;
+  }
+  return firstRefusal || {
+    authorized: false,
+    reason: 'no_active_authority',
+    assurance_class: null,
+  };
+}
+
 /**
  * Resolve a human approver's authority from the registry and decide.
  * Fails closed: no active, in-window, in-org, sufficient-assurance record => not authorized.
@@ -114,45 +144,20 @@ export function evaluateAuthority(record: Record<string, any> | null, {
  *   requiredAssurance?: string
  * }} [ctx]
  */
-export async function resolveGuardAuthority(supabase, {
-  organizationId,
-  approverId,
-  role,
-  allowedRoles,
-  actionType,
-  requireExplicitScope = false,
-  at,
-  requiredAssurance,
-}: AuthorityCtx & { organizationId?: string; approverId?: string } = {}): Promise<AuthorityVerdict> {
-  if (!organizationId || !approverId) {
-    return { authorized: false, reason: 'missing_authority_subject', assurance_class: null };
-  }
+export async function resolveGuardAuthority(
+  supabase,
+  ctx: AuthorityCtx & { organizationId?: string; approverId?: string } = {},
+): Promise<AuthorityVerdict> {
+  const { organizationId, approverId } = ctx;
+  if (!organizationId || !approverId) return decideGuardAuthority([], ctx);
   const { data, error } = await supabase
     .from('authorities')
-    .select('authority_id, role, assurance_class, action_scopes, status, valid_from, valid_to, revoked_at, organization_id, subject_type, subject_ref')
+    .select(AUTHORITY_COLUMNS)
     .eq('subject_type', 'human_approver')
     .eq('subject_ref', approverId)
     .eq('organization_id', organizationId)
     .order('valid_from', { ascending: false })
     .limit(100);
   if (error) return { authorized: false, reason: 'authority_lookup_failed', assurance_class: null };
-  const rows = data || [];
-  let firstRefusal: AuthorityVerdict | null = null;
-  for (const record of rows) {
-    const verdict = evaluateAuthority(record, {
-      role,
-      allowedRoles,
-      actionType,
-      requireExplicitScope,
-      at,
-      requiredAssurance,
-    });
-    if (verdict.authorized) return verdict;
-    if (!firstRefusal) firstRefusal = verdict;
-  }
-  return firstRefusal || {
-    authorized: false,
-    reason: 'no_active_authority',
-    assurance_class: null,
-  };
+  return decideGuardAuthority(data, ctx);
 }

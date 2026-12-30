@@ -17,6 +17,12 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
+import {
+  approvalProgress,
+  describeApproval,
+  evaluateReceiptApprovals,
+  receiptNeedsSeveralPeople,
+} from '@/lib/guard-approvals.js';
 import { signEvidenceReceipt } from '@/lib/guard-evidence-receipt.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
@@ -82,11 +88,21 @@ export async function GET(
     const approved = findBoundSignoffDecision(events, created, 'guard.signoff.approved');
     const rejected = findBoundSignoffDecision(events, created, 'guard.signoff.rejected');
     const replays = events.filter((e) => e.event_type === 'guard.trust_receipt.replay_attempt');
-    // A healthy timeline has exactly one terminal decision for a signoff. If a
-    // corrupt/imported timeline carries both outcomes, do not choose one.
-    const terminalDecisions = [approved, rejected].filter(Boolean);
-    const decisionEvidence = terminalDecisions.length === 1
-      ? buildPortableSignoffDecision(terminalDecisions[0])
+    // The same function decides here, at consume and in every status answer
+    // whether the recorded approvals meet what the receipt requires.
+    const approval = await evaluateReceiptApprovals(supabase, { created, events });
+
+    // The receipt's decision, not one person's. When several people must
+    // approve, one approval decides nothing yet, and a rejection by any of them
+    // does. A single signoff has exactly one terminal decision; if a corrupt or
+    // imported timeline carries both outcomes, do not choose one.
+    const severalPeople = receiptNeedsSeveralPeople(base);
+    const decidedBy = severalPeople
+      ? rejected || (approval.satisfied ? approval.counted[0] : null)
+      : approved || rejected;
+    const contradictory = !severalPeople && approved && rejected;
+    const decisionEvidence = decidedBy && !contradictory
+      ? buildPortableSignoffDecision(decidedBy)
       : null;
 
     // ── Signed, offline-verifiable receipt (EP-RECEIPT-v1) ───────────────
@@ -96,7 +112,9 @@ export async function GET(
     // endpoint serves, consumable by @emilia-protocol/verify's verifyReceipt()
     // / examples/executor_approval_gate.py with NO trust in this server. signEvidenceReceipt
     // returns null for any receipt it cannot honestly sign (pending, denied,
-    // rejected, expired, or missing signed material); in that case we keep
+    // rejected, expired, missing signed material, or fewer approvals than the
+    // receipt requires — for a two-person receipt also when the deployment does
+    // not enforce the second person at consume); in that case we keep
     // returning the existing unsigned ep-guard-evidence-v1 packet below and
     // fabricate nothing.
     let signed: ReturnType<typeof signEvidenceReceipt> = null;
@@ -108,6 +126,7 @@ export async function GET(
         rejected: rejected || null,
         consumed: consumed || null,
         issuedAt: created.created_at,
+        approval,
       });
     } catch (e) {
       // Never let signing failure break evidence retrieval — degrade to the
@@ -148,13 +167,21 @@ export async function GET(
       },
       signoff: {
         required: base.signoff_required,
-        approver_id: (approved || rejected)?.actor_id || null,
-        recorded_decision: approved ? 'approved' : (rejected ? 'denied' : null),
+        // How many different people the receipt requires, how many approvals
+        // count so far, and everyone who gave one. Until the count is met the
+        // receipt has no decision: the members below stay null.
+        ...approvalProgress(approval),
+        approvals: approval.counted.map((event) => ({
+          ...describeApproval(event),
+          decision_evidence: buildPortableSignoffDecision(event),
+        })),
+        approver_id: decidedBy?.actor_id || null,
+        recorded_decision: decidedBy ? (decidedBy === rejected ? 'denied' : 'approved') : null,
         // `decision` is populated only when the terminal outcome is itself
         // present in portable, device-signed evidence. Callers that only need
         // the operator's audit view can inspect recorded_decision explicitly.
         decision: decisionEvidence?.decision || null,
-        approved_at: approved?.created_at || null,
+        approved_at: (decidedBy !== rejected && decidedBy?.created_at) || null,
         rejected_at: rejected?.created_at || null,
         decision_evidence_signed: Boolean(decisionEvidence),
         // Class-A approvals and denials use the same portable EP-SIGNOFF-v1

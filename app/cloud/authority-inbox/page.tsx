@@ -273,6 +273,14 @@ export default function AuthorityInboxPage(): React.ReactElement {
                     <div><dt>Action digest</dt><dd><code>{short(selected.exact_action.action_hash, 34)}</code></dd></div>
                     <div><dt>Destination digest</dt><dd><code>{short(selected.exact_action.payment_destination_hash, 34)}</code></dd></div>
                     <div><dt>Authority</dt><dd>{selected.authority_source}</dd></div>
+                    <div>
+                      <dt>Approvals</dt>
+                      <dd>
+                        {selected.approvals_required === null
+                          ? 'Not established'
+                          : `${selected.approvals_counted ?? 0} of ${selected.approvals_required}`}
+                      </dd>
+                    </div>
                     <div><dt>Approver role</dt><dd>{selected.approver_role || 'Not established'}</dd></div>
                     <div><dt>Assurance</dt><dd>{selected.required_assurance || 'Not established'}</dd></div>
                     <div><dt>Expires</dt><dd>{when(selected.expires_at)}</dd></div>

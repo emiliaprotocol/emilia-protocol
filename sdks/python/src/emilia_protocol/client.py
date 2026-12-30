@@ -559,16 +559,24 @@ class EPClient:
 
         signoff: Optional[SignoffRequest] = None
         if receipt.signoff_required or has_quorum_policy:
-            if not has_quorum_policy and not params.approver_id:
+            # The amount decides whether one person or two must approve.
+            two_people = (
+                params.approver_ids
+                if receipt.signoff_tier == "dual" and not has_quorum_policy
+                else None
+            )
+            if not has_quorum_policy and not two_people and not params.approver_id:
                 raise EPError(
-                    "Receipt requires signoff; pass approver_id",
+                    "Receipt requires signoff; pass approver_id "
+                    "(approver_ids when two people must approve)",
                     status=409,
                     code="missing_approver_id",
                 )
             signoff = self.request_signoff(
                 RequestSignoffParams(
                     receipt_id=receipt.receipt_id,
-                    approver_id=params.approver_id,
+                    approver_id=None if two_people else params.approver_id,
+                    approver_ids=two_people,
                     expires_in_minutes=params.signoff_expires_in_minutes,
                     comment=params.signoff_comment,
                 )
@@ -581,7 +589,18 @@ class EPClient:
                     "Signoff request was not confirmed",
                     code="invalid_signoff_response",
                 )
-            if has_quorum_policy:
+            if two_people:
+                asked = {
+                    item.get("approver_id")
+                    for item in signoff.signoffs
+                    if isinstance(item, Mapping) and item.get("signoff_id")
+                }
+                if asked != set(two_people):
+                    raise EPError(
+                        "Signoff requests for both people were not confirmed",
+                        code="invalid_signoff_response",
+                    )
+            elif has_quorum_policy:
                 valid_signoffs = bool(signoff.signoffs) and all(
                     isinstance(item, Mapping) and bool(item.get("signoff_id"))
                     for item in signoff.signoffs

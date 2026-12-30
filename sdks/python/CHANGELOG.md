@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Added `approver_ids` to `RequestSignoffParams` and `RequireReceiptParams`: both
+  people to ask when a receipt needs two (`signoff_tier == "dual"`, payments of
+  1,000,000 and above). The service refuses a request that names only one of
+  them. `require_receipt` uses `approver_ids` for such a receipt and
+  `approver_id` otherwise, so one call can carry both.
+- Added `signoff_tier` to `TrustReceipt`, `approvals_required`,
+  `approvals_counted` and `approval_refusal` to `TrustReceiptState`, and
+  `approvals_required` to `SignoffRequest`. `receipt_status` is
+  `approved_pending_consume` only when everyone who must approve has.
+
 ## 0.11.1 (2026-09-13)
 
 - Use Twine 7 in the release pipeline to validate Hatchling's standard 2.5

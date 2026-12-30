@@ -194,6 +194,54 @@ Historical entries below retain the labels used when they were written.
   provision, change it to one of them. See
   [`docs/SSO.md`](docs/SSO.md#whose-login-it-is).
 
+### Approvals that need more than one person (hosted service)
+
+- A receipt that needs two people (`signoff_tier: dual`, payments of 1,000,000
+  and above) or a quorum is signed by `GET /api/v1/trust-receipts/{id}/evidence`
+  only when everyone who must approve has. Before, one approval was enough for
+  the signature, and for a quorum on an otherwise allowed action not even that,
+  while the consume step already asked for everyone. This holds with
+  `EP_TIER_QUORUM_ENFORCE=false` too: that switch only decides what consume
+  accepts and whether one person may be asked.
+- Every place that states an approval now uses the decision consume uses
+  (`lib/guard-approvals.ts`): the receipt status, the Cloud approval list, the
+  Authority Inbox, the receipts dashboard and the receipt page. Until everyone
+  has approved they say pending, and `approvals_counted` of
+  `approvals_required`. `approval_refusal` names what is missing.
+- The signed `authorization` additionally states `approvals_required`, every
+  counted approval in `approvals` (who, when, key class) and the
+  `quorum_policy` if there is one. `approver_id`, `approved_at` and
+  `approver_key_class` still describe the first approval.
+- A `dual` receipt can get its second approval: `POST /api/v1/signoffs/request`
+  takes both people in `approver_ids` and records both requests together.
+  `POST /api/cloud/approvals` takes the second person in `second_approver_id`
+  and returns a review address for each of them in `reviews`. The create answer
+  states `signoff_tier`.
+
+What you have to change:
+
+- For payments and disbursements of 1,000,000 and above, name two different
+  people. Requests that name one are refused before anything is created or asked:
+  `two_approvers_required` at `/api/v1/signoffs/request`,
+  `second_approver_required` at `/api/cloud/approvals` and at
+  `POST /api/v1/approvals`, whose EP-APPROVAL-v1 request has room for one
+  approver only. A receipt that already asked one person has to be created
+  again.
+- A `quorum_policy` may not ask for fewer people than the amount requires
+  (`quorum_policy_below_tier`).
+- A receipt signed before this change does not say how many people were
+  required. For amounts that need two people, and for quorums, fetch the
+  evidence again: it is unsigned if somebody is missing.
+- With `EP_TIER_QUORUM_ENFORCE=false`, a payment that needs two people and was
+  approved by one can still be consumed, but has no signed receipt.
+- The approver of a one-person receipt, too, must hold a valid authority and
+  key before the receipt is called approved or signed, as consume has always
+  required. Enrolling a passkey does not grant an authority; check that every
+  approver has one.
+- While the approver registry cannot be read, the status is pending with
+  `approver_registry_unavailable`, the evidence is unsigned, and the Cloud
+  lists answer with an error.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

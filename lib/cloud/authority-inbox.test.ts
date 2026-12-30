@@ -93,6 +93,12 @@ describe('authority inbox projection', () => {
     }).state).toBe('RECONCILED');
   });
 
+  it('says how many of the required people approved', () => {
+    expect(projectAuthorityInboxEntry({ ...base, approvals_required: 2, approvals_counted: 1 }))
+      .toMatchObject({ state: 'WAITING_FOR_APPROVER', approvals_required: 2, approvals_counted: 1 });
+    expect(projectAuthorityInboxEntry(base)).toMatchObject({ approvals_required: null, approvals_counted: null });
+  });
+
   it('keeps refusals and material changes visible', () => {
     const item = projectAuthorityInboxEntry({
       ...base,
