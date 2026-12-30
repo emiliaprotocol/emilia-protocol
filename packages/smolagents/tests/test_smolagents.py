@@ -287,8 +287,12 @@ def test_invalid_authority_refuses_before_provider_entry(mutation):
     ],
 )
 def test_allow_with_signoff_runs_the_tool_only_with_its_approval(members, expected):
+    check_approval(members, expected)
+
+
+def check_approval(members, expected, **settings):
     raw = RefundTool()
-    guarded = wrap(raw)
+    guarded = wrap(raw, **settings)
     receipt = mint(guarded.bound_action_for(**ARGS), approval=None, **members)
     if expected == "ran":
         with using_receipt(receipt):
@@ -296,6 +300,28 @@ def test_allow_with_signoff_runs_the_tool_only_with_its_approval(members, expect
     else:
         assert_refused(guarded, expected, receipt=receipt)
         assert raw.calls == []
+
+
+@pytest.mark.parametrize("level", ["class_a", "quorum"])
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ({}, "ran"),
+        ({"authorization": {"signoff_required": True}}, "ran"),
+        ({"authorization": {"status": "denied"}}, "approval_not_granted"),
+        ({"authorization": {"status": "consumed"}}, "approval_already_consumed"),
+        ({"signoff": {"context": {"decision": "denied"}}}, "assurance_decision_not_approved"),
+    ],
+)
+def test_above_software_the_verifier_decides_and_a_recorded_refusal_still_counts(level, members, expected):
+    asked = []
+
+    def verify_assurance(receipt, required):
+        asked.append(required)
+        return {"ok": True, "tier": required}
+
+    check_approval(members, expected, assurance_class=level, verify_assurance=verify_assurance)
+    assert set(asked) <= {level} and (asked or expected != "ran")
 
 
 def test_no_option_takes_a_receipt_that_records_no_approval():

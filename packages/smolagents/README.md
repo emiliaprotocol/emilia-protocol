@@ -121,7 +121,8 @@ one that records its approval as already used (`consumed`) as `approval_already_
 
 What to change: have your issuer record the approval once it was given, as the EMILIA hosted
 issuer does. This adapter has no option for receipts that record none. The record is the
-issuer's statement: use `assurance_class="class_a"` to require the approval itself.
+issuer's statement. To require the approval itself, set `assurance_class="class_a"` and pass
+your own `verify_assurance`. It then decides, and only a recorded refusal still counts.
 
 ### Where the receipt comes from
 
