@@ -38,7 +38,7 @@ Submit a trust-bearing receipt for an interaction.
 
 ### `submit_auto_receipt`
 
-Submit an automated receipt via machine-to-machine integration. Same semantics as `submit_receipt` but authenticated via `EP_AUTO_SUBMIT_SECRET` instead of entity API key.
+Submit one receipt of a batch sent to `/api/receipts/auto-submit`. Same rules as `submit_receipt`: the submitter is the entity that owns the API key, and it cannot submit receipts for itself. Always stored as `self_attested`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

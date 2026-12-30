@@ -13,7 +13,6 @@
 - Commit signing: ephemeral key auto-generated if `EP_COMMIT_SIGNING_KEY` is not set
 - Missing env vars do not block startup, and nothing reports them at startup. Each feature handles its own missing variables when it is first used (see [Fail Modes by Environment](#fail-modes-by-environment))
 - Write guard is active (same enforcement as production)
-- `EP_AUTO_SUBMIT_SECRET`: if not set, auto-submit requests are rejected with 401
 
 **Setup**:
 ```bash
@@ -60,7 +59,7 @@ npm run dev
 | `NEXT_PUBLIC_SUPABASE_URL` | Local/dev project | Staging project | Production project |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Dev anon key | Staging anon key | Production anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Dev service key | Staging service key | Production service key |
-| `EP_AUTO_SUBMIT_SECRET` | Optional (rejects if unset) | Staging secret | Production secret |
+| `EP_AUTO_SUBMIT_SECRET` | Not needed | Not needed | Not needed |
 | `CRON_SECRET` | Test value | Staging secret | Production secret |
 | `EP_COMMIT_SIGNING_KEY` | Optional (ephemeral) | Staging key | **Required** |
 | `EP_COMMIT_SIGNING_KEYS` | Optional | Staging key map | Production key map |
@@ -92,7 +91,7 @@ npm run dev
 
 ### Missing `EP_AUTO_SUBMIT_SECRET`
 
-- **All environments**: `getAutoSubmitSecret()` returns `null`. Auto-submit requests are rejected with 401.
+- **All environments**: no effect. `/api/receipts/auto-submit` takes an API key. It refuses the `x-ep-auto-key` header with or without the secret.
 
 ## Vercel Environment Variable Configuration
 

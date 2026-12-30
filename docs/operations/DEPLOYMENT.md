@@ -47,7 +47,6 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 
 | Variable | Purpose | Example |
 |---|---|---|
-| `EP_AUTO_SUBMIT_SECRET` | Shared secret for machine-to-machine `/api/receipts/auto-submit` auth | 64+ char random string |
 | `CRON_SECRET` | Authenticates the scheduled jobs. Vercel Cron sends it once it is set, but does not create it | 16+ char random string |
 | `EP_COMMIT_SIGNING_KEY` | Base64-encoded 32-byte Ed25519 seed for commit signing | Base64 string |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | Application-only Agent Record creation authorization; must match the private database capability | `earc1_` + 64 lowercase hex |
@@ -67,7 +66,8 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | `EP_POSTGREST_DIRECT` | `true` when `NEXT_PUBLIC_SUPABASE_URL` points at PostgREST itself, which serves no `/rest/v1` prefix (see `deploy/airgap`) | `false` |
 | `EP_API_KEY` | Platform-level API key | `''` |
 | `EP_BASE_URL` | Base URL of this EP instance | `https://www.emiliaprotocol.ai` |
-| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://www.emiliaprotocol.ai` |
+| `EP_AUTO_SUBMIT_SECRET` | Not needed. `/api/receipts/auto-submit` takes an API key and refuses this secret | N/A |
+| `EP_AUTO_RECEIPT_URL` | Receipt server for the MCP server's automatic receipts. The EMILIA service does not accept them | `https://www.emiliaprotocol.ai` |
 | `BASE_NETWORK` | Blockchain network for anchoring (`sepolia` or `mainnet`) | `sepolia` |
 | `EP_WALLET_PRIVATE_KEY` | Wallet private key for blockchain anchoring | N/A |
 | `EP_BLOCKCHAIN_SIGNING_MODE` | Blockchain transaction signer (`env`, `kms`, or `hsm`) | `env` |
@@ -93,9 +93,6 @@ npm install
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-
-# Auto-submit (required for production)
-EP_AUTO_SUBMIT_SECRET=your-64-char-random-secret
 
 # Cron (required for production; Vercel does not set it for you)
 CRON_SECRET=your-cron-secret

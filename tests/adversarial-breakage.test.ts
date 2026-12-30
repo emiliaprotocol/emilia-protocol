@@ -266,7 +266,7 @@ describe('Adversarial breakage tests', () => {
       mockGetServiceClient.mockReset();
     });
 
-    it('auto-submit with entity_id that does not match authenticated principal is rejected', async () => {
+    it('auto-submit by an entity about itself is rejected', async () => {
       // canonicalSubmitAutoReceipt enforces self-score prevention via createReceipt.
       // If the submitter IS the target entity, createReceipt rejects it.
       // We verify that the submitter entity_id check runs.

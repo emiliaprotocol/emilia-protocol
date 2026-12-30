@@ -1593,25 +1593,30 @@ paths:
   /api/receipts/auto-submit:
     post:
       tags: [Receipts]
-      summary: Batch auto-submit behavioral receipts
+      summary: Submit a batch of receipts about other entities
       description: |
-        Lightweight, high-throughput endpoint for ingesting auto-generated behavioral
-        receipts from the EMILIA Protocol MCP server's AutoReceiptMiddleware.
+        Takes up to 100 receipts from the entity that owns the API key. A receipt about
+        that entity itself is refused. An invalid receipt never blocks the rest of the
+        batch.
 
-        No bearer-token authentication. Entity identity comes from the receipt body.
-        Rate-limiting is enforced per entity_id via the X-EP-Auto-Key header.
+        The automatic receipts of the EMILIA Protocol MCP server are not available here:
+        each one is an entity's report about itself.
 
-        All auto-generated receipts are forced to provenance='unilateral'. They cannot
-        claim bilateral status without counterparty confirmation.
-
-        Accepts up to 100 receipts per batch. Invalid receipts never block the batch.
+        Every receipt is stored with provenance_tier self_attested and cannot ask for
+        bilateral confirmation. Requests are rate limited by client address.
+      security:
+        - BearerAuth: []
       parameters:
         - name: X-EP-Auto-Key
           in: header
           required: false
+          deprecated: true
           schema:
             type: string
-          description: Auto-receipt attribution key for rate limiting
+          description: |
+            Refused, and ignored when an API key is sent as a Bearer token. This header does
+            not take an API key. The server's own auto-submit secret gets 403, and any other
+            value gets 401.
       requestBody:
         required: true
         content:
@@ -1630,24 +1635,57 @@ paths:
                       entity_id:
                         type: string
                         maxLength: 200
+                        description: The entity the receipt is about. Not the caller's own.
                       transaction_ref:
                         type: string
                         maxLength: 500
+                      transaction_type:
+                        type: string
+                        default: service
+                      agent_behavior:
+                        type: string
+                        enum: [completed, retried_same, retried_different, abandoned, disputed]
+                        description: |
+                          Each receipt needs at least one signal: this, an outcome, a
+                          recognized claim or an accuracy score.
+                      claims:
+                        type: object
                       context:
                         type: object
-                        description: Structured metadata from the MCP tool call
+                        description: Stored with the receipt.
                       outcome:
                         type: object
-                        description: Observable signals from the tool invocation
+                        description: Used when agent_behavior is absent.
+                        properties:
+                          completed:
+                            type: boolean
+                            description: true counts as completed.
+                          error_occurred:
+                            type: boolean
+                            description: true counts as abandoned, unless completed is true.
       responses:
         '207':
-          description: Multi-status — some receipts accepted, some rejected
+          description: At least one receipt was stored. Refused ones are listed with the reason.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AutoSubmitResponse'
+        '400':
+          description: The body is not valid JSON, or it has no receipts or more than 100.
+        '401':
+          description: No valid API key, or a wrong value in X-EP-Auto-Key.
+        '403':
+          description: X-EP-Auto-Key was the server's own auto-submit secret. Automatic receipts are not available.
+        '413':
+          description: The body is larger than 1 MiB.
         '422':
-          description: All receipts rejected
+          description: No receipt was stored. Each is listed with the reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoSubmitResponse'
+        '429':
+          description: Too many requests from this client address.
 
   /api/verify/{receiptId}:
     get:
@@ -1739,6 +1777,7 @@ paths:
       summary: Get auto-receipt configuration
       description: |
         Returns the auto-receipt configuration for the specified entity.
+        Automatic receipts are not available, and nothing reads this configuration.
         The caller must authenticate as that entity (API key entity_id must
         match the path parameter). Entity-scoped access only.
       security:
@@ -1765,6 +1804,7 @@ paths:
       summary: Update auto-receipt configuration
       description: |
         Updates the auto-receipt configuration for the specified entity.
+        Automatic receipts are not available, so enabled true is refused.
         Entity-scoped access — callers may only update their own config.
       security:
         - BearerAuth: []
@@ -1784,6 +1824,7 @@ paths:
               properties:
                 enabled:
                   type: boolean
+                  description: true is refused with 403.
                 redact_fields:
                   type: array
                   items:
@@ -1800,10 +1841,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AutoReceiptConfig'
+        '400':
+          description: enabled is missing, or a field has the wrong type
         '401':
           description: Authentication required
         '403':
-          description: Can only update your own configuration
+          description: Not your own configuration, or enabled is true
 
   # ===========================================================================
   # Disputes
@@ -11506,21 +11549,48 @@ components:
           type: array
           items:
             type: string
+        receipts:
+          type: array
+          description: The stored receipts, in the order of receipt_ids.
+          items:
+            type: object
+            properties:
+              receipt_id:
+                type: string
+              idempotency_key:
+                type: string
+              deduplicated:
+                type: boolean
+                description: true when this receipt was already stored before.
         validation_errors:
           type: array
+          description: Receipts with a missing or overlong field. Absent when there are none.
           items:
             type: object
             properties:
               index:
                 type: integer
+                description: Position in the batch.
               reason:
                 type: string
               entity_id:
                 type: string
+                nullable: true
         db_errors:
           type: array
+          description: Receipts that could not be stored, for example one about the caller. Absent when there are none.
           items:
             type: object
+            properties:
+              index:
+                type: integer
+                description: Position in the batch.
+              reason:
+                type: string
+              entity_id:
+                type: string
+              idempotency_key:
+                type: string
 
     AutoReceiptConfig:
       type: object
@@ -11536,6 +11606,9 @@ components:
         privacy_mode:
           type: string
           enum: [standard, anonymous]
+        last_updated:
+          type: string
+          format: date-time
 
     AdjudicationResponse:
       type: object
