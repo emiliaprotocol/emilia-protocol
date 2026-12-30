@@ -1,4 +1,4 @@
-export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
+export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, pinnedAudience, receiptAudienceRefusal, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
 type AnyRecord = Record<string, any>;
 type AssuranceTier = 'software' | 'class_a' | 'quorum';
 type AssuranceOptions = AnyRecord;
@@ -112,9 +112,16 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
  * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
  *
+ * An issuer that serves several relying parties with one key says in the signed
+ * payload for whom a receipt is (`audience`). Such a receipt is accepted only when
+ * `opts.audience` names exactly that value: see `receiptAudienceRefusal`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Required for an issuer that names an audience, such as the EMILIA
+ *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
@@ -132,15 +139,14 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {
     ok: boolean;
     reason: string;
-    detail?: undefined;
     outcome?: undefined;
     subject?: undefined;
     receipt_id?: undefined;
     signer?: undefined;
 } | {
-    ok: boolean;
     reason: string;
     detail: string;
+    ok: boolean;
     outcome?: undefined;
     subject?: undefined;
     receipt_id?: undefined;
@@ -152,7 +158,6 @@ export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {
     receipt_id: any;
     signer: string;
     reason?: undefined;
-    detail?: undefined;
 };
 /**
  * Build the challenge body that tells an agent exactly what receipt to bring.
@@ -227,9 +232,9 @@ export declare function findActionRequirement(manifest: AnyRecord, selector?: Se
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
  * Throws when it is built with an assurance level that is not exactly
- * `software`, `class_a` or `quorum`. Give every route an `action`: without one it
- * accepts a receipt for any action. An `action` function that returns no name
- * refuses the request (`action_not_named`).
+ * `software`, `class_a` or `quorum`, or with an `audience` that names nobody. Give
+ * every route an `action`: without one it accepts a receipt for any action. An
+ * `action` function that returns no name refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export declare function requireEmiliaReceipt(opts?: ReceiptGateOptions): (req: AnyRecord, res: AnyRecord, next: () => unknown) => any;

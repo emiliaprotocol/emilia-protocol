@@ -47,6 +47,30 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
   also exported from `./edge`.
 
+### Breaking: a receipt that names an audience counts only for that audience
+
+- One issuer key can sign for many relying parties. A receipt can now say for whom it
+  is, in the signed member `audience` (`docs/trust-receipt-spec.md`, section 2.1), and
+  the EMILIA hosted service says so in every receipt it signs for a customer.
+- `verifyEmiliaReceipt`, `requireEmiliaReceipt`, `makeReceiptGate`, the `./edge` handler
+  and the single-file gate take the option `audience`: a string, or a list of strings. A
+  receipt that names an audience is accepted only when the option has exactly that value.
+  Otherwise it is refused as `audience_mismatch`, or as `audience_unpinned` when the option
+  is not set. A receipt that names nobody is accepted as before, until the option is set:
+  then it is refused as `audience_missing`.
+- **What to change if you trust the key of the EMILIA hosted service: set `audience` to
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt
+  of the hosted service is refused as `audience_unpinned`. The README says where your value
+  is.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- An `audience` that names nobody, such as an empty string or an empty list, stops the
+  program when the guard is built (`audience_option_invalid`).
+- The `./edge` handler applies the rule itself after your `verifyReceipt` has accepted a
+  receipt, and passes the option on to it as `context.audience`.
+- Adds `receiptAudienceRefusal`, the shared check, for custom verifiers. It is also exported
+  from `./edge`. `pinnedAudience(options, caller)` is exported for packages that pass the
+  option on.
+
 ### Security: an assurance level must be spelled exactly
 
 - `makeReceiptGate` and `requireEmiliaReceipt` throw when `assuranceClass` is

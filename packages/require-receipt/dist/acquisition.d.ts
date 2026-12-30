@@ -38,6 +38,36 @@ export declare function recordedApprovalRefusal(payload: unknown, { allowUnrecor
     reason: string;
     detail: string;
 } | null;
+/**
+ * Read the `audience` a relying party set: the value that names it in receipts, or
+ * a list of the values it accepts. Leaving it out returns null.
+ *
+ * Anything but a non-empty string, or a non-empty list of them, throws here, when
+ * the guard is built (`audience_option_invalid`). An empty value would otherwise
+ * look like a setting and match nothing. The result is a copy: changing the
+ * caller's list later changes no guard.
+ */
+export declare function pinnedAudience(options: unknown, caller: string): readonly string[] | null;
+/**
+ * Why this signed payload is not for the relying party that set `audience`, or null.
+ *
+ * A signature says who issued a receipt, not for whom. One issuer key can serve
+ * many relying parties, so an issuer that does names the one it means in the signed
+ * member `audience` (docs/trust-receipt-spec.md, section 2). Such a receipt counts
+ * only where exactly that value was set: `audience_mismatch` otherwise, and
+ * `audience_unpinned` where none was set. A payload that names no audience is
+ * refused as `audience_missing` once one was set, and is accepted otherwise.
+ *
+ * Values are compared whole and unchanged. A member that is not a string names
+ * nobody this can recognize, so it never matches.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer signature
+ * has been verified.
+ */
+export declare function receiptAudienceRefusal(payload: unknown, audience?: string | readonly string[] | null): {
+    reason: string;
+    detail: string;
+} | null;
 export declare function approvalActionHash(action: unknown): string;
 export declare function validateApprovalAuthorization(input: unknown): {
     ok: true;

@@ -5,11 +5,11 @@
 // injected by the relying party; this layer supplies bounded carrier handling,
 // exact action context, optional one-time consumption, and a strict RFC 7807
 // refusal. It never forwards the proof carrier to the protected upstream.
-import { approvalActionHash, recordedApprovalRefusal } from './acquisition.js';
+import { approvalActionHash, pinnedAudience, receiptAudienceRefusal, recordedApprovalRefusal, } from './acquisition.js';
 import { strictJsonGate } from './strict-json.js';
-// The handler applies this to every receipt its `verifyReceipt` accepts. It is
+// The handler applies both to every receipt its `verifyReceipt` accepts. They are
 // exported for verifiers that run without the handler.
-export { recordedApprovalRefusal };
+export { receiptAudienceRefusal, recordedApprovalRefusal };
 const RECEIPT_REQUIRED_STATUS = 428;
 const RECEIPT_REQUIRED_HEADER = 'Receipt-Required';
 const DEFAULT_PROOF_HEADER = 'X-EMILIA-Receipt';
@@ -29,6 +29,10 @@ const SAFE_VERIFIER_REASONS = new Set([
     'assurance_class_unknown',
     'assurance_proof_required',
     'assurance_too_low',
+    'audience_mismatch',
+    'audience_missing',
+    'audience_option_invalid',
+    'audience_unpinned',
     'bad_signature_encoding',
     'malformed_receipt',
     'no_trusted_keys_configured',
@@ -304,8 +308,9 @@ function requestTarget(request) {
  *
  * The injected verifier MUST authenticate the receipt under relying-party pins
  * and bind it to `context.action`. The handler then applies
- * `recordedApprovalRefusal` to the receipt itself, so a verifier that checks only
- * the signature cannot let through an approval that was not given, was refused or
+ * `receiptAudienceRefusal` and `recordedApprovalRefusal` to the receipt itself, so a
+ * verifier that checks only the signature cannot let through a receipt that was
+ * issued for somebody else, or an approval that was not given, was refused or
  * was already used. When `consume` is supplied it MUST perform a
  * durable atomic insert-if-absent and return exactly true only for the winner.
  * Omitting consumption is suitable for verification-only profiles, not for a
@@ -350,6 +355,7 @@ export function createReceiptRequiredEdgeHandler(options) {
         && (!Number.isSafeInteger(options.maxAgeSec) || options.maxAgeSec <= 0)) {
         throw new Error('maxAgeSec_invalid');
     }
+    const audience = pinnedAudience(options, 'createReceiptRequiredEdgeHandler');
     if (typeof options.action === 'string' && !ACTION_PATTERN.test(options.action)) {
         throw new Error('action_invalid');
     }
@@ -461,6 +467,7 @@ export function createReceiptRequiredEdgeHandler(options) {
                 required_fields: [...requiredFields],
                 ...(caidSelector ? { caid_selector: { ...caidSelector } } : {}),
                 ...(observedAction ? { observed_action: observedAction } : {}),
+                ...(audience ? { audience: [...audience] } : {}),
                 request: {
                     method: target.method,
                     url: target.url,
@@ -480,6 +487,9 @@ export function createReceiptRequiredEdgeHandler(options) {
             const payload = verified.payload === undefined ? carriedPayload(carrier) : verified.payload;
             if (!isPlainObject(payload))
                 return refuse('malformed_receipt');
+            const forSomebodyElse = receiptAudienceRefusal(payload, audience);
+            if (forSomebodyElse)
+                return refuse(forSomebodyElse.reason);
             const approval = recordedApprovalRefusal(payload, {
                 allowUnrecordedApproval: options.allowUnrecordedApproval === true,
             });

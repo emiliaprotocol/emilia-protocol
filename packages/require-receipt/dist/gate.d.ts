@@ -62,6 +62,12 @@ export { receiptAssuranceTier };
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
  *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. An issuer that serves several relying parties with one key, such as the
+ *   EMILIA hosted service, says in every receipt for whom it is. Such a receipt opens
+ *   this gate only when it names a value given here (`audience_mismatch`,
+ *   `audience_unpinned`), and once this is set a receipt has to name one
+ *   (`audience_missing`). An empty value throws here (`audience_option_invalid`).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]

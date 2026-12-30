@@ -17,6 +17,9 @@ liability* — and the thing that makes agents adopt EMILIA on their own.
 > for the full reserve-before-effect and one-use consequence boundary.
 > A receipt that says `allow_with_signoff` must also carry its approval; see
 > [What `allow_with_signoff` needs](#what-allow_with_signoff-needs).
+> Pinning an issuer key does not say for whom that issuer signed. With the key of
+> the EMILIA hosted service, set `audience` as well; see
+> [Only receipts that are for you](#only-receipts-that-are-for-you).
 
 ```bash
 npm install @emilia-protocol/require-receipt
@@ -31,6 +34,7 @@ app.post(
   '/release-payment',
   requireEmiliaReceipt({
     trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY], // base64url SPKI you trust
+    audience: process.env.EMILIA_AUDIENCE, // your own value, e.g. 'ep:org:acme:production'
     action: 'payment.release',
     statusCode: 428, // new Receipt Required rail; omit for legacy 402 compatibility
     manifestUrl: '/.well-known/agent-action-control.json',
@@ -51,6 +55,41 @@ app.post(
 );
 ```
 
+### Only receipts that are for you
+
+A signature says who issued a receipt. It does not say for whom. The EMILIA hosted
+service signs the receipts of all its customers with one key, so it names the customer
+in every receipt, in the signed member `audience`. Set `audience` to your own value, or
+to a list of the values you accept:
+
+```js
+requireEmiliaReceipt({
+  trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: 'ep:org:acme:production',
+  action: 'payment.release',
+});
+```
+
+| The receipt | `audience` is set | `audience` is not set |
+|---|---|---|
+| names exactly a value you set | accepted, if everything else holds | |
+| names another value | `audience_mismatch` | `audience_unpinned` |
+| names nobody | `audience_missing` | accepted, if everything else holds |
+
+`verifyEmiliaReceipt`, `requireEmiliaReceipt`, `makeReceiptGate`, the edge handler and
+the single-file gate all take the option. Values are compared whole: there is no wildcard,
+and upper and lower case differ. An empty value stops the program when the guard is built
+(`audience_option_invalid`).
+
+**Where your value is.** The hosted service writes it as
+`ep:org:<organization id>:<environment>`. It is in the answer that issues a Cloud API key
+(`receipt_audience`), and in the answer to every receipt you create (`audience`). An
+`ep_live_` key belongs to the environment `production`. Read it there. Do not copy it from
+a receipt that somebody presents to you: that one says for whom *it* is.
+
+An issuer whose key signs only for you can leave the member out, and then there is nothing
+to set. If you run an issuer for several parties, name the audience in what you sign.
+
 ### How strong must the approval be?
 
 `assuranceClass` names the level a receipt must prove:
@@ -64,6 +103,7 @@ app.post(
 ```js
 requireEmiliaReceipt({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE,
   action: 'payment.release',
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS, // { keyName: { approver_id, key_class: 'A', public_key } }
@@ -136,8 +176,8 @@ issuer that signs after the person has approved, never before. It does not waive
 a recorded refusal.
 
 The [edge handler](#zero-code-change-edge-enforcement) applies these rules itself. A
-custom verifier that runs without it calls `recordedApprovalRefusal(payload)` after
-it has checked the signature.
+custom verifier that runs without it calls `recordedApprovalRefusal(payload)` and
+`receiptAudienceRefusal(payload, audience)` after it has checked the signature.
 
 ## Receipt Required loop (why agents self-adopt)
 
@@ -256,9 +296,12 @@ effects, `consume` must be a durable atomic insert-if-absent; verification-only
 mode is not a one-use consequence boundary.
 
 After your `verifyReceipt` accepts a receipt, the handler reads the receipt's payload
-and applies the [approval rules](#what-allow_with_signoff-needs) itself, so upgrading
-also protects a verifier you wrote or copied. Set `allowUnrecordedApproval: true` when
-your verifier verifies the approval itself (Class A or quorum). If your proof header
+and applies the [approval rules](#what-allow_with_signoff-needs) and the
+[audience](#only-receipts-that-are-for-you) itself, so upgrading also protects a
+verifier you wrote or copied. Set `audience` on the handler. A verifier that calls
+`verifyEmiliaReceipt` passes on the same value from `context.audience`. Set
+`allowUnrecordedApproval: true` when your verifier verifies the approval itself (Class A
+or quorum). If your proof header
 carries something other than the base64 receipt, return the signed payload you
 verified as `payload`; without one the handler answers `malformed_receipt`.
 
@@ -269,6 +312,7 @@ import { verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
 
 const v = verifyEmiliaReceipt(receiptDoc, {
   trustedKeys: [issuerPubKey],
+  audience: 'ep:org:acme:production', // yours; needed when the issuer serves others too
   action: 'payment.release',
   maxAgeSec: 900,
 });
@@ -281,7 +325,7 @@ approval, or that evidence of it verified. See
 
 Offline Ed25519 over canonical JSON — same shape as
 [`@emilia-protocol/verify`](https://www.npmjs.com/package/@emilia-protocol/verify).
-No network. You pin the issuers you trust.
+No network. You pin the issuers you trust, and the audience that names you.
 
 ## Why this is the moat, not the gate
 A guardrail blocks *your* agent (a cost). A required receipt makes *every*
