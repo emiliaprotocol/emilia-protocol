@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- `guard_crewai_tool` guards a tool on every way CrewAI starts it: `run`, `arun`,
+  `invoke`, `ainvoke`, `_run`, `_arun` and the tool's function. It used to guard
+  `_run` only. CrewAI starts a tool made with `@tool`, and a `CrewStructuredTool`,
+  through its function, so such a tool ran without a receipt although it looked
+  guarded. An `_arun` of its own was not guarded either.
+- Each call needs one receipt, also when `_arun` hands its work to `_run`.
+- `guard_crewai_tool` raises `TypeError` when a tool has a way to run that it cannot
+  cover: its own `run`, `arun`, `invoke`, `ainvoke` or `to_structured_tool`, a
+  generator, or a tool of another framework.
+- An unknown `assurance_class` still raises `ValueError` when the gate is built; the
+  message now names the reason `assurance_class_unknown`.
+
+### Added
+
+- Asynchronous CrewAI tools can be guarded. `ReceiptGate.arun()` is the asynchronous
+  form of `run()`: it verifies, reserves, awaits and commits, and a failed or
+  cancelled call has consumed its receipt.
+
+### What to change
+
+- Update if you guard a tool made with `@tool` or a structured tool, and check that it
+  is refused without a receipt.
+- The receipt for such a tool binds the named arguments of its function, for example
+  `{"to": ..., "amount": ...}`. If you minted receipts for the old `_run` guard of
+  these tools, which bound `{"args": [...], "kwargs": {...}}`, mint them for the named
+  arguments. Receipts for `BaseTool` subclasses do not change.
+- Guard a structured tool before you turn it into a `Tool` or hand it to an agent.
+
 ## 0.3.5 (2026-09-05)
 
 - Require `emilia-verify>=2.8.5,<3`, including its packaging correction and

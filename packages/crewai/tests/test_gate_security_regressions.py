@@ -95,6 +95,30 @@ def test_expired_receipt_failed_release_never_enters_provider(monkeypatch):
     assert calls == []
 
 
+@pytest.mark.parametrize("level", ["Class_A", "class-a", "classA", "quorum ", "class_b", "", None, True, 1])
+def test_a_misspelled_assurance_level_stops_the_program_when_the_gate_is_built(level):
+    class Tool:
+        name = "wire"
+
+        def _run(self):
+            return "effect"
+
+    pins = {"trusted_keys": [PUBLIC_KEY], "assurance_class": level}
+    for build in (
+        lambda: ep.ReceiptGate("payment.release", **pins),
+        lambda: ep.require_receipt("payment.release", **pins)(lambda: "effect"),
+        lambda: ep.guard_crewai_tool(Tool(), "payment.release", **pins),
+    ):
+        with pytest.raises(ValueError, match="assurance_class_unknown"):
+            build()
+
+
+def test_an_assurance_level_left_out_is_software(monkeypatch):
+    monkeypatch.setattr(ep, "_now", lambda: START.timestamp())
+    gate = ep.ReceiptGate("payment.release", trusted_keys=[PUBLIC_KEY])
+    assert gate.run(receipt(), lambda: "effect") == "effect"
+
+
 @pytest.mark.parametrize("field,value", [
     ("signature", ["bad"]), ("signature", 1), ("signature", "bad"),
     ("signature", None), ("payload", ["bad"]), ("payload", 1),
