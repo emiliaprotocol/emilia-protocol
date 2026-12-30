@@ -229,10 +229,14 @@ function buildEd25519SpkiDer(rawKey: Buffer): Buffer {
  *   - Signature fields absent → downgrade to 'self_attested'
  *
  * All other tiers pass through unchanged.
+ *
+ * receiptHash may be a function. It is called only when a signature is checked,
+ * and an error in it downgrades the tier: a signed submission has whole numbers
+ * only, other submissions may carry decimals.
  */
 export function resolveProvenanceTier(
   claimedTier: string,
-  receiptHash: string,
+  receiptHash: string | (() => string),
   evidence: any,
   trustedPublicKey: string,
 ): { tier: string; warning?: string } {
@@ -269,7 +273,8 @@ export function resolveProvenanceTier(
         };
       }
     }
-    const result = verifyReceiptSignature(receiptHash, sig, trustedPublicKey);
+    const digest = typeof receiptHash === 'function' ? receiptHash() : receiptHash;
+    const result = verifyReceiptSignature(digest, sig, trustedPublicKey);
     if (result.valid) return { tier: 'identified_signed' };
     return {
       tier: 'self_attested',

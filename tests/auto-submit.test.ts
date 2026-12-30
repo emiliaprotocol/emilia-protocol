@@ -653,4 +653,20 @@ describe('POST /api/receipts/auto-submit', () => {
       expect(passedReceipt.outcome).toBeNull(); // string sanitized away
     });
   });
+
+  it('names the field of a receipt that cannot be recorded exactly, and accepts the others', async () => {
+    _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_exact' } }];
+    const receipt = (transaction_ref: string, order: number) => ({
+      entity_id: 'acme-corp', transaction_ref, transaction_type: 'purchase', evidence: { order, share: 0.5 },
+    });
+
+    const res = await POST(makeRequest({
+      headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+      body: { receipts: [receipt('txn_1', 2 ** 53), receipt('txn_2', 7)] },
+    }));
+    const data = await parseResponse(res);
+
+    expect(data).toMatchObject({ accepted: 1, rejected: 1, receipt_ids: ['ep_rcpt_exact'] });
+    expect(data.db_errors[0]).toMatchObject({ index: 0, reason: expect.stringContaining('$.input.evidence.order') });
+  });
 });

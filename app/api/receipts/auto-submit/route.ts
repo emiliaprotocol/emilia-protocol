@@ -36,7 +36,7 @@ import crypto from 'crypto';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityActor, type AuthActor } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { epProblem } from '@/lib/errors';
+import { epProblem, ProtocolWriteError } from '@/lib/errors';
 import { getAutoSubmitSecret } from '@/lib/env';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
@@ -250,7 +250,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         logger.error('[auto-submit] Canonical write failed for receipt', { index, error: err.message });
         canonicalErrors.push({
           index,
-          reason: 'Internal write error',
+          reason: err instanceof ProtocolWriteError && err.code === 'VALIDATION_ERROR' ? err.message : 'Internal write error',
           entity_id: receipt.entity_id,
           idempotency_key,
         });

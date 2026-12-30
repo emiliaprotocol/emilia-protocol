@@ -273,6 +273,21 @@ describe('idempotency', () => {
 // 3. Each command type routes to correct handler
 // ============================================================================
 
+describe('decimal numbers in the input', () => {
+  it('are accepted and recorded', async () => {
+    mockCanonicalSubmitReceipt.mockResolvedValue({ receipt: { receipt_id: 'r_1' } });
+    const command = (delivery_accuracy: number) => ({
+      type: COMMAND_TYPES.SUBMIT_RECEIPT,
+      input: { entity_id: 'ent_1', transaction_ref: 'tx', delivery_accuracy, evidence: { amount: 19.99 } },
+      actor: { id: 'submitter_1' },
+    });
+
+    await expect(protocolWrite(command(92.5))).resolves.toMatchObject({ receipt: { receipt_id: 'r_1' } });
+    expect(_internals.computeIdempotencyKey(command(92.5))).toBe(_internals.computeIdempotencyKey(command(92.5)));
+    expect(_internals.computeIdempotencyKey(command(92.5))).not.toBe(_internals.computeIdempotencyKey(command(92)));
+  });
+});
+
 describe('command routing', () => {
   it('submit_receipt routes to canonicalSubmitReceipt', async () => {
     const expected = { receipt: { receipt_id: 'r_1' } };

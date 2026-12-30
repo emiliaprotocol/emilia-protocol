@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityId } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
 
@@ -46,6 +46,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     logger.error('Appeal filing error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Appeal filing');
   }
 }

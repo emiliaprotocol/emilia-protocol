@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createHash } from 'node:crypto';
-import { canonicalize } from './canonical-json.js';
+import { canonicalizeFinite } from './canonical-json.js';
 
 export const GATE_COMMIT_BINDING_VERSION = 'EP-GATE-COMMIT-BINDING-v1';
 
@@ -226,5 +226,5 @@ export function hashGateCommitBinding(binding) {
   if (binding?.['@version'] !== GATE_COMMIT_BINDING_VERSION) {
     throw new GateCommitBindingError('unsupported gate commit binding version');
   }
-  return `sha256:${createHash('sha256').update(canonicalize(binding), 'utf8').digest('hex')}`;
+  return `sha256:${createHash('sha256').update(canonicalizeFinite(binding), 'utf8').digest('hex')}`;
 }

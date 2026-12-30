@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { checkAbuse } from '@/lib/procedural-justice';
 import { getGuardedClient } from '@/lib/write-guard';
 import { getClientIP } from '@/lib/rate-limit';
@@ -47,8 +47,12 @@ export async function POST(request: NextRequest) {
 
     // Abuse detection — use getClientIP() which reads the rightmost (trusted edge)
     // value from x-forwarded-for, not the first (attacker-controlled) value.
+    // An unknown address belongs to nobody: without a hash no reporter is limited
+    // for what another one sent.
     const reporterIp = getClientIP(request);
-    const reporterIpHash = crypto.createHash('sha256').update(reporterIp).digest('hex').slice(0, 16);
+    const reporterIpHash = reporterIp === 'unknown'
+      ? null
+      : crypto.createHash('sha256').update(reporterIp).digest('hex').slice(0, 16);
     const supabase = getGuardedClient();
     const abuseCheck = await checkAbuse(supabase, 'report', {
       entity_id: entityId,
@@ -86,6 +90,6 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
   } catch (err) {
     logger.error('Report filing error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Report filing');
   }
 }

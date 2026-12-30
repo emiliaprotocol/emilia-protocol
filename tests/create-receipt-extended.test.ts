@@ -395,7 +395,7 @@ describe('createReceipt — provenanceWarning and warnings array', () => {
     expect(result.warnings).toContain('Provenance downgraded: missing signature');
     expect(mockResolveProvenanceTier).toHaveBeenLastCalledWith(
       'self_attested',
-      'a'.repeat(64),
+      expect.any(Function),
       {},
       'trusted-entity-spki',
     );

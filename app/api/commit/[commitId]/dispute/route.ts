@@ -5,7 +5,7 @@ import { getGuardedClient } from '@/lib/write-guard';
 import { authorizeCommitAccess } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { CommitError } from '@/lib/commit';
-import { epProblem } from '@/lib/errors';
+import { epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -97,6 +97,6 @@ export async function POST(
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
     logger.error('Commit dispute error:', err);
-    return epProblem(500, 'internal_error', 'Internal server error');
+    return protocolWriteProblem(err, 'Dispute filing');
   }
 }

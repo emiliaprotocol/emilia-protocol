@@ -105,6 +105,20 @@ export class ProtocolWriteError extends Error {
   }
 }
 
+/** Codes of protocolWrite() whose message is written for the caller. */
+const MESSAGE_FOR_CALLER = new Set(['VALIDATION_ERROR', 'ABUSE_DETECTED']);
+
+/**
+ * The HTTP answer to an error that protocolWrite() threw, with the status that
+ * docs/api/ERRORS.md gives it. The message of other errors can carry details of
+ * the database, so the caller gets only the code.
+ */
+export function protocolWriteProblem(err: unknown, action: string): NextResponse {
+  if (!(err instanceof ProtocolWriteError)) return EP_ERRORS.INTERNAL();
+  return epProblem(err.status, err.code.toLowerCase(),
+    MESSAGE_FOR_CALLER.has(err.code) ? err.message : `${action} failed`);
+}
+
 /**
  * Thrown when a canonical trust evaluation fails in a context where
  * it must not be skipped (e.g. commit issuance, policy gating).

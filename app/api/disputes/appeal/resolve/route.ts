@@ -1,7 +1,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { recordOperatorAction, hasPermission } from '@/lib/procedural-justice';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { getGuardedClient } from '@/lib/write-guard';
 import { authenticateOperator } from '@/lib/operator-auth';
 import { readEpJson } from '@/lib/http/route-body';
@@ -83,6 +83,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err) {
     logger.error('Appeal resolution error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Appeal resolution');
   }
 }

@@ -141,7 +141,8 @@ export async function POST(req) {
       const cwPathTs = path.join(ROOT, 'lib', 'canonical-writer.ts');
       const cwPath = fs.existsSync(cwPathTs) ? cwPathTs : cwPathJs;
       const content = fs.readFileSync(cwPath, 'utf-8');
-      const violations = scanFileForTrustViolations(content);
+      // The scan reads one line at a time, and the writer breaks its call chains.
+      const violations = scanFileForTrustViolations(content.replace(/\n\s*\./g, '.'));
       // canonical-writer.js SHOULD contain trust-table writes
       expect(violations.length).toBeGreaterThan(0);
       // But the script exempts it — verified by the allowlist config

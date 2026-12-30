@@ -67,6 +67,60 @@ Historical entries below retain the labels used when they were written.
   environment, the receipt and the request have to match as before.
 - What to change: nothing.
 
+### A report or a dispute is refused only for what its filer did
+
+- Refused with `429` within 24 hours: the sixth report of one type about one entity from
+  one address, the eleventh report from one address, and the eleventh dispute of one entity.
+- Many reports about one entity (`brigading`) and a dispute that answers a dispute
+  (`retaliatory_filing`) are accepted and logged for the operator. As reasons to refuse,
+  they would have let an entity silence reports about itself and disputes against it.
+- When the address of a reporter is unknown, no daily limit applies, so that reporters do
+  not limit each other. What to change on a self-hosted installation: set
+  `EP_TRUSTED_CLIENT_IP_HEADER`. Without it all callers still share the hourly limits.
+
+### Reports and disputes are accepted
+
+- `POST /api/disputes/report`, `POST /api/disputes/file` and
+  `POST /api/commit/{commitId}/dispute` answered every request with `500`. The abuse check
+  compared the public id of an entity, or none, with internal ids, and the database refused
+  that. It looks the internal ids up now.
+- A request that the abuse check refuses gets `429` with the name of the rule.
+- What to change: nothing.
+
+### An entity can confirm a receipt about it
+
+- `POST /api/receipts/confirm` answered every request with `503` where the database answers
+  through a PostgREST before 14.4, as in the air-gapped bundle (12.2.3) and on a hosted
+  Supabase with such a version. PostgREST applied the condition on the deadline to the
+  updated row as well and did not find the column there. The condition is written so that
+  every version understands it.
+- A receipt that does not exist gets `404` instead of `503`.
+- What to change: nothing.
+
+### No failed database request behind every receipt
+
+- After each receipt, dispute and report the service tried to store a second event with
+  columns that `protocol_events` does not have. The database refused it, nobody saw the
+  error, and nothing was ever stored. These attempts are gone. The events of
+  `protocolWrite()` are unchanged.
+- `docs/architecture/EVENT_MODEL.md` says for which changes the event is written in the same
+  transaction, and for which it is written afterwards.
+
+### Requests may contain decimal numbers
+
+- A receipt rated 92.5, a commit with `max_value_usd` 49.99 and a gate request for 49.99
+  got `500`. They are accepted now, as `openapi.yaml` describes them. The keys and hashes
+  of requests with whole numbers stay the same.
+- A whole number above 2^53 has already lost digits when it arrives. It gets
+  `400 validation_error` with the name of the field. Send such a number as a string.
+- A receipt that claims `identified_signed` and contains decimals is stored as
+  `self_attested` with a warning. What a signature covers has whole numbers only, so that
+  every language computes the same bytes. For the same reason a claim with a decimal in a
+  handshake presentation gets `400` with the name of the field.
+- The receipt and dispute routes answer a refused request with its documented status
+  (`docs/api/ERRORS.md`) instead of `500`.
+- What to change: nothing.
+
 ### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
 
 - What an action demands there follows from its exact name. The action types of the

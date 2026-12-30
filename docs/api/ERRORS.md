@@ -66,7 +66,7 @@ Additional fields may be present in the `extras` object (e.g., `details` for con
 | Code | Detail | Cause |
 |---|---|---|
 | `rate_limited` | Rate limit exceeded. Try again later. | The entity or IP has exceeded the rate limit for this endpoint category |
-| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `brigading`, `ip_report_flooding`, `retaliatory_filing`, `dispute_flooding` |
+| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `ip_report_flooding`, `dispute_flooding`. Each limits what the filer itself sent within a day |
 
 Rate limit responses include headers:
 ```
@@ -105,7 +105,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 
 | Code | Status | Cause |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation |
+| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation, or contains a value that cannot be recorded exactly, such as a whole number above 2^53. The message names the field |
 | `INVARIANT_VIOLATION` | 400 | Protocol-level structural invariant violated |
 | `UNKNOWN_COMMAND_TYPE` | 400 | Command type is not in COMMAND_TYPES |
 | `ABUSE_DETECTED` | 429 | Abuse detection blocked the action |

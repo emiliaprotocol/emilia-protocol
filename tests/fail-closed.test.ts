@@ -223,24 +223,6 @@ describe('Trust-bearing operations fail closed', () => {
   });
 });
 
-describe('Non-truth-bearing operations degrade gracefully', () => {
-  it('persistEvent failure does not propagate (documented as non-truth-bearing)', () => {
-    // persistEvent is internal and fire-and-forget. It is explicitly documented
-    // as "Non-truth-bearing: safe to degrade" in the code. We verify the
-    // design contract by confirming that neither ProtocolWriteError nor
-    // TrustEvaluationError would ever be constructed for a non-truth-bearing
-    // event persistence failure — those classes are reserved exclusively for
-    // trust-critical paths. If persistEvent were to throw, it would be an
-    // untyped Error, not one of the protocol error classes.
-    const nonTrustBearingError = new Error('protocol_events table does not exist');
-    expect(nonTrustBearingError).not.toBeInstanceOf(ProtocolWriteError);
-    expect(nonTrustBearingError).not.toBeInstanceOf(TrustEvaluationError);
-    // Confirm the error carries no status/code properties (plain Error, not protocol-typed)
-    expect((nonTrustBearingError).status).toBeUndefined();
-    expect((nonTrustBearingError).code).toBeUndefined();
-  });
-});
-
 describe('Error type correctness', () => {
   it('ProtocolWriteError is distinct from TrustEvaluationError', () => {
     const writeErr = new ProtocolWriteError('write failed');

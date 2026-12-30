@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityActor } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, protocolWriteProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
 
@@ -54,6 +54,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ...result, _message: message });
   } catch (err) {
     logger.error('Bilateral confirmation error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Receipt confirmation');
   }
 }

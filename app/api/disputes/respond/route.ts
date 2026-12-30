@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityId } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { logger } from '../../../../lib/logger.js';
 
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
         dispute_id: body.dispute_id,
         responder_id: authEntityDbId(auth),
         response: body.response,
-        evidence: body.evidence,
+        evidence: body.evidence || null,
       },
       actor: authEntityId(auth),
     });
@@ -46,6 +46,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     logger.error('Dispute response error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Dispute response');
   }
 }
