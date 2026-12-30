@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
     // A count that could not be read is not a count of zero.
     const failed = [pending, completed, expired, total].find((result) => result.error);
-    if (failed) return epDbError(500, 'signoff_dashboard_query_failed', failed.error, 'cloud/signoff/dashboard');
+    if (failed) return epDbError(503, 'signoff_dashboard_query_failed', failed.error, 'cloud/signoff/dashboard');
 
     return NextResponse.json({
       summary: {

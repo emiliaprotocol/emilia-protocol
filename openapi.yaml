@@ -3402,6 +3402,8 @@ paths:
                           format: date-time
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '503':
+          description: The API key or the handshakes could not be read; try again later
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -5283,8 +5285,8 @@ paths:
           description: Cloud API authentication required
         '403':
           description: Read permission required
-        '500':
-          description: Dashboard query failed
+        '503':
+          description: The API key or a count could not be read; try again later
 
   /api/cloud/signoff/escalate:
     post:

@@ -357,9 +357,11 @@ Historical entries below retain the labels used when they were written.
 
 - When a receipt, dispute, commit, need, handshake, delegation, principal or proof cannot be
   read, the endpoints that look it up answer `503` and log the reason; the codes are in
-  `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`, or `200` with an
-  empty or negative result. `GET /api/verify/{receiptId}`, which needs no key, said "Receipt
-  not found" about a genuine receipt. A record that is not there is answered as before.
+  `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`, `500`, or `200`
+  with an empty or negative result. The `500` came from reading, listing and revoking
+  handshakes and from filing a report. `GET /api/verify/{receiptId}`, which needs no key,
+  said "Receipt not found" about a genuine receipt. A record that is not there is answered as
+  before.
 - `GET /.well-known/ep-keys.json` answers `503` with `Cache-Control: no-store` when the keys
   cannot be read. It answered `200` with no keys.
 - The pages `/r/{receiptId}` and `/signoff/{signoffId}` say that the record cannot be loaded
@@ -374,8 +376,8 @@ Historical entries below retain the labels used when they were written.
 - The Cloud signoff dashboard counts the statuses that a challenge can have: issued and
   viewed as `pending`, approved and consumed as `completed`. It counted two that no challenge
   can have, so both stayed at zero. A challenge that the service issues today records no
-  tenant, so the dashboard does not count it. A count that cannot be read is reported as a
-  failure, not as zero.
+  tenant, so the dashboard does not count it. A count that cannot be read is answered with
+  `503`, not reported as zero.
 - What to change: treat a `503` as "ask again later", never as an answer about the record.
   Keep a cached key directory when the fetch fails.
 

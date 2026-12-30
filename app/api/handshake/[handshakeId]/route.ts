@@ -57,6 +57,7 @@ export async function GET(
     return NextResponse.json(result);
   } catch (err) {
     logger.error('Handshake detail error:', err);
-    return epError(EP_ERROR_CODES.INTERNAL);
+    const unread = err.name === 'HandshakeError' && err.status === 503;
+    return epError(unread ? EP_ERROR_CODES.DB_ERROR : EP_ERROR_CODES.INTERNAL);
   }
 }
