@@ -94,6 +94,7 @@ Field rules:
 - `target_changed_fields` can add a signoff, never remove one. Every action type except `benefit_address_change` returns `allow_with_signoff` whatever the list says, including when it is missing or empty. `benefit_address_change` returns `allow` only when the list is not empty, names only cosmetic fields (`display_name`), and neither `before_state`/`after_state` nor a routing field in the same request shows another change. The older name `changed_fields` is still read; both together MUST be identical (`400 ambiguous_changed_fields`).
 - `enforcement_mode` is OPTIONAL; default `enforce`. One of `observe` / `warn` / `enforce`.
 - AML context is OPTIONAL: `counterparty_name` (aliases `beneficiary_name`, `payee_name`), `counterparty_country` (alias `beneficiary_country`), `recent_amounts` (number[]). When supplied, the PDP delegates to `screenAml()` in `lib/aml/screening.js`.
+- `amount` is a whole number of at most 2^53 - 1, or has at most 15 digits and 6 decimals. Any other amount is refused with 400 `invalid_amount`. The canonical action carries an amount that is not whole as a decimal string: 129.99 becomes `"129.99"`.
 
 The in-process form `evaluateGuardPolicy(input)` takes the same data in camelCase (`organizationId`, `actorId`, `actionType`, `riskFlags`, `authStrength` ∈ `password|mfa|phishing_resistant_mfa|service_account`, optional `actorRole`, `targetChangedFields`, `amount`, `currency`, `initiatorId`, `approverId`, `aml`). It performs no I/O.
 

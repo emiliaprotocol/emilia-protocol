@@ -3,6 +3,7 @@
 // Exact-action preparation and consume-time verification for Accountable
 // Signoff on policy rollout activation.
 
+import { withDecimalStrings } from '../canonical-json.js';
 import { hashCanonicalAction } from '../guard-policies.js';
 import { boundSignoffDecisionEvents, findBoundSignoffDecision } from '../guard-signoff-binding.js';
 import { deriveSignoffUserVerification } from '../guard-signoff-uv.js';
@@ -428,8 +429,10 @@ export function verifyPolicyRolloutEvidenceShape(events, {
     rollout_before_state: beforeState,
     rollout_after_state: afterState,
   };
+  // The action carries a decimal as a string, so 0.85 and "0.85" look alike in
+  // it. The state hashes above cover the values themselves, with their types.
   for (const [field, expected] of Object.entries(expectedFields)) {
-    if (!sameCanonical(action[field], expected)) {
+    if (!sameCanonical(action[field], withDecimalStrings(expected))) {
       return failure(403, 'rollout_authorization_action_mismatch', `The authorization receipt does not bind ${field}`);
     }
   }
@@ -496,6 +499,23 @@ export async function verifyPolicyRolloutAuthorization({
   const shaped = verifyPolicyRolloutEvidenceShape(events, expected);
   if (!shaped.ok) return shaped;
 
+  // One question about every approver's grant, alone or in a seat of the quorum:
+  // Class A, one of the two rollout roles, scoped to rollouts, and covering what
+  // the signed action states.
+  const authorityOf = (approverId: string | null, at: Date) => (
+    (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
+      organizationId: expected.tenantId,
+      approverId: approverId || undefined,
+      at: at.toISOString(),
+      requiredAssurance: 'A',
+      actionType: POLICY_ROLLOUT_ACTION_TYPE,
+      requireExplicitScope: true,
+      allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
+      amount: shaped.action.amount,
+      currency: shaped.action.currency,
+    })
+  );
+
   if (shaped.quorumPolicy) {
     const approvedStates = (shaped as PolicyRolloutQuorumEvidence).approvals.map((event) => event.after_state);
     const credentialIds = approvedStates
@@ -550,15 +570,7 @@ export async function verifyPolicyRolloutAuthorization({
     for (const state of approvedStates) {
       const approverId = state?.approver_id || state?.context?.approver || null;
       const credentialId = state?.webauthn?.credential_id;
-      const authority = await (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
-        organizationId: expected.tenantId,
-        approverId,
-        at: now.toISOString(),
-        requiredAssurance: 'A',
-        actionType: POLICY_ROLLOUT_ACTION_TYPE,
-        requireExplicitScope: true,
-        allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
-      });
+      const authority = await authorityOf(approverId, now);
       if (!authority.authorized || !authority.authority_id) {
         return failure(403, 'authority_invalid', `Policy rollout quorum authority failed for ${approverId}: ${authority.reason}`);
       }
@@ -634,15 +646,7 @@ export async function verifyPolicyRolloutAuthorization({
     );
   }
 
-  const authority = await (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
-    organizationId: expected.tenantId,
-    approverId,
-    at: now.toISOString(),
-    requiredAssurance: 'A',
-    actionType: POLICY_ROLLOUT_ACTION_TYPE,
-    requireExplicitScope: true,
-    allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
-  });
+  const authority = await authorityOf(approverId, now);
   if (!authority.authorized) {
     return failure(403, 'authority_invalid', `Policy rollout approver authority failed: ${authority.reason}`);
   }

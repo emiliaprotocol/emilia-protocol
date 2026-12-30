@@ -24,9 +24,10 @@
  * `registry_unavailable`.
  */
 import crypto from 'node:crypto';
-import { canonicalize } from '../canonical-json.js';
+import { canonicalAmount, canonicalize } from '../canonical-json.js';
+import { AUTHORITY_REGISTRY_VERSION, authorityRegistryVersion } from './registry-head.js';
 
-export const AUTHORITY_REGISTRY_VERSION = 'EP-AUTHORITY-REGISTRY-v1';
+export { AUTHORITY_REGISTRY_VERSION };
 
 /**
  * The CLOSED verdict set. Nothing outside this set may ever be returned. A
@@ -88,17 +89,20 @@ function sha256hex(bytes: Buffer): string {
  * The authority-facts subset that is BOUND into the receipt and hashed. Kept
  * deliberately small and stable: an offline verifier re-derives this exact
  * shape to recompute `authority_result_hash`, so its field set and ordering
- * (via canonical JSON) are part of the wire contract.
+ * (via canonical JSON) are part of the wire contract. v2 is v1 with amounts that
+ * are not whole, as decimal strings (docs/EP-AUTHORITY-REGISTRY-SPEC.md).
  */
 export function authorityResultCore(r: any): any {
+  const amount = typeof r.amount === 'number' ? canonicalAmount(r.amount) : null;
+  const max_amount_usd = typeof r.max_amount_usd === 'number' ? canonicalAmount(r.max_amount_usd) : null;
   return {
-    '@version': AUTHORITY_REGISTRY_VERSION,
+    '@version': authorityRegistryVersion([amount, max_amount_usd]),
     action_type: r.action_type ?? null,
-    amount: typeof r.amount === 'number' ? r.amount : null,
+    amount,
     authority_id: r.authority_id ?? null,
     currency: r.currency ?? null,
     issued_at: r.issued_at ?? null,
-    max_amount_usd: typeof r.max_amount_usd === 'number' ? r.max_amount_usd : null,
+    max_amount_usd,
     policy_hash: r.policy_hash ?? null,
     registry_epoch: Number.isSafeInteger(r.registry_epoch) ? r.registry_epoch : null,
     role: r.role ?? null,
@@ -218,6 +222,26 @@ function checkDelegation(record: any, resolveParent: any, atISO: string): any {
 }
 
 /**
+ * Why a grant's ceiling refuses an amount, or null when it does not. A grant
+ * with a ceiling covers only an amount that can be compared with it, so a
+ * missing amount or currency is refused as well. One rule for the person who
+ * starts an action (below) and for each person who approves it
+ * (lib/guard-authority.ts).
+ */
+export function ceilingRefusal(
+  { max_amount_usd: ceiling, currency: ceilingCurrency }: { max_amount_usd?: any; currency?: any },
+  amount: any,
+  currency: any,
+): string | null {
+  if (ceiling == null) return null;
+  if (!Number.isFinite(ceiling) || ceiling < 0
+    || !Number.isFinite(amount) || amount < 0
+    || typeof currency !== 'string' || currency.length === 0) return 'amount_or_ceiling_unprovable';
+  if (currency !== (ceilingCurrency || 'USD')) return 'currency_mismatch';
+  return amount > ceiling ? 'over_ceiling' : null;
+}
+
+/**
  * PURE verdict over a fully-resolved context. No I/O. This is the function an
  * offline verifier and every conformance vector run against.
  */
@@ -290,21 +314,8 @@ export function evaluateAuthorityVerdict(ctx: any, input: any): any {
     return out({ ...facts, ...fail(VERDICT.wrong_scope as any, 'action_not_in_scope') });
   }
 
-  if (record.max_amount_usd !== null && record.max_amount_usd !== undefined) {
-    if (!Number.isFinite(record.max_amount_usd) || record.max_amount_usd < 0
-      || !Number.isFinite(input.amount) || (input.amount as number) < 0
-      || typeof input.currency !== 'string' || input.currency.length === 0) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'amount_or_ceiling_unprovable') });
-    }
-    const ceilingCurrency = record.currency || 'USD';
-    const amountCurrency = input.currency;
-    if (amountCurrency !== ceilingCurrency) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'currency_mismatch') });
-    }
-    if ((input.amount as number) > record.max_amount_usd) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'over_ceiling') });
-    }
-  }
+  const amountRefusal = ceilingRefusal(record, input.amount, input.currency);
+  if (amountRefusal) return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, amountRefusal) });
 
   if (record.policy_hash && record.policy_hash !== input.policy_hash) {
     return out({ ...facts, ...fail(VERDICT.policy_mismatch as any, 'policy_hash_mismatch') });

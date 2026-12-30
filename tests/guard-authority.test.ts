@@ -122,6 +122,59 @@ describe('evaluateAuthority — fail closed unless a valid authority proves perm
   });
 });
 
+describe('evaluateAuthority — a grant covers amounts up to its ceiling, in its currency', () => {
+  const capped = { ...active, max_amount_usd: 250.5, currency: 'USD' };
+  const decide = (record, amount, currency = 'USD') => {
+    const { authorized, reason, amount_refused: byAmount = false } = evaluateAuthority(record, { at: NOW, amount, currency });
+    return { authorized, reason, byAmount };
+  };
+
+  it.each([0, 1, 250, '250.49', '250.5', 250.5])('covers %s', (amount) => {
+    expect(decide(capped, amount)).toEqual({ authorized: true, reason: 'ok', byAmount: false });
+  });
+
+  it.each([251, '250.51', '250.500001', 250.51, 82_000, '82000.5', Number.MAX_SAFE_INTEGER])('does not cover %s', (amount) => {
+    expect(decide(capped, amount)).toEqual({ authorized: false, reason: 'over_ceiling', byAmount: true });
+  });
+
+  it.each([
+    undefined, null, '', '250', '-1.5', '1e2', '1.5e1', ' 1.5', '0x1.8', 'NaN', -1, NaN, Infinity, true, [1], {},
+  ])('does not cover %j, which is no amount a signed action carries', (amount) => {
+    expect(decide(capped, amount)).toEqual({ authorized: false, reason: 'amount_or_ceiling_unprovable', byAmount: true });
+  });
+
+  it.each([
+    ['EUR', 'USD', 'currency_mismatch'],
+    ['usd', 'USD', 'currency_mismatch'],
+    ['USD', 'EUR', 'currency_mismatch'],
+    ['USD', null, 'ok'],
+    ['EUR', null, 'currency_mismatch'],
+    [undefined, 'USD', 'amount_or_ceiling_unprovable'],
+    ['', 'USD', 'amount_or_ceiling_unprovable'],
+  ])('compares %s with a ceiling in %s: %s', (currency, ceilingCurrency, reason) => {
+    const record = { ...capped, currency: ceilingCurrency };
+    expect(evaluateAuthority(record, { at: NOW, amount: 100, currency }).reason).toBe(reason);
+  });
+
+  it.each(['250.50', 'NaN', -1, Infinity])('reads a ceiling of %s as the database returns it', (ceiling) => {
+    expect(decide({ ...capped, max_amount_usd: ceiling }, 1).reason)
+      .toBe(ceiling === '250.50' ? 'ok' : 'amount_or_ceiling_unprovable');
+  });
+
+  it('asks nothing about amounts of a grant without a ceiling', () => {
+    for (const record of [active, { ...active, max_amount_usd: null, currency: 'USD' }]) {
+      expect(evaluateAuthority(record, { at: NOW }).reason).toBe('ok');
+      expect(decide(record, 5_000_000, 'EUR').reason).toBe('ok');
+    }
+  });
+
+  it('gives any other reason first', () => {
+    expect(decide({ ...capped, revoked_at: NOW }, 82_000)).toEqual({ authorized: false, reason: 'authority_revoked', byAmount: false });
+    expect(evaluateAuthority({ ...capped, assurance_class: 'C' }, { at: NOW, requiredAssurance: 'A', amount: 82_000, currency: 'USD' }).reason)
+      .toBe('insufficient_assurance');
+  });
+});
+
 describe('resolveGuardAuthority — missing/empty/bad authority never resolves authorized (regression)', () => {
   const ctx = { organizationId: 'org_1', approverId: 'ep:approver:x', requiredAssurance: 'A', at: NOW };
 
@@ -170,7 +223,9 @@ describe('resolveGuardAuthority — missing/empty/bad authority never resolves a
       allowedRoles: ['policy_admin', 'control_plane_approver'],
     });
 
-    expect(selectedColumns.split(',').map((column) => column.trim())).toContain('action_scopes');
+    // The decision reads these; a row without them would look unlimited.
+    expect(selectedColumns.split(',').map((column) => column.trim()))
+      .toEqual(expect.arrayContaining(['action_scopes', 'max_amount_usd', 'currency']));
     expect(r.authorized).toBe(true);
   });
 

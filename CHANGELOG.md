@@ -36,6 +36,21 @@ Historical entries below retain the labels used when they were written.
   the new schema: `audience` is a required member now.
 - If your issuer signs only for you and its receipts name no audience, change nothing.
 
+### Breaking: an approval counts up to the approver's own limit
+
+- A grant in the authority registry can carry a limit (`max_amount_usd`, in `currency`). It
+  applies to every person who approves an action, as it does to whoever starts it: up to and
+  including the limit, in its currency. An approval above it does not count at consume, alone,
+  as one of two people or in a quorum, and the refusal names the reason
+  (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`).
+- An approver whose limit does not cover the action is told so before signing
+  (`403 authority_invalid`) and can still reject it.
+- A grant with a limit covers only actions that state an amount and a currency. Grants
+  without a limit work as before, and so does everything already consumed.
+- **What to change if you set limits for approvers:** check that each limit is at least what
+  that person is meant to approve, in the currency of your actions. For actions without an
+  amount, such as a policy rollout, give a grant without a limit.
+
 ### Breaking: the finance and government prechecks ask what the main endpoint asks
 
 - `/api/v1/adapters/fin/*/precheck` and `/api/v1/adapters/gov/*/precheck` run the checks of
@@ -617,6 +632,52 @@ What you have to change:
 - The consequence control and consequence actuator services, whose JSON
   bodies are proposals carrying action objects, refuse a byte order mark and
   a noncharacter in any JSON body as `json_invalid`.
+
+### Amounts with cents
+
+- `POST /api/v1/trust-receipts` and `POST /api/cloud/approvals` take an amount
+  that is not whole, such as 129.99, with at most 15 digits and 6 decimals.
+  Before, they answered 500. The adapter prechecks did create a receipt, but
+  the approver's passkey step then failed.
+- The canonical action carries such an `amount` or `benefit_amount` as a
+  decimal string, `"129.99"`. The authority record and the registry head do the
+  same with amounts and ceilings, and then say `EP-AUTHORITY-REGISTRY-v2`. The
+  form and the hashes of whole amounts do not change.
+- An amount that a JSON number may not hold exactly, such as one above
+  2^53 - 1, is refused as 400 `invalid_amount` or `invalid_benefit_amount`.
+- A grant can have a ceiling with cents. Before, one such grant made the
+  registry of its whole organization unavailable, and all of its requests were
+  refused.
+- `POST /api/v1/approvals` refuses an `amount_usd` that is not whole as 400
+  `invalid_action_material`. An EP-APPROVAL-v1 receipt signs it as a JSON
+  number, so it cannot carry cents. Before, the request ended `indeterminate`.
+- A whole number above 2^53 - 1 inside `before_state` or `after_state` is
+  refused as 400 `invalid_before_state` or `invalid_after_state`, with its
+  place. Before, the request answered 500. The two states may hold any decimal:
+  the receipt binds them by their hashes.
+
+### Policy rollouts: decimals, and immediate rollouts
+
+- The rules, the metadata and the replaced rollouts of a policy rollout may hold
+  decimals, such as a minimum score of 0.85. Before, the receipt was created, but
+  the approver's page failed, so nobody could approve it.
+- The signed action states each decimal as a string, `"0.85"`, like an amount with
+  cents. The two state hashes still cover the values themselves, and those are what
+  is activated. What a rollout without decimals puts into these fields does not
+  change.
+- An immediate rollout can be activated. Its signed action left out the empty
+  `rollout_canary_pct`, and activation refused every one of them as 403
+  `rollout_authorization_action_mismatch`. The action now states it as `null`.
+- A number that JSON may not hold exactly is refused when the receipt is created, as
+  400 `invalid_rollout_policy_rules`, `invalid_rollout_metadata`,
+  `invalid_before_state` or `invalid_after_state`, with its place.
+- **If you run your own database:** apply migration `20261230113000`. Until then a
+  rollout with decimals is refused at activation. All others work without it.
+
+### Approver page
+
+- `/signoff/<id>` opens. It answered "Signoff not found" to every link, because
+  it did not load the type of the event that it checked.
 
 ### CAID conformance corpora and fuzz for draft -04
 

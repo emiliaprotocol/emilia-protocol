@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared extraction + validation for Guard/GovGuard action inputs.
 
+import { canonicalAmount, isCanonicalizable } from './canonical-json.js';
 import {
   GUARD_ACTION_TYPES,
   GUARD_POLICY_CONTENT,
@@ -142,6 +143,29 @@ const ROUTING_FIELDS: readonly string[] = Object.freeze([
   ...GUARD_POLICY_CONTENT.benefit_identity_routing_fields,
 ]);
 
+/** The members of a policy rollout request that hold JSON of the caller's own. */
+const ROLLOUT_STRUCTURES = Object.freeze(['rollout_policy_rules', 'rollout_metadata', 'before_state', 'after_state']);
+
+/** A number that the signed action can carry: as it is, or as a decimal string. */
+const signable = (value: number) => isCanonicalizable(canonicalAmount(value));
+/** A number that can be hashed: any but a whole one that JSON no longer holds exactly. */
+const hashable = (value: number) => !Number.isInteger(value) || Number.isSafeInteger(value);
+const SIGNABLE = `must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`;
+
+/**
+ * Where a value holds a number that `fits` refuses, such as ".limits[0]"; ""
+ * for the value itself, and null when it holds none.
+ */
+function misfitNumber(value: unknown, fits: (value: number) => boolean): string | null {
+  if (typeof value === 'number') return fits(value) ? null : '';
+  if (value === null || typeof value !== 'object') return null;
+  for (const [name, member] of Object.entries(value)) {
+    const place = misfitNumber(member, fits);
+    if (place !== null) return `${Array.isArray(value) ? `[${name}]` : `.${name}`}${place}`;
+  }
+  return null;
+}
+
 /** Top-level members that differ between the two states of one request. */
 function changedStateMembers(before: unknown, after: unknown): string[] {
   const left = before ?? {};
@@ -239,6 +263,26 @@ export function validateGuardActionInput(
     return { status: 400, code: 'invalid_benefit_amount', detail: 'benefit_amount must be a finite JSON number' };
   }
 
+  // The receipt binds the exact amount. A JSON number beyond these limits may
+  // already differ from the one the caller wrote.
+  for (const field of ['amount', 'benefit_amount'] as const) {
+    if (body[field] !== undefined && !signable(body[field])) {
+      return { status: 400, code: `invalid_${field}`, detail: `${field} ${SIGNABLE}` };
+    }
+  }
+  // The two states are bound by their hashes, so they may hold any decimal. A
+  // policy rollout also states them in the signed action; its own check is below.
+  for (const field of actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT ? [] : ['before_state', 'after_state'] as const) {
+    const place = misfitNumber(body[field], hashable);
+    if (place !== null) {
+      return {
+        status: 400,
+        code: `invalid_${field}`,
+        detail: `${field}${place} must not be a whole number above ${Number.MAX_SAFE_INTEGER}`,
+      };
+    }
+  }
+
   if (body.recent_amounts !== undefined
       && (!Array.isArray(body.recent_amounts) || !body.recent_amounts.every(isFiniteNumber))) {
     return { status: 400, code: 'invalid_recent_amounts', detail: 'recent_amounts must be an array of finite JSON numbers' };
@@ -324,6 +368,11 @@ export function validateGuardActionInput(
         code: 'invalid_rollout_state',
         detail: 'policy rules, metadata, before_state.active_rollouts, and after_state must be structured JSON objects',
       };
+    }
+    // The signed action states all four, so their numbers have to be exact.
+    for (const field of ROLLOUT_STRUCTURES) {
+      const place = misfitNumber(body[field], signable);
+      if (place !== null) return { status: 400, code: `invalid_${field}`, detail: `${field}${place} ${SIGNABLE}` };
     }
     // `!` is safe: the requiredStrings loop above already returned early
     // unless body.rollout_strategy is a non-empty string (TS can't carry

@@ -90,7 +90,7 @@ const config = {
     // .ts source, not the generated companion at the old .js path (mutants in
     // a companion never load -- vitest resolves imports to the source). Range
     // re-derived: strictInstantMs .. the __authoritySecurityInternals export.
-    'lib/authority/resolver.ts:57-342',
+    'lib/authority/resolver.ts:58-353',
   ],
   testFiles: [
     'tests/gate-security-remediation.test.{js,ts}',

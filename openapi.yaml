@@ -6106,7 +6106,7 @@ paths:
         '200':
           description: Authentication options + the exact context being signed
         '403':
-          description: Approver is the initiator (separation of duties)
+          description: Approver is the initiator (separation of duties), or the approver's own limit does not cover the amount or currency of the action (`authority_invalid`); a rejection stays possible
         '404':
           description: Signoff not found or approver not enrolled
         '409':
@@ -9626,7 +9626,10 @@ components:
           minimum: 0
           exclusiveMinimum: true
           maximum: 1000000000000
-          multipleOf: 0.01
+          multipleOf: 1
+          description: |
+            A whole number. The receipt signs this JSON number, and signed
+            material cannot carry a fraction.
         beneficiary_account_hash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -11323,6 +11326,11 @@ components:
             other change.
         amount:
           type: number
+          description: |
+            A whole number of at most 9007199254740991, or one with at most
+            15 digits and 6 decimals, such as 129.99. Any other amount returns
+            `invalid_amount`. `canonical_action` carries an amount that is not
+            whole as a decimal string, such as `"129.99"`.
         currency:
           type: string
         risk_flags:
@@ -11429,7 +11437,9 @@ components:
           items: { type: string }
         canonical_action:
           type: object
-          description: Exact canonical action the consumer must bind at execution.
+          description: |
+            Exact canonical action the consumer must bind at execution. An
+            amount that is not whole is a decimal string here.
         execution_binding:
           type: object
           description: Server-computed executor-boundary observation contract.

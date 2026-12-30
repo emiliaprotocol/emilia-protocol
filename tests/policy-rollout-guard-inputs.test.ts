@@ -38,6 +38,18 @@ const valid = () => ({
 });
 
 describe('policy rollout Trust Receipt input', () => {
+  it('takes decimals in the rules, the metadata and both states', () => {
+    const body = valid();
+    body.rollout_policy_rules = body.after_state.policy_rules = { min_score: 0.85, limits: [2.5] };
+    body.rollout_metadata = body.after_state.metadata = { budget: 129.99 };
+    body.before_state.active_rollouts = [{ metadata: { budget: 12.5 } }];
+    expect(validateGuardActionInput(body, { actionType: GUARD_ACTION_TYPES.POLICY_ROLLOUT, changedFields: [] })).toBeNull();
+    // One rule of another type is another state.
+    body.after_state.policy_rules = { min_score: '0.85', limits: [2.5] };
+    expect(validateGuardActionInput(body, { actionType: GUARD_ACTION_TYPES.POLICY_ROLLOUT, changedFields: [] }))
+      .toMatchObject({ code: 'rollout_after_state_mismatch' });
+  });
+
   it('accepts and extracts every execution-material field', () => {
     const body = valid();
     expect(validateGuardActionInput(body, {
@@ -67,6 +79,11 @@ describe('policy rollout Trust Receipt input', () => {
     ['rules substitution', (body) => { body.after_state.policy_rules = { allow: ['all'] }; }, 'rollout_after_state_mismatch'],
     ['metadata substitution', (body) => { body.after_state.metadata = { ticket: 'CAB-99' }; }, 'rollout_after_state_mismatch'],
     ['overlong lifetime', (body) => { body.expires_in_sec = 901; }, 'invalid_rollout_expiry'],
+    ['a rule that JSON cannot hold exactly', (body) => { body.rollout_policy_rules = { limits: [1, 0.1234567] }; }, 'invalid_rollout_policy_rules'],
+    ['such a number in the metadata', (body) => { body.rollout_metadata = { budget: 2 ** 53 }; }, 'invalid_rollout_metadata'],
+    ['such a number in a replaced rollout', (body) => { body.before_state.active_rollouts = [{ metadata: { share: 1 / 3 } }]; }, 'invalid_before_state'],
+    ['such a number in the state after it', (body) => { body.after_state.metadata = { ticket: 1e-7 }; }, 'invalid_after_state'],
+    ['rules that are a number and no object', (body) => { body.rollout_policy_rules = 0.1234567; }, 'invalid_rollout_state'],
     ['invalid canary', (body) => {
       body.rollout_strategy = 'canary';
       body.rollout_canary_pct = 0;

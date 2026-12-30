@@ -116,6 +116,22 @@ describe('EP-APPROVAL-v1 fixed payment profile', () => {
     });
   });
 
+  it('refuses cents before a person is asked, because the receipt could not be signed', async () => {
+    const { approvalActionHash } = await import('@emilia-protocol/require-receipt');
+    const { action: { action_caid: _, ...material }, ...request } = fixture().provisional;
+    const cents = { ...material, amount_usd: 129.99 };
+    const identity = buildPaymentReleaseActionIdentity(cents);
+    if (!identity.ok) throw new Error(identity.detail);
+    const action = { ...cents, action_caid: identity.actionCaid };
+
+    expect(parseApprovalCreateRequest({ ...request, action, challenge: { ...request.challenge, action_hash: approvalActionHash(action) } })).toEqual({
+      ok: false,
+      status: 400,
+      code: 'invalid_action_material',
+      detail: 'amount_usd must be a whole number: an EP-APPROVAL-v1 receipt cannot carry cents',
+    });
+  });
+
   it('fails closed on schema extension, weakened fields, hash drift, or CAID substitution', async () => {
     const { provisional } = fixture();
     const { approvalActionHash } = await import('@emilia-protocol/require-receipt');

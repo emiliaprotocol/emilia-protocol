@@ -1,0 +1,74 @@
+{
+  "suite": "EP-AUTHORITY-REGISTRY-v2",
+  "profile": "authority-result-hash+registry-head",
+  "vectors_version": "2026-12-30",
+  "note": "The exact records behind authority_result_hash and authority_registry_head. An amount or a ceiling that is not whole is a decimal string, and a record that holds one says v2. Every other record stays v1 and keeps its digest. A digest is SHA-256 over the canonical JSON of its record.",
+  "registries": {
+    "whole_ceilings": {
+      "epoch": 17,
+      "entries": [
+        {"authority_id": "auth_ada", "subject_type": "human_approver", "subject_ref": "ada", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 1000, "currency": "USD", "delegation_parent": null, "policy_hash": null},
+        {"authority_id": "auth_ben", "subject_type": "human_approver", "subject_ref": "ben", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 250, "currency": "USD", "delegation_parent": null, "policy_hash": null}
+      ],
+      "record": { "@version": "EP-AUTHORITY-REGISTRY-v1", "epoch": 17, "authorities": [
+        {"authority_id": "auth_ada", "subject_type": "human_approver", "subject_ref": "ada", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 1000, "currency": "USD", "delegation_parent": null, "policy_hash": null},
+        {"authority_id": "auth_ben", "subject_type": "human_approver", "subject_ref": "ben", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 250, "currency": "USD", "delegation_parent": null, "policy_hash": null}
+      ] },
+      "head": "sha256:f0c24880639d0cbacf9c90326c55e7d6add27d0003eda051ddb3556c47358202"
+    },
+    "one_ceiling_with_cents": {
+      "epoch": 17,
+      "entries": [
+        {"authority_id": "auth_ada", "subject_type": "human_approver", "subject_ref": "ada", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 1000, "currency": "USD", "delegation_parent": null, "policy_hash": null},
+        {"authority_id": "auth_ben", "subject_type": "human_approver", "subject_ref": "ben", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 250.5, "currency": "USD", "delegation_parent": null, "policy_hash": null}
+      ],
+      "record": { "@version": "EP-AUTHORITY-REGISTRY-v2", "epoch": 17, "authorities": [
+        {"authority_id": "auth_ada", "subject_type": "human_approver", "subject_ref": "ada", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": 1000, "currency": "USD", "delegation_parent": null, "policy_hash": null},
+        {"authority_id": "auth_ben", "subject_type": "human_approver", "subject_ref": "ben", "organization_id": "org1", "role": "cfo", "assurance_class": "A", "status": "active", "valid_from": "2026-01-01T00:00:00.000Z", "valid_to": "2027-01-01T00:00:00.000Z", "revoked_at": null, "action_scopes": ["large_payment_release"], "max_amount_usd": "250.5", "currency": "USD", "delegation_parent": null, "policy_hash": null}
+      ] },
+      "head": "sha256:aa1963dc77150ca95c44d076bdc681b2957f3b4ea197b1170f9d7dbff99befac"
+    }
+  },
+  "vectors": [
+    { "id": "whole_amount_and_ceiling_stay_v1", "registry": "whole_ceilings",
+      "input": {"organization_id": "org1", "approver_id": "ada", "action_type": "large_payment_release", "amount": 129, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v1", "action_type": "large_payment_release", "amount": 129, "authority_id": "auth_ada", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": 1000, "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ada", "verdict": "authorized"},
+        "authority_result_hash": "sha256:f30f4d59972cf8b5e7acf1764b55e4ad0abb2f146278a8b64eab38c7cb2f6746" } },
+    { "id": "amount_with_cents", "registry": "whole_ceilings",
+      "input": {"organization_id": "org1", "approver_id": "ada", "action_type": "large_payment_release", "amount": 129.99, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": "129.99", "authority_id": "auth_ada", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": 1000, "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ada", "verdict": "authorized"},
+        "authority_result_hash": "sha256:b10be33f4e02cdc413339e567d1b5cce7edc69a4864e254de03434165178be18" } },
+    { "id": "amount_with_one_decimal", "registry": "whole_ceilings",
+      "input": {"organization_id": "org1", "approver_id": "ada", "action_type": "large_payment_release", "amount": 129.5, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": "129.5", "authority_id": "auth_ada", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": 1000, "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ada", "verdict": "authorized"},
+        "authority_result_hash": "sha256:f1a4ed533eb7ce2dcae491e782d9076eb03eca5ebe0333b5224211d685cfd392" } },
+    { "id": "whole_amount_under_a_ceiling_with_cents", "registry": "one_ceiling_with_cents",
+      "input": {"organization_id": "org1", "approver_id": "ben", "action_type": "large_payment_release", "amount": 250, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": 250, "authority_id": "auth_ben", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": "250.5", "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ben", "verdict": "authorized"},
+        "authority_result_hash": "sha256:95a22786571be9898863e4061c725fb69264db68114516567762ec21f657c43c" } },
+    { "id": "amount_equal_to_a_ceiling_with_cents", "registry": "one_ceiling_with_cents",
+      "input": {"organization_id": "org1", "approver_id": "ben", "action_type": "large_payment_release", "amount": 250.5, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": "250.5", "authority_id": "auth_ben", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": "250.5", "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ben", "verdict": "authorized"},
+        "authority_result_hash": "sha256:29f8ecb4206ac0da279d3efe0913f22f6b305ffd9c4d310e421e4f0528f03c89" } },
+    { "id": "whole_amounts_stay_v1_beside_a_ceiling_with_cents", "registry": "one_ceiling_with_cents",
+      "input": {"organization_id": "org1", "approver_id": "ada", "action_type": "large_payment_release", "amount": 129, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": true, "verdict": "authorized",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v1", "action_type": "large_payment_release", "amount": 129, "authority_id": "auth_ada", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": 1000, "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ada", "verdict": "authorized"},
+        "authority_result_hash": "sha256:f30f4d59972cf8b5e7acf1764b55e4ad0abb2f146278a8b64eab38c7cb2f6746" } },
+    { "id": "reject_one_cent_over_a_ceiling_with_cents", "registry": "one_ceiling_with_cents",
+      "input": {"organization_id": "org1", "approver_id": "ben", "action_type": "large_payment_release", "amount": 250.51, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": false, "verdict": "amount_exceeded",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": "250.51", "authority_id": "auth_ben", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": "250.5", "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ben", "verdict": "amount_exceeded"},
+        "authority_result_hash": "sha256:24d18543b26ea90d8bf94b85126ba0dd5dd07f6c763d316fabd1f2745a8080e2" } },
+    { "id": "reject_one_cent_over_a_whole_ceiling", "registry": "whole_ceilings",
+      "input": {"organization_id": "org1", "approver_id": "ada", "action_type": "large_payment_release", "amount": 1000.01, "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z"},
+      "expect": { "valid": false, "verdict": "amount_exceeded",
+        "record": {"@version": "EP-AUTHORITY-REGISTRY-v2", "action_type": "large_payment_release", "amount": "1000.01", "authority_id": "auth_ada", "currency": "USD", "issued_at": "2026-07-07T00:00:00.000Z", "max_amount_usd": 1000, "policy_hash": null, "registry_epoch": 17, "role": "cfo", "scope": ["large_payment_release"], "subject_ref": "ada", "verdict": "amount_exceeded"},
+        "authority_result_hash": "sha256:d920354d6359372c96a093be06ac550df807ebae37a5ff543d0053397b6a2e6c" } }
+  ]
+}
