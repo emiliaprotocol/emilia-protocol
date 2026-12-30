@@ -130,6 +130,21 @@ describe('Agent Record runtime readiness', () => {
     for (const secret of Object.values(SECRETS)) expect(serialized).not.toContain(secret);
   });
 
+  it('accepts the rate limiter in the own database of an install without egress', () => {
+    const withoutUpstash = {
+      UPSTASH_REDIS_REST_URL: undefined,
+      UPSTASH_REDIS_REST_TOKEN: undefined,
+    };
+    for (const [backend, ready] of [['postgres', true], ['memory', false], [undefined, false]] as const) {
+      const result = getAgentRecordConfigurationReadiness(productionEnvironment({
+        ...withoutUpstash,
+        EP_RATE_LIMIT_BACKEND: backend,
+      }));
+      expect(result.ready, String(backend)).toBe(ready);
+      expect(result.checks.durable_rate_limiting, String(backend)).toBe(ready);
+    }
+  });
+
   it('rejects malformed signing material and reserved signing key ids', () => {
     for (const overrides of [
       { EP_COMMIT_SIGNING_KEY: 'not-a-seed' },

@@ -88,7 +88,7 @@ npm run dev
 ### Missing `UPSTASH_REDIS_REST_URL`
 
 - **Development**: Rate limiting uses in-memory sliding window. Works for a single process. State is lost on restart.
-- **Production**: Same fallback, but rate limit state is per-serverless-instance. Effectively no global rate limiting. The health check reports `checks.rate_limiter.backend: "in_memory"`.
+- **Production**: Sensitive writes are refused, because memory cannot hold a limit across instances. Reads fall back to memory per instance. `/api/health` answers `503`. An install without egress sets `EP_RATE_LIMIT_BACKEND=postgres` instead (see [`deploy/airgap`](../../deploy/airgap/README.md)).
 
 ### Missing `EP_AUTO_SUBMIT_SECRET`
 

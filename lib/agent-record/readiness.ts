@@ -55,7 +55,8 @@ export function getAgentRecordConfigurationReadiness(
   const checks = Object.freeze({
     signing_key: validSigningSeed(environment.EP_COMMIT_SIGNING_KEY)
       && validSigningKeyId(signingKeyId),
-    durable_rate_limiting: Boolean(
+    // The Postgres limiter uses the database configuration checked below.
+    durable_rate_limiting: environment.EP_RATE_LIMIT_BACKEND === 'postgres' || Boolean(
       environment.UPSTASH_REDIS_REST_URL && environment.UPSTASH_REDIS_REST_TOKEN,
     ),
     database_configuration: Boolean(

@@ -6,25 +6,30 @@
 # by Docker itself, not by configuration discipline.
 #
 # Minimal self-host of the data plane EP needs:
-#   db   — Postgres with the EP migrations applied
+#   db   — Postgres with pgvector and the EP migrations applied. It also holds
+#          the rate limiter's counters.
 #   rest — PostgREST, the REST/RPC surface @supabase/supabase-js talks to
 #   app  — the EP Next.js server (offline-verifiable receipts, guard, conformance)
 #
 # Brought up by install.sh on the isolated host.
 
+name: ep-airgap
+
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:0.8.7-pg17
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      - ep_pgdata:/var/lib/postgresql/data
+      - ep_pgdata17:/var/lib/postgresql/data
     networks: [epnet]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      # Over TCP: while the image initialises a new data directory, a temporary
+      # server answers on the Unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -33,9 +38,12 @@ services:
     image: postgrest/postgrest:v12.2.3
     restart: unless-stopped
     environment:
-      PGRST_DB_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # A login without privileges of its own. A request without a valid token
+      # runs as anon, which can read no table.
+      PGRST_DB_URI: postgres://authenticator:${POSTGREST_DB_PASSWORD}@db:5432/${POSTGRES_DB}
       PGRST_DB_SCHEMAS: public
-      PGRST_DB_ANON_ROLE: ${POSTGRES_USER}
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET}
     depends_on:
       db:
@@ -47,29 +55,49 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      # Point the EP runtime at the in-cluster PostgREST instead of cloud Supabase.
-      SUPABASE_URL: http://rest:3000
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      # Point the EP runtime at the in-cluster PostgREST instead of cloud
+      # Supabase, which would serve it under /rest/v1.
       NEXT_PUBLIC_SUPABASE_URL: http://rest:3000
+      EP_POSTGREST_DIRECT: "true"
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      # Signs commits and receipts. Production refuses to run without it.
+      EP_COMMIT_SIGNING_KEY: ${EP_COMMIT_SIGNING_KEY:?missing in .env.airgap, see README.md}
+      # Lets the app, and nothing else with database access, create Agent Records.
+      EP_AGENT_RECORD_CREATION_CAPABILITY: ${EP_AGENT_RECORD_CREATION_CAPABILITY:?missing in .env.airgap, see README.md}
+      # The hosted service counts requests in Upstash, which needs egress.
+      EP_RATE_LIMIT_BACKEND: postgres
+      # Which header carries the client address, once your own proxy sets it.
+      # While this is empty, all clients share one rate limit.
+      EP_TRUSTED_CLIENT_IP_HEADER: ${EP_TRUSTED_CLIENT_IP_HEADER:-}
+      # Off except while you create your first API key (see README.md).
+      EP_ENABLE_PUBLIC_ENTITY_REGISTRATION: ${EP_ENABLE_PUBLIC_ENTITY_REGISTRATION:-false}
       # Air-gap: no external observability, no outbound webhooks.
       EP_AIRGAP: "1"
     depends_on:
       rest:
         condition: service_started
-    ports:
-      - "127.0.0.1:8080:3000"   # bound to loopback on the host; no external exposure
-    networks: [epnet]
+    networks:
+      epnet:
+        # Docker publishes no ports from an internal network. The host itself can
+        # still reach this address, and no other machine can.
+        ipv4_address: ${EP_AIRGAP_APP_ADDRESS:-172.30.250.10}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      # The process, not its dependencies: a database outage must not make a
+      # supervisor restart the app. verify.sh checks /api/health.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
 
 volumes:
-  ep_pgdata:
+  # Named for the major version, which cannot read another version's files.
+  ep_pgdata17:
 
 networks:
   epnet:
     driver: bridge
     internal: true   # ← no egress. The air-gap, enforced by Docker.
+    ipam:
+      config:
+        - subnet: ${EP_AIRGAP_SUBNET:-172.30.250.0/24}

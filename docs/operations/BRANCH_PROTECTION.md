@@ -41,7 +41,7 @@ These checks are defined in `.github/workflows/ci.yml` and related workflow file
 | `docs-consistency` | `ci.yml` | No stale counts, names, or versions |
 | `secret-scan` | `ci.yml` | Gitleaks finds no secrets |
 | `docs-secrets-check` | `ci.yml` | Docs free of leaked secrets |
-| `docker-build` | `ci.yml` | Docker image builds cleanly |
+| `docker-build` | `ci.yml` | Docker image builds cleanly, and the air-gap bundle made from it installs and accepts writes |
 | `integration-postgres` | `ci.yml` | Postgres DB-level invariant tests |
 | `DCO` | `dco.yml` | All commits signed off (DCO 1.1) |
 | `tlc` | `tlc.yml` | TLA+ spec verified by TLC 2.19 (on formal changes) |

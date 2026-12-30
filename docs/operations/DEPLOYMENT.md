@@ -55,6 +55,8 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | Variable | Purpose | Default |
 |---|---|---|
 | `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for key rotation | `null` |
+| `EP_RATE_LIMIT_BACKEND` | `postgres` counts requests in the deployment's own database instead of Upstash. Only for installs without egress, whose database has `deploy/airgap/sql/rate-limit.sql` | unset |
+| `EP_POSTGREST_DIRECT` | `true` when `NEXT_PUBLIC_SUPABASE_URL` points at PostgREST itself, which serves no `/rest/v1` prefix (see `deploy/airgap`) | `false` |
 | `EP_API_KEY` | Platform-level API key | `''` |
 | `EP_BASE_URL` | Base URL of this EP instance | `https://emiliaprotocol.ai` |
 | `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://emiliaprotocol.ai` |

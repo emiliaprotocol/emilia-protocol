@@ -135,7 +135,9 @@ ready:
 - `EP_COMMIT_SIGNING_KEY` is a canonical base64-encoded 32-byte Ed25519 seed and
   `EP_AGENT_RECORD_SIGNING_KEY_ID` is valid;
 - both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` configure the
-  durable public rate limiter;
+  durable public rate limiter, or `EP_RATE_LIMIT_BACKEND=postgres` selects the
+  one in the deployment's own database, for an
+  [install without egress](../deploy/airgap/README.md);
 - `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configure the
   server-held database client;
 - `EP_AGENT_RECORD_CREATION_CAPABILITY` has the exact `earc1_` plus 64
