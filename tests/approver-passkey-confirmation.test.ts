@@ -305,6 +305,38 @@ describe('an approver who never had one', () => {
     credential(own)!.valid_to = null;
     expect(await theirs.send({ confirmation: await theirs.confirmedBy(own.passkey) })).toMatchObject({ status: 201 });
   });
+
+  it('is confirmed by a colleague only: not by a passkey of their own that came a moment ago', async () => {
+    await first();
+    for (let i = 0; i < 60; i += 1) {
+      const { credentialId, cosePublicKeyB64u } = createSoftAuthenticator();
+      db.insert('approver_credentials', { organization_id: ORG, approver_id: `a${i}`, credential_id: credentialId, public_key_cose: cosePublicKeyB64u, key_class: 'A', sign_count: 0, transports: null, valid_from: null, valid_to: null, revoked_at: null });
+    }
+    const theirs = await enrollment(NEW);
+    // Two enrollments of one approver at the same moment: the other one is stored while this one is being checked.
+    const other = createSoftAuthenticator();
+    const confirmation = await theirs.confirmedBy(other);
+    const { from } = db.client;
+    let stored = false;
+    db.client.from = ((name: string) => {
+      const query: any = from(name);
+      if (name !== 'approver_credentials') return query;
+      const { eq } = query;
+      query.eq = (column: string, value: unknown) => {
+        if (column === 'credential_id' && value === other.credentialId && !stored) {
+          stored = true;
+          db.insert('approver_credentials', { organization_id: ORG, approver_id: NEW, credential_id: other.credentialId, public_key_cose: other.cosePublicKeyB64u, key_class: 'A', sign_count: 0, transports: null, valid_from: null, valid_to: null, revoked_at: null });
+        }
+        return eq(column, value);
+      };
+      return query;
+    }) as typeof from;
+    try { await refused(theirs, { confirmation }); } finally { db.client.from = from; }
+    expect(stored).toBe(true);
+    expect(db.events('approver.passkey.vouched').filter((event) => event.target_id === theirs.passkey.credentialId)).toEqual([]);
+    // Asked again, it is what it is: one of their own, which confirms the next one.
+    expect(await theirs.send({ confirmation })).toMatchObject({ status: 201, vouched_by: 'own_passkey', counts_from: null });
+  });
 });
 
 describe('a passkey that nobody confirmed', () => {

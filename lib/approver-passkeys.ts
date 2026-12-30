@@ -210,7 +210,8 @@ export async function vouchForPasskey(
   if (!passkey && confirming.many && typeof confirmation.id === 'string') {
     const { data, error } = await enrolled(supabase, organizationId).eq('credential_id', confirmation.id).is('revoked_at', null).limit(1);
     if (error) return { refusal: UNAVAILABLE };
-    passkey = (data as Passkey[]).find((candidate) => works(candidate, now.getTime())) || null;
+    // Asked of this very passkey: a colleague's is somebody else's. One of their own, made a moment ago, is not.
+    passkey = (data as Passkey[]).find((candidate) => candidate.approver_id !== approverId && works(candidate, now.getTime())) || null;
   }
   if (!passkey || !await signedBy(supabase, organizationId, passkey, challenge, confirmation)) return { refusal: CANNOT_CONFIRM };
   if (confirming.by === 'colleague' && !confirming.beforeDirectory) {
