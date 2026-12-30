@@ -4809,8 +4809,9 @@ paths:
       tags: [Cloud]
       summary: Send signoff notification
       description: |
-        Trigger a notification for a signoff challenge to remind a party
-        that attestation is needed.
+        Remind a party that attestation is needed. Sends the event
+        `signoff.challenge.notification_requested` to every active webhook
+        endpoint of the tenant that subscribes to it.
         Requires write permission.
       security:
         - BearerAuth: []
@@ -4828,35 +4829,39 @@ paths:
                   type: string
                   enum: [email, webhook]
                   default: webhook
+                  description: Email is not configured and returns 501
                 message:
                   type: string
+                  maxLength: 500
       responses:
         '200':
-          description: Notification queued
+          description: Every subscribed endpoint accepted the notification
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  challenge_id:
-                    type: string
-                  channel:
-                    type: string
-                  notification_queued:
-                    type: boolean
-                  queued_at:
-                    type: string
-                    format: date-time
-                  tenant_id:
-                    type: string
+                $ref: '#/components/schemas/CloudSignoffNotification'
+        '202':
+          description: At least one endpoint did not accept the notification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudSignoffNotification'
         '400':
-          description: challenge_id is required
+          description: Invalid challenge_id, channel, or message
         '401':
           description: Cloud API authentication required
         '403':
           description: Write permission required
+        '404':
+          description: Signoff challenge not found
+        '409':
+          description: The challenge is no longer open, or no active webhook endpoint subscribes to the event
         '500':
           description: Notification failed
+        '501':
+          description: Email is not configured
+        '502':
+          description: The notification could not be delivered
 
   /api/cloud/signoff/pending:
     get:
@@ -5010,7 +5015,7 @@ paths:
                 url:
                   type: string
                   format: uri
-                  description: Webhook destination URL (must use HTTPS or HTTP)
+                  description: Webhook destination URL (must use HTTPS and a public address)
                 events:
                   type: array
                   items:
@@ -9450,6 +9455,34 @@ components:
             type: string
             enum: [payment.release]
 
+
+    CloudSignoffNotification:
+      type: object
+      properties:
+        challenge_id:
+          type: string
+        channel:
+          type: string
+        notification_state:
+          type: string
+          enum: [delivered, retrying, failed]
+        deliveries:
+          type: array
+          items:
+            type: object
+            properties:
+              endpoint_id:
+                type: string
+              delivery_id:
+                type: string
+                nullable: true
+              status:
+                type: string
+              error:
+                type: string
+                nullable: true
+        tenant_id:
+          type: string
 
     CloudApprovalCreateRequest:
       type: object

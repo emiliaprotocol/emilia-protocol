@@ -149,7 +149,7 @@ export default function SettingsPage(): React.ReactElement {
 
         <div style={s.card}>
           <div style={s.cardTitle}>Notifications</div>
-          <div style={s.cardDesc}>Configure alert delivery channels and webhook integrations.</div>
+          <div style={s.cardDesc}>Planned: alert delivery channels. Webhooks are registered through the API.</div>
           <div style={s.fieldGroup}>
             <label style={s.label}>Webhook URL</label>
             <input style={s.input} placeholder="https://hooks.example.com/ep-alerts" value={config.webhookUrl} onChange={e => update('webhookUrl', e.target.value)} />

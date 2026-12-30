@@ -4,7 +4,7 @@ Real-time event notifications delivered to your endpoints via signed HTTP POST r
 
 ## Overview
 
-The EP Webhooks system lets tenants register HTTPS endpoints to receive event notifications as they occur. Each delivery is signed with HMAC-SHA256 so you can verify authenticity, and the system automatically retries failed deliveries with exponential backoff.
+The EP Webhooks system lets tenants register HTTPS endpoints to receive event notifications as they occur. Each delivery is signed with HMAC-SHA256 so you can verify authenticity. A failed delivery is recorded, but it is not sent again yet (see [Failed Deliveries](#failed-deliveries)).
 
 ## Registering an Endpoint
 
@@ -14,7 +14,7 @@ Authorization: Bearer ep_live_...
 
 {
   "url": "https://example.com/webhooks/ep",
-  "events": ["receipt.created", "commit.finalized", "dispute.opened"]
+  "events": ["signoff.challenge.notification_requested"]
 }
 ```
 
@@ -25,7 +25,7 @@ The response includes a `secret` field (format: `whsec_...`). **Store this immed
   "endpoint": {
     "endpoint_id": "a1b2c3d4-...",
     "url": "https://example.com/webhooks/ep",
-    "events": ["receipt.created", "commit.finalized", "dispute.opened"],
+    "events": ["signoff.challenge.notification_requested"],
     "status": "active"
   },
   "secret": "whsec_abc123..."
@@ -54,7 +54,7 @@ Authorization: Bearer ep_live_...
 
 {
   "url": "https://new-url.example.com/webhook",
-  "events": ["receipt.created"],
+  "events": ["signoff.*"],
   "status": "paused"
 }
 ```
@@ -65,17 +65,14 @@ Endpoint status values: `active`, `paused`, `disabled`.
 
 | Event Type | Description |
 |------------|-------------|
-| `receipt.created` | A new receipt has been issued |
-| `commit.finalized` | A commit has been finalized |
-| `dispute.opened` | A new dispute has been raised |
-| `dispute.resolved` | A dispute has been resolved |
-| `handshake.completed` | A handshake ceremony completed |
-| `policy.updated` | A governance policy was changed |
-| `webhook.test` | Test event (sent via the test endpoint) |
+| `signoff.challenge.notification_requested` | A reminder for an open signoff challenge was requested with `POST /api/cloud/signoff/notify` |
+| `webhook.test` | Test event (sent via the test endpoint, whatever the endpoint subscribes to) |
+
+No other event is sent yet. Registration does not check event names, so an endpoint can subscribe to a name that is never sent. `*` subscribes to every event, and `signoff.*` to every event that begins with `signoff.`.
 
 ## Signature Verification
 
-Every webhook delivery includes two headers for verification:
+Every webhook delivery includes these headers:
 
 | Header | Description |
 |--------|-------------|
@@ -175,24 +172,14 @@ def handle_webhook():
         return "Invalid signature", 400
 ```
 
-## Retry Policy
-
-Failed deliveries are retried with exponential backoff:
-
-| Attempt | Retry After |
-|---------|-------------|
-| 1 | 1 minute |
-| 2 | 5 minutes |
-| 3 | 30 minutes |
-| 4 | 2 hours |
-| 5 | 12 hours |
-
-After 5 failed attempts (including the initial delivery), the delivery is marked as permanently `failed`.
+## Failed Deliveries
 
 A delivery is considered failed if:
 - The endpoint returns a non-2xx status code
 - The request times out (15 seconds)
 - A network error occurs
+
+A failed delivery is not sent again. It is recorded with the status `retrying` and a `next_retry_at` time, but no scheduled job retries it yet. Look for this status in the [delivery history](#viewing-delivery-history).
 
 ## Failure Handling
 
@@ -235,6 +222,6 @@ Query parameters:
 
 1. **Always verify signatures** — Use the HMAC signature and timestamp to authenticate deliveries.
 2. **Respond quickly** — Return a 2xx status within 15 seconds. Process events asynchronously if needed.
-3. **Handle duplicates** — Use the `X-EP-Delivery` header to deduplicate. The same event may be delivered more than once during retries.
-4. **Use HTTPS** — While HTTP is supported for development, always use HTTPS in production.
+3. **Handle duplicates** — Use the `X-EP-Delivery` header to deduplicate, so that your receiver is ready for retries.
+4. **Use a public HTTPS address** — `http://` URLs and private or internal addresses are refused, also for development.
 5. **Monitor your endpoint** — Check delivery history regularly and address failures before auto-disable kicks in.
