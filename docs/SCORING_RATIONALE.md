@@ -258,7 +258,7 @@ Confidence levels communicate how much trust to place in the score itself, based
 
 **Code path:** `lib/scoring-v2.js` lines 36-60, 207-210.
 
-**Mechanism:** Receipts under active dispute carry 30% weight (`DISPUTE_DAMPENING_FACTOR = 0.3`). Resolved disputes either restore full weight (dismissed, 1.0x) or exclude the receipt entirely (upheld, 0.0x).
+**Mechanism:** Receipts under active dispute carry 30% weight (`DISPUTE_DAMPENING_FACTOR = 0.3`). A resolved dispute either restores the full weight (upheld or dismissed: the receipt stands, 1.0x) or excludes the receipt entirely (reversed, 0.0x). The weight changes as soon as a dispute is filed, withdrawn or resolved.
 
 **Why 30%:** A balance between two attack vectors:
 1. Filing false disputes to tank a competitor's score (mitigated by reducing disputed receipt weight rather than zeroing it)

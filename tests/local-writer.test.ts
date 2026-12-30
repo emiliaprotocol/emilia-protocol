@@ -434,6 +434,17 @@ describe('canonicalFileDispute', () => {
     expect(result.status).toBe(404);
   });
 
+  it('files the dispute even when the stored profile cannot be refreshed', async () => {
+    const supabase = makeDisputeSupabase({ receipt: { receipt_id: 'r-1', entity_id: 'e1', submitted_by: 'e2' } });
+    supabase.rpc.mockResolvedValue({ data: null, error: { message: 'connection lost' } });
+    mockGetServiceClient.mockReturnValue(supabase);
+
+    const result = await canonicalFileDispute({ receipt_id: 'r-1', reason: 'fraud' }, { id: 'e1' });
+
+    expect(supabase.rpc).toHaveBeenCalledWith('compute_emilia_score', { p_entity_id: 'e1' });
+    expect(result).toMatchObject({ dispute_id: 'disp-1', status: 'open' });
+  });
+
   it('returns 409 when active dispute already exists', async () => {
     const receipt = { receipt_id: 'r-1', entity_id: 'e1', submitted_by: 'e2' };
     mockGetServiceClient.mockReturnValue(makeDisputeSupabase({
@@ -474,6 +485,7 @@ describe('canonicalRespondDispute', () => {
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
@@ -546,6 +558,7 @@ describe('canonicalResolveDispute', () => {
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
@@ -630,6 +643,7 @@ describe('canonicalWithdrawDispute', () => {
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
@@ -684,6 +698,7 @@ describe('canonicalAppealDispute', () => {
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: updateErr }).then(resolve),
@@ -755,6 +770,7 @@ describe('canonicalResolveAppeal', () => {
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),

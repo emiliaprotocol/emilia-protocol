@@ -87,6 +87,18 @@ Historical entries below retain the labels used when they were written.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
 
+### An open dispute lowers what a receipt counts
+
+- A receipt under an active dispute counts 30 percent, as `docs/SCORING_RATIONALE.md`
+  describes. It counted in full: the scoring compared the public id of a receipt with the
+  internal one, and the stored profile of an entity left disputes out.
+- The profile is stored again when a dispute is filed, withdrawn or resolved, so the trust
+  gate and `/api/trust/evaluate` see the change at once.
+- When the disputes of an entity cannot be read, the evaluation fails instead of counting
+  every receipt in full.
+- What to change: nothing. An entity with open disputes can fall below a threshold that it
+  met before.
+
 ### An entity can confirm a receipt about it
 
 - `POST /api/receipts/confirm` answered every request with `503` where the database answers

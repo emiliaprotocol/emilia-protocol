@@ -65,7 +65,7 @@ async function trusted(): Promise<Entity> {
        SELECT $2 || n, 'Submitter', 'test', 'agent', 'owner' FROM generate_series(1, 20) n RETURNING id)
      INSERT INTO receipts (receipt_id, entity_id, submitted_by, transaction_ref, transaction_type, delivery_accuracy,
                            composite_score, submitter_score, submitter_established, receipt_hash, previous_hash)
-     SELECT id, $1, id, id, 'purchase', 95, 95, 90, true, id, id FROM submitter`,
+     SELECT id, $1, id, id, 'purchase', 95, 95, 90, true, id, gen_random_uuid() FROM submitter`,
     [subject.id, `submitter-${randomBytes(4).toString('hex')}-`]);
   return subject;
 }
@@ -333,6 +333,29 @@ suite('routes that write', () => {
       expect((await send(confirmReceipt, { receipt_id: 'ep_rcpt_none', confirm: true }, subject)).status).toBe(404);
       expect([(await stored(late)).bilateral_status, (await stored(open)).bilateral_status]).toEqual(['expired', 'pending_confirmation']);
     });
+  });
+
+  it('lowers the evidence of an entity while receipts about it are disputed', async () => {
+    const [subject, submitter] = [await trusted(), await entity()];
+    const ask = async () => {
+      const { body } = await send(askGate, { entity_id: subject.name, action: 'transact', policy: 'permissive' }, subject);
+      return [body.decision, body.profile_summary.evidence_level];
+    };
+    // A new receipt stores the profile of the entity, and the gate uses it for five minutes.
+    expect((await send(submitReceipt, {
+      entity_id: subject.name, transaction_ref: 'order-3', transaction_type: 'purchase', delivery_accuracy: 95,
+    }, submitter)).status).toBe(201);
+    const [decision, evidence] = await ask();
+    expect(decision).toBe('allow');
+
+    const receipts = await sql('SELECT receipt_id FROM receipts WHERE entity_id = $1 AND submitter_established LIMIT 5', [subject.id]);
+    const disputes = [];
+    for (const { receipt_id } of receipts) disputes.push((await dispute(receipt_id, subject)).body.dispute_id);
+    // Five of twenty receipts count 30 percent each.
+    expect(await ask()).toEqual(['deny', expect.closeTo(evidence - 5 * 0.7 * 0.27, 1)]);
+
+    for (const dispute_id of disputes) expect((await send(withdraw, { dispute_id }, subject)).status).toBe(200);
+    expect(await ask()).toEqual(['allow', evidence]);
   });
 
   it('files a dispute from a commit', async () => {

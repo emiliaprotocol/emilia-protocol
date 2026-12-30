@@ -24,6 +24,7 @@
 
 import { getServiceClient } from '@/lib/supabase';
 import { computeTrustProfile, evaluateTrustPolicy, TRUST_POLICIES, EP_WEIGHTS_V2, validateScoringWeights, type TrustPolicy } from '@/lib/scoring-v2';
+import { fetchDisputedReceiptIds } from '@/lib/disputed-receipts';
 import { TrustEvaluationError } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { strictJsonGate } from '@/lib/strict-json.js';
@@ -472,19 +473,13 @@ export async function canonicalEvaluate(
 
     // Both reads follow the receipt fetch. Establishment only reads receipt
     // history. Custom policies still validate before starting that lookup.
-    const supabase = getServiceClient();
-    const [{ data: activeDisputes }, history] = await Promise.all([
-      supabase
-        .from('disputes')
-        .select('receipt_id')
-        .eq('entity_id', entity.id)
-        .in('status', ['open', 'under_review', 'adjudicating']),
+    const [disputedReceiptIds, history] = await Promise.all([
+      fetchDisputedReceiptIds(entity.id),
       includeEstablishment && (!policyInput || policyInput === 'standard')
         ? fetchEstablishment(entity.id)
         : null,
     ]);
     establishment = history;
-    const disputedReceiptIds = new Set((activeDisputes || []).map((d: any) => d.receipt_id));
 
     // Always compute canonical profile (protocol default weights)
     profile = computeTrustProfile(fetched.receipts, entity, disputedReceiptIds);
