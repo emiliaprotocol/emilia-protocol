@@ -216,6 +216,7 @@ const ROUTE_POLICIES = {
   // authentication, verified in-route), so rate-limit by IP. Enrollment
   // requires an authenticated org-admin key (second-party attestation).
   'POST /api/v1/signoffs/*/webauthn-options':      { rateCategory: 'submit', useAuth: false }, // issue signing challenge
+  'POST /api/v1/signoffs/*/remove-passkey':        { rateCategory: 'submit', useAuth: false }, // take a waiting passkey away, signed by a passkey
   'POST /api/v1/signoffs/*/approve-webauthn':      { rateCategory: 'submit', useAuth: false }, // device-key decision
   'POST /api/v1/approvers/webauthn/register-options': { rateCategory: 'submit', useAuth: true }, // begin passkey enrollment
   'POST /api/v1/approvers/webauthn/register-verify':  { rateCategory: 'submit', useAuth: true }, // complete enrollment

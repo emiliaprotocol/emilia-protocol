@@ -692,6 +692,33 @@ Historical entries below retain the labels used when they were written.
 - The link that an approver gets opens the sign-off again. The page behind it said
   "Signoff not found" for every link.
 
+### A new passkey of an approver is confirmed by a passkey, or waits
+
+- The first passkey of an organization counts at once. After that an approver
+  confirms a further passkey with one they have, and somebody who never had one is
+  confirmed by another approver who holds an authority.
+  `POST /api/v1/approvers/webauthn/register-verify` answers
+  `409 passkey_needs_confirmation` with what has to be signed, and takes it as
+  `confirmation`. The page `/approvers/enroll` does all of this.
+- Nobody is refused a passkey. With `wait: true` it is enrolled without a
+  confirmation, and approves nothing, confirms nobody and pairs no phone until 72
+  hours have passed (`counts_from`). A passkey that was taken away still counts as
+  one the approver had.
+- Until it counts, the approver sees such a passkey on every signing page, with the
+  day from which it counts, and can take it away with a passkey:
+  `POST /api/v1/signoffs/{signoffId}/remove-passkey`. `webauthn-options` lists them
+  in `waiting`, and answers `409 passkey_counts_later` when the only passkey waits.
+- Connecting a directory still ends the passkeys from before it. Each can confirm
+  its owner's next one, and any of them the first one after the change.
+- What stood behind a passkey is recorded before it is stored
+  (`approver.passkey.vouched`), and so is who took one away
+  (`approver.passkey.removed`).
+- A device keeps its older passkey when it makes a new one, so the older one is there
+  to confirm it. Only a passkey of Class A can sign an approval.
+- What to change: nothing in your agents or keys. Have the approver's passkey at
+  hand when you enroll another one for them. If your own program enrolls passkeys,
+  handle the new answer.
+
 ### A new passkey in the exchange is confirmed by a passkey, or in the company's domain
 
 - The passkey a person has confirms their next one. Somebody who never had one is

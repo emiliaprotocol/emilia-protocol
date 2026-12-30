@@ -72,6 +72,7 @@ export function createMemoryDatabase() {
       select: () => query,
       eq: (path: string, value: unknown) => where((row) => read(row, path) === value),
       is: (path: string, value: unknown) => where((row) => (read(row, path) ?? null) === value),
+      gt: (path: string, value: string) => where((row) => String(read(row, path)) > value),
       in: (path: string, values: unknown[]) => where((row) => values.includes(read(row, path))),
       like: (path: string, pattern: string) => where((row) => String(read(row, path)).startsWith(pattern.replace(/%$/, ''))),
       contains: (path: string, part: Row) => where((row) => (
@@ -135,6 +136,16 @@ export function createMemoryDatabase() {
     return { data: Boolean(row), error: null };
   }
 
+  /** complete_webauthn_registration_atomic. A passkey counts from now on, whatever start was sent along. */
+  function completeRegistration({ p_challenge_id: challengeId, p_organization_id: organization, p_approver_id: approver, p_credential: sent }: Row) {
+    const challenge = table('webauthn_challenges').find((row) => row.id === challengeId) as Row;
+    if (challenge.consumed_at) return { data: { error: 'challenge_consumed' }, error: null };
+    if (table('approver_credentials').some((row) => row.credential_id === sent.credential_id)) return { data: { error: 'credential_exists' }, error: null };
+    challenge.consumed_at = new Date().toISOString();
+    insertInto('approver_credentials', { ...sent, organization_id: organization, approver_id: approver, valid_from: new Date().toISOString(), valid_to: null, revoked_at: null });
+    return { data: { credential_id: sent.credential_id, consumed: true, enrollment_basis: sent.enrollment_basis }, error: null };
+  }
+
   /** resolve_authenticated_actor: whose key this is, and what it may do. */
   function authenticatedActor(keyHash: string) {
     if (outages.has('api_keys')) return { data: null, error: { message: 'api_keys is unavailable' } };
@@ -149,6 +160,7 @@ export function createMemoryDatabase() {
     from,
     rpc: async (name: string, args: Row) => {
       if (name === 'resolve_authenticated_actor') return authenticatedActor(args.p_key_hash);
+      if (name === 'complete_webauthn_registration_atomic') return completeRegistration(args);
       if (name === 'consume_signoff_approval_velocity') return { data: { ok: true }, error: null };
       if (name === 'consume_trust_receipt_authorized') return consume(args);
       if (/^(?:reserve|complete)_approval_acquisition_request$|^enter_approval_acquisition_boundary$/.test(name)) {

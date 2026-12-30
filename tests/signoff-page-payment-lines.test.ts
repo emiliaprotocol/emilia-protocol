@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase', () => ({
           return query;
         },
         in: (column: string, values: unknown[]) => { filters.push((row) => values.includes(row[column])); return query; },
+        is: (column: string, value: unknown) => { filters.push((row) => (row[column] ?? null) === value); return query; },
         upsert: async () => ({ error: null }),
         then: (done: any) => Promise.resolve({
           data: table === 'audit_events' ? mocks.rows.filter((row) => filters.every((matches) => matches(row))) : [],

@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger.js';
 import { getRpConfig, coseToSpkiP256, APPROVER_ID_PATTERN } from '@/lib/webauthn';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { hasApproverEnrollmentPermission } from '@/lib/approver-enrollment-auth.js';
+import { vouchForPasskey, VOUCHED_EVENT } from '@/lib/approver-passkeys.js';
 import { resolveEnrollmentBasis } from '@/lib/scim/directory-anchor.js';
 
 const MAX_WEBAUTHN_REGISTER_VERIFY_BYTES = 256 * 1024;
@@ -144,6 +145,37 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return epProblem(400, 'unsupported_key', `Credential key not ES256/P-256: ${e.message}`);
     }
 
+    // The enrollment key speaks for the organization. What speaks for this person,
+    // or for another approver who knows them, is a passkey: see lib/approver-passkeys.ts.
+    const standing = await vouchForPasskey(supabase, {
+      organizationId,
+      approverId: storedApproverId as string,
+      enrollmentChallenge: challengeRow.challenge,
+      credentialId: credential.id,
+      publicKey: credential.publicKey,
+    }, { confirmation: body.confirmation, wait: body.wait });
+    if ('refusal' in standing) {
+      const { status, code, detail, confirm } = standing.refusal;
+      return epProblem(status, code, detail, confirm ? { confirm } : undefined);
+    }
+    const { vouched } = standing;
+
+    // Written down before the passkey is stored, so that there is never one without it.
+    const { error: noteErr } = await supabase.from('audit_events').insert({
+      event_type: VOUCHED_EVENT,
+      actor_id: authEntityId(auth as any),
+      actor_type: 'principal',
+      target_type: 'approver_credential',
+      target_id: credential.id,
+      action: 'vouched',
+      before_state: null,
+      after_state: { organization_id: organizationId, approver_id: storedApproverId, challenge_id: challengeRow.id, ...vouched },
+    });
+    if (noteErr) {
+      logger.error('[webauthn] register-verify: note insert failed:', noteErr);
+      return epProblem(500, 'internal_error', 'Failed to record what stands behind this passkey');
+    }
+
     // Challenge consumption and credential insertion must be one database
     // transaction. The preflight read above is only for the WebAuthn ceremony;
     // the RPC locks the challenge again and refuses a concurrent/replayed
@@ -158,7 +190,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           credential_id: credential.id,
           public_key_cose: Buffer.from(credential.publicKey).toString('base64url'),
           public_key_spki: spki.toString('base64url'),
-          key_class: 'A',
+          // One that has to wait is stored as good for nothing. It gets its class and
+          // its start below, in one step, so it can never count too early.
+          key_class: vouched.counts_from ? 'C' : 'A',
           sign_count: credential.counter ?? 0,
           transports: credential.transports || null,
           attestation_fmt: fmt || null,
@@ -188,6 +222,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       logger.error('[webauthn] register-verify: atomic enrollment failed:', registrationErr || registration);
       return epProblem(500, 'internal_error', 'Failed to store credential');
     }
+    // Two enrollments at the same moment: the database lets only one be the first.
+    let countsFrom = vouched.counts_from;
+    if (!countsFrom && Date.parse(registration?.valid_from) > Date.now()) countsFrom = new Date(registration.valid_from).toISOString();
+    if (vouched.counts_from) {
+      const { data: started, error: startErr } = await supabase
+        .from('approver_credentials')
+        .update({ key_class: 'A', valid_from: vouched.counts_from })
+        .eq('organization_id', organizationId)
+        .eq('credential_id', credential.id)
+        .select('credential_id');
+      if (startErr || started?.length !== 1) {
+        logger.error('[webauthn] register-verify: start of a waiting credential failed:', startErr);
+        return epProblem(500, 'internal_error', 'The passkey was stored but will not count. Enroll it again.');
+      }
+    }
 
     return NextResponse.json({
       enrolled: true,
@@ -202,6 +251,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       public_key: spki.toString('base64url'),
       attested_by: authEntityId(auth as any),
       enrollment_basis: registration?.enrollment_basis || basisResolution.basis,
+      // What stood behind this passkey, and from when it counts. Null: it counts now.
+      vouched_by: vouched.by,
+      counts_from: countsFrom,
     }, { status: 201 });
   } catch (err) {
     logger.error('[webauthn] POST register-verify error:', err);

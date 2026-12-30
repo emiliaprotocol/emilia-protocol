@@ -213,6 +213,7 @@ export async function POST(
       .select('credential_id, public_key_cose, public_key_spki, sign_count, transports, approver_id, approver_name, enrollment_basis, valid_from, valid_to, organization_id')
       .eq('credential_id', body.assertion.id)
       .eq('organization_id', loaded.organizationId)
+      .eq('key_class', 'A')
       .is('revoked_at', null)
       .limit(1);
     if (credErr) {

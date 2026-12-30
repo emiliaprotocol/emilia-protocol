@@ -21,7 +21,10 @@ import { renderAction } from '@/lib/wysiwys/render.js';
 import { paymentLines } from '@/lib/wysiwys/payment-lines';
 import { visibleText } from '@/lib/wysiwys/neutralize';
 import { signoffConfirmationPhrase } from '@/lib/signoff/ceremony-policy.js';
+import { loadApproverCredentials } from '@/lib/webauthn-signoff';
+import { removalOptions } from '@/lib/approver-passkeys.js';
 import SignoffSigner from './signer';
+import WaitingPasskeys, { type WaitingPasskey } from './waiting';
 
 export const dynamic = 'force-dynamic';
 
@@ -158,6 +161,24 @@ export default async function SignoffPage({ params }: PageParams) {
     );
   }
 
+  // Passkeys that were enrolled for this approver without a confirmation and do
+  // not count yet. Shown whatever became of this signoff: the approver has to
+  // hear of them before they count.
+  // Null when that could not be found out. The page says so, and signing goes on.
+  const organizationId: string | null = base.organization_id || base.canonical_action?.organization_id || null;
+  let waiting: WaitingPasskey[] | null = [];
+  if (organizationId && intendedApproverId) {
+    try {
+      const loaded = await loadApproverCredentials(supabase, intendedApproverId, organizationId);
+      waiting = !loaded.waiting ? null : await Promise.all(loaded.waiting.map(async ({ credential_id: id, enrolled_at: enrolledAt, counts_from: countsFrom }) => ({
+        credential_id: id, enrolled_at: enrolledAt, counts_from: countsFrom,
+        remove: await removalOptions(supabase, { organizationId, approverId: intendedApproverId, credentialId: id }),
+      })));
+    } catch {
+      waiting = null;
+    }
+  }
+
   // This page shows one person's signoff. The receipt may need more people.
   const approvalsRequired = approvalsRequiredBy(base);
   // An amount with cents is a decimal string in the signed action.
@@ -231,6 +252,13 @@ export default async function SignoffPage({ params }: PageParams) {
             </pre>
           </section>
         )}
+
+        {waiting === null && (
+          <p role="status" style={{ color: '#C97954', fontSize: 13, lineHeight: 1.6, margin: '0 0 20px' }}>
+            We could not check just now whether a new passkey was set up in your name. Reload this page to check.
+          </p>
+        )}
+        {waiting && waiting.length > 0 && <WaitingPasskeys signoffId={signoffId} approverId={intendedApproverId} waiting={waiting} />}
 
         <SignoffSigner
           signoffId={signoffId}

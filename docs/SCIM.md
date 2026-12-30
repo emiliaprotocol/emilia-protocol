@@ -91,10 +91,22 @@ enrollment flow uses.
   against, so it must not be a one-step bypass. A directory-mode credential is
   stored under the **normalized** `userName`, which is the same value the
   deprovision path revokes by — so an IdP offboarding reliably revokes it.
+- **The directory says who somebody is, not whose device it is.** The first
+  passkey of an organization counts at once. After that an approver confirms a
+  further passkey with one they have, and somebody who never had one is confirmed
+  by another approver, on the same page. A passkey that nobody confirms is still
+  enrolled (`wait: true`). It counts for nothing until 72 hours have passed. Until
+  then its approver sees it wherever they sign, and any approver can take it away.
+- **When you connect a directory,** every passkey from before it ends, and approvers
+  enroll again under their `userName`. Whoever keeps the ID they had confirms the
+  new passkey with the old one. While nobody has a new passkey yet, any of the old
+  ones can confirm the first. So nobody has to wait because of the change.
 - **Deprovision (`active=false` or `DELETE`):** every live approver credential
   for that `userName` is revoked **in the same write**. Offboarding in your IdP
   removes signing authority in the same sync. Re-activation makes the human
-  eligible to *re-enroll*; it never resurrects a revoked key.
+  eligible to *re-enroll*; it never resurrects a revoked key. The new passkey waits
+  72 hours, because the one they had can no longer confirm it. Their authority ends
+  as well, and has to be granted again.
 
 ## Conformance
 

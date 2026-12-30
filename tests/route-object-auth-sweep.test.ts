@@ -86,6 +86,7 @@ const PUBLIC_BY_DESIGN = new Set([
   'app/api/arena/refusals/[shareId]/route.ts',        // explicit opt-in, privacy-minimized integrity record behind 160-bit share id
   'app/api/adopt/shares/[shareId]/route.ts',          // opt-in Operating Bond projection behind a 160-bit capability id; no session, credential, or identity fields
   'app/api/agent-records/[recordId]/route.ts',         // unlisted factual projection behind a 160-bit opaque id; exact lookup only, no list/search surface
+  'app/api/v1/signoffs/[signoffId]/remove-passkey/route.ts', // no API key, like signing: the unguessable signoff id names approver and organization, a passkey of that organization signs for exactly this removal (lib/approver-passkeys.ts), and only a passkey that does not count yet can be taken away
   'app/api/v1/standing/directories/[id]/jwks/route.ts', // public half of one connection key; the company's own directory fetches it
   'app/api/v1/standing/directories/[id]/.well-known/openid-configuration/route.ts', // points at that key; fetched by Microsoft Entra ID
   'app/api/score/[entityId]/route.ts',                // RETIRED — returns HTTP 410 Gone (score surface removed)

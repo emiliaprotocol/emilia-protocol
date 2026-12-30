@@ -240,7 +240,9 @@ identity, credential, relying-party ID, allowed origin, challenge, exact action,
 validity window, assurance floor, and monotonic counter where applicable.
 Consume challenges atomically, recheck revocation and expiry after locks, apply
 least privilege, rotate exposed secrets, and separate initiator from approver
-when policy requires it.
+when policy requires it. After the first passkey of an organization, have a passkey
+confirm each new one, or let the new one count only after a wait in which its owner
+is shown it and can remove it.
 
 **Residual risk.** A valid ceremony proves control of an enrolled credential
 under its profile. It does not prove civil identity, comprehension, freedom from

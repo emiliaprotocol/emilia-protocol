@@ -328,15 +328,18 @@ describe('verifyReleaseLockRegistration against the real verifier', () => {
 
 function enrollmentClient() {
   const calls = { rpcs: [] as any[] };
-  const builder = () => {
+  // Nobody of this organization is enrolled yet: what a further passkey needs is in
+  // ./approver-passkey-confirmation.test.ts.
+  const builder = (table: string) => {
     const b: any = {
       select: () => b,
       eq: () => b,
       is: () => b,
       order: () => b,
       limit: () => b,
+      insert: async () => ({ error: null }),
       then: (resolve) => resolve({
-        data: [{ id: 'ch_1', challenge: CHALLENGE, expires_at: '2999-01-01T00:00:00.000Z' }],
+        data: table === 'webauthn_challenges' ? [{ id: 'ch_1', challenge: CHALLENGE, expires_at: '2999-01-01T00:00:00.000Z' }] : [],
         error: null,
       }),
     };

@@ -172,8 +172,10 @@ if (receipt.signoff_required) {
 `approver_id` is the ID the approver's passkey is enrolled under: 3-128 letters, digits
 or `: _ . @ -`. Someone whose API key may enroll approvers does that at
 [/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the approver's
-own device. Nobody else can decide, and the identity behind the API key cannot be its
-own approver. Leave `approver_id` out only for a receipt minted with a `quorum_policy`,
+own device. The identity behind the API key cannot be its own approver. A further passkey
+for the same approver counts at once only when one they already have confirms it. Without
+that it counts after 72 hours, and until then the approver sees it wherever they sign and
+can remove it. Leave `approver_id` out only for a receipt minted with a `quorum_policy`,
 which names its own approvers. Once the approver has signed,
 `GET /api/v1/trust-receipts/{receipt_id}` answers with `receipt_status`
 `approved_pending_consume`.
