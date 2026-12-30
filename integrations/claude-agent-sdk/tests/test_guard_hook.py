@@ -85,10 +85,11 @@ class MoneyCalls(unittest.TestCase):
         """The decision about a payment, and its reason. The service gives one of
         `replies` to each request and then repeats the last. An exception is raised."""
         self.clock = Clock()
+        self.log = mock.Mock()
         self.service = mock.Mock(side_effect=itertools.chain(replies, itertools.repeat(replies[-1])))
         event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__bank__pay", "tool_input": {"amount": 82000}}
         settings = {"API_KEY": "ep_test", "ORG_ID": "org_test", "APPROVER_ID": "ep:approver:test", **settings}
-        with mock.patch.multiple(guard_hook, _ep=self.service, time=self.clock, **settings):
+        with mock.patch.multiple(guard_hook, _ep=self.service, _log=self.log, time=self.clock, **settings):
             output = asyncio.run(guard_hook.emilia_pretooluse(event, None, None))["hookSpecificOutput"]
         return output["permissionDecision"], output["permissionDecisionReason"]
 
@@ -119,6 +120,13 @@ class MoneyCalls(unittest.TestCase):
                 self.assertEqual(decision, "deny")
                 self.assertIn("already used", reason)
                 self.assertIn("tr_1", reason)
+
+    def test_logs_the_approvers_link_once(self):
+        self.answer(RECEIPT, SIGNOFF, PENDING, PENDING, {"receipt_status": "approved"})
+        self.log.warning.assert_called_once()
+        template, *values = self.log.warning.call_args.args
+        self.assertEqual(template % tuple(values), "EMILIA — ep:approver:test has to approve mcp__bank__pay: "
+                                                   f"{guard_hook.BASE_URL}/signoff/sig_1")
 
     def test_denies_when_a_named_human_has_rejected(self):
         for status in ("rejected", "denied", "revoked"):

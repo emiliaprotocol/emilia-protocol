@@ -27,7 +27,7 @@ class HoldingGate(EmiliaGateClient):
         super().__init__(api_key="ep_test", org_id="org-test")
         self.asked = []
 
-    def gate(self, action_type, target, amount=None, comment="", wait_for_approval=True):
+    def gate(self, action_type, target, amount=None, comment="", wait_for_approval=True, on_signoff=None):
         self.asked.append(action_type)
         return GateResult("pending", "tr_held", "sig_held", "https://www.emiliaprotocol.ai/signoff/sig_held")
 

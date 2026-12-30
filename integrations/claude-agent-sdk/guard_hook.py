@@ -39,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import http.client
 import json
+import logging
 import os
 import re
 import time
@@ -57,6 +58,7 @@ API_KEY = os.environ.get("EP_API_KEY", "")
 ORG_ID = os.environ.get("EP_ORG_ID", "")
 APPROVER_ID = os.environ.get("EP_APPROVER_ID", "")
 TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
+_log = logging.getLogger("emilia")
 
 # ── destructive shell commands ───────────────────────────────────────────────
 # Each entry covers the usual ways to write one kind of command: flags together or
@@ -255,6 +257,8 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
     url = f"{BASE_URL}/signoff/{sig['signoff_id']}"
     if not _SAFE_ID.match(str(mint["receipt_id"])):
         return _decision("ask", "EMILIA — malformed receipt id from server; failing closed.")
+    # Now, and not after the wait: EMILIA does not send the approver this link.
+    _log.warning("EMILIA — %s has to approve %s: %s", APPROVER_ID, tool_name, url)
     deadline = time.time() + TIMEOUT_S
     while time.time() < deadline:
         time.sleep(3)

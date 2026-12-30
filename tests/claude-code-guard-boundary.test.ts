@@ -43,7 +43,7 @@ describe('Claude Code heuristic guard boundary', () => {
   it('never emits allow and caps the blocking window', () => {
     const source = fs.readFileSync(sourcePath, 'utf8');
     expect(source).not.toMatch(/emit\(\s*['"]allow['"]/u);
-    expect(source).toMatch(/requestedTimeout\s*:\s*30/u);
+    expect(source).toMatch(/requestedTimeout\s*:\s*0/u);
     expect(source).toMatch(/,\s*60,\s*\)/u);
   });
 

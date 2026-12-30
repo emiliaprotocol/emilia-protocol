@@ -82,7 +82,7 @@ export default async function SignoffPage({ params }: PageParams) {
   const supabase = getServiceClient();
   const { data: requests } = await supabase
     .from('audit_events')
-    .select('target_id, actor_id, after_state, created_at')
+    .select('event_type, target_id, actor_id, after_state, created_at')
     .eq('event_type', 'guard.signoff.requested')
     .eq('after_state->>signoff_id', signoffId)
     .limit(1);

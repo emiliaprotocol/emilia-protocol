@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The hosted Trust Receipt service on a local port, for tests that put a real client
- * in front of it. The route handlers, the API-key check with its permission floor, the
- * write guard and the WebAuthn verifier run as they ship. The passkey is software.
+ * in front of it. The route handlers, the approver's page, the API-key check with its
+ * permission floor, the write guard and the WebAuthn verifier run as they ship. The
+ * passkey is software.
  *
  * Only the database is a stand-in. It keeps its tables in memory, with the uniqueness
  * rules and the refusals of the migrations that these routes rely on.
@@ -10,8 +11,8 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { vi } from 'vitest';
-import { signoffConfirmationPhrase } from '../../lib/signoff/ceremony-policy.js';
 import { getRpConfig } from '../../lib/webauthn.js';
 import { createSoftAuthenticator } from './soft-webauthn-authenticator.js';
 
@@ -73,10 +74,12 @@ class Query implements PromiseLike<Answer> {
   limit(most: number) { this.most = most; return this; }
   update(patch: Row) { this.patch = patch; return this; }
   insert(rows: Row | Row[]) { this.write = () => add(this.table, ...[rows].flat()); return this; }
-  upsert(row: Row, { onConflict }: { onConflict: string }) {
+  upsert(row: Row, { onConflict, ignoreDuplicates = false }: { onConflict: string; ignoreDuplicates?: boolean }) {
     this.write = () => {
       const found = tables[this.table].find((other) => other[onConflict] === row[onConflict]);
-      return found ? { data: Object.assign(found, row), error: null } : add(this.table, row);
+      if (!found) return add(this.table, row);
+      if (!ignoreDuplicates) Object.assign(found, row);
+      return { data: null, error: null };
     };
     return this;
   }
@@ -139,8 +142,17 @@ const routes = Object.entries(import.meta.glob<Record<string, any>>('../../app/a
     path: new RegExp(`^${file.slice('../../app'.length, -'/route.ts'.length).replace(/\[(\w+)\]/g, '(?<$1>[^/]+)')}$`),
   }));
 
+/** The approver's page: app/signoff/[signoffId]. */
+async function openPage(signoffId: string): Promise<Response> {
+  const { default: SignoffPage } = await import('../../app/signoff/[signoffId]/page');
+  const html = renderToStaticMarkup(await SignoffPage({ params: Promise.resolve({ signoffId }) }));
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+}
+
 async function handle(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
+  const signoffId = /^\/signoff\/([^/]+)$/.exec(pathname)?.[1];
+  if (signoffId) return openPage(signoffId);
   for (const { path, load } of routes) {
     const found = path.exec(pathname);
     const handler = found && (await load())[request.method];
@@ -152,31 +164,25 @@ async function handle(request: Request): Promise<Response> {
 /** One request of a client, and what the route handler answered. */
 export interface Exchange { request: string; sent: Row | null; status: number; answer: Row }
 
-/** `onSignoff` runs once the service has told a client that a signoff is open. */
-export async function startService(onSignoff: (signoffId: string) => Promise<unknown> = async () => {}) {
+export async function startService() {
   const exchanges: Exchange[] = [];
-  const reactions: Promise<unknown>[] = [];
   const server = http.createServer(async (incoming, outgoing) => {
     let body = '';
     for await (const chunk of incoming.setEncoding('utf8')) body += chunk;
     const response = await handle(new Request(`https://www.emiliaprotocol.ai${incoming.url}`, {
       method: incoming.method, headers: incoming.headers as Record<string, string>, body: body || undefined,
     }));
-    const answer = await response.json();
-    const request = `${incoming.method} ${incoming.url}`;
-    exchanges.push({ request, sent: body ? JSON.parse(body) : null, status: response.status, answer });
-    outgoing.writeHead(response.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
-    if (request === 'POST /api/v1/signoffs/request' && answer.signoff_id) reactions.push(onSignoff(answer.signoff_id));
+    const text = await response.text();
+    if (incoming.url!.startsWith('/api/')) {
+      exchanges.push({ request: `${incoming.method} ${incoming.url}`, sent: body ? JSON.parse(body) : null, status: response.status, answer: JSON.parse(text) });
+    }
+    outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(text);
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     exchanges,
-    async stop() {
-      server.close();
-      server.closeAllConnections();
-      await Promise.all(reactions);
-    },
+    stop() { server.close(); server.closeAllConnections(); },
   };
 }
 
@@ -217,14 +223,14 @@ export async function signUp(approverId: string) {
     organizationId,
     apiKey: issueKey(agentId, 'read', 'write'),
     approverApiKey: () => issueKey(approverId, 'read', 'write'),
-    /** The approver opens /signoff/<id>, reads it for five seconds and answers with the passkey. */
-    async decide(signoffId: string, decision: 'approved' | 'rejected') {
-      const { target_id } = tables.audit_events.find((event) => event.after_state.signoff_id === signoffId)!;
-      const { action_type, action_hash } = tables.audit_events.find((event) => event.target_id === target_id)!.after_state;
-      add('signoff_metrics', { signoff_id: signoffId, rendered_at: new Date(Date.now() - 5_000).toISOString() });
-      const signing = await browse(`/api/v1/signoffs/${signoffId}/webauthn-options`, {
-        approver_id: approverId, decision, confirmation_phrase: signoffConfirmationPhrase(action_type, action_hash),
-      });
+    /** The approver opens the link, reads for five seconds, types the phrase and uses the passkey. */
+    async decide(link: string, decision: 'approved' | 'rejected') {
+      const page = await (await fetch(link)).text();
+      const confirmation_phrase = /AUTHORIZE [A-Z0-9 ]+/.exec(page)![0];
+      const signoffId = link.split('/').at(-1)!;
+      const opened = tables.signoff_metrics.find((row) => row.signoff_id === signoffId)!;
+      opened.rendered_at = new Date(Date.parse(opened.rendered_at) - 5_000).toISOString();
+      const signing = await browse(`/api/v1/signoffs/${signoffId}/webauthn-options`, { approver_id: approverId, decision, confirmation_phrase });
       await browse(`/api/v1/signoffs/${signoffId}/approve-webauthn`, {
         approver_id: approverId, decision, assertion: passkey.assert({ challenge: signing.options.challenge, rpId, origin }),
       });

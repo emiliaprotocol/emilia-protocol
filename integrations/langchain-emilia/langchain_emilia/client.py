@@ -19,7 +19,7 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,128}$")
@@ -248,6 +248,7 @@ class EmiliaGateClient:
         amount: Optional[float] = None,
         comment: str = "",
         wait_for_approval: bool = True,
+        on_signoff: Optional[Callable[[GateResult], None]] = None,
     ) -> GateResult:
         """Run the full gate flow for one action. Blocking; fail-closed.
 
@@ -255,6 +256,9 @@ class EmiliaGateClient:
         approved it. Raises EmiliaUnreachable on transport failure (callers
         treat that as deny/hold), EmiliaConfigError on missing credentials.
         Holds the action without contacting EMILIA when no approver is named.
+
+        on_signoff gets the pending result, with the approver's link, before
+        the wait begins. EMILIA does not send the approver that link.
         """
         self.require_creds()
         if not _APPROVER_ID.fullmatch(self.approver_id):
@@ -293,8 +297,11 @@ class EmiliaGateClient:
             return GateResult("deny", receipt_id, reasons=["malformed signoff id from server; failing closed"])
         signoff_url = f"{self.base_url}/signoff/{signoff_id}"
 
+        opened = GateResult("pending", receipt_id, signoff_id, signoff_url)
         if not wait_for_approval:
-            return GateResult("pending", receipt_id, signoff_id or None, signoff_url)
+            return opened
+        if on_signoff:
+            on_signoff(opened)
 
         deadline = time.monotonic() + self.signoff_timeout_s
         while time.monotonic() < deadline:
