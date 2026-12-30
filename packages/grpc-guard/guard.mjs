@@ -19,7 +19,7 @@
 //      resolved. `abandon()` (release) is only reachable while the handler has
 //      provably not been entered.
 
-import { makeReceiptGate, parseReceiptCarrier } from '@emilia-protocol/require-receipt';
+import { makeReceiptGate, parseReceiptCarrier, pinnedAudience } from '@emilia-protocol/require-receipt';
 
 import {
   DEFAULT_MAX_CARRIER_BYTES,
@@ -92,6 +92,10 @@ export function createGrpcReceiptGuard(options = {}) {
   if (materialMetadata.some((name) => String(name).toLowerCase() === metadataKey.toLowerCase())) {
     throw new Error('createGrpcReceiptGuard: the receipt carrier cannot be pinned as material metadata');
   }
+  // `makeReceiptGate` applies the audience. Reading it here names this function when the
+  // value names nobody. The import also keeps the guard from starting beside a
+  // require-receipt that does not know the rule and would ignore the option.
+  pinnedAudience(gateOptions, 'createGrpcReceiptGuard');
 
   // The action is a function of the binding, so the relying party cannot
   // configure a gate whose action ignores the request.

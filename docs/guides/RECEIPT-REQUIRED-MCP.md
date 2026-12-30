@@ -48,7 +48,7 @@ Put this at `/.well-known/agent-actions.json`. Start with one dangerous tool.
       "assurance_class": "class_a",
       "max_age_sec": 900,
       "execution_binding": {
-        "required_fields": ["action_type", "amount_usd", "currency", "beneficiary_account_hash"]
+        "required_fields": ["action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"]
       },
       "quorum": { "required": false }
     }
@@ -62,8 +62,10 @@ requires proof, and what proof the caller must bring.
 `execution_binding.required_fields` is mandatory on every guarded entry.
 Without it a receipt is bound to the action TYPE only, so a claim signed for
 "$1.00 to acct_OK" also authorizes "$999,999.99 to acct_ATTACKER". Name the
-material fields the executor reads from its system of record; the gate refuses
-unless the signed claim and the observed action agree on every one of them.
+material fields the executor reads from its system of record. A gate that gets
+them as `requiredFields`, and the payment as `observedAction`, refuses unless the
+signed claim and the observed action agree on every one of them. The gate in
+step 2 does not get them: it is bound to the payment's ID.
 
 ## 2. Wrap the dispatcher
 
@@ -148,6 +150,15 @@ somebody else is refused as `audience_mismatch`. Until you set a value, every re
 audience is refused as `audience_unpinned`. Leave it out only if your issuer signs for nobody else
 and names no audience.
 
+**Which receipts open this gate.** `target` puts the payment's ID into the action name, so the gate
+takes only a receipt that your issuer signed for `payment.release:<payment_id>`. It compares that ID,
+not the amount or the payee. A payment approval of the hosted EMILIA service is for `payment.release` and
+not for this tool call with its arguments, so it is refused as `action_mismatch`. To run a payment on such
+an approval, and to compare the whole payment, use
+[`makeReceiptGate`](../../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) without
+`target`, with the five fields of the manifest above as `requiredFields` and the whole action as
+`observedAction`.
+
 ## 3. Prove it cold
 
 Run the repo examples with no account, API key, or EMILIA server:
@@ -184,7 +195,7 @@ const guardedHandleTool = withMcpReceiptGuard(handleTool, {
   annotations: {
     release_payment: {
       irreversible: true,
-      actionType: 'payment.release',
+      actionType: 'large_payment_release',
       targetResourceId: (args) => args.payment_id,
       amount: (args) => args.amount,
       currency: (args) => args.currency,

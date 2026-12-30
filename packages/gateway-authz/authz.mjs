@@ -13,7 +13,7 @@
 //      @emilia-protocol/require-receipt does the signature, freshness,
 //      assurance, and one-time consumption work. None of it is reimplemented.
 
-import { makeReceiptGate, parseReceiptCarrier } from '@emilia-protocol/require-receipt';
+import { makeReceiptGate, parseReceiptCarrier, pinnedAudience } from '@emilia-protocol/require-receipt';
 
 import {
   DEFAULT_MAX_BODY_BYTES,
@@ -149,6 +149,10 @@ export function createExternalAuthorizer(options = {}) {
   if (materialHeaders.some((name) => String(name).toLowerCase() === proofHeader.toLowerCase())) {
     throw new Error('createExternalAuthorizer: the receipt carrier cannot be pinned as a material header');
   }
+  // `makeReceiptGate` applies the audience. Reading it here names this function when the
+  // value names nobody. The import also keeps the authorizer from starting beside a
+  // require-receipt that does not know the rule and would ignore the option.
+  pinnedAudience(gateOptions, 'createExternalAuthorizer');
 
   const gate = makeReceiptGate({
     ...gateOptions,

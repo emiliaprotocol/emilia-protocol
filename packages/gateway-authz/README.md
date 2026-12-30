@@ -18,6 +18,9 @@ const authorizer = createExternalAuthorizer({
   audience: process.env.EP_RECEIPT_AUDIENCE,   // names you in receipts, e.g. 'ep:org:acme:production'
   materialHeaders: ['idempotency-key'],
   assuranceClass: 'class_a',
+  approverKeys: ENROLLED_APPROVER_KEYS,        // { keyName: { approver_id, key_class: 'A', public_key } }
+  rpId: 'approvals.example.com',
+  allowedOrigins: ['https://approvals.example.com'],
   store: postgresConsumptionStore,             // atomic reserve/commit/release
 });
 
@@ -25,12 +28,26 @@ createServer(createEnvoyHttpHandler(authorizer)).listen(8788);
 ```
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
-Any other spelling, such as `Class-A`, throws when the authorizer is built.
+Any other spelling, such as `Class-A`, throws when the authorizer is built. At `class_a` the
+receipt needs an `assurance_proof`, signed with one of your `approverKeys`. An embedded
+`signoff` does not count here (`assurance_action_mismatch`): the action the authorizer binds
+has no member `action_type`.
 
 `audience` is needed when the issuer serves others with the same key, as the EMILIA hosted
 service does. A receipt for somebody else is refused as `audience_mismatch`, and without
 the option every receipt that names an audience is refused as `audience_unpinned`. See
 [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
+A `require-receipt` from before this rule would ignore the option, so the authorizer does not
+start beside one (`does not provide an export named 'pinnedAudience'`): update it.
+
+**Which receipts open this gateway.** Only one that your issuer signed for this request: its
+action ends in a digest of the method, target, path, query and body. A payment approval of
+the EMILIA hosted service is for `payment.release` and not for this request with its body. It
+is also longer than the 8,192 characters the authorizer reads from one header, so the answer
+is `header_value_invalid`. To run a payment on such an approval, use
+[`makeReceiptGate`](../require-receipt/README.md#run-a-payment-on-a-hosted-approval) in the
+service itself instead: without `target`, with the five fields of the approval as
+`requiredFields` and the whole action as `observedAction`.
 
 ---
 
@@ -204,7 +221,7 @@ unresolvable consumption state refuses the next attempt instead of allowing it.
 
 ## What is proven, and what is not
 
-Run `npm test` in this directory (55 tests across three suites).
+Run `npm test` in this directory.
 
 **Proven by execution here:** the binding properties (substituted body, changed
 method, path, query, target, truncation, summarized-body rejection, unpinned

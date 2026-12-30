@@ -80,7 +80,7 @@ const MANIFEST = `{
           "required": true,
           "source": "system_of_record",
           "required_fields": [
-            "action_type", "amount", "currency", "beneficiary_account_hash", "action_caid"
+            "action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"
           ],
           "caid_selector": { "field": "action_caid" }
         },
@@ -146,11 +146,13 @@ const ACQUIRE = `import {
   pollReceiptApproval,
 } from '@emilia-protocol/require-receipt';
 
+// challenge: the body of the 428 answer
+// configuredApprovalEndpoint: from your own configuration, never from the answer
 const pending = await beginReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
-  challenge: challenge.required,
-  action: exactSystemOfRecordAction,
+  challenge: challenge.required, // as it came
+  action: exactSystemOfRecordAction, // the whole action, not only the required fields
   approver_id: 'approver@example.com',
   idempotency_key: crypto.randomUUID(),
   requesterAuthorization: () => \`Bearer \${process.env.EMILIA_API_KEY}\`,
@@ -177,7 +179,7 @@ const guardedHandleTool = withMcpReceiptGuard(handleTool, {
   annotations: {
     release_payment: {
       irreversible: true,
-      actionType: 'payment.release',
+      actionType: 'large_payment_release',
       targetResourceId: (args) => args.payment_id,
       amount: (args) => args.amount,
       currency: (args) => args.currency,
@@ -213,7 +215,7 @@ app.post(
       authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
       flow: 'EP-APPROVAL-v1',
     },
-    requiredFields: ['action_type', 'amount', 'currency', 'beneficiary_account_hash', 'action_caid'],
+    requiredFields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],
     caidSelector: { field: 'action_caid' },
     maxAgeSec: 900,
   }),
@@ -316,6 +318,8 @@ export default function RequireReceiptGuide() {
             The agent sends the exact challenged action to an endpoint it already trusts, receives a
             human-review URL plus a separate poll capability, waits for a terminal Class-A decision,
             then retries. The manifest never supplies the requester credential and never becomes a trust root.
+            The hosted EMILIA service takes an action with exactly seven members:{' '}
+            <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/RECEIPT-REQUIRED.md#the-action-of-the-hosted-service" target="_blank" rel="noopener noreferrer" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>what they are and how to compute action_caid</a>.
           </p>
           <pre tabIndex={0} style={codeBox}>{ACQUIRE}</pre>
         </section>

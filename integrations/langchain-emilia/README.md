@@ -99,6 +99,11 @@ verb acts. `list_delete` is gated. So are `validate_invoice`, because some syste
 invoice by validating it, and `paypal_list_transactions`, because the guard cannot tell a
 product's name from a verb. Your own `match` decides about such tools.
 
+The word `provision` alone holds no tool: `provision_server` runs without the gate, while the
+[Claude Code plugin](https://github.com/emiliaprotocol/emilia-protocol/blob/main/integrations/claude-code-plugin/README.md#whats-gated)
+asks about every `mcp__*` tool with `provision` in its name. Give such a tool an entry in
+`action_types` to hold it here too.
+
 Every receipt of the hosted service names the organization and environment of the key that
 created it (`audience`). This guard only uses receipts it creates itself, so it never meets
 one for somebody else. Set `audience=` or `EP_RECEIPT_AUDIENCE` to your own value,

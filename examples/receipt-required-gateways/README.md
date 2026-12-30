@@ -72,7 +72,7 @@ export EP_RECEIPT_AUDIENCE='["ep:org:<organization id>:production"]'  # if a tru
 export EP_ACTION='payment.release'
 export EP_ACTION_HASH='sha256:<hash-of-the-one-immutable-canonical-action>'
 export EP_AUTHORIZATION_ENDPOINT='https://authorize.example.test/v1/approvals'
-export EP_REQUIRED_FIELDS='["action_type","amount","currency","beneficiary_account_hash"]'
+export EP_REQUIRED_FIELDS='["action_type","amount_usd","currency","payment_instruction_id","beneficiary_account_hash"]'
 export EP_CAID_SELECTOR_FIELD='action_caid'
 npx tsx examples/receipt-required-gateways/node/auth-service.mts
 ```

@@ -86,9 +86,38 @@ class ReceiptRequired(Exception):
     """Raised when the L7 gate refuses an action (fail-closed). 428-equivalent."""
 
 
+def approval_refusal(payload: dict):
+    """Why a receipt with a valid signature is still no permission here, or None.
+
+    The signature says who issued the receipt. It does not say for whom, and it does
+    not say that the approval was given. What cannot be read refuses."""
+    # This gate pins one approver's own key and sets no audience. A receipt that says for
+    # whom it is may be for somebody else.
+    if "audience" in payload:
+        return f"the receipt is for {payload['audience']!r}, and this gate sets no audience to compare it with"
+    claim = payload["claim"]
+    record = payload.get("authorization")
+    if record is not None and not isinstance(record, dict):
+        return "the record of the approval cannot be read"
+    state = (record or {}).get("status")
+    required = (record or {}).get("signoff_required")
+    asked = claim["outcome"] == "allow_with_signoff" or (required is not None and required is not False)
+    if state not in ("approved", "approved_pending_consume") and (state is not None or asked):
+        return f"the receipt records no usable approval (authorization.status: {state!r})"
+    # An embedded signoff states the person's own decision.
+    for signoff in (payload.get("signoff"), claim.get("signoff")):
+        context = signoff.get("context") if isinstance(signoff, dict) else None
+        decision = context.get("decision") if isinstance(context, dict) else None
+        if signoff is not None and decision != "approved":
+            return f"the embedded signoff does not say 'approved' (decision: {decision!r})"
+    return None
+
+
 def authorize(action_type: str, receipt: dict | None, consumed: set) -> str:
     """Manifest-driven L7 gate. Read-only actions pass; receipt-required actions
-    run only with a valid, action-bound, not-yet-consumed receipt. Fail-closed."""
+    run only with a valid, action-bound, not-yet-consumed receipt that names no
+    audience. Fail-closed. If the pinned key also signs for others, compare the
+    audience instead, as `ReceiptGate(audience=...)` of emilia-crewai does."""
     req = find_requirement(MANIFEST, action_type)
     if req is None:
         raise ReceiptRequired(f"{action_type}: not declared in the manifest")
@@ -104,10 +133,9 @@ def authorize(action_type: str, receipt: dict | None, consumed: set) -> str:
         raise ReceiptRequired(f"receipt authorizes '{claim.get('action_type')}', not '{action_type}'")
     if claim.get("outcome") not in ("allow", "allow_with_signoff"):
         raise ReceiptRequired(f"outcome '{claim.get('outcome')}' is not an approval")
-    record = receipt["payload"].get("authorization")       # `allow_with_signoff` alone does not say the human approved
-    state = record.get("status") if isinstance(record, dict) else None
-    if state not in ("approved", "approved_pending_consume") and (state or claim["outcome"] == "allow_with_signoff"):
-        raise ReceiptRequired(f"the receipt records no usable approval (authorization.status: {state!r})")
+    refusal = approval_refusal(receipt["payload"])
+    if refusal:
+        raise ReceiptRequired(refusal)
     rid = (receipt.get("payload") or {}).get("receipt_id")
     if rid in consumed:                                    # one-time consumption (replay refusal)
         raise ReceiptRequired(f"receipt {rid} already consumed (replay)")

@@ -42,7 +42,11 @@ app.post(
       authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
       flow: 'EP-APPROVAL-v1',
     },
-    requiredFields: ['action_type', 'amount', 'currency', 'beneficiary_account_hash'],
+    // What an approval of the EMILIA hosted service covers. Its route takes exactly this list.
+    requiredFields: [
+      'action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash',
+    ],
+    caidSelector: { field: 'action_caid' },
     maxAgeSec: 900,
   }),
   (req, res) => {
@@ -224,11 +228,18 @@ profile and terminal evidence path for that action.
 ```js
 import { beginReceiptApproval, pollReceiptApproval } from '@emilia-protocol/require-receipt';
 
+// From your own configuration, never from the answer.
+const configuredApprovalEndpoint = {
+  authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
+  flow: 'EP-APPROVAL-v1',
+};
+
+// `challenge` is the body of the 428 answer.
 const pending = await beginReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
-  challenge: challenge.required,
-  action: exactSystemOfRecordAction,
+  challenge: challenge.required, // as it came
+  action: exactSystemOfRecordAction, // the whole action, see below
   approver_id: 'approver@example.com',
   idempotency_key: crypto.randomUUID(),
   // Injected from the requester's own secret store. It is never accepted from
@@ -236,13 +247,69 @@ const pending = await beginReceiptApproval({
   requesterAuthorization: () => `Bearer ${process.env.EMILIA_API_KEY}`,
 });
 
+// The approver decides at pending.approval_url. Ask again while the status is 'pending'.
 const result = await pollReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
   request_id: pending.request_id,
   poll_token: pending.poll_token,
 });
+// 'approved' comes with result.receipt. Send it with the retry.
 ```
+
+`beginReceiptApproval` takes `action`, `action_hash`, `required_fields` and
+`caid_selector` from `required` and sends nothing else from it. It computes the digest of
+your action. If the answer names a digest that does not fit your action, nothing is sent
+(`action_hash_mismatch`). A member under a name that no answer has is refused
+(`challenge_not_closed`).
+
+The EMILIA hosted service takes an action with exactly these seven members, and the
+approver's signature covers all of them:
+
+```js
+const exactSystemOfRecordAction = {
+  action_type: 'payment.release',
+  amount_usd: 200,
+  currency: 'USD',
+  payment_instruction_id: 'payment:bike:0001',
+  beneficiary_account_hash: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  counterparty_name: 'Bicycle Shop',
+  action_caid: 'canactid:1:payment.release.1:jcs-sha256:J7BwetU_RhuPKTeH4lScDFOwF7i0gkQ9LxC1mvcE6e8',
+};
+```
+
+`action_caid` is one identifier for the same payment.
+[How to compute it](https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/RECEIPT-REQUIRED.md#the-action-of-the-hosted-service).
+
+### Run a payment on a hosted approval
+
+The middleware above asks for the approved fields. It does not compare them with the payment
+you make. `makeReceiptGate` does, and it runs each approval once:
+
+```js
+import { makeReceiptGate } from '@emilia-protocol/require-receipt';
+
+const gate = makeReceiptGate({
+  action: 'payment.release',
+  trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // your own value
+  requiredFields: [
+    'action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash',
+  ],
+  store: durableReceiptStore, // { reserve, commit, release }, one for all your instances
+});
+
+// observedAction is the payment you are about to make, from your own system of record:
+// the whole action, with all seven members.
+const run = await gate.run(receipt, { observedAction }, () => releasePayment(observedAction));
+if (!run.ok) throw new Error(`payment refused: ${run.body.detail}`);
+```
+
+Give no `target`. It becomes part of the action name, and a hosted approval is for
+`payment.release` alone (`action_mismatch`). Another amount or payee is refused as
+`action_hash_mismatch`, and a second payment on the same approval as `replay_refused`. To
+demand the approver's own signature as well, add
+[`assuranceClass: 'class_a'`](#how-strong-must-the-approval-be).
 
 ## Action Control Manifest v0.2
 
@@ -265,7 +332,7 @@ remains readable for compatibility but does not carry acquisition metadata.
         "execution_binding": {
           "required": true,
           "source": "system_of_record",
-          "required_fields": ["action_type", "amount", "currency", "beneficiary_account_hash", "action_caid"],
+          "required_fields": ["action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"],
           "caid_selector": { "field": "action_caid" }
         },
         "authorization": {

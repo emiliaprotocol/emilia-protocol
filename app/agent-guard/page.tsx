@@ -87,7 +87,7 @@ app.post('/release-payment', requireEmiliaReceipt({
     authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
     flow: 'EP-APPROVAL-v1',
   },
-  requiredFields: ['action_type', 'amount', 'currency', 'beneficiary_account_hash', 'action_caid'],
+  requiredFields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],
   caidSelector: { field: 'action_caid' },
   maxAgeSec:   900,
 }), handler);

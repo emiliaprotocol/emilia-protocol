@@ -206,6 +206,16 @@ exactly that value. A receipt for somebody else is refused as `audience_mismatch
 without the option every receipt that names an audience is refused as
 `audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
+**Which receipts open this guard.** `withMcpGuard` runs a tool only on a receipt that your
+issuer signed for this tool call: its action ends in a digest of the tool name and the
+arguments. A payment approval of the EMILIA hosted service is for `payment.release` and not
+for this tool call with its arguments, so it is refused as `action_mismatch`.
+`demandReceipt` accepts it for `payment.release`, but compares only that name, not the
+amount or the payee. To run a payment on such an approval, use
+[`makeReceiptGate`](../require-receipt/README.md#run-a-payment-on-a-hosted-approval)
+instead: without `target`, with the five fields of the approval as `requiredFields` and the
+whole action as `observedAction`.
+
 Both presented receipts and receipts minted by Path B are reserved before the
 tool is invoked and committed after any invocation attempt. A replay, concurrent
 presentation, or uncertain effect cannot reuse the same approval. The default

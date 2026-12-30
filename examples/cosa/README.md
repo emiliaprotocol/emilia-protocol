@@ -21,6 +21,7 @@ python examples/cosa/cosa_l5_l7.py        # offline, no key, no account, no netw
 What it demonstrates (both guarantees are orthogonal, and both failure axes fire):
 - **Compute-once / serve-N** — L5 computes the answer once; N consumers serve it from cache at 0 tokens each (the run shows tokens saved vs. each recomputing).
 - **L7 authorization** — no receipt → `428` *before any fan-out*; a named human signs → broadcast runs; same receipt replayed → refused; valid receipt for a *different* action → refused (confused-deputy).
+- **What a valid signature leaves open** — a receipt that names an `audience`, one that asks for an approval and does not record it as given, and one whose embedded signoff says anything but `approved` are refused. The gate pins one approver's own key and sets no audience. If your key also signs for others, use a gate that compares the audience, such as `ReceiptGate` of `emilia-crewai`.
 - **L5 authenticity** — a tampered COGOBJ reaching a fresh consumer is **rejected even when the publish carried a valid receipt**: L7 authorized the publish, L5 still caught the forged content. The two layers catch different attacks.
 
 The L7 gate is driven by [`agent-actions.json`](agent-actions.json) (`EP-ACTION-RISK-MANIFEST-v0.1`) — the same declaration format in [`docs/RECEIPT-REQUIRED.md`](../../docs/RECEIPT-REQUIRED.md), conformance-checked at level RR-1 ([`docs/RECEIPT-REQUIRED-CONFORMANCE.md`](../../docs/RECEIPT-REQUIRED-CONFORMANCE.md)).
