@@ -88,10 +88,10 @@ export const NO_APPROVAL_FACTS: ApprovalFacts = Object.freeze({
 });
 
 const CREDENTIAL_COLUMNS = 'organization_id, approver_id, credential_id, public_key_spki, key_class, valid_from, valid_to, revoked_at';
-// The database API returns at most 1000 rows and says nothing when it stops
-// early. One credential id is one row; one person can hold many grants, of
-// which the newest 100 are read.
-const CREDENTIALS_PER_QUERY = 100;
+// The database API takes the ids in the address of the request, and returns at
+// most 1000 rows without saying when it stops early. One credential id is one
+// row; one person can hold many grants, of which the newest 100 are read.
+const CREDENTIALS_PER_QUERY = 50;
 const GRANTS_PER_PERSON = 100;
 const PEOPLE_PER_QUERY = 10;
 

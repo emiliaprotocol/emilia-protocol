@@ -65,7 +65,9 @@ export interface ApprovalQueueEntry {
   reviews: ApprovalReview[];
 }
 
-export const APPROVAL_EVENT_LIMIT = 500;
+// Up to seven events for a consumed two-person receipt, for 100 receipts. The
+// database API returns at most 1000 rows.
+export const APPROVAL_EVENT_LIMIT = 1000;
 export const APPROVAL_RECEIPT_LIMIT = 100;
 export const APPROVAL_ACTION_TYPE = 'large_payment_release';
 

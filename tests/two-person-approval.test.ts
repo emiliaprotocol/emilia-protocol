@@ -314,6 +314,8 @@ describe('a payment that needs two people', () => {
     });
     expect(await evidence(id)).toMatchObject({ schema_version: 'ep-guard-evidence-v1', signed: false });
     expect(await dashboard()).toMatchObject({ receipts: [], error: 'Approver registry unavailable.' });
+    expect(await page(id)).toContain('The approver registry cannot be read right now');
+    expect(await page(id)).not.toContain('This action is not approved');
     expect((await consume(receipt)).status).toBeGreaterThanOrEqual(403);
   });
 });
@@ -523,6 +525,26 @@ describe('the Cloud approval endpoint', () => {
     expect(asked.reviews).toEqual([{ approver_id: ada.approverId, signoff_id: asked.signoff_id, review_path: asked.review_path }]);
     await sign(ada, asked.signoff_id);
     expect((await list()).approvals).toMatchObject([{ status: 'approved', approvals_required: 1, approvals_counted: 1 }]);
+  });
+
+  it('lists a hundred two-person payments completely', async () => {
+    const asked = await request({ second_approver_id: ben.approverId });
+    await sign(ada, asked.reviews[0].signoff_id);
+    await sign(ben, asked.reviews[1].signoff_id);
+    await answer(await consumeApproval(jsonRequest({ action_hash: asked.action_hash }, KEY) as any, at(asked.receipt_id)));
+    // The transaction records one more event than the stand-in does.
+    db.insert('audit_events', {
+      event_type: 'guard.trust_receipt.consume_validity_checked', target_type: 'trust_receipt', target_id: asked.receipt_id, after_state: {},
+    });
+    const timeline = db.table('audit_events').slice();
+    expect(timeline).toHaveLength(7);
+    for (let copy = 1; copy < 100; copy += 1) {
+      const receiptId = `tr_${String(copy).padStart(32, '0')}`;
+      db.table('audit_events').push(...timeline.map((row) => ({ ...row, target_id: receiptId })));
+    }
+    const { approvals, summary } = await list();
+    expect(summary).toEqual({ pending: 0, approved: 0, rejected: 0, expired: 0, consumed: 100 });
+    expect(approvals.every((approval: any) => approval.approvals_counted === 2)).toBe(true);
   });
 
   it('shows no list at all while it cannot tell which approvals count', async () => {

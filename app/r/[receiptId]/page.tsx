@@ -98,8 +98,9 @@ async function loadReceipt(receiptId) {
         required: approval.required > 0,
         threshold: base.approval_policy || null,
         approvals_required: approval.required,
-        complete: approval.satisfied,
-        rejected: approval.refusal?.code === 'signoff_rejected',
+        state: approval.undetermined ? 'unknown'
+          : approval.refusal?.code === 'signoff_rejected' ? 'rejected'
+            : approval.satisfied ? 'met' : 'open',
         approvers: approvers.map(({ approver_id: id, approved_at }) => ({ id, role: null, approved_at })),
         approver_id: approvers[0]?.approver_id || null,
         approved_at: approval.satisfied ? approvers.at(-1)?.approved_at || null : null,
@@ -118,6 +119,13 @@ async function loadReceipt(receiptId) {
 }
 
 // ─── Page render ──────────────────────────────────────────────────────────
+
+const APPROVAL_STATES: Record<string, string> = {
+  met: 'The requirement is met.',
+  open: 'This action is not approved.',
+  rejected: 'A named approver rejected this action.',
+  unknown: 'The approver registry cannot be read right now, so nothing is said about approval.',
+};
 
 const STATUS_COLORS = {
   allow:                    { bg: 'rgba(34,197,94,0.10)',   fg: '#16a34a' },
@@ -292,9 +300,7 @@ export default async function ReceiptPage({ params }: PageParams) {
               {!r.is_demo && (
                 <strong style={{ display: 'block', marginTop: 8, color: color.t1 }}>
                   Approvals that count: {approvers.length}. Required: {approvalsRequired}.{' '}
-                  {r.signoff.rejected
-                    ? 'A named approver rejected this action.'
-                    : r.signoff.complete ? 'The requirement is met.' : 'This action is not approved.'}
+                  {APPROVAL_STATES[r.signoff.state]}
                 </strong>
               )}
             </p>
