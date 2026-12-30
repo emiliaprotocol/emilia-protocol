@@ -25,18 +25,70 @@ type ActionPack = {
     };
     business_authorization?: Record<string, any>;
 };
+/**
+ * An entry a deployment adds to the packs. `match` names the calls it covers, and
+ * every field it gives must match: `{ protocol: 'mcp', tool }` for a tool,
+ * `{ protocol: 'http', method, path }` for a web address.
+ */
+type ExtraAction = Omit<ActionPack, 'label' | 'match'> & {
+    label?: string;
+    match: {
+        protocol?: string;
+        tool?: string;
+        method?: string;
+        path?: string;
+    };
+};
 export declare const HIGH_RISK_ACTION_PACKS: readonly ActionPack[];
 export declare const DEFAULT_PASS_THROUGH_ACTIONS: readonly ActionPack[];
 export declare function createDefaultActionRiskManifest({ includePassThrough, extraActions, }?: {
     includePassThrough?: boolean;
-    extraActions?: ActionPack[];
+    extraActions?: readonly ExtraAction[];
 }): {
     '@version': string;
-    actions: ActionPack[];
+    actions: (ExtraAction | {
+        match: {
+            protocol: string;
+            tool: string;
+        };
+        id: string;
+        label: string;
+        action_type: string;
+        risk?: string;
+        receipt_required: boolean;
+        assurance_class?: string;
+        why?: string;
+        execution_binding?: {
+            required_fields: string[];
+            caid_selector?: {
+                field: string;
+            };
+        };
+        business_authorization?: Record<string, any>;
+    })[];
 };
 export declare const DEFAULT_GATE_MANIFEST: Readonly<{
     '@version': string;
-    actions: ActionPack[];
+    actions: (ExtraAction | {
+        match: {
+            protocol: string;
+            tool: string;
+        };
+        id: string;
+        label: string;
+        action_type: string;
+        risk?: string;
+        receipt_required: boolean;
+        assurance_class?: string;
+        why?: string;
+        execution_binding?: {
+            required_fields: string[];
+            caid_selector?: {
+                field: string;
+            };
+        };
+        business_authorization?: Record<string, any>;
+    })[];
 }>;
 export declare function highRiskActionTypes(actions?: readonly ActionPack[]): string[];
 declare const _default: {
@@ -45,7 +97,26 @@ declare const _default: {
     DEFAULT_PASS_THROUGH_ACTIONS: readonly ActionPack[];
     DEFAULT_GATE_MANIFEST: Readonly<{
         '@version': string;
-        actions: ActionPack[];
+        actions: (ExtraAction | {
+            match: {
+                protocol: string;
+                tool: string;
+            };
+            id: string;
+            label: string;
+            action_type: string;
+            risk?: string;
+            receipt_required: boolean;
+            assurance_class?: string;
+            why?: string;
+            execution_binding?: {
+                required_fields: string[];
+                caid_selector?: {
+                    field: string;
+                };
+            };
+            business_authorization?: Record<string, any>;
+        })[];
     }>;
     createDefaultActionRiskManifest: typeof createDefaultActionRiskManifest;
     highRiskActionTypes: typeof highRiskActionTypes;

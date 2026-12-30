@@ -23,16 +23,18 @@ const otherIssuer = crypto.generateKeyPairSync('ed25519');
 const TRUSTED_KEY = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 const OTHER_KEY = otherIssuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 
-function mintReceipt(action, { keypair = issuer, publicKey = TRUSTED_KEY } = {}) {
+function mintReceipt(action, { keypair = issuer, publicKey = TRUSTED_KEY, ...members } = {}) {
   const payload = {
     receipt_id: `rcpt_${crypto.randomUUID()}`,
     subject: 'approver@example.com',
     created_at: new Date().toISOString(),
+    ...members,
     claim: {
       action_type: action,
       outcome: 'allow_with_signoff',
       approver: 'approver@example.com',
     },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'approver@example.com' },
   };
   const signature = crypto.sign(
     null,
@@ -344,4 +346,63 @@ test('durable consumption failure never resumes the graph', async () => {
   );
   assert.equal(decision.decision, 'reject');
   assert.equal(decision.reason, 'consumption_commit_failed');
+});
+
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone resumed the graph.
+test('REGRESSION: a misspelled assurance level cannot build an approval adapter', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(() => adapter({ [name]: level }), /assurance_class_unknown/);
+    }
+  }
+});
+
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+  _resetLangGraphConsumption();
+  for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+    const interrupt = makeInterrupt();
+    const where = occurrence('assurance');
+    const decision = await adapter(options).resolve(
+      interrupt,
+      { type: 'accept', args: null },
+      mintReceipt(bindLangGraphAction(interrupt.action_request, where)),
+      where,
+    );
+    assert.equal(decision.decision, 'reject');
+    assert.equal(decision.reason, 'assurance_proof_required');
+  }
+});
+
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('the graph resumes only on a receipt that is for its own audience', async () => {
+  _resetLangGraphConsumption();
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [index, [options, audience, expected]] of [
+    [{ audience: ours }, ours, 'resume'],
+    [{ audience: [ours, theirs] }, theirs, 'resume'],
+    [{}, undefined, 'resume'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ].entries()) {
+    const interrupt = makeInterrupt();
+    const where = occurrence(`audience_${index}`);
+    const decision = await adapter(options).resolve(
+      interrupt,
+      { type: 'accept', args: null },
+      mintReceipt(bindLangGraphAction(interrupt.action_request, where), audience === undefined ? {} : { audience }),
+      where,
+    );
+    assert.equal(decision.decision === 'resume' ? 'resume' : decision.reason, expected);
+    assert.equal(decision.decision, expected === 'resume' ? 'resume' : 'reject');
+  }
+});
+
+test('an audience that names nobody cannot build an approval adapter', () => {
+  for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+    assert.throws(() => adapter({ audience }), /audience_option_invalid/);
+  }
 });

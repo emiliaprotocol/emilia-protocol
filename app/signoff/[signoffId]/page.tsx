@@ -5,12 +5,20 @@
 // canonical action object persisted at mint — the exact bytes the action
 // hash commits to — never from a re-described copy. The page records
 // rendered_at for pilot telemetry (time-to-sign starts here).
+//
+// Payee and destination are printed next to amount and currency. They are not
+// lines of the signed rendering (see lib/wysiwys/payment-lines.ts); the action
+// hash covers them.
 
+import { Fragment } from 'react';
 import type { Metadata } from 'next';
 import { getServiceClient } from '@/lib/supabase';
 import { SIGNOFF_ID_PATTERN } from '@/lib/webauthn';
+import { approvalsRequiredBy } from '@/lib/guard-approvals.js';
 import { creatorBoundSignoffRequests, decisionMatchesRequest } from '@/lib/guard-signoff-binding.js';
 import { renderAction } from '@/lib/wysiwys/render.js';
+import { paymentLines } from '@/lib/wysiwys/payment-lines';
+import { visibleText } from '@/lib/wysiwys/neutralize';
 import { signoffConfirmationPhrase } from '@/lib/signoff/ceremony-policy.js';
 import SignoffSigner from './signer';
 
@@ -136,6 +144,8 @@ export default async function SignoffPage({ params }: PageParams) {
     );
   }
 
+  // This page shows one person's signoff. The receipt may need more people.
+  const approvalsRequired = approvalsRequiredBy(base);
   // An amount with cents is a decimal string in the signed action.
   const amount = ['number', 'string'].includes(typeof action?.amount) ? action.amount : null;
   const currency = typeof action?.currency === 'string' ? action.currency : null;
@@ -162,17 +172,25 @@ export default async function SignoffPage({ params }: PageParams) {
           </div>
         )}
         <p style={{ color: '#8A857C', fontSize: 13, marginTop: 4 }}>
-          A named human must sign this exact action before it can proceed. Review every field — your signature binds them all.
+          {approvalsRequired > 1
+            ? `${approvalsRequired} different people must sign this exact action before it can proceed. You are asked for one of these signatures.`
+            : 'A named human must sign this exact action before it can proceed.'}{' '}
+          Review every field — your signature binds them all.
         </p>
 
         <div style={{ margin: '20px 0 8px' }}>
           {rendered ? (
             <>
               {rendered.lines.map(({ label: lineLabel, value }) => (
-                <Row key={lineLabel} k={lineLabel} v={value} monoVal />
+                <Fragment key={lineLabel}>
+                  <Row k={lineLabel} v={visibleText(value)} monoVal />
+                  {lineLabel === 'Currency' && paymentLines(action).map((line) => (
+                    <Row key={line.label} k={line.label} v={line.value} monoVal />
+                  ))}
+                </Fragment>
               ))}
               {action.action_caid && (
-                <Row k="Canonical action identifier" v={action.action_caid} monoVal />
+                <Row k="Canonical action identifier" v={visibleText(String(action.action_caid))} monoVal />
               )}
               <Row k="Intended approver" v={intendedApproverId || '∅'} monoVal />
               <Row k="Expires" v={requestEvent.after_state.expires_at} monoVal />
@@ -195,7 +213,7 @@ export default async function SignoffPage({ params }: PageParams) {
               Complete signed action — every extension field the action hash commits to
             </div>
             <pre tabIndex={0} style={{ ...mono, fontSize: 11, background: '#16140F', padding: 12, borderRadius: 8, overflowX: 'auto' }}>
-              {JSON.stringify(action, null, 2)}
+              {visibleText(JSON.stringify(action, null, 2))}
             </pre>
           </section>
         )}
@@ -208,6 +226,7 @@ export default async function SignoffPage({ params }: PageParams) {
           expectedDisplayHash={rendered?.display_hash || ''}
           expectedRenderProfile={rendered?.render_profile || ''}
           confirmationPhrase={confirmationPhrase}
+          approvalsRequired={approvalsRequired}
         />
 
         <p style={{ color: '#56524B', fontSize: 11, marginTop: 28, lineHeight: 1.6 }}>

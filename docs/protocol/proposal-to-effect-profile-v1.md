@@ -95,8 +95,8 @@ Execution requires all of the following:
 4. Its requirement contains the mandatory `one-time-consumption` term.
 5. Gate independently authorizes the presented `EP-RECEIPT-v1` against the
    observed action and local policy. The resolved Gate requirement MUST be
-   explicitly receipt-required; Gate's normal unguarded pass-through result is
-   a profile configuration failure here.
+   explicitly receipt-required; the `not_guarded` result, which Gate gives for
+   an action that needs no receipt, is a profile configuration failure here.
 6. A durable, ownership-fenced, permanent-consumption store atomically reserves
    the AEB operation and every native protocol replay unit.
 7. A separate durable consequence-attempt store reserves a server-generated

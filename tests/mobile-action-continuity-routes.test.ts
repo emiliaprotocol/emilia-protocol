@@ -280,26 +280,51 @@ describe('mobile Action Evidence Boundary routes', () => {
     });
   });
 
+  const successor = (presentation = {}) => ({
+    assignments: [{ action_reference: `mobact_${'3'.repeat(32)}`, approver_id: 'approver-1' }],
+    initiator_id: 'agent-1',
+    action: { action_type: 'payment.release.1', amount: '11.00' },
+    presentation: {
+      '@version': 'EP-MOBILE-PRESENTATION-v1',
+      title: 'Release funds',
+      summary: 'Release exact funds.',
+      risk: 'high',
+      consequence: 'Funds move.',
+      material_fields: { amount: '11.00' },
+      ...presentation,
+    },
+    policy: { policy_id: 'policy-1', required_approvals: 1 },
+    policy_id: 'policy-1',
+    expires_at: '2099-01-01T00:00:00.000Z',
+  });
+  const supersede = (presentation) => supersedeRoute.POST(request(
+    `/api/v1/mobile/actions/${ACTION_REFERENCE}/supersede`, successor(presentation),
+  ), context);
+
+  it.each([
+    ['the title', { title: 'Release \u202Esdnuf' }],
+    ['the summary', { summary: 'Release exact\u200Bfunds.' }],
+    ['the risk', { risk: 'lo\u2060w' }],
+    ['the consequence', { consequence: 'Funds\u0085move.' }],
+    ['a field value', { material_fields: { amount: '11.00', payee: 'Acme \u2067live' } }],
+    ['a field name', { material_fields: { amount: '11.00', 'pay\u200Eee': 'Acme' } }],
+  ])('refuses hidden or direction-changing characters in %s of the phone screen', async (_place, presentation) => {
+    const response = await supersede(presentation);
+    expect(response.status).toBe(400);
+    const problem = await response.json();
+    expect(problem.type).toContain('hostile_display_codepoints');
+    expect(problem.detail).toMatch(/U\+[0-9A-F]{4}/);
+    expect(mocks.supersedeMobileAction).not.toHaveBeenCalled();
+  });
+
+  it('accepts ordinary text in any script on the phone screen', async () => {
+    const material_fields = { amount: '11.00', payee: 'Müller & Söhne', bank: '上海银行', note: 'دفعة إلى الشركة' };
+    expect((await supersede({ title: 'Überweisung freigeben\n(zweite Zeile)', material_fields })).status).toBe(201);
+    expect(mocks.supersedeMobileAction.mock.calls.at(-1)[1].presentation.material_fields).toEqual(material_fields);
+  });
+
   it('accepts a full successor action but returns only server-computed identity and diff', async () => {
-    const response = await supersedeRoute.POST(request(
-      `/api/v1/mobile/actions/${ACTION_REFERENCE}/supersede`,
-      {
-        assignments: [{ action_reference: `mobact_${'3'.repeat(32)}`, approver_id: 'approver-1' }],
-        initiator_id: 'agent-1',
-        action: { action_type: 'payment.release.1', amount: '11.00' },
-        presentation: {
-          '@version': 'EP-MOBILE-PRESENTATION-v1',
-          title: 'Release funds',
-          summary: 'Release exact funds.',
-          risk: 'high',
-          consequence: 'Funds move.',
-          material_fields: { amount: '11.00' },
-        },
-        policy: { policy_id: 'policy-1', required_approvals: 1 },
-        policy_id: 'policy-1',
-        expires_at: '2099-01-01T00:00:00.000Z',
-      },
-    ), context);
+    const response = await supersede();
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({
       superseded: true,

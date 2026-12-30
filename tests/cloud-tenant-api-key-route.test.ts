@@ -74,6 +74,8 @@ describe('POST /api/cloud/tenants/:tenantId/api-keys', () => {
       expect(response.status).toBe(201);
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(body.api_key.key).toMatch(/^ept_live_/);
+      // What the receipts made with this key say, and what a checker is set to.
+      expect(body.receipt_audience).toBe('ep:org:tenant-1:production');
       expect(mockCheckMemberRole).toHaveBeenCalledWith('tenant-1', 'user-1', 'admin');
       expect(mockGenerateApiKey).toHaveBeenCalledWith(
         'tenant-1',
@@ -99,6 +101,7 @@ describe('POST /api/cloud/tenants/:tenantId/api-keys', () => {
     );
 
     expect(response.status).toBe(201);
+    expect((await response.json()).receipt_audience).toBe('ep:org:tenant-1:staging');
     expect(mockGenerateApiKey).toHaveBeenCalledWith(
       'tenant-1',
       'staging',

@@ -16,7 +16,7 @@ interface Job {
   cleared_at: string; state: 'open' | 'done' | 'not_done' | 'unknown'; reference: string | null; released_at: string | null; accepted_by: string | null;
 }
 interface Exchange {
-  exchange: string; key: object | null; actions: Record<string, string>;
+  exchange: string; key: object | null; actions: Record<string, string>; always_a_person: string[];
   terms: { action_type: string; fields: Fields; person_rule: Rule }[];
   agents: { authority_id: string; person_rule: Rule }[]; passkeys: { subject_ref: string; created_at: string }[];
   orders: SentOrder[]; order_rules: OrderRules; sent: Job[]; received: Job[]; signed: Job[] | null; loadedAt: number;
@@ -35,16 +35,16 @@ const START: Record<string, [string, keyof typeof TYPES][]> = {
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const ruleText = (rule: Rule) => (rule === 'always' ? 'A person must approve every one' : rule === 'never' ? 'No approval by a person needed' : `A person must approve above ${money(rule.over)}`);
 
-/** Whether a person has to approve. Reads back as the rule the service takes. */
-function RuleFields({ label, hint }: { label: string; hint: string }) {
+/** Whether a person has to approve. Reads back as the rule the service takes. With `always`, there is nothing to choose. */
+function RuleFields({ label, hint, always }: { label: string; hint: string; always: boolean }) {
   const [kind, setKind] = useState('over');
   return (
     <>
       <label className={css.field}><span>{label}</span>
-        <select name="rule" value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option value="over">Above an amount</option><option value="always">Always</option><option value="never">Never</option>
-        </select><small>{hint}</small></label>
-      {kind === 'over' && <div className={css.pair}><Field label="Amount" name="amount" inputMode="decimal" placeholder="5000" /><Field label="Currency" name="currency" defaultValue="USD" maxLength={3} /></div>}
+        <select name="rule" value={always ? 'always' : kind} onChange={(event) => setKind(event.target.value)}>
+          {!always && <option value="over">Above an amount</option>}<option value="always">Always</option>{!always && <option value="never">Never</option>}
+        </select><small>{always ? 'A person approves every one of these with a passkey. Neither company can turn this off.' : hint}</small></label>
+      {!always && kind === 'over' && <div className={css.pair}><Field label="Amount" name="amount" inputMode="decimal" placeholder="5000" /><Field label="Currency" name="currency" defaultValue="USD" maxLength={3} /></div>}
     </>
   );
 }
@@ -120,7 +120,7 @@ function TermsPanel({ apiKey, mine, reload, domain }: Panel & { domain: string }
             <button type="button" className={css.link} onClick={() => setRows([...rows, ['', 'text']])}>Add a detail</button>
             {rows.length > 1 && <button type="button" className={css.link} onClick={() => setRows(rows.slice(0, -1))}>Remove the last one</button>}
           </div>
-          <RuleFields label="Must a person at the other company approve?" hint="Either company can ask for this. The stricter one counts. Without a cost, or in another currency, a person must approve." />
+          <RuleFields label="Must a person at the other company approve?" always={mine.always_a_person.includes(action)} hint="Either company can ask for this. The stricter one counts. Without a cost, in another currency, or for an order or quote of 0, a person must approve." />
           <div className={css.two}><Button busy={busy} type="submit">Save</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
       )}
@@ -167,7 +167,7 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
       {problem}
       {agents.map(({ own, person, person_rule: rule }) => (
         <div key={own.authority_id} className={css.row}>
-          <div><strong>{own.subject_ref}</strong><small>May {mine.actions[own.action_scopes[0]] ?? own.action_scopes[0]} for {nameOf(person)}. {ruleText(rule)}. Until {day(own.valid_to)}.</small><small>Agent id {own.authority_id}</small></div>
+          <div><strong>{own.subject_ref}</strong><small>May {mine.actions[own.action_scopes[0]] ?? own.action_scopes[0]} for {nameOf(person)}. {ruleText(mine.always_a_person.includes(own.action_scopes[0]) ? 'always' : rule)}. Until {day(own.valid_to)}.</small><small>Agent id {own.authority_id}</small></div>
           <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm(`End ${own.subject_ref}? Other companies will refuse it from now on.`)) void run(async () => { await send('/people/end', apiKey, { authority_id: own.authority_id }); await reload(); }); }}>End now</button>
         </div>
       ))}
@@ -185,7 +185,7 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
           <Field label="Agent name" name="agent" maxLength={100} />
           <Field label="Acts for" name="email" type="email" placeholder={`name@${data.company.domain}`} hint="The person’s work sign-in address." />
           <ActionSelect actions={mine.actions} value={action} onChange={setAction} />
-          <RuleFields label="Must this person approve?" hint="They see the exact details and approve with a passkey. Without a cost, or in another currency, they always must." />
+          <RuleFields label="Must this person approve?" always={mine.always_a_person.includes(action)} hint="They see the exact details and approve with a passkey. Without a cost, in another currency, or for an order or quote of 0, they always must." />
           <label className={css.field}><span>The agent&rsquo;s public key</span><textarea name="public_key" required spellCheck={false} placeholder='{"kty":"OKP","crv":"Ed25519","x":"…"}' /><small>The agent makes the pair and keeps the private half. Never paste the private half here.</small></label>
           <div className={css.two}><Button busy={busy} type="submit">Add the agent</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>

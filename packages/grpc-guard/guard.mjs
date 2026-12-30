@@ -54,6 +54,8 @@ function refuse(reason, { binding, challenge } = {}) {
  * @param {string} options.baseAction         server-owned action name. Never caller-supplied.
  * @param {string} options.target             authority this guard protects (`host:port`).
  * @param {string[]} [options.trustedKeys]    pinned issuer SPKI keys, base64url DER.
+ * @param {string|string[]} [options.audience] the value, or values, that name you in receipts.
+ *   Needed when the issuer serves others with the same key, as the EMILIA hosted service does.
  * @param {boolean} [options.allowInlineKey]  accept the receipt's own key. Integrity only, NOT trust. Demo use.
  * @param {object} [options.store]            atomic reserve/commit/release consumption store.
  * @param {string} [options.assuranceClass]   required tier: software | class_a | quorum.

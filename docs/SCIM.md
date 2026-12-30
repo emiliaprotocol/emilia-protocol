@@ -62,6 +62,10 @@ The point of SCIM here is signing authority that tracks your directory. The link
 is the identity itself: a user's `userName` IS the `approver_id` the WebAuthn
 enrollment flow uses.
 
+- **Sign in:** [SSO](./SSO.md#whose-login-it-is) finds the user by `externalId`
+  or `userName`. Map `externalId` to the unchanging user ID that your provider
+  also sends as OIDC `sub` or SAML `NameID`, and never give two users the same
+  one: EP refuses a login that fits both.
 - **Provision (active):** the human becomes eligible to enroll a signing passkey
   at `/api/v1/approvers/webauthn/register-options` (recorded in the audit trail).
   No key is minted on their behalf — that would be operator custody (Class C).

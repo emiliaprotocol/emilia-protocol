@@ -10,9 +10,15 @@ same path as the JS/Go references (not merely "some" refusal).
     pytest packages/python-verify -k timestamp_proof
 """
 import base64
+import hashlib
 import json
 import os
 import sys
+
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -151,3 +157,152 @@ def test_uuid_based_oid_is_decoded_not_refused():
     # 2.25.<128-bit arc>, a valid signed attribute type.
     node = _tsp_read_tlv(bytes.fromhex("06146983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776"), 0)
     assert _tsp_decode_oid(node).startswith("2.25.")
+
+
+def test_signature_algorithm_must_not_be_ecdsa_under_an_rsa_key():
+    # signatureAlgorithm is not signed, so the authentic token still verifies with
+    # another RSA OID in it. The ECDSA OIDs are padded to the same length.
+    token, digest, keys = _accept_token()
+    rsa_encryption = bytes.fromhex("300d06092a864886f70d0101010500")
+    assert token.count(rsa_encryption) == 1
+    for algorithm, reason in {
+        "300d06092a864886f70d01010b0500": None,  # sha256WithRSAEncryption
+        "300d06092a864886f70d01010c0500": None,  # sha384WithRSAEncryption
+        "300d06092a864886f70d01010d0500": None,  # sha512WithRSAEncryption
+        "300d06082a8648ce3d040302040100": "bad_signature",  # ecdsa-with-SHA256
+        "300d06082a8648ce3d040303040100": "bad_signature",  # ecdsa-with-SHA384
+        "300d06082a8648ce3d040304040100": "bad_signature",  # ecdsa-with-SHA512
+    }.items():
+        r = verify_timestamp_proof(token.replace(rsa_encryption, bytes.fromhex(algorithm)), digest, keys)
+        assert (r["verified"], r.get("reason")) == (reason is None, reason), algorithm
+
+
+# Tokens minted here, for shapes that openssl does not emit. The cases mirror
+# packages/verify/timestamp-proof.test.ts.
+def _tlv(tag: int, *parts: bytes) -> bytes:
+    body = b"".join(parts)
+    n = len(body)
+    length = bytes([n]) if n < 0x80 else bytes([0x81, n]) if n < 0x100 else b"\x82" + n.to_bytes(2, "big")
+    return bytes([tag]) + length + body
+
+
+_DIGEST_ALGORITHM = {
+    "sha256": bytes.fromhex("300d06096086480165030402010500"),
+    "sha384": bytes.fromhex("300d06096086480165030402020500"),
+    "sha512": bytes.fromhex("300d06096086480165030402030500"),
+}
+# ecdsa-with-SHA256, ecdsa-with-SHA384 and ecdsa-with-SHA512.
+_ECDSA_ALGORITHM = {
+    "sha256": bytes.fromhex("300a06082a8648ce3d040302"),
+    "sha384": bytes.fromhex("300a06082a8648ce3d040303"),
+    "sha512": bytes.fromhex("300a06082a8648ce3d040304"),
+}
+_HASH = {"sha256": hashes.SHA256(), "sha384": hashes.SHA384(), "sha512": hashes.SHA512()}
+_MINTED_KEY = ec.generate_private_key(ec.SECP256R1())
+
+
+def _verify_minted(
+    digest="sha256",           # digestAlgorithm
+    signature_algorithm=None,  # the hash that signatureAlgorithm names, default digest
+    signed_over=None,          # the hash that the signature is over, default digest
+    hash_algorithm=_DIGEST_ALGORITHM["sha256"],
+    gen_time=_tlv(0x18, b"20260701120000Z"),
+    attribute=b"",             # appended to the signed attributes
+):
+    """Mint a token, sign it with _MINTED_KEY and verify it under that key. The
+    signature covers the TSTInfo and the signed attributes as given, so only the
+    given fields can cause a refusal. Returns (verified, gen_time, reason)."""
+    tst_info_type = bytes.fromhex("060b2a864886f70d0109100104")
+    imprint = bytes(32)
+    tst_info = _tlv(0x30, bytes.fromhex("020101"), bytes.fromhex("06028837"),
+                    _tlv(0x30, hash_algorithm, _tlv(0x04, imprint)), bytes.fromhex("020101"), gen_time)
+    attributes = b"".join([
+        _tlv(0x30, bytes.fromhex("06092a864886f70d010903"), _tlv(0x31, tst_info_type)),
+        _tlv(0x30, bytes.fromhex("06092a864886f70d010904"), _tlv(0x31, _tlv(0x04, hashlib.new(digest, tst_info).digest()))),
+        attribute,
+    ])
+    signature = _MINTED_KEY.sign(_tlv(0x31, attributes), ec.ECDSA(_HASH[signed_over or digest]))
+    signer_info = _tlv(0x30, bytes.fromhex("020103"), _tlv(0x80, bytes(20)), _DIGEST_ALGORITHM[digest],
+                       _tlv(0xA0, attributes), _ECDSA_ALGORITHM[signature_algorithm or digest], _tlv(0x04, signature))
+    token = _tlv(0x30, bytes.fromhex("06092a864886f70d010702"), _tlv(0xA0, _tlv(
+        0x30, bytes.fromhex("020103"), _tlv(0x31, _DIGEST_ALGORITHM[digest]),
+        _tlv(0x30, tst_info_type, _tlv(0xA0, _tlv(0x04, tst_info))), _tlv(0x31, signer_info))))
+    spki = _MINTED_KEY.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    r = verify_timestamp_proof(token, imprint, base64.b64encode(spki).decode())
+    return r["verified"], r["gen_time"], r.get("reason")
+
+
+@pytest.mark.parametrize("digest, signature_algorithm, signed_over", [
+    (digest, named, signed_over)
+    for digest in _HASH for named in _HASH for signed_over in dict.fromkeys((digest, named))
+])
+def test_ecdsa_algorithm_fields_must_name_the_same_hash(digest, signature_algorithm, signed_over):
+    # Neither field is signed. RFC 5753 section 2.1.1 requires them to agree.
+    verified, _, reason = _verify_minted(digest, signature_algorithm, signed_over)
+    assert (verified, reason) == ((True, None) if digest == signature_algorithm else (False, "bad_signature"))
+
+
+def test_outer_element_must_not_run_past_its_parent():
+    # The accept vector with an outer SEQUENCE one octet shorter than its contents.
+    token, digest, keys = _accept_token()
+    short = token[:2] + (int.from_bytes(token[2:4], "big") - 1).to_bytes(2, "big") + token[4:]
+    r = verify_timestamp_proof(short, digest, keys)
+    assert (r["verified"], r.get("reason")) == (False, "unparseable_token")
+
+
+@pytest.mark.parametrize("attribute", [
+    pytest.param("3006" + "06028837" + "310c", id="attribute values"),
+    pytest.param("3008" + "06028837" + "3102050c", id="attribute value"),
+    pytest.param("3014" + "06028837" + "31020500", id="attribute"),
+])
+def test_signed_element_must_not_run_past_its_parent(attribute):
+    # The 12 octets after the last signed attribute are the signatureAlgorithm,
+    # which is not signed.
+    assert _verify_minted(attribute=bytes.fromhex(attribute)) == (False, None, "unparseable_token")
+
+
+@pytest.mark.parametrize("hash_algorithm", [
+    pytest.param("30020500", id="NULL in place of the OID"),
+    pytest.param("30020600", id="an empty OID"),
+    pytest.param("3000", id="an empty SEQUENCE"),
+])
+def test_malformed_imprint_hash_algorithm_is_refused(hash_algorithm):
+    assert _verify_minted(hash_algorithm=bytes.fromhex(hash_algorithm)) == (False, None, "unparseable_token")
+
+
+@pytest.mark.parametrize("tag, value, gen_time", [
+    (0x18, "20260701120000Z", "2026-07-01T12:00:00Z"),
+    (0x18, "20260701235959.9999999999Z", "2026-07-01T23:59:59.9999999999Z"),
+    (0x18, "20280229000000Z", "2028-02-29T00:00:00Z"),
+    (0x18, "20000229000000Z", "2000-02-29T00:00:00Z"),
+    (0x18, "00000101000000Z", "0000-01-01T00:00:00Z"),
+    (0x18, "99991231235959Z", "9999-12-31T23:59:59Z"),
+    # Month and day.
+    (0x18, "20260001120000Z", None),
+    (0x18, "20261301120000Z", None),
+    (0x18, "20260700120000Z", None),
+    (0x18, "20260732120000Z", None),
+    (0x18, "20260431120000Z", None),
+    (0x18, "20260230120000Z", None),
+    (0x18, "20260229120000Z", None),
+    (0x18, "21000229120000Z", None),
+    # Time of day. The last one was a leap second.
+    (0x18, "20260701240000Z", None),
+    (0x18, "20260701250000Z", None),
+    (0x18, "20260701126000Z", None),
+    (0x18, "20260701120060Z", None),
+    (0x18, "20161231235960Z", None),
+    # Trailing newline.
+    (0x18, "20260701120000Z\n", None),
+    (0x18, "20260701120000.5Z\n", None),
+    # UTCTime.
+    (0x17, "260701120000Z", "2026-07-01T12:00:00Z"),
+    (0x17, "261301120000Z", None),
+    (0x17, "260230120000Z", None),
+    (0x17, "260701240000Z", None),
+    (0x17, "161231235960Z", None),
+    (0x17, "260701120000Z\n", None),
+])
+def test_gen_time_must_be_a_real_utc_date_and_time_of_day(tag, value, gen_time):
+    want = (True, gen_time, None) if gen_time else (False, None, "unparseable_token")
+    assert _verify_minted(gen_time=_tlv(tag, value.encode())) == want

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 const APPROVALS_ENDPOINT = '/api/cloud/approvals';
 const STATUS_NAMES = ['pending', 'approved', 'rejected', 'expired', 'consumed'];
@@ -339,6 +339,12 @@ const s: Record<string, any> = {
   },
 };
 
+interface Review {
+  approver_id?: string | null;
+  review_path?: string | null;
+  decision?: string | null;
+}
+
 interface Approval {
   receipt_id: string;
   action_hash?: string | null;
@@ -351,6 +357,9 @@ interface Approval {
   approver_id?: string | null;
   signoff_id?: string | null;
   review_path?: string | null;
+  reviews?: Review[];
+  approvals_required?: number;
+  approvals_counted?: number;
   status: string;
   created_at?: string | null;
   expires_at?: string | null;
@@ -359,6 +368,7 @@ interface Approval {
 
 interface ApprovalForm {
   approver_id: string;
+  second_approver_id: string;
   amount: string;
   currency: string;
   counterparty_name: string;
@@ -369,6 +379,7 @@ interface ApprovalForm {
 /** @type {ApprovalForm} */
 const EMPTY_FORM = {
   approver_id: '',
+  second_approver_id: '',
   amount: '',
   currency: 'USD',
   counterparty_name: '',
@@ -418,6 +429,13 @@ function summarize(approvals) {
 function reviewPathFor(approval) {
   if (!approval.signoff_id) return null;
   return `/signoff/${encodeURIComponent(approval.signoff_id)}`;
+}
+
+/** Everyone asked to approve, each with their own review link. @param {Approval} approval */
+function reviewsFor(approval): Review[] {
+  return approval.reviews?.length
+    ? approval.reviews
+    : [{ approver_id: approval.approver_id, review_path: reviewPathFor(approval) }];
 }
 
 /** @param {number | null | undefined} amount @param {string | null | undefined} currency */
@@ -524,6 +542,11 @@ export default function SignoffsPage(): React.ReactElement {
         headers: cloudHeaders(apiKey, true),
         body: JSON.stringify({
           approver_id: form.approver_id.trim(),
+          // The service says when the amount needs a second person, or does not
+          // take one; its refusal is shown above the form.
+          ...(form.second_approver_id.trim()
+            ? { second_approver_id: form.second_approver_id.trim() }
+            : {}),
           amount: Number(form.amount),
           currency: form.currency.trim().toUpperCase(),
           counterparty_name: form.counterparty_name.trim(),
@@ -558,7 +581,9 @@ export default function SignoffsPage(): React.ReactElement {
         approver_id: current.approver_id,
         currency: current.currency,
       }));
-      setNotice('Approval requested. Send the WebAuthn/WYSIWYS review link to the named approver.');
+      setNotice(reviewsFor(created).length > 1
+        ? 'Approval requested from two people. Send each of them their own WebAuthn/WYSIWYS review link; both must approve.'
+        : 'Approval requested. Send the WebAuthn/WYSIWYS review link to the named approver.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create the approval request.');
     } finally {
@@ -641,10 +666,8 @@ export default function SignoffsPage(): React.ReactElement {
     }
   }
 
-  /** @param {Approval} approval */
-  async function copyReviewLink(approval) {
-    const path = reviewPathFor(approval);
-    if (!path) return;
+  /** @param {string} path */
+  async function copyReviewLink(path) {
     setError(null);
     try {
       if (!navigator.clipboard) throw new Error('Clipboard access is unavailable in this browser.');
@@ -750,6 +773,19 @@ export default function SignoffsPage(): React.ReactElement {
                   minLength={3}
                   maxLength={128}
                   placeholder="approver:cfo@company.com"
+                  style={s.input}
+                />
+              </div>
+              <div style={s.field}>
+                <label htmlFor="approval-second-approver" style={s.label}>Second approver ID</label>
+                <input
+                  id="approval-second-approver"
+                  name="second_approver_id"
+                  value={form.second_approver_id}
+                  onChange={updateForm}
+                  minLength={3}
+                  maxLength={128}
+                  placeholder="Only for amounts that need two people"
                   style={s.input}
                 />
               </div>
@@ -896,7 +932,7 @@ export default function SignoffsPage(): React.ReactElement {
             <div style={s.queue}>
               {filtered.map((approval) => {
                 const tone = STATUS_TONES[approval.status] || STATUS_TONES.expired;
-                const reviewPath = reviewPathFor(approval);
+                const reviews = reviewsFor(approval);
                 const consuming = busy === `consume:${approval.receipt_id}`;
                 const exporting = busy === `evidence:${approval.receipt_id}`;
                 return (
@@ -922,7 +958,17 @@ export default function SignoffsPage(): React.ReactElement {
                       </div>
                       <div>
                         <span style={s.detailLabel}>Approver ID</span>
-                        <span style={s.detailValue}>{approval.approver_id || '—'}</span>
+                        {reviews.map((review) => (
+                          <span key={review.approver_id || 'unnamed'} style={{ ...s.detailValue, display: 'block' }}>
+                            {review.approver_id || '—'}{review.decision ? ` (${review.decision})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                      <div>
+                        <span style={s.detailLabel}>Approvals that count</span>
+                        <span style={s.detailValue}>
+                          {approval.approvals_counted ?? 0} of {approval.approvals_required ?? 1}
+                        </span>
                       </div>
                       <div>
                         <span style={s.detailLabel}>Beneficiary account digest</span>
@@ -960,26 +1006,26 @@ export default function SignoffsPage(): React.ReactElement {
                     )}
 
                     <div style={s.actions}>
-                      {reviewPath && (
-                        <>
+                      {reviews.map(({ review_path: reviewPath }) => reviewPath && (
+                        <Fragment key={reviewPath}>
                           <a
                             href={reviewPath}
                             target="_blank"
                             rel="noreferrer"
                             style={s.reviewLink}
-                            aria-label={`Open WebAuthn/WYSIWYS review for ${approval.receipt_id}`}
+                            aria-label={`Open WebAuthn/WYSIWYS review ${reviewPath} for ${approval.receipt_id}`}
                           >
                             Review {reviewPath} ↗
                           </a>
                           <button
                             type="button"
                             style={s.secondaryButton}
-                            onClick={() => copyReviewLink(approval)}
+                            onClick={() => copyReviewLink(reviewPath)}
                           >
                             Copy link
                           </button>
-                        </>
-                      )}
+                        </Fragment>
+                      ))}
                       <button
                         type="button"
                         style={s.secondaryButton}

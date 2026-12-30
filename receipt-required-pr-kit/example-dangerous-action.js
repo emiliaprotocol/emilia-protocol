@@ -25,6 +25,10 @@
 // configured, the gate FAILS CLOSED — the action is refused, never run under an
 // untrusted key. EMILIA_ALLOW_INLINE_KEY=1 accepts inline keys for local demos
 // and is IGNORED when NODE_ENV=production.
+//
+// A key says who issued a receipt, not for whom. If your issuer serves others with
+// the same key, as the EMILIA hosted service does, set EMILIA_AUDIENCE to the value
+// that names you. Without it the gate refuses every receipt that names an audience.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -34,6 +38,10 @@ const MANIFEST = JSON.parse(readFileSync(resolve(HERE, 'agent-actions.json'), 'u
 // Posture is read from the environment at call time, so deployment config — not
 // a hardcoded demo default — decides how receipts are trusted.
 const trustedKeys = () => (process.env.EMILIA_TRUSTED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const audience = () => {
+    const values = (process.env.EMILIA_AUDIENCE || '').split(',').map((s) => s.trim()).filter(Boolean);
+    return values.length ? values : undefined;
+};
 // A demo escape that survives into a production image is not a demo escape, it
 // is a bypass. NODE_ENV=production disables inline keys and the demo approver
 // outright, whatever the environment asks for.
@@ -124,6 +132,7 @@ function gateFor(boundAction, req, assurance) {
         // Pinned issuer keys (secure) if configured; inline only in explicit demo
         // mode. dispatch() fails closed before we get here if neither is set.
         ...(keys.length ? { trustedKeys: keys } : { allowInlineKey: true }),
+        audience: audience(),
         maxAgeSec: req.max_age_sec,
         statusCode: RECEIPT_REQUIRED_STATUS,
         ...(manifestUrl() ? { manifestUrl: manifestUrl() } : {}),

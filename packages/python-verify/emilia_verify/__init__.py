@@ -2,7 +2,7 @@
 """emilia_verify — zero-infrastructure verification of EMILIA Protocol receipts.
 
 A pure-Python port of @emilia-protocol/verify. Verifies EP-RECEIPT-v1 documents:
-recursive canonical JSON + Ed25519 (SPKI-DER public key) + sorted-pair Merkle
+recursive canonical JSON + Ed25519 (SPKI-DER public key) + EP-MERKLE-v2
 anchors. Byte-compatible with the JavaScript verifier — a receipt signed on the
 Node side verifies here, and vice versa. No EP account, no API key. Just math.
 
@@ -24,6 +24,8 @@ from typing import Any, Optional
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
+
+from ._instant import instant_ms as _instant_ms, instant_text as _instant_text
 
 __all__ = [
     "canonicalize", "is_canonicalizable", "verify_receipt", "verify_merkle_anchor",
@@ -186,6 +188,12 @@ def verify_merkle_anchor(leaf_hash: Any, proof: Any, expected_root: Any, v2: boo
     return current == expected_root
 
 
+ANCHOR_INCOMPLETE = (
+    "anchor_incomplete: an anchor must be an object with a string leaf_hash, "
+    "an array merkle_proof and a string merkle_root"
+)
+
+
 @dataclass
 class VerifyResult:
     valid: bool
@@ -202,7 +210,8 @@ def verify_receipt(
     """Verify an EP-RECEIPT-v1 document against a signer's Ed25519 public key.
 
     Checks version, Ed25519 signature over the canonical payload, and (if
-    present) the Merkle anchor. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
+    present) the Merkle anchor. An anchor that is present but incomplete is
+    invalid, not skipped. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
     required to equal SHA-256(0x00 || canonical(payload)) — the anchor is bound to
     THIS receipt. By default (and in every production gate) a legacy v1 anchor is
     refused; pass ``allow_legacy_merkle=True`` to verify pre-v2 artifacts
@@ -258,34 +267,24 @@ def verify_receipt(
     except Exception as e:  # noqa: BLE001 - report any decode/key error as a failed check
         return VerifyResult(False, checks, f"Signature verification failed: {e}")
 
+    # No anchor (absent, or None) is a complete receipt. A receipt that carries
+    # one is valid only if the anchor holds: an unfinished anchor, with a member
+    # missing, empty or of the wrong type, fails like a wrong one. An empty proof
+    # list is complete: it is the path of a one-leaf tree.
     anchor = doc.get("anchor")
-    if anchor is None:
-        anchor = {}
-    if not isinstance(anchor, dict):
+    if anchor is not None:
         checks["anchor"] = False
-        return VerifyResult(False, checks, "Anchor must be an object")
-    # Empty proof arrays are valid for a one-leaf Merkle tree. Do not use
-    # truthiness here: JavaScript treats [] as truthy, Python as false, and that
-    # split would silently skip anchor verification for single-leaf receipts.
-    has_anchor = (
-        isinstance(anchor.get("merkle_proof"), list)
-        and isinstance(anchor.get("leaf_hash"), str)
-        and isinstance(anchor.get("merkle_root"), str)
-    )
-    if has_anchor:
-        if anchor.get("alg") == MERKLE_V2_ALG:
-            expected_leaf = _leaf_hash_v2(canonicalize(doc["payload"]))
-            checks["anchor"] = (anchor["leaf_hash"] == expected_leaf) and verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"], v2=True
-            )
+        members = anchor if isinstance(anchor, dict) else {}
+        leaf, proof, root = (members.get(k) for k in ("leaf_hash", "merkle_proof", "merkle_root"))
+        if not (isinstance(leaf, str) and leaf and isinstance(root, str) and root and isinstance(proof, list)):
+            return VerifyResult(False, checks, ANCHOR_INCOMPLETE)
+        if members.get("alg") == MERKLE_V2_ALG:
+            checks["anchor"] = leaf == _leaf_hash_v2(canonicalize(doc["payload"])) \
+                and verify_merkle_anchor(leaf, proof, root, v2=True)
         elif allow_legacy_merkle:
             # Dormant legacy path: pre-v2 anchors verify only on explicit opt-in.
-            checks["anchor"] = verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"]
-            )
-        else:
-            # Default (and every production gate): require EP-MERKLE-v2.
-            checks["anchor"] = False
+            # Without it (and at every production gate) a v1 anchor is refused.
+            checks["anchor"] = verify_merkle_anchor(leaf, proof, root)
 
     valid = checks["version"] and checks["signature"] and checks["anchor"] in (None, True)
     return VerifyResult(valid, checks)
@@ -584,21 +583,11 @@ def verify_resolution_receipt(receipt: Any, opts: Optional[dict] = None) -> dict
         if not checks["nonce_binding"]:
             return _resolution_refuse("nonce_binding_mismatch", checks, outcome)
 
-        import datetime as _dt
-        import re as _regex
-        ts_re = _regex.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
-        def parse_ts(value):
-            if not isinstance(value, str) or not ts_re.fullmatch(value):
-                return None
-            try:
-                return _dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000
-            except Exception:
-                return None
-        issued, expires = parse_ts(context.get("issued_at")), parse_ts(context.get("expires_at"))
+        issued, expires = _instant_ms(context.get("issued_at")), _instant_ms(context.get("expires_at"))
         checks["time_window"] = issued is not None and expires is not None and issued < expires
         if checks["time_window"] and "evaluationTime" in opts:
             value = opts.get("evaluationTime")
-            evaluation = value if isinstance(value, (int, float)) and not isinstance(value, bool) else parse_ts(value)
+            evaluation = value if isinstance(value, (int, float)) and not isinstance(value, bool) else _instant_ms(value)
             checks["evaluation_time"] = evaluation is not None and issued <= evaluation <= expires
             if not checks["evaluation_time"]:
                 return _resolution_refuse("resolution_outside_validity_window", checks, outcome)
@@ -634,11 +623,24 @@ def verify_resolution_receipt(receipt: Any, opts: Optional[dict] = None) -> dict
         return _resolution_refuse("malformed_resolution_receipt", checks)
 
 
+def _shared_by_all_contexts(contexts: list, field: str) -> bool:
+    """Either no context carries ``field``, or all of them carry one non-empty value."""
+    carried = [context[field] for context in contexts if isinstance(context, dict) and field in context]
+    if not carried:
+        return True
+    return (len(carried) == len(contexts) and isinstance(carried[0], str) and bool(carried[0])
+            and all(value == carried[0] for value in carried))
+
+
 def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
     """Verify an EP-QUORUM-v1 multi-party approval. Mirrors JS quorum.js;
-    fail-closed; composes verify_webauthn_signoff per member."""
+    fail-closed; composes verify_webauthn_signoff per member. Every member must
+    be an approval: a signed context that says exactly ``approved``, or predates
+    typed decisions and carries none. Members that name an authorization_instance
+    or audience must all name the same one."""
     opts = opts or {}
-    checks = {"all_signatures_valid": False, "action_binding": False, "distinct_humans": False,
+    checks = {"all_signatures_valid": False, "action_binding": False, "decisions_approved": False,
+              "authorization_instance_shared": False, "audience_shared": False, "distinct_humans": False,
               "distinct_keys": False, "initiator_excluded": False, "roles_admitted": False,
               "threshold_met": False, "order_satisfied": False, "chain_linked": False,
               "within_window": False, "required_algorithms_satisfied": False}
@@ -697,13 +699,6 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                 return {"valid": False, "checks": checks, "members": members_out,
                         "reason": "required_algorithms_ordered_unsupported"}
 
-        import datetime as _dt
-        def _parse(ts):
-            try:
-                return _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp() * 1000
-            except Exception:
-                return None
-
         all_sigs, all_bound, issued, member_alg = True, True, [], []
         for m in members:
             r = verify_webauthn_signoff(m.get("signoff"), m.get("approver_public_key"), opts)
@@ -714,12 +709,26 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                 all_sigs = False
             if ctx.get("action_hash") != action_hash:
                 all_bound = False
-            issued.append(_parse(ctx.get("issued_at")))
+            issued.append(_instant_ms(ctx.get("issued_at")))
         checks["all_signatures_valid"] = all_sigs
         checks["action_binding"] = all_bound
 
+        # What the members signed: every one an approval, and all of the same
+        # ceremony and for the same relying party wherever one of them names it.
+        contexts = [(m.get("signoff") or {}).get("context") for m in members]
+        checks["decisions_approved"] = all(_context_authorizes(context) for context in contexts)
+        checks["authorization_instance_shared"] = _shared_by_all_contexts(contexts, "authorization_instance")
+        checks["audience_shared"] = _shared_by_all_contexts(contexts, "audience")
+        if not checks["decisions_approved"]:
+            reason = "quorum_decision_not_approved"
+        elif not checks["authorization_instance_shared"]:
+            reason = "quorum_authorization_instance_mismatch"
+        elif not checks["audience_shared"]:
+            reason = "quorum_audience_mismatch"
+
         counted = [(i, m) for i, m in enumerate(members)
-                   if members_out[i]["valid"] and ((m.get("signoff") or {}).get("context") or {}).get("action_hash") == action_hash]
+                   if members_out[i]["valid"] and _context_authorizes(contexts[i])
+                   and contexts[i].get("action_hash") == action_hash]
         counted_apprs = [((m.get("signoff") or {}).get("context") or {}).get("approver") for _, m in counted]
         checks["distinct_humans"] = (len(set(counted_apprs)) == len(counted_apprs)) if distinct_humans else True
         # Distinct device keys: no single public key may fill two counted slots.
@@ -740,12 +749,14 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                                         and isinstance(initiator, str) and len(initiator) > 0
                                         and all(v == initiator for v in counted_initiators)
                                         and initiator not in counted_apprs)
-        eligible_set = {f"{e.get('role')} {e.get('approver')}" for e in eligible}
-        checks["roles_admitted"] = len(counted) > 0 and all(
-            f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set for _, m in counted)
-        distinct_elig = {((m.get('signoff') or {}).get('context') or {}).get('approver')
-                         for _, m in counted
-                         if f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set}
+        # A seat is a role and a person. Written with only a blank between them,
+        # "Smith" as "cfo John" would sit in the seat of "John Smith", the cfo.
+        def seat(role: Any, approver: Any) -> str:
+            return json.dumps([role, approver])
+        eligible_set = {seat(e.get("role"), e.get("approver")) for e in eligible}
+        seated = [seat(m.get("role"), approver) in eligible_set for (_, m), approver in zip(counted, counted_apprs)]
+        checks["roles_admitted"] = len(counted) > 0 and all(seated)
+        distinct_elig = {approver for approver, admitted in zip(counted_apprs, seated) if admitted}
         checks["threshold_met"] = len(distinct_elig) >= required
         if mode == "ordered":
             seq_ok = (len(members) <= len(eligible)
@@ -794,13 +805,14 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                        for alg in required_algorithms if alg not in algs]
             checks["required_algorithms_satisfied"] = (len(counted) > 0 and len(algs_by_approver) > 0
                                                        and not missing and not unrecognized)
-            if not checks["required_algorithms_satisfied"]:
+            if not checks["required_algorithms_satisfied"] and reason is None:
                 reason = ("required_algorithms_unrecognized_credential" if unrecognized
                           else f"required_algorithms_missing:{','.join(missing)}" if missing
                           else "required_algorithms_no_counted_members")
     except Exception:
         return {"valid": False, "checks": checks, "members": members_out}
-    valid = all([checks["all_signatures_valid"], checks["action_binding"], checks["distinct_humans"],
+    valid = all([checks["all_signatures_valid"], checks["action_binding"], checks["decisions_approved"],
+                 checks["authorization_instance_shared"], checks["audience_shared"], checks["distinct_humans"],
                  checks["distinct_keys"], checks["initiator_excluded"], checks["roles_admitted"],
                  checks["threshold_met"], checks["order_satisfied"], checks["chain_linked"],
                  checks["within_window"], checks["required_algorithms_satisfied"]])
@@ -836,6 +848,20 @@ import re as _re
 _SHA256_HEX = _re.compile(r"^[0-9a-f]{64}$")
 
 
+_DIGEST_TEXT = _re.compile(r"(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)")
+_DIGEST_HEX_LENGTH = {"sha256": 64, "sha384": 96, "sha512": 128}
+
+
+def _digest_of(value: Any) -> str:
+    """A digest as ``<algorithm>:<hex>``; bare hex means SHA-256. Anything else is ''."""
+    read = _DIGEST_TEXT.fullmatch(value) if isinstance(value, str) else None
+    if read is None:
+        return ""
+    algorithm = read.group(1) or "sha256"
+    digest = read.group(2).lower()
+    return f"{algorithm}:{digest}" if len(digest) == _DIGEST_HEX_LENGTH[algorithm] else ""
+
+
 def _hex_of(h: Any) -> str:
     if not isinstance(h, str):
         return ""
@@ -844,52 +870,8 @@ def _hex_of(h: Any) -> str:
     return value if _SHA256_HEX.fullmatch(value) else ""
 
 
-# Canonical EP timestamp profile: RFC 3339 with an explicit UTC offset ("Z" or
-# ±hh:mm). No-timezone ("2026-07-01T12:00:00") and date-only ("2026-07-01") forms
-# are REJECTED — they are ambiguous (UTC vs local) and must never satisfy a
-# validity window. Single profile, parsed and rejected identically by JS/Py/Go.
-_RFC3339_OFFSET = _re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})"
-    r"(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$"
-)
 _FULL_REVOKER_KEY_ID = _re.compile(r"^ep:revoker-key:sha256:[0-9a-f]{64}$")
 _LEGACY_REVOKER_KEY_ID = _re.compile(r"^(?!ep:revoker-key:sha256:)[A-Za-z0-9._:#-]{1,128}$")
-
-
-def _instant_ms(s: Any):
-    import datetime as _dt
-    if not isinstance(s, str):
-        return None
-    match = _RFC3339_OFFSET.fullmatch(s)
-    if not match:
-        return None
-    year, month, day, hour, minute, second = (
-        int(value) for value in match.groups()[:6]
-    )
-    fraction, sign, offset_hour, offset_minute = match.groups()[6:]
-    if offset_hour is not None and (
-        int(offset_hour) > 23 or int(offset_minute) > 59
-    ):
-        return None
-    try:
-        local = _dt.datetime(
-            year, month, day, hour, minute, second, tzinfo=_dt.timezone.utc
-        )
-        offset = _dt.timedelta()
-        if sign is not None:
-            offset = _dt.timedelta(
-                hours=int(offset_hour), minutes=int(offset_minute)
-            )
-            if sign == "-":
-                offset = -offset
-        utc = local - offset
-        epoch = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
-        delta = utc - epoch
-    except (OverflowError, ValueError):
-        return None
-    whole_ms = (delta.days * 86_400 + delta.seconds) * 1_000
-    fractional_ms = int((fraction or "").ljust(3, "0")[:3] or "0")
-    return whole_ms + fractional_ms
 
 
 def _ed25519_verify(data: bytes, pub_b64u: Any, sig_b64u: Any) -> bool:
@@ -1075,7 +1057,7 @@ def _time_signed_payload(att: dict) -> bytes:
 def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     """Mirror of packages/verify/time-attestation.js verifyTimeAttestation."""
     opts = opts or {}
-    tsa_keys = opts.get("tsaKeys") or {}
+    tsa_keys = opts.get("tsaKeys") if isinstance(opts.get("tsaKeys"), dict) else {}
     checks = {"version": True, "tsa_key_pinned": True, "time_present": True,
               "signature_valid": True, "hash_bound": True, "within_bounds": True}
     errors = []
@@ -1090,11 +1072,13 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if att.get("@version") != TIME_ATTESTATION_VERSION:
         fail("version", f"unsupported version: {att.get('@version')}")
 
-    proof = att.get("proof") or None
-    pinned = (tsa_keys.get(att.get("ts_authority_id")) or {}).get("public_key")
-    presented = (proof or {}).get("public_key")
+    proof = att.get("proof") if isinstance(att.get("proof"), dict) else {}
+    authority_id = att.get("ts_authority_id") if isinstance(att.get("ts_authority_id"), str) else ""
+    entry = tsa_keys.get(authority_id)
+    pinned = entry.get("public_key") if isinstance(entry, dict) else None
+    presented = proof.get("public_key")
     if not pinned:
-        fail("tsa_key_pinned", f"no pinned key for ts_authority {att.get('ts_authority_id')}")
+        fail("tsa_key_pinned", f"no pinned key for ts_authority {authority_id}")
     elif presented and pinned != presented:
         fail("tsa_key_pinned", "presented TSA key != pinned key")
 
@@ -1102,20 +1086,30 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if ms is None:
         fail("time_present", "time absent or malformed")
 
-    if not (pinned and _ed25519_verify(_time_signed_payload(att), pinned, (proof or {}).get("signature_b64u"))):
+    try:
+        signed = bool(pinned) and _ed25519_verify(_time_signed_payload(att), pinned, proof.get("signature_b64u"))
+    except Exception:  # a value without a canonical form, so nobody signed it
+        signed = False
+    if not signed:
         fail("signature_valid", "TSA signature does not verify under the pinned key")
 
-    if isinstance(opts.get("expectedHash"), str):
-        if _hex_of(att.get("hashed")) != _hex_of(opts.get("expectedHash")):
+    # The artifact the relying party holds. Not given (None) it asks for nothing.
+    # Given, it has to be met, so one that cannot be read refuses the attestation.
+    if opts.get("expectedHash") is not None:
+        expected = _digest_of(opts["expectedHash"])
+        if not expected or _digest_of(att.get("hashed")) != expected:
             fail("hash_bound", "attestation hashed != expected")
 
-    if ms is not None:
-        nb = _instant_ms(opts.get("notBefore")) if isinstance(opts.get("notBefore"), str) else None
-        na = _instant_ms(opts.get("notAfter")) if isinstance(opts.get("notAfter"), str) else None
-        if nb is not None and ms < nb:
-            fail("within_bounds", "attested time before notBefore")
-        if na is not None and ms > na:
-            fail("within_bounds", "attested time after notAfter")
+    # The relying party's own bounds. One that was not given (None) does not
+    # limit; one that was given but cannot be read refuses the attestation.
+    for name in ("notBefore", "notAfter"):
+        if opts.get(name) is None:
+            continue
+        bound = _instant_ms(opts[name])
+        if bound is None:
+            fail("within_bounds", f"{name} was given but is not a readable date")
+        elif ms is not None and (ms < bound if name == "notBefore" else ms > bound):
+            fail("within_bounds", f"attested time {'before' if name == 'notBefore' else 'after'} {name}")
 
     return {"valid": all(checks.values()), "checks": checks, "errors": errors}
 
@@ -1138,16 +1132,19 @@ def _coerce_required_approvals(value: Any):
 
 
 def _within_window(t: Any, frm: Any, to: Any) -> bool:
+    """Whether ``t`` lies inside [frm, to]. A bound that is missing or None does
+    not limit the window. A bound that is there but cannot be read closes it: a
+    date nobody can read must never turn into "no limit"."""
     ms = _instant_ms(t)
     if ms is None:
         return False
-    if frm:
-        f = _instant_ms(frm)
-        if f is None or ms < f:
+    if frm is not None:
+        start = _instant_ms(frm)
+        if start is None or ms < start:
             return False
-    if to:
-        tt = _instant_ms(to)
-        if tt is None or ms > tt:
+    if to is not None:
+        end = _instant_ms(to)
+        if end is None or ms > end:
             return False
     return True
 
@@ -1203,18 +1200,25 @@ def _trust_receipt_canonical_profile_error(receipt: dict) -> Optional[str]:
     return None
 
 
-def _context_authorizes(context: dict) -> bool:
+def _context_authorizes(context: Any) -> bool:
     """Legacy contexts implicitly approve; typed decisions must say approved."""
-    return "decision" not in context or context.get("decision") == "approved"
+    return isinstance(context, dict) and ("decision" not in context or context.get("decision") == "approved")
 
 
 def verify_trust_receipt(receipt: Any, opts: Optional[dict] = None) -> dict:
     """Offline EP §6.2 Trust Receipt verifier (I-D §6.3). Mirrors packages/verify
     verifyTrustReceipt; the PIP-007 attestation report is advisory and omitted
-    (it never affects validity). Fail-closed."""
-    opts = opts or {}
+    (it never affects validity). Fail-closed; never raises on a bad receipt."""
     checks = {"action_hash": False, "context_commitments": False, "signoff_signatures": False,
               "sod": False, "inclusion": False, "checkpoint_signature": False, "windows": False}
+    try:
+        return _verify_trust_receipt(receipt, opts or {}, checks)
+    except Exception:
+        return {"valid": False, "checks": dict.fromkeys(checks, False),
+                "errors": ["receipt holds a value of the wrong kind"]}
+
+
+def _verify_trust_receipt(receipt: Any, opts: dict, checks: dict) -> dict:
     errors = []
 
     def fail(msg):
@@ -1381,7 +1385,9 @@ def verify_trust_receipt(receipt: Any, opts: Optional[dict] = None) -> dict:
             errors.append(empty_path_refusal)
         elif merkle_alg == MERKLE_V2_ALG:
             leaf_hash = _leaf_hash_v2(canonical_leaf)
-            presented_leaf = _hex_of(lp.get("leaf_hash")) if lp.get("leaf_hash") else leaf_hash
+            # A leaf hash that is there but cannot be read binds nothing. It is not
+            # the same as none.
+            presented_leaf = leaf_hash if lp.get("leaf_hash") in (None, "") else _hex_of(lp["leaf_hash"])
             checks["inclusion"] = (presented_leaf == leaf_hash) and verify_merkle_anchor(
                 leaf_hash, lp["inclusion_path"], _hex_of(lp["checkpoint"].get("root_hash")), v2=True)
         elif opts.get("allowLegacyMerkle") is True or opts.get("allow_legacy_merkle") is True or opts.get("allowLegacyTrustReceiptMerkle") is True:
@@ -1423,29 +1429,44 @@ _DELEGATION_PROOF_FIELDS = ["delegation_id", "delegator", "delegatee", "scope", 
 _PROVENANCE_ACTION_TYPE_RE = _re.compile(r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$")
 
 
+def _receipt_approvals(receipt):
+    """The signoffs that approve, each with the context it signed. A receipt can
+    verify while it carries a signed denial beside enough approvals, or a context
+    nobody signed. Neither one authorizes anything here."""
+    receipt = receipt or {}
+    contexts = {}
+    for ctx in receipt.get("contexts") or []:
+        if _context_authorizes(ctx):
+            try:
+                contexts[_sha256_hex(canonicalize(ctx))] = ctx
+            except Exception:  # not canonical JSON, so nobody signed it
+                continue
+    pairs = ((so, contexts.get(_hex_of(so.get("context_hash"))))
+             for so in receipt.get("signoffs") or [] if isinstance(so, dict))
+    return [(so, ctx) for so, ctx in pairs if ctx is not None]
+
+
 def _has_human_signoff(receipt, human_classes):
     s = set(human_classes)
-    return any((so or {}).get("key_class") in s for so in (receipt or {}).get("signoffs") or [])
+    return any(so.get("key_class") in s for so, _ in _receipt_approvals(receipt))
 
 
 def _receipt_approvers(receipt):
     ids = set()
-    for ctx in (receipt or {}).get("contexts") or []:
+    for so, ctx in _receipt_approvals(receipt):
         if ctx.get("approver"):
             ids.add(ctx["approver"])
-    for so in (receipt or {}).get("signoffs") or []:
         if so.get("approver_key_id"):
             ids.add(so["approver_key_id"])
     return ids
 
 
-def _latest_context_expiry(receipt):
-    mx = None
-    for ctx in (receipt or {}).get("contexts") or []:
-        t = _instant_ms(ctx.get("expires_at"))
-        if t is not None and (mx is None or t > mx):
-            mx = t
-    return mx
+def _latest_approval_expiry(receipt):
+    """Latest expiry among the approvals, as signed: the root's own time limit for
+    the chain."""
+    readable = [ctx["expires_at"] for _, ctx in _receipt_approvals(receipt)
+                if _instant_ms(ctx.get("expires_at")) is not None]
+    return max(readable, key=_instant_ms, default=None)
 
 
 def _well_formed_scope_token(token):
@@ -1457,41 +1478,41 @@ def _well_formed_scope_token(token):
     return _PROVENANCE_ACTION_TYPE_RE.fullmatch(candidate) is not None
 
 
-def _scope_permits(scope, action_type):
-    if (not isinstance(scope, list)
-            or not isinstance(action_type, str)
-            or _PROVENANCE_ACTION_TYPE_RE.fullmatch(action_type) is None):
+def _index_scope(scope):
+    """The well-formed grants of a scope, and the lengths of its glob prefixes. A
+    scope is presenter input. Indexing it once makes a containment check cost the
+    size of the token being checked, not the size of the scope it is checked
+    against. The answer is the same as testing the token against every grant."""
+    tokens = {grant for grant in scope if _well_formed_scope_token(grant)} if isinstance(scope, list) else set()
+    return tokens, {len(grant) - 2 for grant in tokens if grant.endswith(".*")}
+
+
+def _scope_permits(index, action_type):
+    """Whether an indexed scope permits one action type: by the exact token, by
+    ``*``, or by a ``prefix.*`` glob."""
+    tokens, glob_prefix_lengths = index
+    if not isinstance(action_type, str) or _PROVENANCE_ACTION_TYPE_RE.fullmatch(action_type) is None:
         return False
-    for grant in scope:
-        if not _well_formed_scope_token(grant):
-            continue
-        if grant == "*" or grant == action_type:
-            return True
-        if isinstance(grant, str) and grant.endswith(".*"):
-            prefix = grant[:-2]
-            if action_type == prefix or action_type.startswith(prefix + "."):
-                return True
-    return False
+    if "*" in tokens or action_type in tokens:
+        return True
+    return any((length == len(action_type) or action_type[length:length + 1] == ".")
+               and f"{action_type[:length]}.*" in tokens for length in glob_prefix_lengths)
+
+
+_DECIMAL_TEXT_RE = _re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 
 
 def _num(v):
-    """Mirror JS Number() / Go toFloat() for the numeric fields the verifier compares:
-    numbers and numeric strings coerce to float; anything else (including a
-    non-numeric string) becomes NaN so comparisons are false rather than raising.
-    Attacker-controlled caps must never crash a verify path (max_value_usd:'abc')."""
-    if isinstance(v, bool):
+    """A value cap: a number, or a plain decimal number as text. Anything else is
+    NaN and never raises (max_value_usd:'abc')."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         return float("nan")
-    if isinstance(v, (int, float)):
+    if isinstance(v, str) and _DECIMAL_TEXT_RE.fullmatch(v) is None:
+        return float("nan")
+    try:
         return float(v)
-    if isinstance(v, str):
-        s = v.strip()
-        if s == "":
-            return 0.0
-        try:
-            return float(s)
-        except ValueError:
-            return float("nan")
-    return float("nan")
+    except OverflowError:  # an integer beyond every float
+        return float("nan")
 
 
 def _js_min(a, b):
@@ -1502,32 +1523,37 @@ def _js_min(a, b):
     return a if a < b else b
 
 
-def _scope_containment_violations(parent, child):
-    viol = []
-    for token in child.get("scope") or []:
+def _scope_violation(parent_scope, child_scope):
+    """The first way in which a child scope leaves its parent scope, or None."""
+    if child_scope is None:
+        return None
+    if not isinstance(child_scope, list):
+        return "child scope is not a list of tokens"
+    parent = _index_scope(parent_scope)
+    for token in child_scope:
         if not _well_formed_scope_token(token):
-            viol.append("malformed child scope token")
-            continue
-        if token == "*":
-            if "*" not in (parent.get("scope") or []):
-                viol.append("scope exceeds parent")
-            continue
-        probe = token[:-2] if isinstance(token, str) and token.endswith(".*") else token
-        if not _scope_permits(parent.get("scope"), probe):
-            viol.append("scope exceeds parent")
-    # Cap containment, fail-closed on a non-numeric child cap (parity with JS/Go).
-    # When the parent has a finite cap, the child must be absent/None (inherits) OR a
-    # finite number <= parent. A present-but-non-numeric child cap coerces to NaN;
-    # previously NaN > parent was False so it PASSED containment (fail-open). Now it
-    # is a violation.
-    parent_cap = parent.get("max_value_usd")
-    parent_cap_num = _num(parent_cap) if parent_cap is not None else float("nan")
-    if parent_cap is not None and math.isfinite(parent_cap_num):
-        child_cap = child.get("max_value_usd")
-        if child_cap is not None:
-            child_cap_num = _num(child_cap)
-            if not math.isfinite(child_cap_num) or child_cap_num > parent_cap_num:
-                viol.append("cap exceeds parent")
+            return "malformed child scope token"
+        # A child glob is contained exactly when its prefix is permitted.
+        contained = ("*" in parent[0] if token == "*"
+                     else _scope_permits(parent, token[:-2] if token.endswith(".*") else token))
+        if not contained:
+            return "scope exceeds parent"
+    return None
+
+
+def _scope_containment_violations(parent, child):
+    scope_violation = _scope_violation(parent.get("scope"), child.get("scope"))
+    viol = [scope_violation] if scope_violation else []
+    # Cap containment. A child without a cap inherits its parent's. A cap that is
+    # there but cannot be read is a violation, also below a parent without one: it
+    # must never turn into "no cap".
+    child_cap = child.get("max_value_usd")
+    if child_cap is not None:
+        child_cap_num = _num(child_cap)
+        if not math.isfinite(child_cap_num):
+            viol.append("cap is not a number")
+        elif child_cap_num > _num(parent.get("max_value_usd")):  # False without a parent cap
+            viol.append("cap exceeds parent")
     p_exp = _instant_ms(parent.get("expires_at"))
     c_exp = _instant_ms(child.get("expires_at"))
     if p_exp is not None and c_exp is not None and c_exp > p_exp:
@@ -1536,12 +1562,16 @@ def _scope_containment_violations(parent, child):
 
 
 def _constraints_monotonic(parent_c, child_c):
-    p = parent_c or {}
-    c = child_c or {}
-    for k, pv in p.items():
-        if k not in c:
+    if not parent_c:
+        return True
+    # Without named keys there is nothing to compare one by one: the child
+    # repeats the parent's constraints unchanged.
+    if not isinstance(parent_c, dict) or not isinstance(child_c, dict):
+        return canonicalize(parent_c) == canonicalize(child_c)
+    for k, pv in parent_c.items():
+        if k not in child_c:
             return False
-        cv = c[k]
+        cv = child_c[k]
         if isinstance(pv, (int, float)) and not isinstance(pv, bool) and isinstance(cv, (int, float)) and not isinstance(cv, bool):
             if cv > pv:
                 return False
@@ -1569,20 +1599,45 @@ def _delegation_proof_bytes(link):
     return canonicalize({f: link.get(f) for f in _DELEGATION_PROOF_FIELDS}).encode("utf-8")
 
 
+def _delegation_links(presented):
+    """The delegation links in the order they name, or None when the chain is not a
+    list of objects whose sequence is a number or missing."""
+    if presented is None:
+        return []
+    if not isinstance(presented, list):
+        return None
+    for link in presented:
+        sequence = link.get("sequence") if isinstance(link, dict) else ""
+        if sequence is not None and (isinstance(sequence, bool) or not isinstance(sequence, (int, float))):
+            return None
+    return sorted(presented, key=lambda link: link.get("sequence") or 0)
+
+
 def verify_provenance_offline(doc, opts=None):
-    """Mirror of packages/verify/provenance.js verifyProvenanceOffline. Fail-closed."""
-    opts = opts or {}
-    human_classes = opts.get("humanKeyClasses") or _DEFAULT_HUMAN_KEY_CLASSES
-    allow_unsigned = opts.get("allowUnsignedDelegations") is True
-    import time as _time
-    now = opts.get("now") if isinstance(opts.get("now"), (int, float)) else _time.time() * 1000
-    require_always = opts.get("requireActionApprovalAlways") is True
+    """Mirror of packages/verify/provenance.js verifyProvenanceOffline. Fail-closed;
+    never raises on a bad document."""
     checks = {"version": False, "root_receipt_valid": False, "root_human_signoff": False,
               "per_action_required": True, "action_receipt_valid": True, "action_human_signoff": True,
               "execution_binding": True, "chain_anchored": True, "chain_links_bound": True,
               "delegations_signed": True, "proof_key_bound": True, "delegations_not_expired": True,
               "scope_containment": True, "constraints_monotonic": True, "leaf_permits_action": True, "temporal_containment": True}
     errors = []
+    try:
+        return _verify_provenance(doc, opts or {}, checks, errors)
+    except Exception:
+        checks["chain_links_bound"] = False
+        errors.append("provenance document holds a value of the wrong kind")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
+
+
+def _verify_provenance(doc, opts, checks, errors):
+    human_classes = opts.get("humanKeyClasses") or _DEFAULT_HUMAN_KEY_CLASSES
+    allow_unsigned = opts.get("allowUnsignedDelegations") is True
+    import time as _time
+    now = opts.get("now")
+    if now is None:
+        now = _time.time() * 1000
+    require_always = opts.get("requireActionApprovalAlways") is True
 
     def fail(k, m):
         checks[k] = False
@@ -1600,6 +1655,9 @@ def verify_provenance_offline(doc, opts=None):
                 and all(isinstance(origin, str) and bool(origin)
                         for origin in profile.get("allowed_origins")))
 
+    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        fail("delegations_not_expired", "verification reference time must be finite")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
     if not isinstance(doc, dict) or doc.get("@version") != PROVENANCE_VERSION:
         return {"valid": False, "checks": checks, "errors": [f"unsupported version: {doc.get('@version') if isinstance(doc, dict) else None}"],
                 "links": [], "agent_identity": None, "liability": None}
@@ -1643,15 +1701,16 @@ def verify_provenance_offline(doc, opts=None):
             checks["action_human_signoff"] = _has_human_signoff(approval["receipt"], human_classes)
         checks["execution_binding"] = _hex_of(exec_.get("action_hash")) == _hex_of(approval["receipt"].get("action_hash"))
 
-    chain = sorted(list(doc.get("delegation_chain") or []), key=lambda x: x.get("sequence") or 0)
+    chain = _delegation_links(doc.get("delegation_chain"))
+    if chain is None:
+        fail("chain_links_bound", "delegation_chain is not a list of delegation objects in numeric sequence")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
     delegation_keys = opts.get("delegationKeys") or {}
     root_approvers = _receipt_approvers((doc.get("root_signoff") or {}).get("receipt")) if doc.get("root_signoff") else set()
-    root_expiry = _latest_context_expiry((doc.get("root_signoff") or {}).get("receipt"))
     root_at = (((doc.get("root_signoff") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
     root_scope = [root_at] if isinstance(root_at, str) and root_at else []
-    from datetime import datetime, timezone
     parent = {"scope": root_scope, "max_value_usd": None,
-              "expires_at": (datetime.fromtimestamp(root_expiry / 1000, timezone.utc).isoformat().replace("+00:00", "Z") if root_expiry is not None else None)}
+              "expires_at": _latest_approval_expiry((doc.get("root_signoff") or {}).get("receipt"))}
 
     if chain:
         head = chain[0]
@@ -1662,10 +1721,12 @@ def verify_provenance_offline(doc, opts=None):
             errors.append("chain head not anchored to a root approver")
 
     prev_delegatee = None
-    for link in chain:
-        if prev_delegatee is not None:
-            if link.get("parent_ref") != prev_delegatee or link.get("delegator") != prev_delegatee:
-                fail("chain_links_bound", "inter-hop link broken")
+    for position, link in enumerate(chain):
+        # Every link after the head continues from the one its predecessor names. A
+        # predecessor that names nobody is continued by nobody.
+        if position > 0 and (not isinstance(prev_delegatee, str) or not prev_delegatee
+                             or link.get("parent_ref") != prev_delegatee or link.get("delegator") != prev_delegatee):
+            fail("chain_links_bound", "inter-hop link broken")
         exp = _instant_ms(link.get("expires_at"))
         if exp is None or exp < now:
             fail("delegations_not_expired", "delegation expired")
@@ -1700,7 +1761,7 @@ def verify_provenance_offline(doc, opts=None):
     action_type = (((doc.get("action_approval") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
     if not action_type:
         fail("leaf_permits_action", "cannot determine executed action_type")
-    elif not _scope_permits(parent.get("scope"), action_type):
+    elif not _scope_permits(_index_scope(parent.get("scope")), action_type):
         fail("leaf_permits_action", "leaf/root scope does not permit executed action")
 
     commit = _instant_ms((((doc.get("action_approval") or {}).get("receipt") or {}).get("consumption") or {}).get("committed_at")) if (doc.get("action_approval") or {}).get("receipt") else None
@@ -1746,8 +1807,11 @@ def verify_evidence_record(record, opts=None):
         if not checks["chain_nonempty"]:
             return {"valid": False, "checks": checks, "errors": ["no archive timestamps"]}
 
-        if isinstance(opts.get("protectedHash"), str):
-            if _alg_of(record.get("protected_hash"))[1] != _alg_of(opts["protectedHash"])[1]:
+        # Given, it has to be met: an artifact hash that is not text matches no record.
+        artifact = opts.get("protectedHash")
+        if artifact is not None:
+            expected = _alg_of(artifact)[1] if isinstance(artifact, str) else ""
+            if not expected or _alg_of(record.get("protected_hash"))[1] != expected:
                 fail("protected_bound", "record protected_hash does not match the supplied artifact hash")
 
         prev_time = None
@@ -2383,11 +2447,6 @@ def evaluate_agent_binding(context, max_age_sec=None, at=None):
     Returns a dict: {present, agent_id?, delegation?, evidence_hash, observed_at,
     fresh (bool|None), age_seconds (int|None), reason}.
     """
-    from datetime import datetime, timezone
-
-    def _parse(s):
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
     binding = context.get("agent_binding") if isinstance(context, dict) else None
     if not isinstance(binding, dict):
         return {"present": False, "fresh": None, "age_seconds": None, "reason": "no_agent_binding"}
@@ -2416,14 +2475,17 @@ def evaluate_agent_binding(context, max_age_sec=None, at=None):
             out["fresh"] = False
             out["reason"] = "freshness_required_but_no_observed_at"
             return out
-        try:
-            obs = _parse(observed)
-            ref = _parse(at) if at else datetime.now(timezone.utc)
-        except Exception:
+        obs = _instant_ms(observed)
+        if at is None:
+            import time as _t
+            ref: Optional[float] = _t.time() * 1000
+        else:
+            ref = _instant_ms(at)
+        if obs is None or ref is None:
             out["fresh"] = False
-            out["reason"] = "unparseable_observed_at"
+            out["reason"] = "unparseable_observed_at" if obs is None else "freshness_reference_time_invalid"
             return out
-        age = (ref - obs).total_seconds()
+        age = (ref - obs) / 1000
         out["age_seconds"] = round(age)
         if age < -60:                       # observed in the future (allow 60s clock skew)
             out["fresh"] = False
@@ -2469,39 +2531,16 @@ CURRENCY_REASON = {
 _CURRENCY_HEX64 = _re.compile(r"^[0-9a-f]{64}$")
 
 
+# The furthest instant JavaScript's Date can hold. A clock beyond it is not usable.
+_MAX_INSTANT_MS = 8.64e15
+
+
 def _currency_hex_of(h: Any) -> str:
     s = str(h if h is not None else "")
     if s.startswith("sha256:"):
         s = s[len("sha256:"):]
     s = s.lower()
     return s if _CURRENCY_HEX64.match(s) else ""
-
-
-# currency.js uses JS Date.parse (lenient). We accept the RFC 3339 forms that
-# new Date(...).toISOString() emits (always "Z") plus explicit-offset forms, and
-# return None on anything unparseable — matching currency.js for every realistic
-# head/now value (all produced by toISOString) and for the 'not-a-time' edge.
-_CURRENCY_RFC3339 = _re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
-)
-
-
-def _currency_instant_ms(s: Any):
-    import datetime as _dt
-    if not isinstance(s, str) or not _CURRENCY_RFC3339.match(s):
-        return None
-    try:
-        return _dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000
-    except Exception:
-        return None
-
-
-def _currency_iso(ms: float) -> str:
-    """Format epoch ms as new Date(ms).toISOString() does: millisecond-precision
-    UTC ("YYYY-MM-DDTHH:MM:SS.sssZ")."""
-    import datetime as _dt
-    dt = _dt.datetime.fromtimestamp(ms / 1000, _dt.timezone.utc)
-    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(round(ms)) % 1000:03d}Z"
 
 
 def _head_revokes_receipt(fresh_head: Any, receipt: Any) -> bool:
@@ -2549,11 +2588,11 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
         import time as _t
         now_ms: Optional[float] = _t.time() * 1000
     elif isinstance(now, (int, float)) and not isinstance(now, bool):
-        now_ms = float(now)
+        now_ms = float(now) if abs(now) <= _MAX_INSTANT_MS else None
     else:
-        now_ms = _currency_instant_ms(now)
+        now_ms = _instant_ms(now)
     now_finite = now_ms is not None and math.isfinite(now_ms)
-    evaluated_at = _currency_iso(now_ms) if now_finite else None
+    evaluated_at = _instant_text(now_ms) if now_finite else None
 
     def result(status: str, reason: str) -> dict:
         return {
@@ -2574,9 +2613,9 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
     # The head must be a usable object carrying a well-formed observation instant.
     if not isinstance(fresh_head, dict):
         return result("unknown", CURRENCY_REASON["fresh_head_malformed"])
-    head_ms = _currency_instant_ms(fresh_head.get("observed_at"))
+    head_ms = _instant_ms(fresh_head.get("observed_at"))
     if head_ms is None:
-        head_ms = _currency_instant_ms(fresh_head.get("issued_at"))
+        head_ms = _instant_ms(fresh_head.get("issued_at"))
     if head_ms is None:
         return result("unknown", CURRENCY_REASON["fresh_head_malformed"])
 
@@ -3009,7 +3048,11 @@ def verify_consumption_proof(bundle: Any) -> dict:
     """Verify a third-party CONSUMPTION proof bundle: a nonce transitioned ABSENT
     -> PRESENT exactly once between two witnessed, append-only-linked heads.
     Mirrors consumption-proof.js verifyConsumptionProof. FAIL-CLOSED with a
-    distinct reason; the ``present`` flag is never inferred."""
+    distinct reason; the ``present`` flag is never inferred.
+
+    It does not know any receipt. A caller that uses it for one MUST require
+    ``bundle["nonce"] == receipt["consumption"]["nonce"]``: a proof about another
+    number says nothing about that receipt."""
     checks = {"non_inclusion": False, "inclusion": False, "consistency": False}
 
     def fail(reason: str) -> dict:
@@ -3342,6 +3385,8 @@ def bind_into(action: Any, att: Any) -> dict:
 # the TSA clock was accurate, and — like every offline check here — says nothing
 # about CURRENT validity or revocation of the TSA certificate.
 
+import calendar as _calendar  # noqa: E402
+
 from cryptography.hazmat.primitives.asymmetric import padding as _rsa_padding  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import utils as _asym_utils  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey as _RSAPublicKey  # noqa: E402
@@ -3371,6 +3416,11 @@ _TSP_DIGEST_OID_TO_NAME = {
     _TSP_OID_SHA256: "sha256",
     _TSP_OID_SHA384: "sha384",
     _TSP_OID_SHA512: "sha512",
+}
+_TSP_ECDSA_OID_TO_DIGEST_NAME = {
+    _TSP_OID_ECDSA_SHA256: "sha256",
+    _TSP_OID_ECDSA_SHA384: "sha384",
+    _TSP_OID_ECDSA_SHA512: "sha512",
 }
 _TSP_HASHLIB = {"sha256": hashlib.sha256, "sha384": hashlib.sha384, "sha512": hashlib.sha512}
 _TSP_HASH_CLS = {"sha256": _hashes.SHA256, "sha384": _hashes.SHA384, "sha512": _hashes.SHA512}
@@ -3457,9 +3507,14 @@ def _tsp_read_tlv(buf: bytes, offset: int) -> _TspNode:
 
 
 def _tsp_children(node: _TspNode):
+    # _tsp_read_tlv only keeps a child inside the token, so its end is checked
+    # against the parent here: otherwise the last element of a signed attribute
+    # could take in the unsigned octets after it.
     p = node.content_start
     while p < node.content_end:
         child = _tsp_read_tlv(node.buf, p)
+        if child.content_end > node.content_end:
+            raise _TspDerError("element runs past its parent")
         yield child
         p = child.content_end
 
@@ -3481,22 +3536,34 @@ def _tsp_decode_oid(node: _TspNode) -> str:
     return ".".join(str(x) for x in parts)
 
 
+def _tsp_utc_instant(iso: str):
+    """Return an RFC 3339 UTC string that is a real date and time of day, else
+    None. Second 60 is refused. Mirrors utcInstant. Not datetime, which has no
+    year 0."""
+    year, month, day = int(iso[0:4]), int(iso[5:7]), int(iso[8:10])
+    hour, minute, second = int(iso[11:13]), int(iso[14:16]), int(iso[17:19])
+    real = (1 <= month <= 12 and 1 <= day <= _calendar.monthrange(year, month)[1]
+            and hour <= 23 and minute <= 59 and second <= 59)
+    return iso if real else None
+
+
 def _tsp_decode_generalized_time(node: _TspNode):
     """GeneralizedTime (0x18) / UTCTime (0x17) -> RFC 3339 UTC iso string, or None
     (fail-closed) on any non-conforming form. Mirrors decodeGeneralizedTime."""
     import re as _re
     s = node.content().decode("latin-1")
+    # fullmatch, because "$" also matches before a trailing newline.
     if node.tag == 0x18:
-        m = _re.match(r"^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d+)?Z$", s)
+        m = _re.fullmatch(r"(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d+)?Z", s)
         if m:
             frac = m.group(7) or ""
-            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}{frac}Z"
+            return _tsp_utc_instant(f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}{frac}Z")
     if node.tag == 0x17:
-        m = _re.match(r"^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$", s)
+        m = _re.fullmatch(r"(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z", s)
         if m:
             yy = int(m.group(1))
             year = 2000 + yy if yy < 50 else 1900 + yy
-            return f"{year}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}Z"
+            return _tsp_utc_instant(f"{year}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}Z")
     return None
 
 
@@ -3713,23 +3780,20 @@ def _tsp_verify_one(pub_key, sig_alg_oid: str, digest_name: str, signed_bytes: b
         is_rsa = isinstance(pub_key, _RSAPublicKey)
         is_ec = isinstance(pub_key, _ECPublicKey)
         if sig_alg_oid == _TSP_OID_RSA_ENCRYPTION or is_rsa:
-            if not is_rsa:
+            if not is_rsa or sig_alg_oid in _TSP_ECDSA_OID_TO_DIGEST_NAME:
                 return False
             halg = _TSP_HASH_CLS.get(digest_name)
             if halg is None:
                 return False
             pub_key.verify(signature, signed_bytes, _rsa_padding.PKCS1v15(), halg())
             return True
-        ec_oids = (_TSP_OID_ECDSA_SHA256, _TSP_OID_ECDSA_SHA384, _TSP_OID_ECDSA_SHA512)
-        if sig_alg_oid in ec_oids:
-            if not is_ec:
+        if sig_alg_oid in _TSP_ECDSA_OID_TO_DIGEST_NAME:
+            # signatureAlgorithm MUST name the digestAlgorithm hash (RFC 5753
+            # §2.1.1). Neither field is signed and, unlike an RSA signature, an
+            # ECDSA signature does not record its hash, so a mismatch refuses.
+            if not is_ec or _TSP_ECDSA_OID_TO_DIGEST_NAME[sig_alg_oid] != digest_name:
                 return False
-            ec_hash = {
-                _TSP_OID_ECDSA_SHA256: "sha256",
-                _TSP_OID_ECDSA_SHA384: "sha384",
-                _TSP_OID_ECDSA_SHA512: "sha512",
-            }[sig_alg_oid]
-            pub_key.verify(signature, signed_bytes, _ECDSA(_TSP_HASH_CLS[ec_hash]()))
+            pub_key.verify(signature, signed_bytes, _ECDSA(_TSP_HASH_CLS[digest_name]()))
             return True
         return False
     except InvalidSignature:
@@ -3793,7 +3857,9 @@ def verify_timestamp_proof(timestamp_proof: Any, expected_digest: Any, pinned_ts
 
     :param timestamp_proof: DER TimeStampToken as base64/base64url str or bytes.
     :param expected_digest: the digest the token MUST timestamp ("sha256:<hex>",
-        bare hex, or raw digest bytes).
+        bare hex, or raw digest bytes). For a receipt, derive it from that receipt
+        (its action hash, leaf hash or checkpoint root); never take it from
+        whoever presents the token.
     :param pinned_tsa_keys: the caller-supplied trust set — a single SPKI-DER key
         (base64/base64url) or PEM, a list of such, or a dict {id: key}. The token
         REFUSES unless its signature verifies under one of these pinned keys.

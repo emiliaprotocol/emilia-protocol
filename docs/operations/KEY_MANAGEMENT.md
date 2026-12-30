@@ -20,7 +20,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 **Storage**:
 - The plaintext key is returned to the entity exactly once at registration time.
 - Only the SHA-256 hash is stored in the `api_keys` table (`key_hash` column).
-- The first 16 characters of the key are used as a rate-limit identity prefix in middleware.
+- The key plays no part in the middleware's rate limits. They count by client IP address, because the key has not been checked yet at that point.
 
 **Authentication flow** (`authenticateRequest` in `lib/supabase.js`):
 1. Extract `Bearer ep_...` from the `Authorization` header.
@@ -52,7 +52,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 1. Generate a new service role key in the Supabase dashboard (Settings > API).
 2. Update `SUPABASE_SERVICE_ROLE_KEY` in Vercel environment variables.
 3. Redeploy. The old key is invalidated by Supabase immediately.
-4. Verify via `/api/health` that `checks.database.status` is `"ok"`.
+4. Verify that `GET /api/health` returns `200` with `{"status":"ready"}` (live site: `https://www.emiliaprotocol.ai/api/health`). In production this check calls the database with the service role key, so a missing or rejected key returns `503` with `{"status":"not_ready"}`. Any other failed dependency returns the same `503`; see [HEALTH_PROBES.md](HEALTH_PROBES.md).
 
 ### 3. Auto-Submit Machine Secret (`EP_AUTO_SUBMIT_SECRET`)
 
@@ -74,13 +74,13 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 
 ### 4. Cron Secret (`CRON_SECRET`)
 
-**Purpose**: Authenticates Vercel Cron Job requests to `/api/blockchain/anchor` and `/api/cron/expire`.
+**Purpose**: Authenticates Vercel Cron Job requests to the scheduled jobs in `vercel.json` (see [Cron Jobs](DEPLOYMENT.md#cron-jobs)).
 
 **Where it is used**: `lib/env.js` -- `getCronSecret()`.
 
-**How it works**: Vercel automatically sets `CRON_SECRET` and sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations. The cron route handler validates this header.
+**How it works**: Set `CRON_SECRET` in the Vercel project's environment variables; Vercel does not create it. Vercel then sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations, and the cron route handler validates this header. Without the variable every scheduled job returns `401`.
 
-**Rotation**: Managed by Vercel. If you need to rotate, regenerate in the Vercel dashboard under project settings.
+**Rotation**: Set a new random value in the Vercel dashboard under project settings, then redeploy. The old value stays in use until the new deployment is live.
 
 ### 5. Commit Signing Key (`EP_COMMIT_SIGNING_KEY`)
 
@@ -91,7 +91,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 **Where it is used**: `lib/env.js` -- `getCommitSigningConfig()`.
 
 **Behavior by environment**:
-- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. Its absence is a fatal startup error.
+- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. The application starts without it, but `GET /api/health` returns `503` and signing fails when it is first used; see [ENVIRONMENTS.md](ENVIRONMENTS.md#missing-ep_commit_signing_key).
 - **Development/Test**: If absent, an ephemeral key is generated for convenience.
 
 **Key rotation with `EP_COMMIT_SIGNING_KEYS`**:
@@ -113,7 +113,7 @@ Rotation procedure:
 5. Old commits remain verifiable via the old public key in `EP_COMMIT_SIGNING_KEYS`.
 6. After a grace period (e.g., 90 days), remove the old key from `EP_COMMIT_SIGNING_KEYS`.
 
-**If `EP_COMMIT_SIGNING_KEYS` contains invalid JSON in production**, the application throws a fatal error at startup.
+**If `EP_COMMIT_SIGNING_KEYS` contains invalid JSON in production**, the application still starts and `GET /api/health` does not detect it, but issuing or verifying a commit returns `500` and evidence packets are returned unsigned. `GET /api/commit/keys` returns `500` in this case, so check it after changing the variable.
 
 ## Compromise Response Procedures
 
@@ -164,6 +164,6 @@ openssl rand -hex 64
 # Ed25519 signing key (32-byte seed, base64)
 openssl rand -base64 32
 
-# Cron secret (managed by Vercel, but for local testing)
+# Cron secret
 openssl rand -hex 32
 ```

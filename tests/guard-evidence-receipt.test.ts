@@ -47,6 +47,7 @@ function canonicalAction(overrides = {}) {
 function createdState(overrides = {}) {
   return {
     organization_id: 'org_1',
+    audience: 'ep:org:org_1:production',
     action_type: 'vendor_bank_account_change',
     decision: 'allow_with_signoff',
     enforcement_mode: 'enforce',
@@ -367,6 +368,85 @@ describe('signEvidenceReceipt — signs + round-trip verifies under packages/ver
     const { publicKey } = crypto.generateKeyPairSync('ed25519');
     const otherKey = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
     expect(verifyReceipt(out.document, otherKey).valid).toBe(false);
+  });
+});
+
+describe('a receipt that needs more than one person', () => {
+  const second = {
+    ...approvedEvent,
+    actor_id: 'approver_joe',
+    created_at: '2026-04-26T00:02:30Z',
+    after_state: { signoff_id: 'sig_2', approver_id: 'approver_joe', decided_at: '2026-04-26T00:02:30Z', key_class: 'A' },
+  };
+  const quorumPolicy = {
+    mode: 'threshold',
+    required: 2,
+    approvers: [{ role: 'finance', approver: 'approver_jane' }, { role: 'audit', approver: 'approver_joe' }],
+  };
+  // The shape of lib/guard-approvals.ts's verdict.
+  const verdict = (counted, satisfied) => ({
+    satisfied, required: 2, counted, refusal: null, undetermined: false, registryBindings: [], authorityFacts: null,
+  });
+  const sign = (base, approval, over = {}) => signEvidenceReceipt({
+    receiptId: 'tr_5', base, approved: approvedEvent, rejected: null, consumed: null, issuedAt: '2026-04-26T00:00:00Z', approval, ...over,
+  });
+
+  describe.each([
+    ['two people', { signoff_tier: 'dual' }],
+    ['a quorum', { quorum_policy: quorumPolicy }],
+    ['a quorum for an action the policy alone would allow', { quorum_policy: quorumPolicy, signoff_required: false, decision: 'allow' }],
+  ])('%s', (_label, requirement) => {
+    const base = createdState(requirement);
+
+    it.each([
+      ['the caller brings no verdict', undefined, approvedEvent],
+      ['one of two approved', verdict([approvedEvent], false), approvedEvent],
+      ['nobody approved', verdict([], false), null],
+    ])('is pending and unsigned while %s', (_case, approval, approved) => {
+      expect(resolveReceiptStatus(base, { approved, approval })).toBe('pending_signoff');
+      expect(sign(base, approval, { approved })).toBeNull();
+    });
+
+    it('is not signed when it was consumed with fewer approvals than it asked for', () => {
+      const consumed = { consumed: consumedEvent };
+      expect(resolveReceiptStatus(base, { approved: approvedEvent, approval: verdict([approvedEvent], false), ...consumed })).toBe('consumed');
+      expect(sign(base, verdict([approvedEvent], false), consumed)).toBeNull();
+      expect(resolveReceiptStatus(base, { approval: verdict([], false), ...consumed })).toBe('indeterminate');
+      expect(sign(base, verdict([], false), { approved: null, ...consumed })).toBeNull();
+    });
+
+    it('is signed for everyone who approved once the requirement is met', () => {
+      const out = sign(base, verdict([approvedEvent, second], true));
+      expect(verifyReceipt(out.document, out.public_key).valid).toBe(true);
+      expect(out.document.payload.authorization).toMatchObject({
+        status: 'approved_pending_consume',
+        approver_id: 'approver_jane',
+        approved_at: '2026-04-26T00:01:00Z',
+        approver_key_class: 'C',
+        approvals_required: 2,
+        approvals: [
+          { approver_id: 'approver_jane', approved_at: '2026-04-26T00:01:00Z', approver_key_class: 'C' },
+          { approver_id: 'approver_joe', approved_at: '2026-04-26T00:02:30Z', approver_key_class: 'A' },
+        ],
+      });
+      expect(out.document.payload.authorization.quorum_policy).toEqual(requirement.quorum_policy);
+    });
+
+    it('was approved when the last of them approved', () => {
+      const late = { ...second, created_at: '2026-04-27T00:00:00Z' };
+      expect(resolveReceiptStatus(base, { approved: approvedEvent, approval: verdict([approvedEvent, late], true) })).toBe('expired');
+      const beforeCreation = { ...second, created_at: '2026-04-25T00:00:00Z', after_state: { ...second.after_state, decided_at: undefined } };
+      expect(sign(base, verdict([approvedEvent, beforeCreation], true))).toBeNull();
+    });
+  });
+
+  it('names the one approval of a one-person receipt in the same place', () => {
+    const { document } = sign(createdState(), undefined);
+    expect(document.payload.authorization).toMatchObject({
+      approvals_required: 1,
+      approvals: [{ approver_id: 'approver_jane', approved_at: '2026-04-26T00:01:00Z', approver_key_class: 'C' }],
+    });
+    expect(document.payload.authorization).not.toHaveProperty('quorum_policy');
   });
 });
 

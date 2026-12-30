@@ -9,8 +9,9 @@
  */
 
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { registryWithGrant } from './helpers/authority-registry-rows.js';
 
-const store = { aml_history: [], audit_events: [] };
+const store = { aml_history: [], audit_events: [], ...registryWithGrant('ep_entity_acme', 'ep_entity_acme') };
 const failures = { amlLookup: false, amlInsert: false };
 const inserted = []; // every inserted row, in order (back-compat assertions)
 const mockGetGuardedClient = vi.fn(() => ({ from: (t) => new Q(t) }));

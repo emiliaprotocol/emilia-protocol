@@ -30,11 +30,30 @@
 // the canonical action it must sign over. A pending, denied, rejected, expired,
 // or canonical-action-less receipt yields null — the route then keeps returning
 // the existing unsigned ep-guard-evidence-v1 packet and fabricates NOTHING.
+//
+// APPROVED MEANS THE WHOLE REQUIREMENT. A receipt can need one person, two
+// people or a quorum. lib/guard-approvals.ts decides whether the recorded
+// approvals meet that, for this module, for consume and for every status
+// answer. A receipt that needs several people is never approved here without
+// that verdict: one approval alone is "pending", and nothing is signed. What is
+// signed names how many people were required and everyone whose approval counted.
+//
+// FOR WHOM. One operator key signs for every customer, so the payload names the
+// customer the receipt is for (`audience`, lib/receipt-audience.ts). The value comes
+// from the account that created the receipt. Without it nothing is signed: such a
+// receipt would say to every checker that trusts this key that it is for them.
 
 import crypto from 'node:crypto';
 import { hybridReceiptSignedBytes, HYBRID_RECEIPT_PROFILE, HYBRID_RECEIPT_REQUIRED_ALGORITHMS } from '@emilia-protocol/verify/receipt-hybrid';
 import { canonicalize as canonicalizeProtocol } from './canonical-json.js';
 import { getCommitSigningConfig } from './env.js';
+import {
+  describeApproval,
+  receiptNeedsApproval,
+  receiptNeedsSeveralPeople,
+  type ApprovalVerdict,
+} from './guard-approvals.js';
+import { eventEffectiveTime, timestampMs, type GuardAuditEvent } from './guard-signoff-binding.js';
 import {
   getRegisteredCustodySigner,
   isHybridCustodySigner,
@@ -43,6 +62,7 @@ import {
   type HybridCustodySigner,
 } from './key-custody.js';
 import { logger } from './logger.js';
+import { recordedReceiptAudience } from './receipt-audience.js';
 
 // RFC 8410 DER prefixes for Ed25519 keys built from a 32-byte seed / raw key.
 const ED25519_PKCS8_DER_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -116,42 +136,39 @@ export function _resetForTesting() {
 
 const POSITIVE_STATES = new Set(['approved_pending_consume', 'consumed']);
 
-function timestampMs(value): number | null {
-  if (value instanceof Date) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value !== 'string' || !value) return null;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function eventEffectiveTime(event, stateField: string): number | null {
-  if (!event || typeof event !== 'object') return null;
-  const candidates = [event.created_at, event.after_state?.[stateField]]
-    .filter((value) => value !== undefined && value !== null && value !== '');
-  if (candidates.length === 0) return null;
-  const parsed = candidates.map(timestampMs);
-  if (parsed.some((value) => value === null)) return null;
-  // Both the event record and its embedded decision/effect time are evidence.
-  // The later instant is the conservative boundary for expiry and ordering.
-  return Math.max(...(parsed as number[]));
+/**
+ * The recorded approvals that meet the receipt's requirement, or null while it
+ * is not met. `approval` is the shared verdict. A caller without one can only
+ * speak for a receipt that a single person approves.
+ */
+function approvalsMeetingRequirement(
+  base,
+  approved: GuardAuditEvent | null | undefined,
+  approval: ApprovalVerdict | null | undefined,
+): GuardAuditEvent[] | null {
+  if (approval) return approval.satisfied ? approval.counted : null;
+  if (receiptNeedsSeveralPeople(base)) return null;
+  if (approved) return [approved];
+  return receiptNeedsApproval(base) ? null : [];
 }
 
 /**
  * Derive the receipt's resolved status from its events. Mirrors the read route's
- * terminal-state logic: a consume event ⇒ consumed; an approval with no rejection
- * ⇒ approved_pending_consume; a rejection ⇒ rejected; otherwise pending/issued.
+ * terminal-state logic: a consume event ⇒ consumed; the whole approval
+ * requirement met with no rejection ⇒ approved_pending_consume; a rejection ⇒
+ * rejected; otherwise pending/issued.
  *
  * @param {object} base - the created event's after_state
- * @param {{approved?:object, rejected?:object, consumed?:object}} marks
+ * @param {{approved?:object, rejected?:object, consumed?:object, approval?:object}} marks
+ *   approved is the first bound approval; approval is the shared verdict
  * @param {{now?:number|string|Date}} options
  * @returns {string}
  */
 export function resolveReceiptStatus(
   base,
-  { approved, rejected, consumed }: { approved?: any; rejected?: any; consumed?: any } = {},
+  { approved, rejected, consumed, approval }: {
+    approved?: any; rejected?: any; consumed?: any; approval?: ApprovalVerdict | null;
+  } = {},
   { now = Date.now() }: { now?: number | string | Date } = {},
 ) {
   if (rejected) return 'rejected';
@@ -175,14 +192,25 @@ export function resolveReceiptStatus(
   const nowMs = timestampMs(now);
   if (expiresAt === null || nowMs === null) return 'expired';
 
-  const approvedAt = approved ? eventEffectiveTime(approved, 'decided_at') : null;
+  // Several people approve one after the other: the last approval that counts
+  // is the moment the receipt was approved.
+  const met = approvalsMeetingRequirement(base, approved, approval);
+  const recorded: GuardAuditEvent[] = met?.length ? met : (approved ? [approved] : []);
+  const approvalTimes = recorded.map((event) => eventEffectiveTime(event, 'decided_at'));
+  const approvedAt = recorded.length === 0 || approvalTimes.includes(null)
+    ? null
+    : Math.max(...(approvalTimes as number[]));
   const consumedAt = consumed ? eventEffectiveTime(consumed, 'consumed_at') : null;
-  if (approved && (approvedAt === null || approvedAt >= expiresAt)) return 'expired';
+  if (recorded.length > 0 && (approvedAt === null || approvedAt >= expiresAt)) return 'expired';
   if (consumed && (consumedAt === null || consumedAt >= expiresAt)) return 'expired';
-  if (consumed && base?.signoff_required !== false && !approved) return 'indeterminate';
+  if (consumed && recorded.length === 0
+      && (base?.signoff_required !== false || receiptNeedsApproval(base))) return 'indeterminate';
   if (approvedAt !== null && consumedAt !== null && consumedAt < approvedAt) return 'indeterminate';
 
-  if (policyDecision === 'allow_with_signoff' && !approved) {
+  // Approved only when the whole requirement is met: one approval of a receipt
+  // that needs two people, or none of three, is still pending.
+  if ((policyDecision === 'allow_with_signoff' && recorded.length === 0)
+      || (receiptNeedsApproval(base) && !met && !consumed)) {
     return nowMs >= expiresAt || base?.receipt_status === 'expired'
       ? 'expired'
       : 'pending_signoff';
@@ -193,12 +221,23 @@ export function resolveReceiptStatus(
   // must not erase that evidence.
   if (consumed) return 'consumed';
   if (nowMs >= expiresAt) return 'expired';
-  if (approved) return 'approved_pending_consume';
+  if (recorded.length > 0) return 'approved_pending_consume';
   // No signoff was ever required and the real policy verdict allows the action.
   if (base?.signoff_required === false && policyDecision === 'allow') {
     return 'approved_pending_consume';
   }
   return base?.receipt_status || 'pending_signoff';
+}
+
+interface EvidenceReceiptArgs {
+  receiptId: string;
+  base: any;
+  approved: any;
+  rejected: any;
+  consumed: any;
+  issuedAt: any;
+  approval?: ApprovalVerdict | null;
+  audience?: string | null;
 }
 
 /**
@@ -214,9 +253,18 @@ export function resolveReceiptStatus(
  * @param {object|null} args.rejected - the guard.signoff.rejected event (if any)
  * @param {object|null} args.consumed - the guard.trust_receipt.consumed event (if any)
  * @param {string} args.issuedAt - the receipt's issued_at (created_at)
+ * @param {object|null} [args.approval] - the shared verdict on the recorded
+ *   approvals (lib/guard-approvals.ts). Without it a receipt that needs several
+ *   people is never signed.
+ * @param {string|null} [args.audience] - for whom the receipt is: by default the
+ *   value recorded with it. Pass loadReceiptAudience() for a receipt that may
+ *   predate that record. Without one nothing is signed.
  * @returns {{ document: object, public_key: string } | null}
  */
-export function signEvidenceReceipt({ receiptId, base, approved, rejected, consumed, issuedAt }) {
+export function signEvidenceReceipt({
+  receiptId, base, approved, rejected, consumed, issuedAt, approval = null,
+  audience = recordedReceiptAudience(base),
+}: EvidenceReceiptArgs) {
   const payload = evidenceReceiptPayload({
     receiptId,
     base,
@@ -224,6 +272,8 @@ export function signEvidenceReceipt({ receiptId, base, approved, rejected, consu
     rejected,
     consumed,
     issuedAt,
+    approval,
+    audience,
     now: Date.now(),
   });
   if (!payload) return null;
@@ -276,13 +326,19 @@ export function signEvidenceReceipt({ receiptId, base, approved, rejected, consu
  * canonicalize(payload), the hybrid path signs the EP-RECEIPT-HYBRID-v1 signed
  * material which wraps that same payload alongside the required algorithm set.
  */
-function evidenceReceiptPayload({ receiptId, base, approved, rejected, consumed, issuedAt, now }) {
+function evidenceReceiptPayload({
+  receiptId, base, approved, rejected, consumed, issuedAt, approval, audience, now,
+}: EvidenceReceiptArgs & { now: number }) {
   if (!base || typeof base !== 'object') return null;
 
-  const status = resolveReceiptStatus(base, { approved, rejected, consumed }, { now });
+  const status = resolveReceiptStatus(base, { approved, rejected, consumed, approval }, { now });
   // HONESTY GATE: only sign a receipt that is genuinely authorized. Never sign a
-  // pending, denied, rejected, or expired receipt.
+  // pending, denied, rejected, or expired receipt. A receipt can also have been
+  // consumed with fewer approvals than it asked for (EP_TIER_QUORUM_ENFORCE=false):
+  // that is a fact of the log, not an authorization to sign.
   if (!POSITIVE_STATES.has(status)) return null;
+  const counted = approvalsMeetingRequirement(base, approved, approval);
+  if (!counted) return null;
 
   // WYSIWYS: the canonical action persisted at creation is the exact byte
   // sequence that was hashed and rendered. Without it we cannot honestly sign
@@ -291,23 +347,30 @@ function evidenceReceiptPayload({ receiptId, base, approved, rejected, consumed,
   const canonicalAction = base.canonical_action;
   if (!canonicalAction || typeof canonicalAction !== 'object') return null;
 
-  const approverId = approved?.actor_id || approved?.after_state?.approver_id || null;
-  const approvedAt = approved?.created_at || approved?.after_state?.decided_at || null;
-  const keyClass = approved?.after_state?.key_class || null;
+  const approvals = counted.length > 0 || !approved ? counted : [approved];
+  const first = approvals.length > 0 ? describeApproval(approvals[0]) : null;
 
   const issuedAtMs = timestampMs(issuedAt);
   const expiresAtMs = timestampMs(base.expires_at);
-  const approvedAtMs = approved ? eventEffectiveTime(approved, 'decided_at') : null;
   const consumedAtMs = consumed ? eventEffectiveTime(consumed, 'consumed_at') : null;
   if (issuedAtMs === null || expiresAtMs === null || issuedAtMs >= expiresAtMs) return null;
-  if (approved && (approvedAtMs === null || approvedAtMs < issuedAtMs)) return null;
+  for (const event of approvals) {
+    const approvedAtMs = eventEffectiveTime(event, 'decided_at');
+    if (approvedAtMs === null || approvedAtMs < issuedAtMs) return null;
+  }
   if (consumed && (consumedAtMs === null || consumedAtMs < issuedAtMs)) return null;
+  if (!audience) {
+    logger.warn('[guard-evidence] the audience of this receipt is not known — serving unsigned evidence', { receipt_id: receiptId });
+    return null;
+  }
 
   // The signed payload — the receipt's authoritative, operator-attested state.
   // Every field the verifier re-canonicalizes is bound by the signature.
   return {
     receipt_id: receiptId,
     issuer: 'ep_operator_emilia_primary',
+    // For whom: the organization and environment of the account that created it.
+    audience,
     protocol_version: 'EP-CORE-v1.0',
     claim: {
       action_type: base.action_type,
@@ -328,10 +391,18 @@ function evidenceReceiptPayload({ receiptId, base, approved, rejected, consumed,
     authorization: {
       status,
       signoff_required: base.signoff_required ?? null,
-      approver_id: approverId,
-      approved_at: approvedAt,
+      // The first approval that counted. When several people were required, the
+      // others are in `approvals`.
+      approver_id: first?.approver_id ?? null,
+      approved_at: first?.approved_at ?? null,
       // Honest assurance tier of the approval the operator is attesting to.
-      approver_key_class: keyClass,
+      approver_key_class: first?.approver_key_class ?? null,
+      // How many different people the receipt required, everyone whose approval
+      // counted, and the quorum rule they met. A reader can tell from the signed
+      // text alone whether one person or several stood behind the action.
+      approvals_required: approval ? approval.required : approvals.length,
+      approvals: approvals.map(describeApproval),
+      ...(base.quorum_policy ? { quorum_policy: base.quorum_policy } : {}),
       consumed_at: consumed?.after_state?.consumed_at ?? null,
       consumed_by_system: consumed?.after_state?.consumed_by_system ?? null,
       execution_reference_id: consumed?.after_state?.execution_reference_id ?? null,
@@ -399,7 +470,7 @@ export interface HybridEvidenceReceiptResult {
  *
  * Returns null — never a partial or downgraded document — when any of the
  * following holds: the receipt is not in a terminal positive state, it lacks the
- * canonical action, no dual-signer is registered, or either public half is
+ * canonical action or its audience, no dual-signer is registered, or either public half is
  * unpublishable (a relying party who cannot be told what to pin has been handed
  * nothing verifiable, so handing them a document would be worse than handing
  * them none).
@@ -408,7 +479,10 @@ export interface HybridEvidenceReceiptResult {
  * throws when no backend is available, and a missing backend must never become a
  * pass on the classical leg.
  */
-export async function signEvidenceReceiptHybrid({ receiptId, base, approved, rejected, consumed, issuedAt }): Promise<HybridEvidenceReceiptResult | null> {
+export async function signEvidenceReceiptHybrid({
+  receiptId, base, approved, rejected, consumed, issuedAt, approval = null,
+  audience = recordedReceiptAudience(base),
+}: EvidenceReceiptArgs): Promise<HybridEvidenceReceiptResult | null> {
   const payload = evidenceReceiptPayload({
     receiptId,
     base,
@@ -416,6 +490,8 @@ export async function signEvidenceReceiptHybrid({ receiptId, base, approved, rej
     rejected,
     consumed,
     issuedAt,
+    approval,
+    audience,
     now: Date.now(),
   });
   if (!payload) return null;

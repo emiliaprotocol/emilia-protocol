@@ -13,6 +13,12 @@
  * ALLOW iff verdict === 'rely'. Every other closed verdict, a thrown verifier,
  * or a strict evidence-log failure denies. The kernel never re-derives a verdict
  * of its own — it enforces the one the pure offline verifier computed.
+ *
+ * ONE-TIME USE. The kernel reads the relying party's consumption state through
+ * `isConsumed`; it does not write it. A profile that requires `consumption_proof`
+ * makes an allowed check return `consumption_keys`: the receipt, and every
+ * approval a human signed for it. The caller reserves all of them in one atomic
+ * step before the action, or the same approval can be relied on again.
  */
 import { createEvidenceLog } from './evidence.js';
 import {
@@ -98,11 +104,14 @@ export function createRelianceKernel({
   /**
    * Evaluate + enforce one evidence packet.
    * @param {object} input  the evaluateReliance input MINUS relying_party_profile (bound here)
-   * @param {object} [opts] verifier options { approverKeys, logPublicKey, rpId, revokerKeys }
-   * @returns {Promise<{ allow:boolean, status:number, verdict:string, reasons:string[], checks:object, challenge:(object|null), decision:object }>}
+   * @param {object} [opts] verifier options { approverKeys, logPublicKey, rpId, revokerKeys, isConsumed }.
+   *   `isConsumed(key)` is asked about the receipt ({ receipt_id, action_hash })
+   *   and about each signed approval ({ approval_id, action_hash, nonce?,
+   *   authorization_instance? }), and must answer `false` to all of them.
+   * @returns {Promise<{ allow:boolean, status:number, verdict:string, reasons:string[], checks:object, challenge:(object|null), decision:object, consumption_keys?:object[] }>}
    */
   async function check(input: Obj = {}, opts: Obj = {}) {
-    let result;
+    let result: Obj;
     try {
       result = evaluateReliance({ ...input, relying_party_profile: profile }, opts);
     } catch (err) {
@@ -112,6 +121,8 @@ export function createRelianceKernel({
 
     const allow = result.verdict === 'rely';
     const actionHash = input?.action?.action_hash ?? input?.receipt?.action_hash ?? null;
+    const consumptionKeys = allow && Array.isArray(result.consumption_keys)
+      ? { consumption_keys: result.consumption_keys } : {};
 
     // Deny-by-default: record the decision to the tamper-evident log first. In
     // strict mode a log-sink failure THROWS, which we convert to a refusal — an
@@ -126,6 +137,7 @@ export function createRelianceKernel({
         reasons: result.reasons,
         checks: result.checks,
         profile: result.profile ?? null,
+        ...consumptionKeys,
       });
     } catch (err) {
       return {
@@ -195,6 +207,7 @@ export function createRelianceKernel({
       checks: result.checks,
       challenge: responseChallenge,
       decision,
+      ...consumptionKeys,
       refusal_statement: refusalStatement,
       refusal_statement_digest: refusalStatementDigest,
       refusal_statement_recorded: refusalStatement !== null,

@@ -37,7 +37,7 @@ Emilia Protocol (EP) is a **trust enforcement infrastructure layer** for AI agen
 | Framework | Next.js (App Router) | All routes under `app/api/` |
 | Runtime | Node.js 24 | Production build/runtime target; published packages retain Node.js 20+ compatibility |
 | Database | Supabase (Postgres 17) | Production project ref configured per environment |
-| Deployment | Vercel | Production branch: `main` |
+| Deployment | Vercel | `emiliaprotocol.ai` is not deployed from this repository; see section 8 |
 | Blockchain | Base L2 (Coinbase) | Merkle root anchoring, ~$0.60/mo |
 | Auth | Custom API key scheme | `ep_live_*` / `ep_test_*` prefixed keys |
 | Crypto | Node.js `crypto` + HMAC-SHA256 | Commitment proofs, timing-safe compares |
@@ -73,12 +73,19 @@ Emilia Protocol (EP) is a **trust enforcement infrastructure layer** for AI agen
 | POST | `/api/signoff` | Create signoff |
 | POST | `/api/signoff/[id]/attest` | Attest signoff |
 
-### Cron / Internal (Bearer cron secret)
+### Cron (Bearer cron secret or per-operator token)
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/api/disputes/resolve` | Batch dispute resolution |
-| POST | `/api/disputes/appeal/resolve` | Batch appeal resolution |
-| POST | `/api/anchor` | Batch Merkle anchoring to Base L2 |
+| GET | `/api/blockchain/anchor` | Batch Merkle anchoring to Base L2 |
+| GET | `/api/cron/expire` | Expire overdue confirmations and claims, escalate overdue disputes |
+| GET | `/api/cron/trust-desk-monitor` | Trust page expiry notices |
+| GET | `/api/cron/collusion-scan` | Collusion detection |
+
+### Operator (per-operator token; the cron secret is refused)
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/disputes/resolve` | Resolve a dispute |
+| POST | `/api/disputes/appeal/resolve` | Resolve an appeal |
 
 ---
 
@@ -181,7 +188,7 @@ not otherwise need to rotate.
 ### Rotation Policy
 - `SUPABASE_SERVICE_ROLE_KEY`: Rotate on any suspected compromise. Rotates in Supabase dashboard → API settings.
 - `EP_WALLET_PRIVATE_KEY`: Rotate by generating new keypair, funding new address, updating env. Old key should be zeroed.
-- `CRON_SECRET`: Rotate any time; update simultaneously in Vercel env and Vercel cron config.
+- `CRON_SECRET`: Rotate any time; update it in the Vercel env and redeploy.
 
 ---
 
@@ -200,17 +207,23 @@ not otherwise need to rotate.
 
 ## 8. Deployment Architecture
 
+This is the layout of an independent deployment of this application.
+`emiliaprotocol.ai` is not deployed from this repository, so a push or merge to
+`main` here does not update it. See
+[Deployment ownership](operations/DEPLOYMENT.md#deployment-ownership).
+
 ```
-GitHub (main branch)
+GitHub (branch connected to your own Vercel project)
     │
     ▼
-Vercel (auto-deploy on push)
+Vercel
     ├── Next.js build
     ├── Serverless functions (Node.js 24)
     └── Cron jobs (via vercel.json)
-         ├── /api/anchor       — every 5 minutes
-         ├── /api/disputes/resolve — every hour
-         └── /api/disputes/appeal/resolve — every hour
+         ├── /api/blockchain/anchor — every 6 hours
+         ├── /api/cron/expire — every hour
+         ├── /api/cron/trust-desk-monitor — daily at 13:00 UTC
+         └── /api/cron/collusion-scan — Mondays at 08:00 UTC
 
 Supabase (`<project-ref>`)
     ├── Postgres 17 (primary)

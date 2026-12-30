@@ -540,6 +540,12 @@ const manifest = JSON.parse(readFileSync(join(here, 'action-control.manifest.jso
 // Pin your issuer/approver public keys OUT OF BAND (comma-separated base64url SPKI).
 // Until this is set, every gated action fails closed.
 const trustedKeys = (process.env.EP_TRUSTED_ISSUER_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
+// The value that names you in receipts (comma-separated for several). A key says who
+// issued a receipt, not for whom. An issuer that serves others with the same key, such as
+// the EMILIA hosted service, names the one it means, and only a receipt for you runs a
+// tool. Until this is set, every receipt that names an audience is refused.
+const audienceValues = (process.env.EP_RECEIPT_AUDIENCE || '').split(',').map((s) => s.trim()).filter(Boolean);
+const audience = audienceValues.length > 0 ? audienceValues : undefined;
 
 // Per-tool flags from the scan. Edit to correct any false positive/negative.
 const annotations = {
@@ -601,7 +607,7 @@ export function guardDispatch(dispatch, runtime = {}) {
   const guarded = withMcpGuard(dispatch, {
     annotations,
     defaultIrreversible: true, // fail closed: any tool the scan did not see is gated
-    verifyOpts: { trustedKeys: pinnedKeys },
+    verifyOpts: { trustedKeys: pinnedKeys, audience: runtime.audience ?? audience },
     enforceDemand: true,
     ledger: runtime.ledger,
     store: runtime.store,
@@ -1207,6 +1213,7 @@ const dispatch = guardDispatch(rawDispatch, {
   ledger,       // durable provenance ledger; verify it at startup
   store,        // shared atomic consumption store; never process-local in production
   trustedKeys,  // relying-party-pinned issuer/approver keys
+  audience,     // names you in receipts; needed when the issuer serves others too
   requestConsent,
   requestClassASignoff,
   issueReceipt,

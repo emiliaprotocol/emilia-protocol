@@ -36,15 +36,18 @@ identify which credential to revoke.
    echo "postgres://postgres.<project-ref>:NEW_PW@aws-...:5432/postgres" \
      | vercel env add POSTGRES_URL production
    ```
-6. Trigger a redeploy to pick up the new env var:
-   ```bash
-   git commit --allow-empty -m "chore: rotate DB credentials"
-   git push origin main
-   ```
+6. Make a new production deployment, because existing deployments keep the old
+   value. `emiliaprotocol.ai` is deployed from the private company repository,
+   so deploy from there; a push to this repository's `main` does not redeploy
+   it. See "Deployment ownership" in [DEPLOYMENT.md](DEPLOYMENT.md).
 7. Verify the deployment goes READY and the API still works:
    ```bash
-   curl https://emiliaprotocol.ai/api/healthz  # or any read endpoint
+   curl -i https://www.emiliaprotocol.ai/api/health
+   # Expected: HTTP status 200 and {"status":"ready"}
    ```
+   This check reaches the database with the service role key, not the database
+   password. It shows that the new deployment works, not that the new password
+   does.
 
 ### Confirm done
 - [ ] New password generated and stored in password manager

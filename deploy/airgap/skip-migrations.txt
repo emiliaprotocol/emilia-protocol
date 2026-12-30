@@ -1,0 +1,17 @@
+# Migrations a new database must not run. Each one only adjusts the hosted
+# production database, whose history a new database does not share.
+
+# Journaled on the hosted database, which still has entities.api_key_hash. Three
+# later migrations revoke privileges on that column and fail without it.
+028_drop_api_key_hash.sql
+
+# Grants for two login roles of one hosted canary run. A later migration
+# disabled them.
+20260723192514_grant_consequence_canary_role_memberships_20260723.sql
+20260723192640_temporarily_allow_aeb_owner_set_for_canary_binding_20260723.sql
+20260723192717_restore_aeb_owner_set_posture_after_canary_binding_20260723.sql
+
+# Replaced by 20260725203000 and 20260725204500, which create the same objects
+# with stricter role checks and fail where the originals already ran.
+20260725143000_consequence_actuator_provider_records.sql
+20260725160000_rollout_attempt_store.sql

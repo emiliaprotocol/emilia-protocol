@@ -7,11 +7,11 @@
 %
 % Content is a faithful carriage of papers/authorization-receipts-preprint.md,
 % with evidence-backed claims and reference revisions synchronized to repo state.
-% Canonical Markdown SHA-256: f940a755f6cdd5c9ae2c67d82931f1d43aba4a4340aec5bd95ffcb0a0a5f3667
+% Canonical Markdown SHA-256: 7bdb8d1aaa4ce69bf77fe7ea87f35c8480710c47e4e64edf1b539bdd1d392c29
 % Every quantitative claim is traceable to a repository artifact:
-%   - conformance 21 suites / 340 vectors -> conformance/conformance-manifest.json
-%     (totals.suites=21, totals.vectors=340)
-%     claimed_conformance_sha256=0ceb04da07f59b6f9e15f10235a58080b326b2d0e651f07ce5a9ba2f2dc738f4
+%   - conformance 21 suites / 397 vectors -> conformance/conformance-manifest.json
+%     (totals.suites=21, totals.vectors=397)
+%     claimed_conformance_sha256=985360d9d296b8c4100dcf575e2ad993e5209e6dc950f62e66cbfefc9a3e24e3
 %     (claim scope, totals, each suite's vectors and each port's identity,
 %     relationship, counts and status, but not the ports' source digests;
 %     claimedConformanceSha256 in scripts/check-preprint-sync.mts)
@@ -247,7 +247,7 @@ approver-held keys, atomic terminal consumption, and offline verification are th
 analyzed core. A host-record binding profile and evidence-sufficiency graph are
 secondary compositions and are not claimed as new cryptographic primitives.
 \item \textbf{Bounded validation.} The reference implementation,
-21-suite/340-vector conformance battery, and separately authored Rust verifier
+21-suite/397-vector conformance battery, and separately authored Rust verifier
 validate encoding and interoperability. They are not presented as independent
 security proofs.
 \end{itemize}
@@ -1265,7 +1265,7 @@ deployment topologies or components it does not model.
 
 \section{Implementation and Conformance}
 
-A reference implementation of the receipt, quorum, evidence-chain, binding, and evidence-graph layers is published under Apache-2.0. The conformance battery (21 suites, 340 vectors) is self-contained: each vector carries its own public key and document, requiring no server or shared state. The conformance battery of 21 suites comprising 340 vectors is adversarial (reject vectors each pin one invariant: tampered bytes, wrong key, replay, malformed signature, broken Merkle anchor) and deterministic (regenerable byte-identically from fixed seeds). Further suites cover quorum
+A reference implementation of the receipt, quorum, evidence-chain, binding, and evidence-graph layers is published under Apache-2.0. The conformance battery (21 suites, 397 vectors) is self-contained: each vector carries its own public key and document, requiring no server or shared state. The conformance battery of 21 suites comprising 397 vectors is adversarial (reject vectors each pin one invariant: tampered bytes, wrong key, replay, malformed signature, broken Merkle anchor) and deterministic (regenerable byte-identically from fixed seeds). Further suites cover quorum
 semantics, device signoffs, revocation timing, trusted-time attestation, the full
 trust receipt with Merkle inclusion and signed checkpoint (including a
 transparency-statement digest profile), provenance chains, evidence records, a
@@ -1276,7 +1276,7 @@ over a checkpoint head, and an independent RFC 3161 timestamp-proof profile.
 
 The implementation status is stated precisely, because it is the most tempting
 place to overclaim. The JavaScript, Python, and Go reference verifiers live in
-\emph{one repository}: they are same-team ports whose agreement across all 340
+\emph{one repository}: they are same-team ports whose agreement across all 397
 current vectors is cross-language consistency evidence, not three independent
 implementations. A historical Ed25519-signed
 \code{EP-EXTERNAL-VERIFICATION-STATEMENT-v1} from COSA / J Diesel NY records
@@ -1518,7 +1518,7 @@ headers, verbatim tool output, falsification history, and re-run instructions; t
 TLA+ and Alloy models with checked configurations and a proof-status ledger that
 keeps \emph{specified} and \emph{verified} separate; the reference implementation
 (receipt, quorum, evidence-chain, host-record binding, and evidence-graph layers,
-with JavaScript, Python, and Go same-team ports); the 21-suite / 340-vector
+with JavaScript, Python, and Go same-team ports); the 21-suite / 397-vector
 conformance battery with deterministic regeneration scripts; the pinned external
 Rust source and evaluator; the 359-case hostility campaign; the aggregate
 conformance case; the historical third-party reproduction statement; and the worked

@@ -125,6 +125,10 @@ Gargoyle implements two of the 21 live suites:
 | EP-CANONICALIZATION-v1 (`canonicalization.v1.json`) | 35 | All match the published expectations |
 | `signoffs.v1.json` (not implemented) | 13 | Refused with exit status 2 and no rows |
 
+`receipts.v1.json` has more vectors today. The table is about the 14 that were
+in the file when this run was recorded; to repeat it, check out the EMILIA commit
+that `recorded-reverse-result.json` names as `emilia_checkout_commit`.
+
 The runner is Gargoyle's code on Gargoyle's RFC 8785 serializer, not an
 `@emilia-protocol` or `emilia-verify` package re-run. It was written with
 EMILIA's public vectors and reference source available, so this is external

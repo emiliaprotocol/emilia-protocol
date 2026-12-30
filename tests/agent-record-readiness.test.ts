@@ -26,27 +26,74 @@ function productionEnvironment(overrides: Record<string, string | undefined> = {
   };
 }
 
-function healthyRpcClient() {
-  return {
-    rpc: vi.fn(async (name: string) => ({
-      data: [
-        'check_agent_record_creation_capability',
-        'check_agent_record_storage_contract',
-      ].includes(name) ? true : null,
-      error: [
-        'check_agent_record_creation_capability',
-        'check_agent_record_storage_contract',
-      ].includes(name)
-        ? null
-        : {
-            code: [
-              'read_agent_adoption_session',
-              'read_agent_record_public',
-              'read_agent_record_refusal_source',
-            ].includes(name) ? 'P0002' : '22023',
-          },
-    })),
-  };
+type DataApiAnswer = Readonly<{
+  data: unknown;
+  error: Readonly<{ code: string }> | null;
+  status: number;
+}>;
+
+function returned(data: unknown): DataApiAnswer {
+  return { data, error: null, status: 200 };
+}
+
+function refused(code: string, status: number): DataApiAnswer {
+  return { data: null, error: { code }, status };
+}
+
+// What the Data API (PostgREST) answers on a healthy deployment, with the HTTP
+// status it records. It maps 22023 to 400 and every P0 code but P0001 to 500.
+const HEALTHY_ANSWERS: Readonly<Record<string, DataApiAnswer>> = Object.freeze({
+  check_agent_record_creation_capability: returned(true),
+  check_agent_record_readers: returned(true),
+  check_agent_record_storage_contract: returned(true),
+  create_agent_record_with_capability: refused('22023', 400),
+  read_agent_adoption_session: refused('P0002', 500),
+  read_agent_record_public: refused('P0002', 500),
+  read_agent_record_refusal_source: refused('P0002', 500),
+  revoke_agent_record: refused('22023', 400),
+});
+const HEALTHY_CALLS = [
+  'check_agent_record_creation_capability',
+  'check_agent_record_readers',
+  'check_agent_record_storage_contract',
+  'create_agent_record_with_capability',
+  'revoke_agent_record',
+];
+const DIRECT_READERS = [
+  'read_agent_adoption_session',
+  'read_agent_record_public',
+  'read_agent_record_refusal_source',
+];
+// The database has not had the migration that adds the reader check.
+const NO_READER_CHECK = Object.freeze({
+  check_agent_record_readers: refused('PGRST202', 404),
+});
+
+/** The part of a supabase-js query builder the readiness check uses. */
+function query(answer: Promise<DataApiAnswer>) {
+  return Object.assign(answer, { abortSignal: () => answer });
+}
+
+function dataApiClient(overrides: Readonly<Record<string, DataApiAnswer>> = {}) {
+  const answers: DataApiAnswer[] = [];
+  const rpc = vi.fn((name: string, _args?: Readonly<Record<string, unknown>>) => {
+    const answer = overrides[name] ?? HEALTHY_ANSWERS[name] ?? refused('PGRST202', 404);
+    answers.push(answer);
+    return query(Promise.resolve(answer));
+  });
+  return { rpc, answers, called: () => rpc.mock.calls.map(([name]) => name).sort() };
+}
+
+function checkReadiness(
+  client: { rpc: unknown },
+  options: Readonly<{ probeTimeoutMs?: number }> = {},
+) {
+  return getAgentRecordRuntimeReadiness({
+    environment: productionEnvironment(),
+    client: client as never,
+    useCache: false,
+    ...options,
+  });
 }
 
 describe('Agent Record runtime readiness', () => {
@@ -83,6 +130,21 @@ describe('Agent Record runtime readiness', () => {
     for (const secret of Object.values(SECRETS)) expect(serialized).not.toContain(secret);
   });
 
+  it('accepts the rate limiter in the own database of an install without egress', () => {
+    const withoutUpstash = {
+      UPSTASH_REDIS_REST_URL: undefined,
+      UPSTASH_REDIS_REST_TOKEN: undefined,
+    };
+    for (const [backend, ready] of [['postgres', true], ['memory', false], [undefined, false]] as const) {
+      const result = getAgentRecordConfigurationReadiness(productionEnvironment({
+        ...withoutUpstash,
+        EP_RATE_LIMIT_BACKEND: backend,
+      }));
+      expect(result.ready, String(backend)).toBe(ready);
+      expect(result.checks.durable_rate_limiting, String(backend)).toBe(ready);
+    }
+  });
+
   it('rejects malformed signing material and reserved signing key ids', () => {
     for (const overrides of [
       { EP_COMMIT_SIGNING_KEY: 'not-a-seed' },
@@ -110,7 +172,7 @@ describe('Agent Record runtime readiness', () => {
   });
 
   it('keeps non-production development usable without operated dependencies', async () => {
-    const client = healthyRpcClient();
+    const client = dataApiClient();
     const result = await getAgentRecordRuntimeReadiness({
       environment: { NODE_ENV: 'test' },
       client: client as never,
@@ -122,12 +184,8 @@ describe('Agent Record runtime readiness', () => {
   });
 
   it('probes all deployed RPC entry points with inert non-secret inputs', async () => {
-    const client = healthyRpcClient();
-    const result = await getAgentRecordRuntimeReadiness({
-      environment: productionEnvironment(),
-      client: client as never,
-      useCache: false,
-    });
+    const client = dataApiClient();
+    const result = await checkReadiness(client);
 
     expect(result).toMatchObject({
       enforced: true,
@@ -135,15 +193,7 @@ describe('Agent Record runtime readiness', () => {
       checks: { database_rpcs: true },
       unavailable: [],
     });
-    expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
-      'check_agent_record_creation_capability',
-      'check_agent_record_storage_contract',
-      'create_agent_record_with_capability',
-      'read_agent_adoption_session',
-      'read_agent_record_public',
-      'read_agent_record_refusal_source',
-      'revoke_agent_record',
-    ]);
+    expect(client.called()).toEqual(HEALTHY_CALLS);
     const createProbe = client.rpc.mock.calls.find(
       ([name]) => name === 'create_agent_record_with_capability',
     );
@@ -171,90 +221,64 @@ describe('Agent Record runtime readiness', () => {
     for (const secret of Object.values(SECRETS)) expect(serialized).not.toContain(secret);
   });
 
-  it('fails closed when the database capability does not match production configuration', async () => {
-    const client = healthyRpcClient();
-    client.rpc.mockImplementation(async (name: string) => ({
-      data: name === 'check_agent_record_creation_capability'
-        ? false
-        : name === 'check_agent_record_storage_contract' ? true : null,
-      error: [
-        'check_agent_record_creation_capability',
-        'check_agent_record_storage_contract',
-      ].includes(name) ? null
-        : {
-            code: name === 'create_agent_record_with_capability'
-              ? '42501'
-              : name === 'read_agent_record_public' ? 'P0002' : '22023',
-          },
-    }));
+  it('draws no server error from the Data API while it is healthy', async () => {
+    const client = dataApiClient();
 
-    const result = await getAgentRecordRuntimeReadiness({
-      environment: productionEnvironment(),
-      client: client as never,
-      useCache: false,
-    });
+    expect((await checkReadiness(client)).ready).toBe(true);
+    // Supabase raises its error-rate alarm on 5xx answers. A healthy check that
+    // causes them hides a real outage.
+    expect(client.answers.map(({ status }) => status).sort()).toEqual([200, 200, 200, 400, 400]);
+  });
+
+  it('fails closed when the database capability does not match production configuration', async () => {
+    const result = await checkReadiness(dataApiClient({
+      check_agent_record_creation_capability: returned(false),
+      create_agent_record_with_capability: refused('42501', 403),
+    }));
 
     expect(result.ready).toBe(false);
     expect(result.checks.database_creation_authorization).toBe(false);
     expect(result.unavailable).toContain('database_creation_authorization');
   });
 
-  it('fails closed when any one Agent Record RPC is missing or misconfigured', async () => {
-    const client = healthyRpcClient();
-    client.rpc.mockImplementation(async (name: string) => ({
-      data: null,
-      error: {
-        code: name === 'create_agent_record_with_capability'
-          ? 'PGRST202'
-          : name === 'read_agent_record_public' ? 'P0002' : '22023',
-      },
-    }));
-
-    const result = await getAgentRecordRuntimeReadiness({
-      environment: productionEnvironment(),
-      client: client as never,
-      useCache: false,
-    });
+  it.each([
+    ['the storage contract is broken', { check_agent_record_storage_contract: returned(false) }],
+    ['the creator is missing', { create_agent_record_with_capability: refused('PGRST202', 404) }],
+    ['the creator accepts null input', { create_agent_record_with_capability: returned({}) }],
+    ['the revoker is missing', { revoke_agent_record: refused('PGRST202', 404) }],
+    ['a reader answers for an unknown identifier', { check_agent_record_readers: returned(false) }],
+    ['service_role may not execute a reader', { check_agent_record_readers: refused('42501', 403) }],
+    ['a reader is missing', { check_agent_record_readers: refused('42883', 404) }],
+    ['the reader check times out', { check_agent_record_readers: refused('57014', 500) }],
+  ])('fails closed when %s', async (_name, fault: Record<string, DataApiAnswer>) => {
+    const client = dataApiClient(fault);
+    const result = await checkReadiness(client);
 
     expect(result.ready).toBe(false);
     expect(result.checks.database_rpcs).toBe(false);
-    expect(result.unavailable).toContain('database_rpcs');
+    expect(result.unavailable).toEqual(['database_rpcs']);
+    // No fault sends the check back to the direct readers.
+    expect(client.called()).toEqual(HEALTHY_CALLS);
   });
 
-  it('fails closed when the private refusal-source dependency is missing', async () => {
-    const client = healthyRpcClient();
-    client.rpc.mockImplementation(async (name: string) => ({
-      data: [
-        'check_agent_record_creation_capability',
-        'check_agent_record_storage_contract',
-      ].includes(name) ? true : null,
-      error: [
-        'check_agent_record_creation_capability',
-        'check_agent_record_storage_contract',
-      ].includes(name) ? null
-        : {
-            code: name === 'read_agent_record_refusal_source'
-              ? 'PGRST202'
-              : [
-                  'read_agent_adoption_session',
-                  'read_agent_record_public',
-                ].includes(name) ? 'P0002' : '22023',
-          },
-    }));
+  it('asks the readers directly while the database lacks the reader check', async () => {
+    const client = dataApiClient(NO_READER_CHECK);
 
-    const result = await getAgentRecordRuntimeReadiness({
-      environment: productionEnvironment(),
-      client: client as never,
-      useCache: false,
-    });
+    expect((await checkReadiness(client)).ready).toBe(true);
+    expect(client.called()).toEqual([...HEALTHY_CALLS, ...DIRECT_READERS].sort());
 
-    expect(result.ready).toBe(false);
-    expect(result.checks.database_rpcs).toBe(false);
-    expect(result.unavailable).toContain('database_rpcs');
+    for (const reader of DIRECT_READERS) {
+      const result = await checkReadiness(dataApiClient({
+        ...NO_READER_CHECK,
+        [reader]: refused('PGRST202', 404),
+      }));
+      expect(result.ready, reader).toBe(false);
+      expect(result.unavailable, reader).toEqual(['database_rpcs']);
+    }
   });
 
   it('does not touch the database when production configuration is incomplete', async () => {
-    const client = healthyRpcClient();
+    const client = dataApiClient();
     const result = await getAgentRecordRuntimeReadiness({
       environment: productionEnvironment({ EP_COMMIT_SIGNING_KEY: undefined }),
       client: client as never,
@@ -275,17 +299,11 @@ describe('Agent Record runtime readiness', () => {
 
   it('turns transport exceptions from every probe into one fail-closed result', async () => {
     const client = {
-      rpc: vi.fn(async () => {
-        throw new Error('database transport unavailable');
-      }),
+      rpc: vi.fn(() => query(Promise.reject(new Error('database transport unavailable')))),
     };
-    const result = await getAgentRecordRuntimeReadiness({
-      environment: productionEnvironment(),
-      client: client as never,
-      useCache: false,
-    });
+    const result = await checkReadiness(client);
 
-    expect(client.rpc).toHaveBeenCalledTimes(7);
+    expect(client.rpc).toHaveBeenCalledTimes(5);
     expect(result).toMatchObject({
       enforced: true,
       ready: false,
@@ -300,31 +318,33 @@ describe('Agent Record runtime readiness', () => {
     ]);
   });
 
+  it('stops waiting for a database that does not answer in time', async () => {
+    const signals = new Set<AbortSignal>();
+    const client = {
+      // As supabase-js does, settle with an error once the request is aborted.
+      rpc: vi.fn(() => ({
+        abortSignal: (signal: AbortSignal) => {
+          signals.add(signal);
+          return new Promise<DataApiAnswer>((resolve) => {
+            signal.addEventListener('abort', () => resolve(refused('', 0)));
+          });
+        },
+      })),
+    };
+    const result = await checkReadiness(client, { probeTimeoutMs: 20 });
+
+    expect(result.ready).toBe(false);
+    expect(result.unavailable).toEqual(['database_creation_authorization', 'database_rpcs']);
+    // One limit covers the whole check, and no call escapes it.
+    expect(client.rpc).toHaveBeenCalledTimes(5);
+    expect([...signals].map(({ aborted }) => aborted)).toEqual([true]);
+  });
+
   it('deduplicates in-flight probes and reuses only an unexpired readiness result', async () => {
     let release!: () => void;
     const blocked = new Promise<void>((resolve) => { release = resolve; });
     const client = {
-      rpc: vi.fn(async (name: string) => {
-        await blocked;
-        return {
-          data: [
-            'check_agent_record_creation_capability',
-            'check_agent_record_storage_contract',
-          ].includes(name) ? true : null,
-          error: [
-            'check_agent_record_creation_capability',
-            'check_agent_record_storage_contract',
-          ].includes(name)
-            ? null
-            : {
-                code: [
-                  'read_agent_adoption_session',
-                  'read_agent_record_public',
-                  'read_agent_record_refusal_source',
-                ].includes(name) ? 'P0002' : '22023',
-              },
-        };
-      }),
+      rpc: vi.fn((name: string) => query(blocked.then(() => HEALTHY_ANSWERS[name]))),
     };
 
     const first = getAgentRecordRuntimeReadiness({
@@ -344,7 +364,7 @@ describe('Agent Record runtime readiness', () => {
 
     expect(firstResult.ready).toBe(true);
     expect(concurrentResult).toBe(firstResult);
-    expect(client.rpc).toHaveBeenCalledTimes(7);
+    expect(client.rpc).toHaveBeenCalledTimes(5);
 
     const cached = await getAgentRecordRuntimeReadiness({
       environment: productionEnvironment(),
@@ -353,7 +373,7 @@ describe('Agent Record runtime readiness', () => {
       useCache: true,
     });
     expect(cached).toBe(firstResult);
-    expect(client.rpc).toHaveBeenCalledTimes(7);
+    expect(client.rpc).toHaveBeenCalledTimes(5);
 
     const refreshed = await getAgentRecordRuntimeReadiness({
       environment: productionEnvironment(),
@@ -363,6 +383,6 @@ describe('Agent Record runtime readiness', () => {
     });
     expect(refreshed.ready).toBe(true);
     expect(refreshed).not.toBe(firstResult);
-    expect(client.rpc).toHaveBeenCalledTimes(14);
+    expect(client.rpc).toHaveBeenCalledTimes(10);
   });
 });

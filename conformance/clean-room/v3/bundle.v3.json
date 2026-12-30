@@ -3,8 +3,8 @@
   "claim_scope": "expectation-separated evaluation of the pinned v2 corpus with opaque run handles and fresh canonicalization challenges; independent construction acceptance requires a separate trusted-attestor signature",
   "source_manifest": {
     "path": "conformance/conformance-manifest.json",
-    "sha256": "8c28c87aae9d132066813a57877748f6a7e7d219301ffebbdf896ecb9aec6dbc",
-    "manifest_sha256": "a7c9113046417b266308ec1625c6d0a8de445c49b47a200cb247b3ec06fc3a20"
+    "sha256": "174befed756abbe31944d8ad8ef27eede745e068bc1f561dd119460b7063e792",
+    "manifest_sha256": "331fef3bd3993b74415be9dfe380c8c1fd9d8671fbc924b177f04107f356cfe0"
   },
   "runner_protocol": {
     "version": "EP-CONFORMANCE-FILE-RUNNER-v3",
@@ -16,8 +16,8 @@
   "suites": [
     {
       "path": "conformance/vectors/receipts.v1.json",
-      "sha256": "e27b31759c9c901f5cd6e2986758a249175ea14dbc818e401d42fb71280aa83b",
-      "vectors": 14,
+      "sha256": "ca78303aa48d61d919bf1f15dfa1c488931fc8eced3f056f1b8012349bf5f3b4",
+      "vectors": 22,
       "result_contract": "typed_object"
     },
     {
@@ -34,20 +34,20 @@
     },
     {
       "path": "conformance/vectors/quorum.v1.json",
-      "sha256": "f8149c155003a2a5de7e4c1d869244d775000aa2237a9c40f0de7b7f01fea2c4",
-      "vectors": 24,
+      "sha256": "b67aa2e6f05844eadbf2c4c7d4f73fb4c938022396b6bcc1bf02170bc42add88",
+      "vectors": 39,
       "result_contract": "typed_object"
     },
     {
       "path": "conformance/vectors/revocation.exec.v2.json",
-      "sha256": "84df5f5a9057878f77a556faccfb0a4fb45f92f87edd02dc679294fa8367f115",
+      "sha256": "00b354a86fc6e3f03d2092fdc850dcfad71b9c2534b554f056571f1f567c73ac",
       "vectors": 19,
       "result_contract": "typed_object"
     },
     {
       "path": "conformance/vectors/outcome-binding.v1.json",
-      "sha256": "c549c9fc53eab2e716dfb0f20957a84dd80f8cf263f8b3d8a51d86f5f3ed8152",
-      "vectors": 35,
+      "sha256": "9ca55b3529ca258e31d0ad2fb43c83dd4ce4f311596e9747299c737357527769",
+      "vectors": 36,
       "result_contract": "typed_object"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "conformance/vectors/trust-receipt.exec.v1.json",
-      "sha256": "f7c88e60ebfa21788700485d72573506b824d315c8acf5a10751acb106700bcc",
-      "vectors": 16,
+      "sha256": "4436adcf9ef0f054a9ac331a770a17699f30ed09f1f11900483f13890bdf310a",
+      "vectors": 49,
       "result_contract": "typed_object"
     },
     {
@@ -145,6 +145,6 @@
   ],
   "totals": {
     "suites": 21,
-    "vectors": 340
+    "vectors": 397
   }
 }

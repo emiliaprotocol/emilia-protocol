@@ -1396,20 +1396,22 @@ describe('mutation oracles for quorum approval-context admission', () => {
     expect(result.verdict).toBe('rely');
   });
 
-  it('ignores quorum members whose signoff context is not an object', () => {
-    // Only an OBJECT carrying an approval decision is an approval context. A
-    // truthy non-object (or a null) must be dropped before the counted set, not
-    // admitted into it — admitting one would drag an unanchored key into the
-    // key-anchoring check and sink an otherwise satisfied quorum, and a null
-    // one would throw straight out of the kernel.
+  it('refuses a quorum that holds a member whose signoff context is not an object', () => {
+    // Every member must be an approval, and only an OBJECT can carry one. The
+    // document is judged as presented: the kernel never drops a member to reach
+    // a satisfied quorum, and a null context never throws out of it.
     for (const context of ['approved', 42, true, null, undefined]) {
       const { input, opts } = quorumPacket([{
         role: 'ghost', approver_public_key: 'not-a-real-spki',
         signoff: { '@type': 'ep.signoff.webauthn', context },
       }]);
       const result = evaluateReliance(input, opts);
-      expect(result.checks.assurance).toBe('quorum');
-      expect(result.verdict).toBe('rely');
+      expect(result.checks.assurance).toBe(false);
+      expect(result.verdict).toBe('do_not_rely_quorum_unsatisfied');
+      // The same holds when the ghost borrows a key the directory pins.
+      const [first] = input.quorum.members;
+      input.quorum.members[2] = { ...input.quorum.members[2], approver_public_key: first.approver_public_key };
+      expect(evaluateReliance(input, opts).verdict).toBe('do_not_rely_quorum_unsatisfied');
     }
   });
 });

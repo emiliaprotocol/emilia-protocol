@@ -129,6 +129,7 @@ const TOOLS = [
                 destination: { type: 'string' },
                 summary: { type: 'string' },
                 risk_flags: { type: 'array', items: { type: 'string' } },
+                approver_id: { type: 'string' },
             },
             required: ['organization_id', 'action_type', 'target_resource_id'],
         },
@@ -394,6 +395,11 @@ describe('Tool definitions', () => {
             'ep_check_signoff',
             'ep_verify_receipt',
         ]);
+    });
+    it('lets an agent name the approver, without requiring it to', () => {
+        const { inputSchema } = advertisedToolsFor()[0];
+        expect(inputSchema.properties.approver_id.type).toBe('string');
+        expect(inputSchema.required).not.toContain('approver_id');
     });
     it('keeps protocol and registry surfaces behind explicit opt-ins', () => {
         const protocol = advertisedToolsFor({ includeProtocolTools: true }).map((tool) => tool.name);

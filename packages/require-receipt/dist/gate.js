@@ -19,7 +19,7 @@
  * attempt → commit so a caller cannot get the ordering wrong. Use the lower-level
  * `check` / `commit` / `release` only when you can prove the effect has not begun.
  */
-import { verifyEmiliaReceipt, receiptChallenge, RECEIPT_REQUIRED_STATUS, evaluateReceiptAssurance, receiptAssuranceTier, approvalActionHash, } from './index.js';
+import { verifyEmiliaReceipt, receiptChallenge, RECEIPT_REQUIRED_STATUS, evaluateReceiptAssurance, receiptAssuranceTier, requiredAssuranceClass, pinnedAudience, approvalActionHash, } from './index.js';
 /** Default process-local atomic store. Fleets must pass an ownership-fenced
  * shared store implementing the same reserve/commit/release contract. */
 function inMemoryStore() {
@@ -55,9 +55,6 @@ function normalizeTarget(target) {
     return String(target);
 }
 const TIER_RANK = { software: 0, class_a: 1, quorum: 2 };
-function normalizeGateAssuranceClass(value) {
-    return Object.prototype.hasOwnProperty.call(TIER_RANK, value) ? value : 'software';
-}
 export { receiptAssuranceTier };
 /**
  * Build a hardened Receipt-Required gate for one action type.
@@ -66,14 +63,27 @@ export { receiptAssuranceTier };
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. An issuer that serves several relying parties with one key, such as the
+ *   EMILIA hosted service, says in every receipt for whom it is. Such a receipt opens
+ *   this gate only when it names a value given here (`audience_mismatch`,
+ *   `audience_unpinned`), and once this is set a receipt has to name one
+ *   (`audience_missing`). An empty value throws here (`audience_option_invalid`).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']]
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   on the issuer's word. By default the receipt must record the approval or
+ *   carry evidence of it that verifies; see verifyEmiliaReceipt. Has no effect at
+ *   Class A and quorum, where the approval itself is verified.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
- * @param {string} [opts.assuranceClass]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass] level a receipt must
+ *   prove; `software` when left out. `assurance_class` is an accepted alias. Any
+ *   other spelling throws here instead of becoming the weakest level.
  * @param {object} [opts.quorum]
  * @param {{authorization_endpoint:string,flow:'EP-APPROVAL-v1'}} [opts.authorization]
  *   relying-party-pinned acquisition descriptor exposed in challenges.
@@ -96,7 +106,7 @@ export { receiptAssuranceTier };
  *   uncertain reservation closed until operator reconciliation.
  */
 export function makeReceiptGate(opts = {}) {
-    const { action, trustedKeys = [], allowInlineKey = false, maxAgeSec = 900, allowedOutcomes, statusCode = RECEIPT_REQUIRED_STATUS, manifestUrl, assuranceClass, quorum, authorization, requiredFields, required_fields, caidSelector, caid_selector, quorumPolicy, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, store = inMemoryStore(), } = opts;
+    const { action, trustedKeys = [], allowInlineKey = false, maxAgeSec = 900, allowedOutcomes, allowUnrecordedApproval = false, statusCode = RECEIPT_REQUIRED_STATUS, manifestUrl, quorum, authorization, requiredFields, required_fields, caidSelector, caid_selector, quorumPolicy, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, store = inMemoryStore(), } = opts;
     if (!action)
         throw new Error('makeReceiptGate: `action` is required');
     for (const method of ['reserve', 'commit', 'release']) {
@@ -111,7 +121,8 @@ export function makeReceiptGate(opts = {}) {
         const t = normalizeTarget(target);
         return t === null ? base : `${base}:${t}`;
     };
-    const requiredTier = normalizeGateAssuranceClass(assuranceClass);
+    const requiredTier = requiredAssuranceClass(opts, 'makeReceiptGate') ?? 'software';
+    const audience = pinnedAudience(opts, 'makeReceiptGate');
     // receiptId -> the approval reserved with it. Losing this map (a restart, or
     // commit() from another process) leaves the approval reserved, never spendable.
     const reservedApprovals = new Map();
@@ -148,6 +159,11 @@ export function makeReceiptGate(opts = {}) {
      */
     async function check(receipt, { target, observedAction, } = {}) {
         const boundAction = boundActionFor(target);
+        // An `action` function that finds no name leaves nothing to compare a receipt
+        // with. A receipt for any other action would then open this call.
+        if (typeof boundAction !== 'string' || boundAction.trim() === '') {
+            return refuse('', 'action_not_named');
+        }
         let observedHash;
         if (observedAction !== undefined) {
             try {
@@ -170,12 +186,16 @@ export function makeReceiptGate(opts = {}) {
         const v = verifyEmiliaReceipt(receipt, {
             trustedKeys,
             allowInlineKey,
+            audience,
             action: boundAction,
             maxAgeSec,
             allowedOutcomes,
             actionHash: observedHash,
             requiredFields: pinnedRequiredFields,
             caidSelector: pinnedCaidSelector,
+            // Above the software tier, the approval itself is verified below.
+            allowUnrecordedApproval: requiredTier !== 'software' || allowUnrecordedApproval,
+            approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy,
         });
         if (!v.ok)
             return refuse(boundAction, v.reason || 'receipt_invalid', observedHash); // sanitized: reason code only

@@ -535,9 +535,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/disbursement-release/precheck:
     post:
@@ -564,9 +577,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/grant-disbursement/precheck:
     post:
@@ -591,9 +617,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/provider-enrollment-change/precheck:
     post:
@@ -618,9 +657,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/health/hospice-claim/precheck:
     post:
@@ -947,9 +999,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/benefit-bank-change/precheck:
     post:
@@ -974,15 +1039,31 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/benefit-address-change/precheck:
     post:
       tags: [GovGuard]
       summary: Precheck benefit address or contact-routing change
-      description: GovGuard adapter precheck for benefit address, contact, or identity-routing changes.
+      description: |
+        GovGuard adapter precheck for benefit address, contact, or identity-routing changes. Only a
+        change that names nothing but cosmetic fields (display_name) passes without a named human;
+        a request that names no field, or a field the policy does not know, is held for one.
       security:
         - BearerAuth: []
       requestBody:
@@ -1001,9 +1082,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/caseworker-override/precheck:
     post:
@@ -1028,9 +1122,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/trust-receipts:
     post:
@@ -1081,7 +1188,13 @@ paths:
         '409':
           description: Acquisition idempotency binding conflicts with durable state.
         '422':
-          description: Submitted quorum is below the organization-pinned template, or a required quorum is missing.
+          description: |
+            Submitted quorum is below the organization-pinned template
+            (`quorum_policy_below_template`), asks for fewer people than the
+            amount requires (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`), or a required quorum is missing. For an
+            amount that needs two different people, the roster must not name one
+            person in two spellings (`approvers_not_distinct`).
         '503':
           description: Required quorum-template, authority, or durable evidence dependency is unavailable.
 
@@ -1167,6 +1280,11 @@ paths:
         and optional signed EP-RECEIPT-v1 document. A creator may export its
         receipt; a same-organization peer needs `receipt.evidence` or `admin`.
         The packet is evidence, not proof that an external effect occurred.
+
+        The document is present only once everyone who must approve has. Its
+        `authorization` states `approvals_required`, every counted approval in
+        `approvals`, and the `quorum_policy` if there is one. Its `approver_id`,
+        `approved_at` and `approver_key_class` describe the first of them.
       operationId: getTrustReceiptEvidence
       security:
         - BearerAuth: []
@@ -1190,9 +1308,12 @@ paths:
       summary: Open signoff review for a pending Trust Receipt
       description: |
         The authenticated receipt creator opens review for an unexpired receipt.
-        `approver_id` is required for a single-signoff receipt. When the receipt
-        carries a quorum policy, the server ignores a caller-selected roster and
-        fans out one request per approver already bound into that receipt.
+        `approver_id` is required for a single-signoff receipt. A receipt with
+        `signoff_tier: dual` needs two different people: name both in
+        `approver_ids`; both requests are recorded together, and a second call
+        cannot add or replace anyone. When the receipt carries a quorum policy,
+        the server ignores a caller-selected roster and fans out one request per
+        approver already bound into that receipt.
       operationId: requestSignoff
       security:
         - BearerAuth: []
@@ -1210,7 +1331,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignoffRequest'
         '201':
-          description: Single or quorum signoff request opened.
+          description: |
+            Signoff request opened for one person (`signoff_id`), or for two
+            people or a quorum (`signoffs`).
           content:
             application/json:
               schema:
@@ -1224,11 +1347,19 @@ paths:
         '404':
           description: Receipt unavailable to this caller.
         '409':
-          description: Signoff is not required, already exists, or an acquisition replay binding conflicts.
+          description: |
+            Signoff is not required or already exists, the receipt was made in observe mode
+            (`observe_receipt_not_authority`), or an acquisition replay binding conflicts.
         '410':
           description: Receipt expired.
         '422':
-          description: Stored quorum roster is invalid.
+          description: |
+            `two_approvers_required`: the receipt needs two different people and
+            one was named. `approvers_not_distinct`: both names are the same
+            person. `self_approval_forbidden`: one of them created the receipt.
+            `one_approver_required`: `approver_ids` was sent for a receipt that
+            needs one person. `invalid_quorum_policy`: the stored roster is
+            invalid.
 
   /api/v1/trust-receipts/{receiptId}/execution:
     post:
@@ -1568,7 +1699,10 @@ paths:
                   type: string
       responses:
         '201':
-          description: Entity registered
+          description: |
+            Entity registered. `api_key` and `owner_id` are shown once.
+            `receipt_audience` is the value every receipt made with this key names in
+            `audience`, and the value a checker of those receipts has to be set to.
 
   /api/entities/search:
     get:
@@ -5145,6 +5279,11 @@ paths:
         Its status is `pending` for a usable request. An exact idempotent retry
         after the fixed approval window may return the same request and poll
         capabilities with status `expired`.
+
+        This flow names one approver. An amount that the policy puts in the
+        two-person tier is refused with 422 `second_approver_required` before
+        anything is reserved; request it with `POST /api/cloud/approvals` and
+        `second_approver_id`.
       operationId: beginReceiptApproval
       security:
         - CloudBearerAuth: []
@@ -5177,6 +5316,8 @@ paths:
         '413':
           $ref: '#/components/responses/ApprovalProblem'
         '415':
+          $ref: '#/components/responses/ApprovalProblem'
+        '422':
           $ref: '#/components/responses/ApprovalProblem'
         '429':
           $ref: '#/components/responses/ApprovalProblem'
@@ -5265,7 +5406,10 @@ paths:
         `large_payment_release` receipt in enforce mode, binds the amount,
         currency, counterparty name, payment destination hash, and payment
         reference, and opens a one-hour signoff request for the named
-        `approver_id`. The response includes a server-computed `action_caid`
+        `approver_id`. An amount that the policy puts in the two-person tier
+        (1,000,000 and above) also needs `second_approver_id`, a different
+        person; without it the request is refused before anything is created.
+        Both are then asked, and `reviews` has an address for each. The response includes a server-computed `action_caid`
         for `payment.release.1`. CAID identifies exact typed action content; it
         does not establish authorization. The route refuses to continue unless
         receipt creation requires Class-A assurance.
@@ -5318,6 +5462,12 @@ paths:
           description: Delegated signoff state conflicts with the new request
         '410':
           description: The delegated receipt expired before signoff creation
+        '422':
+          description: |
+            Refused before anything is created. `second_approver_required`: the
+            amount needs two different people and only one is named.
+            `approvers_not_distinct`: both names are the same person.
+            `second_approver_not_applicable`: the amount takes one approver.
         '500':
           description: Approval creation failed or the Class-A invariant was not met
 
@@ -5885,7 +6035,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MobileSupersessionResult'
-        '400': { description: Request body or action reference is malformed }
+        '400': { description: 'Request body or action reference is malformed, or the presentation holds hidden or direction-changing characters (`hostile_display_codepoints`)' }
         '401': { description: Missing or invalid organization API key }
         '403': { description: Write permission required }
         '409': { description: 'Action is missing, conflicting, or already consumed' }
@@ -7821,7 +7971,9 @@ paths:
               properties:
                 action: { type: string }
                 fields: { type: object }
-                person: {}
+                person:
+                  description: >-
+                    When a person at the other company must approve: `always`, `never`, or `{ over: { amount, currency } }`. With a limit, a person also approves a request without a total, and an order or a quote with a total of 0. A change of an order, or of the bank account a company is paid into, needs a person every time, whatever you send. The answer says which rule counts.
       responses:
         '201':
           description: Done
@@ -7878,7 +8030,9 @@ paths:
                 person_authority_id: { type: string }
                 agent: { type: string }
                 public_key: { type: object }
-                person: {}
+                person:
+                  description: >-
+                    When this agent's own person must approve: `always`, `never`, or `{ over: { amount, currency } }`. The stricter rule of the two companies counts. With a limit, the person also approves a request without a total, and an order or a quote with a total of 0. A change of an order, or of the bank account a company is paid into, needs the person every time, whatever you send.
       responses:
         '201':
           description: Done
@@ -9139,8 +9293,8 @@ components:
           type: object
           additionalProperties: false
           required:
-            [receipt_id, issuer, protocol_version, profile, request_id, claim,
-             authorization, created_at, expires_at]
+            [receipt_id, issuer, audience, protocol_version, profile, request_id,
+             claim, authorization, created_at, expires_at]
           properties:
             receipt_id:
               type: string
@@ -9148,6 +9302,13 @@ components:
             issuer:
               type: string
               enum: [ep_operator_emilia_primary]
+            audience:
+              type: string
+              pattern: '^ep:org:.+:(production|staging|development)$'
+              description: |
+                For whom the receipt is: the tenant and environment of the Cloud
+                API key that asked for the approval. The relying service has to be
+                set to exactly this value, or it refuses the receipt.
             protocol_version:
               type: string
               enum: [EP-CORE-v1.0]
@@ -9342,6 +9503,14 @@ components:
           maxLength: 128
           pattern: '^[A-Za-z0-9:_.@-]{3,128}$'
           description: Named approver who will complete the Class-A review
+        second_approver_id:
+          type: string
+          minLength: 3
+          maxLength: 128
+          pattern: '^[A-Za-z0-9:_.@-]{3,128}$'
+          description: |
+            A second, different person. Required when the policy puts the amount
+            in the two-person tier, refused otherwise. Both must approve.
         comment:
           type: string
           maxLength: 500
@@ -9350,7 +9519,8 @@ components:
       type: object
       required:
         [receipt_id, action_hash, action_caid, expires_at, signoff_id, approver_id,
-         required_assurance, status, review_path, implementation_status]
+         required_assurance, status, review_path, approvals_required,
+         approvals_counted, reviews, implementation_status]
       properties:
         receipt_id:
           type: string
@@ -9381,7 +9551,28 @@ components:
         review_path:
           type: string
           pattern: '^/signoff/sig_[a-f0-9]{32}$'
-          description: WebAuthn/WYSIWYS Class-A review path
+          description: |
+            WebAuthn/WYSIWYS Class-A review path of the first approver, like
+            `signoff_id` and `approver_id`. `reviews` has everyone.
+        approvals_required:
+          type: integer
+          enum: [1, 2]
+          description: How many different people must approve
+        approvals_counted:
+          type: integer
+          enum: [0]
+        reviews:
+          type: array
+          minItems: 1
+          maxItems: 2
+          description: Everyone who was asked, each with their own review path
+          items:
+            type: object
+            required: [approver_id, signoff_id, review_path]
+            properties:
+              approver_id: { type: string }
+              signoff_id: { type: string, pattern: '^sig_[a-f0-9]{32}$' }
+              review_path: { type: string, pattern: '^/signoff/sig_[a-f0-9]{32}$' }
         implementation_status:
           type: string
           enum: [prototype]
@@ -9434,9 +9625,15 @@ components:
         status:
           type: string
           enum: [pending, approved, rejected, expired, consumed]
+          description: |
+            `approved` only when everyone who must approve has: one of two
+            approvals is `pending`.
         signoff_id:
           type: string
           nullable: true
+          description: |
+            The signoff still to be decided, or the one that decided; also
+            `approver_id` and `review_path`. `reviews` has all of them.
         approver_id:
           type: string
           nullable: true
@@ -9447,6 +9644,44 @@ components:
           type: string
           format: date-time
           nullable: true
+        decision_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the last required approval, or a rejection, was recorded
+        approvals_required:
+          type: integer
+          minimum: 0
+          description: |
+            How many different people must approve: 0 when no approval is
+            needed, 1, 2 for `signoff_tier: dual`, or the number a quorum
+            policy requires.
+        approvals_counted:
+          type: integer
+          minimum: 0
+          description: |
+            How many approvals count now. An approval counts while its
+            approver's key and authority are valid, as at consume.
+        approval_refusal:
+          type: string
+          nullable: true
+          description: |
+            Why the requirement is not met: the code the consume step would
+            answer now, for example `dual_authorization_required`, or
+            `approver_registry_unavailable` when it cannot be told. Null when
+            it is met.
+        reviews:
+          type: array
+          description: Everyone who was asked, and what each of them decided
+          items:
+            type: object
+            properties:
+              approver_id: { type: string, nullable: true }
+              approver_role: { type: string, nullable: true }
+              signoff_id: { type: string, nullable: true }
+              review_path: { type: string, nullable: true }
+              decision: { type: string, nullable: true, enum: [approved, rejected] }
+              decided_at: { type: string, format: date-time, nullable: true }
 
     CloudApprovalQueueResponse:
       type: object
@@ -9535,6 +9770,13 @@ components:
           pattern: '^tr_[a-f0-9]{32}$'
         organization_id:
           type: string
+        audience:
+          type: string
+          nullable: true
+          description: |
+            For whom the receipt is, as in the signed payload. A verifier or gate
+            that trusts the operator key has to be set to exactly this value. Null
+            when it is not known, and then nothing is signed.
         actor:
           type: object
         action:
@@ -9549,7 +9791,7 @@ components:
         policy:
           type: object
         signoff:
-          type: object
+          $ref: '#/components/schemas/EvidenceSignoff'
         consume:
           type: object
         replay_attempts:
@@ -10581,6 +10823,12 @@ components:
         target_changed_fields:
           type: array
           items: { type: string }
+          description: |
+            The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         amount:
           type: number
           description: |
@@ -10641,6 +10889,16 @@ components:
         receipt_id:
           type: string
           pattern: '^tr_[a-f0-9]{32}$'
+        audience:
+          type: string
+          nullable: true
+          example: 'ep:org:acme:production'
+          description: |
+            For whom the receipt is, `ep:org:<organization id>:<environment>`,
+            taken from the authenticated account. The signed receipt says the
+            same, and a verifier or gate that trusts the operator key has to be
+            set to exactly this value. Null when the account's audience is not
+            known; such a receipt is never signed.
         decision:
           type: string
           enum: [allow, observe, allow_with_signoff, deny]
@@ -10655,6 +10913,13 @@ components:
         nonce: { type: string }
         expires_at: { type: string, format: date-time }
         signoff_required: { type: boolean }
+        signoff_tier:
+          type: string
+          nullable: true
+          enum: [single, dual]
+          description: |
+            `dual`: two different people must approve. Name both in
+            `approver_ids` when requesting signoff.
         required_assurance: { type: string, nullable: true, enum: [A] }
         signoff_request_id: { type: string, nullable: true }
         risk_flags:
@@ -10712,8 +10977,40 @@ components:
         after_state_hash: { type: string, nullable: true }
         expires_at: { type: string, format: date-time }
         signoff_required: { type: boolean }
-        receipt_status: { type: string }
-        signoff_key_class: { type: string, nullable: true, enum: [A, C] }
+        receipt_status:
+          type: string
+          description: |
+            `approved_pending_consume` only when the consume step would accept
+            the approvals. Before that `pending_signoff`, with
+            `approvals_counted` of `approvals_required`.
+        approvals_required:
+          type: integer
+          minimum: 0
+          description: |
+            How many different people must approve: 0 when no approval is
+            needed, 1, 2 for `signoff_tier: dual`, or the number a quorum
+            policy requires.
+        approvals_counted:
+          type: integer
+          minimum: 0
+          description: |
+            How many approvals count now. An approval counts while its
+            approver's key and authority are valid, as at consume.
+        approval_refusal:
+          type: string
+          nullable: true
+          description: |
+            Why the requirement is not met: the code the consume step would
+            answer now, for example `dual_authorization_required`, or
+            `approver_registry_unavailable` when it cannot be told. Null when
+            it is met.
+        signoff_key_class:
+          type: string
+          nullable: true
+          enum: [A, C]
+          description: |
+            Key class of the deciding signoff; null while a receipt that needs
+            several people is undecided.
         timeline_event_count: { type: integer, minimum: 1 }
 
     ConsumeTrustReceiptRequest:
@@ -10764,12 +11061,76 @@ components:
         verify_with: { type: string, enum: ['@emilia-protocol/verify'] }
         receipt_id: { type: string, pattern: '^tr_[a-f0-9]{32}$' }
         organization_id: { type: string }
+        audience:
+          type: string
+          nullable: true
+          description: |
+            For whom the receipt is, as in the signed payload. A verifier or gate
+            that trusts the operator key has to be set to exactly this value. Null
+            when it is not known, and then nothing is signed.
         actor: { type: object }
         action: { type: object }
         policy: { type: object }
-        signoff: { type: object }
+        signoff:
+          $ref: '#/components/schemas/EvidenceSignoff'
         consume: { type: object }
         replay_attempts: { type: integer, minimum: 0 }
+
+    EvidenceSignoff:
+      type: object
+      description: |
+        Who approved, and how many people must. The packet is signed only once
+        `approvals_counted` reaches `approvals_required`.
+      properties:
+        required: { type: boolean }
+        approvals_required:
+          type: integer
+          minimum: 0
+          description: |
+            How many different people must approve: 0 when no approval is
+            needed, 1, 2 for `signoff_tier: dual`, or the number a quorum
+            policy requires.
+        approvals_counted:
+          type: integer
+          minimum: 0
+          description: |
+            How many approvals count now. An approval counts while its
+            approver's key and authority are valid, as at consume.
+        approval_refusal:
+          type: string
+          nullable: true
+          description: |
+            Why the requirement is not met: the code the consume step would
+            answer now, for example `dual_authorization_required`, or
+            `approver_registry_unavailable` when it cannot be told. Null when
+            it is met.
+        approvals:
+          type: array
+          description: Every approval that counts, oldest first
+          items:
+            type: object
+            properties:
+              approver_id: { type: string, nullable: true }
+              approved_at: { type: string, format: date-time, nullable: true }
+              approver_key_class: { type: string, nullable: true, enum: [A, C] }
+              decision_evidence: { type: object, nullable: true }
+        approver_id: { type: string, nullable: true }
+        recorded_decision:
+          type: string
+          nullable: true
+          enum: [approved, denied]
+          description: |
+            What the person who was asked decided. When several people must
+            approve it is null until all of them have, or one has denied.
+        decision:
+          type: string
+          nullable: true
+          enum: [approved, denied]
+          description: The same, when the deciding signoff is device-signed
+        approved_at: { type: string, format: date-time, nullable: true }
+        rejected_at: { type: string, format: date-time, nullable: true }
+        decision_evidence_signed: { type: boolean }
+        decision_evidence: { type: object, nullable: true }
 
     RequestSignoffRequest:
       type: object
@@ -10783,8 +11144,25 @@ components:
           minLength: 3
           maxLength: 128
           pattern: '^[A-Za-z0-9:_.@-]{3,128}$'
-          description: Required only when the stored receipt has no quorum policy.
+          description: |
+            The person to ask when the receipt needs one. Required only when the
+            stored receipt has no quorum policy and does not need two people.
           x-emilia-conditionally-required: stored_receipt.quorum_policy is absent
+        approver_ids:
+          type: array
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 3
+            maxLength: 128
+            pattern: '^[A-Za-z0-9:_.@-]{3,128}$'
+          description: |
+            Both people to ask when the receipt has `signoff_tier: dual` and no
+            quorum policy. Two different people, neither of them the creator of
+            the receipt. Send it instead of `approver_id`.
+          x-emilia-conditionally-required: stored_receipt.signoff_tier is dual and quorum_policy is absent
         comment:
           type: string
           maxLength: 500
@@ -10810,14 +11188,19 @@ components:
             mode: { type: string, enum: [threshold, ordered] }
             required: { type: integer, minimum: 1 }
             count: { type: integer, minimum: 1 }
+        approvals_required:
+          type: integer
+          enum: [2]
+          description: Present when two people were asked
         signoffs:
           type: array
+          description: One entry for each person asked, when there are several
           items:
             type: object
-            required: [signoff_id, role, approver_id]
+            required: [signoff_id, approver_id]
             properties:
               signoff_id: { type: string, pattern: '^sig_[a-f0-9]{32}$' }
-              role: { type: string }
+              role: { type: string, description: Present for a quorum }
               approver_id: { type: string }
         status: { type: string, enum: [pending] }
 
@@ -10831,8 +11214,10 @@ components:
         enforcement_mode:
           type: string
           enum: [observe, warn, enforce]
-          default: observe
-          description: Observe records evidence; enforce fails closed before mutation when approval or evidence is missing.
+          default: enforce
+          description: |
+            Observe records evidence; enforce fails closed before mutation when approval or evidence is
+            missing. No mode waives the caller's authority entry or the organization's quorum template.
         mode:
           type: string
           enum: [observe, warn, enforce]
@@ -10842,17 +11227,31 @@ components:
           type: boolean
           default: false
           description: When true, evidence/audit write failure returns 503 instead of degraded observe evidence.
+        quorum_policy:
+          allOf:
+            - $ref: '#/components/schemas/GuardQuorumPolicy'
+          description: |
+            Several people who approve together. It is recorded with the receipt, and consume
+            demands exactly this quorum. It never asks for less than the organization's template or
+            the amount.
         target_changed_fields:
           type: array
           items:
             type: string
-          description: System-of-record fields the caller is about to mutate.
+          description: |
+            System-of-record fields the caller is about to mutate. The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         changed_fields:
           type: array
           items:
             type: string
           deprecated: true
-          description: Backward-compatible alias for target_changed_fields.
+          description: |
+            Backward-compatible alias for target_changed_fields. A request that carries both with
+            different contents is refused with 400 ambiguous_changed_fields.
         amount:
           type: number
           description: Monetary amount for disbursement or grant release workflows.
@@ -10926,9 +11325,19 @@ components:
       properties:
         receipt_id:
           type: string
+        audience:
+          type: string
+          nullable: true
+          description: For whom the receipt is; the same member as in TrustReceipt.
+        authority:
+          type: object
+          description: |
+            Which entry of the authority registry the receipt relies on, and what the verdict
+            means; the same member as in TrustReceipt. `admissibility: observed` says that a
+            self-serve pilot key had no entry.
         receipt_status:
           type: string
-          enum: [not_required, pending_signoff, issued, consumed]
+          enum: [not_required, pending_signoff, issued, observed, denied, indeterminate, consumed]
         signoff_required:
           type: boolean
         signoff_tier:

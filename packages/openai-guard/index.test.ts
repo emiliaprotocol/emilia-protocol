@@ -10,7 +10,13 @@ import {
   runToolCalls,
   withGuard,
 } from './index.js';
-import { mintReceipt as hostedMintReceipt, verifyReceipt as offlineVerifyReceipt } from './receipt.js';
+import {
+  approveSignoff as hostedApproveSignoff,
+  mintReceipt as hostedMintReceipt,
+  rejectSignoff as hostedRejectSignoff,
+  requestSignoff as hostedRequestSignoff,
+  verifyReceipt as offlineVerifyReceipt,
+} from './receipt.js';
 import { bindToolAction } from '../require-receipt/index.js';
 
 test('package metadata supports compatible verifier lines and verifies signed receipts', async () => {
@@ -47,12 +53,14 @@ function canonicalize(value) {
 const keyPair = crypto.generateKeyPairSync('ed25519');
 const trustedKey = keyPair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 
-function receipt(action) {
+function receipt(action, members = {}) {
   const payload = {
     receipt_id: `rcpt_${crypto.randomUUID()}`,
     subject: 'ep:approver:alice',
     created_at: new Date().toISOString(),
+    ...members,
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'ep:approver:alice' },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:alice' },
   };
   return {
     '@version': 'EP-RECEIPT-v1',
@@ -265,4 +273,111 @@ test('hosted receipt client validates the origin before sending an API key', asy
     /absolute origin/,
   );
   assert.equal(called, false);
+});
+
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone was accepted.
+test('REGRESSION: a misspelled assurance level cannot build a guarded tool', async () => {
+  let ran = 0;
+  const wire = async () => { ran += 1; return 'sent'; };
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      const options = { trustedKeys: [trustedKey], [name]: level };
+      assert.throws(
+        () => requireReceiptForOpenAITool(wire, { action: 'payment.release', ...options }),
+        /requireReceiptForOpenAITool: assurance_class_unknown/,
+      );
+      await assert.rejects(
+        runToolCalls(
+          [{ id: 'c1', function: { name: 'wire', arguments: '{}' } }],
+          { wire: { fn: wire, readOnly: true } },
+          options,
+        ),
+        /runToolCalls: assurance_class_unknown/,
+      );
+    }
+  }
+  assert.equal(ran, 0);
+});
+
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+  let ran = 0;
+  const args = { to: 'acct_1', amount: 5 };
+  for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+    const guarded = requireReceiptForOpenAITool(async () => { ran += 1; }, {
+      action: 'payment.release', toolName: 'wire', trustedKeys: [trustedKey], ...options,
+    });
+    await assert.rejects(
+      guarded(args, { receipt: receipt(bindToolAction('wire', args, 'payment.release')) }),
+      (error: any) => error.emilia.reason === 'assurance_proof_required',
+    );
+  }
+  assert.equal(ran, 0);
+});
+
+// tests/signoff-request-clients.test.ts puts these requests to the real route handlers.
+test('hosted receipt client names the approver and the action that is decided', async () => {
+  const sent = [];
+  const common = {
+    apiKey: 'secret',
+    fetchImpl: async (_url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}) }; },
+  };
+  await hostedRequestSignoff({ ...common, receipt_id: 'tr_1', approver_id: 'ep:approver:test' });
+  await hostedApproveSignoff({ ...common, signoff_id: 'sig_1', approved_action_hash: 'a1' });
+  await hostedRejectSignoff({ ...common, signoff_id: 'sig_1', approved_action_hash: 'a1', comment: 'no' });
+  assert.deepEqual(sent, [
+    { receipt_id: 'tr_1', approver_id: 'ep:approver:test' },
+    { approved_action_hash: 'a1' },
+    { approved_action_hash: 'a1', comment: 'no' },
+  ]);
+  assert.throws(() => hostedApproveSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
+  assert.throws(() => hostedRejectSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
+});
+
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool runs only on a receipt that is for its own audience', async () => {
+  const args = { to: 'acct_1', amount: 5 };
+  const bound = bindToolAction('wire', args, 'payment.release');
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'sent'],
+    [{ audience: [ours, theirs] }, theirs, 'sent'],
+    [{}, undefined, 'sent'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    let ran = 0;
+    const wire = async () => { ran += 1; return 'sent'; };
+    const present = () => receipt(bound, audience === undefined ? {} : { audience });
+    const guarded = requireReceiptForOpenAITool(wire, {
+      action: 'payment.release', toolName: 'wire', trustedKeys: [trustedKey], ...options,
+    });
+    const direct = await guarded({ ...args, __ep: { receipt: present() } }).catch((error) => error.emilia.reason);
+    assert.equal(direct, expected);
+    const [looped] = await runToolCalls(
+      [{ id: 'c1', function: { name: 'wire', arguments: JSON.stringify(args) } }],
+      { wire: { fn: wire, action: 'payment.release' } },
+      { trustedKeys: [trustedKey], receipts: { c1: present() }, ...options },
+    );
+    assert.ok(looped.content.includes(expected), looped.content);
+    assert.equal(ran, expected === 'sent' ? 2 : 0);
+  }
+});
+
+test('an audience that names nobody cannot build a guarded tool', async () => {
+  let ran = 0;
+  const wire = async () => { ran += 1; };
+  for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+    assert.throws(() => requireReceiptForOpenAITool(wire, { action: 'payment.release', trustedKeys: [trustedKey], audience }),
+      /requireReceiptForOpenAITool: audience_option_invalid/);
+    await assert.rejects(runToolCalls(
+      [{ id: 'c1', function: { name: 'wire', arguments: '{}' } }],
+      { wire: { fn: wire, readOnly: true } },
+      { trustedKeys: [trustedKey], audience },
+    ), /runToolCalls: audience_option_invalid/);
+  }
+  assert.equal(ran, 0);
 });

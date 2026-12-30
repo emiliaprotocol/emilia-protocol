@@ -4,15 +4,16 @@ import PageTop from '@/components/home/PageTop';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
 import { GATE_QUALIFICATION } from '@/lib/commercial-offer';
+import { getPublicSourceRevision } from '@/lib/env';
 import { styles, cta, color, font } from '@/lib/tokens';
 import proofStats from '@/lib/proof-stats.json';
 import claimSource from '@/security/claims.v1.json';
 
 const REPO = 'https://github.com/emiliaprotocol/emilia-protocol';
-const SOURCE_REVISION = /^[0-9a-f]{40}$/i.test(process.env.VERCEL_GIT_COMMIT_SHA || '')
-  ? (process.env.VERCEL_GIT_COMMIT_SHA as string)
-  : 'main';
-const SOURCE_BLOB = `${REPO}/blob/${SOURCE_REVISION}`;
+// Null when the build names no public commit. The links then follow main, and
+// the page has to say so instead of claiming the exact deployed revision.
+const SOURCE_REVISION = getPublicSourceRevision();
+const SOURCE_BLOB = `${REPO}/blob/${SOURCE_REVISION ?? 'main'}`;
 const number = (value: number | string): string => Number(value).toLocaleString('en-US');
 
 type FormalCoverage =
@@ -238,10 +239,11 @@ export default async function ProofPage() {
           </p>
           <p data-fine="">
             Test-count snapshot: <time dateTime={proofStats.generatedAt}>{proofStats.generatedAt}</time>
-            {' · '}Source revision: {SOURCE_REVISION === 'main' ? 'local/main preview' : SOURCE_REVISION.slice(0, 12)}
+            {' · '}Source revision: {SOURCE_REVISION?.slice(0, 12)
+              ?? 'not confirmed. The source links on this page follow the current main branch, not the exact deployed revision'}
             {' · '}Generated from repository manifests. CI requires the security case, formal traces and conformance
-            manifest to be current for this revision; the test counts are refreshed after merge and may lag it by one
-            refresh cycle.
+            manifest to be current for the deployed revision; the test counts are refreshed after merge and may lag it
+            by one refresh cycle.
           </p>
         </PageTop>
 
@@ -388,7 +390,7 @@ export default async function ProofPage() {
                 Run the synthetic coverage lab &rarr;
               </a>
               <a href={`${SOURCE_BLOB}/security/claims.v1.json`} style={{ fontFamily: font.mono, fontSize: 11, color: color.gold }}>
-                Open the exact claim manifest &rarr;
+                {SOURCE_REVISION ? 'Open the exact claim manifest' : 'Open the claim manifest on main'} &rarr;
               </a>
               <a href={`${SOURCE_BLOB}/docs/architecture/RELIANCE-RISK-PLANE.md`} style={{ fontFamily: font.mono, fontSize: 11, color: 'rgba(250,250,249,0.72)' }}>
                 Read the bounded architecture &rarr;
@@ -741,7 +743,7 @@ export default async function ProofPage() {
                           href={`${SOURCE_BLOB}/security/claims.v1.json`}
                           style={{ fontFamily: font.mono, fontSize: 10, color: color.gold }}
                         >
-                          Exact claim manifest
+                          {SOURCE_REVISION ? 'Exact claim manifest' : 'Claim manifest on main'}
                         </a>
                         {evidenceFiles.map((file) => (
                           <a

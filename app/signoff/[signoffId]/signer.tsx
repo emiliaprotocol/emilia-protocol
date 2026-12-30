@@ -13,6 +13,7 @@ interface SignoffSignerProps {
   expectedDisplayHash: string;
   expectedRenderProfile: string;
   confirmationPhrase: string;
+  approvalsRequired?: number;
 }
 
 interface SignoffResult {
@@ -36,6 +37,7 @@ export default function SignoffSigner({
   expectedDisplayHash,
   expectedRenderProfile,
   confirmationPhrase,
+  approvalsRequired = 1,
 }: SignoffSignerProps) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<SignoffResult | null>(null);
@@ -130,8 +132,10 @@ export default function SignoffSigner({
         <div style={{ color: '#8A857C', fontSize: 12, marginTop: 6 }}>
           receipt <span style={mono}>{result.receipt_id}</span><br />
           context hash <span style={mono}>{(result.context_hash || '').slice(0, 24)}…</span><br />
-          Your device key signed this exact action. The receipt now verifies
-          offline — no EP server required.
+          Your device key signed this exact action.{' '}
+          {approvalsRequired > 1 && result.decision === 'approved'
+            ? `The action itself is approved only when ${approvalsRequired} different people have approved it.`
+            : 'The receipt now verifies offline — no EP server required.'}
         </div>
       </div>
     );

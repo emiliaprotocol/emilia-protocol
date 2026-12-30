@@ -44,6 +44,13 @@ function bufferSource(bytes: Uint8Array): BufferSource {
 const SUPPORTED_VERSIONS = ['EP-RECEIPT-v1'];
 const RECEIPT_V1_SIGNATURE_ALGORITHM = 'Ed25519';
 const SUPPORTED_PROOF_VERSIONS = ['EP-PROOF-v1'];
+const PROOF_SIGNATURE_TOO_NARROW = 'signature_covers_commitment_only: the signature leaves out the claim and the end date; sign the whole proof without its signature member';
+
+/** A presented value as text for a message, without calling its own toString. Mirrors presented-text.ts. */
+function shown(value: unknown): string {
+  if (Array.isArray(value)) return 'a list';
+  return value !== null && typeof value === 'object' ? 'an object' : String(value);
+}
 
 function isReceiptV1Algorithm(value: unknown): boolean {
   return typeof value === 'string'
@@ -177,6 +184,15 @@ function derEcdsaToRawP256(der: Uint8Array): Uint8Array | null {
 // RECEIPT VERIFICATION (Ed25519)
 // =============================================================================
 
+const ANCHOR_INCOMPLETE = 'anchor_incomplete: an anchor must be an object with a string leaf_hash, '
+  + 'an array merkle_proof and a string merkle_root';
+
+function isCompleteAnchor(leafHash: unknown, proof: unknown, root: unknown): boolean {
+  return typeof leafHash === 'string' && leafHash !== ''
+    && typeof root === 'string' && root !== ''
+    && Array.isArray(proof);
+}
+
 /**
  * Verify an EP receipt document in the browser. Mirrors index.js verifyReceipt.
  * @param {object} doc
@@ -201,7 +217,7 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
   }
 
   if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-    return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+    return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
   }
   checks.version = true;
 
@@ -216,7 +232,7 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
     return {
       valid: false,
       checks,
-      error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+      error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
     };
   }
   if (!isStrictCanonicalJson(doc.payload)) {
@@ -239,18 +255,22 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
     return { valid: false, checks, error: `Signature verification failed: ${errorMessage(e)}` };
   }
 
-  if (doc.anchor?.merkle_proof && doc.anchor?.leaf_hash && doc.anchor?.merkle_root) {
-    if (doc.anchor.alg === MERKLE_V2_ALG) {
-      const expectedLeaf = await leafHashV2(canonicalize(doc.payload));
-      checks.anchor = doc.anchor.leaf_hash === expectedLeaf
-        && await verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root, { v2: true });
+  // Parity with the Node verifier (index.ts): a receipt that carries an anchor
+  // is valid only if the anchor holds. An unfinished anchor fails, it is not
+  // skipped; absent and null mean that there is none.
+  if (doc.anchor !== undefined && doc.anchor !== null) {
+    const { alg, leaf_hash: leafHash, merkle_proof: proof, merkle_root: root } = doc.anchor;
+    checks.anchor = false;
+    if (!isCompleteAnchor(leafHash, proof, root)) {
+      return { valid: false, checks, error: ANCHOR_INCOMPLETE };
+    }
+    if (alg === MERKLE_V2_ALG) {
+      checks.anchor = leafHash === await leafHashV2(canonicalize(doc.payload))
+        && await verifyMerkleAnchor(leafHash, proof, root, { v2: true });
     } else if (opts.allowLegacyMerkle === true) {
       // Dormant legacy path: pre-v2 anchors verify only on explicit opt-in
       // (old artifacts / compat). Never the default, never a production gate.
-      checks.anchor = await verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root);
-    } else {
-      // Default requires EP-MERKLE-v2; a legacy v1 anchor is refused.
-      checks.anchor = false;
+      checks.anchor = await verifyMerkleAnchor(leafHash, proof, root);
     }
   }
 
@@ -425,8 +445,8 @@ export async function verifyWebAuthnSignoff(signoff: JsonObject, approverPublicK
     // 2. Ceremony type must be an assertion.
     checks.client_data_type = clientData.type === 'webauthn.get';
 
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
           || !opts.allowedOrigins.includes(clientData.origin)
           || clientData.crossOrigin === true) {
         return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };
@@ -508,42 +528,72 @@ export async function verifyWebAuthnSignoff(signoff: JsonObject, approverPublicK
 // COMMITMENT PROOF VERIFICATION (Ed25519)
 // =============================================================================
 
-/** @returns {Promise<{valid:boolean, claim:object|null, error?:string}>} */
-export async function verifyCommitmentProof(proof: JsonObject, publicKeyBase64url: string, options: WebOptions = {}) {
-  if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-    return { valid: false, claim: null, error: `Unsupported version: ${proof?.['@version']}` };
+// RFC 3339 with an explicit offset and a real calendar date, in epoch ms, or NaN.
+// The same profile as parseInstant in index.ts.
+const RFC3339_OFFSET = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+function parseInstant(value: unknown): number {
+  const match = typeof value === 'string' ? value.match(RFC3339_OFFSET) : null;
+  if (!match || Number(match[2] ?? 0) > 23 || Number(match[3] ?? 0) > 59) return NaN;
+  const local = Date.parse(`${match[1]}Z`);
+  if (Number.isNaN(local) || new Date(local).toISOString().slice(0, 19) !== match[1]) return NaN;
+  return Date.parse(value as string);
+}
+
+/**
+ * Verify an EP commitment proof (EP-PROOF-v1) in the browser. Mirrors index.js:
+ * the signature covers the whole document without its `signature` member, and
+ * the claim and the end date are read only after it verified.
+ * @returns {Promise<{valid:boolean, claim:object|null, signed?:boolean, expires_at?:string|null, error?:string}>}
+ */
+export async function verifyCommitmentProof(proof: JsonObject, publicKeyBase64url: string, options: WebOptions = {}): Promise<JsonObject> {
+  const refuse = (error: string): JsonObject => ({ valid: false, claim: null, error });
+  if (!isStrictCanonicalJson(proof)) {
+    return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
   }
-  if (proof.expires_at && new Date(proof.expires_at) < new Date()) {
-    return { valid: false, claim: proof.claim, error: 'Proof has expired' };
+  if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
+    return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
   }
 
   const hasPublicKey = !!publicKeyBase64url;
   const hasSignature = !!proof.signature?.value;
+  const signed = hasPublicKey && hasSignature;
 
-  if (!hasPublicKey || !hasSignature) {
-    if (options.allowUnsigned === true && !hasPublicKey && !hasSignature) {
-      return { valid: true, claim: proof.claim };
+  if (signed) {
+    try {
+      if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
+        return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+      }
+      const key = await subtle.importKey(
+        'spki', bufferSource(b64uToBytes(publicKeyBase64url)), { name: 'Ed25519' }, false, ['verify'],
+      );
+      const sigBytes = b64uToBytes(proof.signature.value);
+      const covers = (value: unknown): Promise<boolean> => subtle.verify(
+        { name: 'Ed25519' }, key, bufferSource(sigBytes), bufferSource(utf8(canonicalize(value))),
+      );
+      const { signature: _signature, ...signedPart } = proof;
+      if (!await covers(signedPart)) {
+        return refuse(proof.commitment !== undefined && await covers(proof.commitment)
+          ? PROOF_SIGNATURE_TOO_NARROW
+          : 'Invalid signature');
+      }
+    } catch (e) {
+      return refuse(`Signature check failed: ${errorMessage(e)}`);
     }
-    const error = !hasPublicKey && !hasSignature
+  } else if (options.allowUnsigned !== true || hasPublicKey || hasSignature) {
+    return refuse(!hasPublicKey && !hasSignature
       ? 'Signature and public key are required'
       : !hasPublicKey
         ? 'Public key is required to verify signature'
-        : 'Signature is required';
-    return { valid: false, claim: proof.claim, error };
+        : 'Signature is required');
   }
 
-  try {
-    const key = await subtle.importKey(
-      'spki', bufferSource(b64uToBytes(publicKeyBase64url)), { name: 'Ed25519' }, false, ['verify'],
-    );
-    const ok = await subtle.verify(
-      { name: 'Ed25519' }, key, bufferSource(b64uToBytes(proof.signature.value)), bufferSource(utf8(canonicalize(proof.commitment))),
-    );
-    if (!ok) return { valid: false, claim: proof.claim, error: 'Invalid signature' };
-  } catch (e) {
-    return { valid: false, claim: proof.claim, error: `Signature check failed: ${errorMessage(e)}` };
+  const expiresAt = proof.expires_at ?? null;
+  if (expiresAt !== null) {
+    const end = parseInstant(expiresAt);
+    if (Number.isNaN(end)) return refuse('Proof has an expires_at that is not an RFC 3339 instant');
+    if (end < Date.now()) return refuse('Proof has expired');
   }
-  return { valid: true, claim: proof.claim };
+  return { valid: true, signed, claim: proof.claim ?? null, expires_at: expiresAt };
 }
 
 // =============================================================================

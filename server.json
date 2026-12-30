@@ -3,7 +3,7 @@
   "name": "io.github.emiliaprotocol/mcp-server",
   "title": "Emilia Protocol",
   "description": "Exact-action approval for consequential agent actions: request, track, and verify signed receipts.",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "repository": {
     "url": "https://github.com/emiliaprotocol/emilia-protocol",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@emilia-protocol/mcp-server",
-      "version": "2.1.4",
+      "version": "2.1.5",
       "transport": {
         "type": "stdio"
       },
@@ -25,6 +25,12 @@
           "description": "API key for live action-guard, signoff, and write operations. Public receipt lookup may work without it.",
           "isRequired": false,
           "isSecret": true
+        },
+        {
+          "name": "EP_APPROVER_ID",
+          "description": "Who has to approve what ep_guard_action holds: the ID their passkey is enrolled under. Without it, the agent passes approver_id.",
+          "isRequired": false,
+          "isSecret": false
         },
         {
           "name": "EP_INCLUDE_PROTOCOL_TOOLS",

@@ -27,6 +27,10 @@ Any FinGuard adapter accepts these optional fields (or an explicit `aml` block):
 | `amount` | this transaction (USD) |
 | `recent_amounts` | recent transfers to the same counterparty (optional — EP looks this up from its own history when omitted) |
 
+The calling key needs an entry in the authority registry
+([where it applies](EP-AUTHORITY-REGISTRY-SPEC.md#staged-enforcement-server-pinned));
+a self-serve pilot key can run this in observe mode without one.
+
 ```bash
 curl -s .../api/v1/adapters/fin/payment-release/precheck \
   -H "authorization: Bearer ep_live_..." -H "content-type: application/json" \

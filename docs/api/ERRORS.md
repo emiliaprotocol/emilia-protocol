@@ -94,7 +94,7 @@ Retry-After: {seconds until window resets}
 | Code | Detail | Cause |
 |---|---|---|
 | `auth_service_unavailable` | Authentication service unavailable | Database error during API key lookup or entity lookup. Returned instead of masquerading as "invalid key" |
-| `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | Upstash Redis is unreachable and this endpoint's rate limit category is fail-closed (`submit`, `protocol_write`, `dispute_write`, `report_write`, `register`, `anchor`, `cloud_write`, `cloud_admin`) |
+| `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | The store that counts requests (Upstash Redis, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`) is unreachable, and this endpoint's rate limit category in `middleware.ts` is fail-closed (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`; this covers almost every write route). The response body is `{"error":"Service temporarily unavailable — rate limiting backend offline","retry_after":60}` and does not contain this code. If production has no such store, the response is `429` instead |
 | `not_ready` | `{"status":"not_ready"}` | `/api/health` could not prove every production readiness dependency. The response intentionally omits dependency details. |
 
 ## Protocol Write Errors

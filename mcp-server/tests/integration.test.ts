@@ -147,6 +147,7 @@ describe.skipIf(SKIP)('security boundaries', () => {
       currency: 'USD',
       destination: 'acct-ending-7788',
       summary: 'Release payment to approved vendor',
+      approver_id: 'ep:approver:test',
     });
     const [, options] = fetchSpy.mock.calls[0];
     const body = JSON.parse(options.body);

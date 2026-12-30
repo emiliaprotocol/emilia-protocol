@@ -82,6 +82,11 @@ For a signoff-required receipt, pass `approver_id` and an
 The wrapper still calls the consume endpoint after that callback, and it will
 not invoke the mutation unless the server confirms `status == "consumed"`.
 
+Payments of 1,000,000 and above need two different people. Name both in
+`approver_ids`; the SDK uses them when the receipt says `signoff_tier == "dual"`,
+and `approver_id` otherwise. `signoff.signoffs` then has one entry for each of
+them, and the mutation runs only after both approved.
+
 For a multi-party ceremony, pass a `QuorumPolicy` with role-bound approvers.
 The SDK asks the server to fan out those signoff seats, hands the full response
 to `on_signoff_required`, and still treats only successful one-time consumption
@@ -160,9 +165,9 @@ print(verification.outcome)
 ## Configuration and errors
 
 `EPClient` reads `EP_API_KEY` and `EP_BASE_URL` when constructor arguments are
-omitted. The default base URL is `https://emiliaprotocol.ai`. Remote cleartext
-HTTP is refused unless `allow_insecure_http=True`; loopback HTTP remains usable
-for local development.
+omitted. The default base URL is `https://www.emiliaprotocol.ai`. Remote
+cleartext HTTP is refused unless `allow_insecure_http=True`; loopback HTTP
+remains usable for local development.
 
 ```python
 from emilia_protocol import EPClient, EPError

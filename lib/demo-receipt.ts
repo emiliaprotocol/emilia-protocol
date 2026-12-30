@@ -31,12 +31,21 @@ import { getDemoSigningKey, isProduction } from './env.js';
 import { privateKeyFromSeedB64 } from './key-custody.js';
 import { canonicalize as canonicalizeProtocol } from './canonical-json.js';
 
+/**
+ * For whom a public demo receipt is, in the form of docs/trust-receipt-spec.md,
+ * section 2.1. No account has the environment `demo`, so a demo receipt is for a
+ * demo and for nobody else.
+ */
+export function demoReceiptAudience(organizationId: string): string {
+  return `ep:org:${organizationId}:demo`;
+}
+
 // Public-only signature material for the synthetic /r/example fixture. The
 // corresponding private key is intentionally not retained anywhere in the
 // repository or runtime. Dynamic demo artifacts use the separate runtime key
 // below and return its matching public key.
-const DEMO_FIXTURE_PUBLIC_KEY_SPKI_B64U = 'MCowBQYDK2VwAyEAeEhbhyXqpDaWwF8DZ4nLswNZCa7u2yh-2N42ruZZVHg';
-const DEMO_FIXTURE_SIGNATURE_B64U = 'DKFBYPBSoCeoj7rpUmpNbQiO4dKhce4vUsgrgi6h9VXt_fYrFJbKnFj5hDuJrshbv0v8zj9yLBZxpJPLJJsPCQ';
+const DEMO_FIXTURE_PUBLIC_KEY_SPKI_B64U = 'MCowBQYDK2VwAyEAc7QNRJGXsJzdem1hBwVV8ZW0HYnYXLBCzdkOnTP--ks';
+const DEMO_FIXTURE_SIGNATURE_B64U = 'xwXs-mU6h25x6LHRRgDb2-hnPLtbR7OpXXbXfbKctCYKcwmrYaI96qSGBw6-KKXxmuelSoR36N9F5vtaAvxkBA';
 
 let _runtimeKeypair: any = null;
 
@@ -110,6 +119,7 @@ function buildDemoReceiptInner(): Record<string, any> {
   const payload = {
     receipt_id: 'tr_example',
     issuer: 'ep_demo_treasury_v1',
+    audience: demoReceiptAudience('org_demo_treasury'),
     subject: 'vendor:VEND-9821',
     claim: {
       action_type: 'vendor_bank_account_change',

@@ -16,6 +16,10 @@
  * action. On success the tool runs and an execution proof + reliance packet are
  * attached under `_emilia`.
  *
+ * A tool that the gate's manifest does not list is refused with
+ * `action_not_in_manifest`. List harmless tools with `receipt_required: false`,
+ * or build the gate with `unlistedActions: 'pass'`.
+ *
  * Receipt resolution order (override with opts.receipt): args._emilia_receipt,
  * args.emilia_receipt, then a base64 string in args._emilia_receipt_b64.
  */
@@ -41,8 +45,10 @@ type GateMcpToolOptions = {
  */
 export declare function gateMcpTool(gate: any, o: GateMcpToolOptions | undefined, handler: any): (args: {} | undefined, extra: any) => Promise<any>;
 /**
- * Convenience: wrap a map of { toolName: handler } in one call. Tools not named
- * in the manifest still pass through the gate (which lets non-guarded tools run).
+ * Convenience: wrap a map of { toolName: handler } in one call. Every tool needs
+ * an entry in the gate's manifest; a harmless one says `receipt_required: false`.
+ * A tool without an entry is refused unless the gate was built with
+ * `unlistedActions: 'pass'`.
  */
 export declare function gateMcpTools(gate: any, handlers?: {}, opts?: {}): {};
 declare const _default: {

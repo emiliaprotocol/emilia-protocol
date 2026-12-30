@@ -49,14 +49,22 @@ PASS — no receipt, no mutation; if it runs, the proof travels.
    mkdir -p lib && curl -o lib/emilia-gate.mjs \
      https://raw.githubusercontent.com/emiliaprotocol/emilia-protocol/main/packages/require-receipt/dist/emilia-gate.mjs
    ```
+   The file follows `main`. If you replace an older copy, read the note "NEW DEFAULT"
+   in its header first: a receipt that says `allow_with_signoff` must now record the
+   approval.
 2. **Declare a gate for the dangerous action** (`lib/guards.mjs`):
    ```js
    import { makeReceiptGate } from './emilia-gate.mjs';
    export const releaseFundsGate = makeReceiptGate({
      action: 'funds.release',
      trustedKeys: (process.env.EMILIA_TRUSTED_KEYS || '').split(',').filter(Boolean),
+     audience: process.env.EMILIA_AUDIENCE, // who you are in receipts: ep:org:<organization id>:<environment>
    });
    ```
+   Set `EMILIA_AUDIENCE` when you pin the key of the EMILIA hosted service, which signs for all
+   its customers. A receipt for somebody else is refused then, and without the setting every
+   receipt that names an audience is ([where to find your
+   value](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
 3. **Wrap the tool's `execute`** (`agent/tools/release_funds.ts`):
    ```ts
    import { defineTool } from 'eve/tools';

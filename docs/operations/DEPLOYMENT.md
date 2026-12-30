@@ -13,6 +13,14 @@ through a reviewed update to the private application's `source-lock.json`.
 Moving the Works source does not remove its production database tables or
 relax their live schema, access-control, or migration-journal checks.
 
+Every build of the company site must name the public commit from that lock in
+`NEXT_PUBLIC_EMILIA_SOURCE_REVISION`, so that `/proof` can pin its source links
+to the code it runs. Read the value from the lock in the build itself: one kept
+by hand names the wrong revision after the next update. Do not use
+`VERCEL_GIT_COMMIT_SHA`, which is a commit of the deployed repository and does
+not open for visitors when that repository is private. Without the variable the
+links follow `main`, and the page says so.
+
 ## Prerequisites
 
 | Requirement | Version | Notes |
@@ -40,7 +48,7 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | Variable | Purpose | Example |
 |---|---|---|
 | `EP_AUTO_SUBMIT_SECRET` | Shared secret for machine-to-machine `/api/receipts/auto-submit` auth | 64+ char random string |
-| `CRON_SECRET` | Vercel Cron authentication token | Auto-set by Vercel |
+| `CRON_SECRET` | Authenticates the scheduled jobs. Vercel Cron sends it once it is set, but does not create it | 16+ char random string |
 | `EP_COMMIT_SIGNING_KEY` | Base64-encoded 32-byte Ed25519 seed for commit signing | Base64 string |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | Application-only Agent Record creation authorization; must match the private database capability | `earc1_` + 64 lowercase hex |
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis endpoint for distributed rate limiting | `https://xxxx.upstash.io` |
@@ -55,15 +63,18 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | Variable | Purpose | Default |
 |---|---|---|
 | `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for key rotation | `null` |
+| `EP_RATE_LIMIT_BACKEND` | `postgres` counts requests in the deployment's own database instead of Upstash. Only for installs without egress, whose database has `deploy/airgap/sql/rate-limit.sql` | unset |
+| `EP_POSTGREST_DIRECT` | `true` when `NEXT_PUBLIC_SUPABASE_URL` points at PostgREST itself, which serves no `/rest/v1` prefix (see `deploy/airgap`) | `false` |
 | `EP_API_KEY` | Platform-level API key | `''` |
-| `EP_BASE_URL` | Base URL of this EP instance | `https://emiliaprotocol.ai` |
-| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://emiliaprotocol.ai` |
+| `EP_BASE_URL` | Base URL of this EP instance | `https://www.emiliaprotocol.ai` |
+| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://www.emiliaprotocol.ai` |
 | `BASE_NETWORK` | Blockchain network for anchoring (`sepolia` or `mainnet`) | `sepolia` |
 | `EP_WALLET_PRIVATE_KEY` | Wallet private key for blockchain anchoring | N/A |
 | `EP_BLOCKCHAIN_SIGNING_MODE` | Blockchain transaction signer (`env`, `kms`, or `hsm`) | `env` |
 | `EP_BLOCKCHAIN_SIGNING_KEY_ID` | Auditable external signer key id; required for `kms`/`hsm` | N/A |
 | `OPENAI_API_KEY` | OpenAI key (if AI features are enabled) | `null` |
 | `GITHUB_TOKEN` | GitHub token for CI/integration features | `null` |
+| `NEXT_PUBLIC_EMILIA_SOURCE_REVISION` | Full commit of this public repository that the build's code came from; `/proof` pins its source links to it. Read at build time | Unset: the links follow `main`, and the page says so |
 
 ## Environment Setup
 
@@ -86,7 +97,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 # Auto-submit (required for production)
 EP_AUTO_SUBMIT_SECRET=your-64-char-random-secret
 
-# Cron (set automatically by Vercel in production)
+# Cron (required for production; Vercel does not set it for you)
 CRON_SECRET=your-cron-secret
 
 # Commit signing (required for production; auto-generated in dev)
@@ -99,7 +110,7 @@ UPSTASH_REDIS_REST_TOKEN=your-redis-token
 
 ### 3. Validate Environment
 
-In production, `assertServerEnv()` from `lib/env.js` throws on missing required variables. In development, it logs warnings but allows startup:
+A deployment with missing variables still starts, because the application does not call `assertServerEnv()` from `lib/env.js`. To check variables yourself, pass it their names. In production it throws if one is missing; in development it logs a warning:
 
 ```js
 import { assertServerEnv } from '@/lib/env';
@@ -129,42 +140,32 @@ Apply schema through the Supabase dashboard SQL editor or CLI. The `protocol_eve
 
 ## Cron Jobs
 
-Defined in `vercel.json`:
-
-```json
-{
-  "crons": [
-    {
-      "path": "/api/blockchain/anchor",
-      "schedule": "0 */6 * * *"
-    },
-    {
-      "path": "/api/cron/expire",
-      "schedule": "0 * * * *"
-    }
-  ]
-}
-```
+Defined in `vercel.json`. Times are UTC.
 
 | Job | Schedule | Purpose |
 |---|---|---|
-| `/api/blockchain/anchor` | Every 6 hours | Anchors protocol event hashes to Base L2 blockchain |
-| `/api/cron/expire` | Every hour | Expires stale handshake bindings and timed-out disputes |
+| `/api/blockchain/anchor` | Every 6 hours | Anchors a Merkle root of new receipt hashes to Base L2 blockchain |
+| `/api/cron/expire` | Every hour | Expires bilateral confirmations and continuity claims past their deadline, moves disputes with no response by their deadline to `under_review`, and deletes expired Agent Adoption sessions |
+| `/api/cron/trust-desk-monitor` | Daily at 13:00 | Emails customers when their published trust page is within 30 days of expiry, and again when it has expired |
+| `/api/cron/collusion-scan` | Mondays at 08:00 | Scans receipts for signs of collusion and records high and medium findings in `security_events` |
 
-Both endpoints are rate-limited to the `anchor` category (1 request per 6 hours).
+Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token. In production the anchor job also needs Upstash Redis, for the lease that keeps two runs from overlapping; `EP_RATE_LIMIT_BACKEND=postgres` does not replace it.
+
+Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
 
 ## Deployment Checklist
 
 ### Pre-Deployment
 
 - [ ] All required environment variables are set (see matrix above)
-- [ ] `EP_COMMIT_SIGNING_KEY` is set (fatal error in production if missing)
-- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (fatal error in production if malformed)
+- [ ] `EP_COMMIT_SIGNING_KEY` is set (without it the application starts, but it is not ready and cannot sign)
+- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (if it is malformed the application starts but cannot sign, and `/api/health` does not detect it)
 - [ ] `EP_AGENT_RECORD_CREATION_CAPABILITY` is configured in Vercel and matches the one-way private database capability
 - [ ] `NEXT_PUBLIC_APP_URL` is the canonical HTTPS production origin
 - [ ] `SSO_STATE_SECRET`, `SSO_SESSION_SECRET`, and `TRUST_DESK_SESSION_SECRET` are distinct random production values
 - [ ] `TRUST_DESK_INTERNAL_TOKEN` has been rotated if it ever appeared in a URL; store the current bootstrap outside repository and deployment logs
-- [ ] Upstash Redis is configured (rate limiting falls back to in-memory without it, which does not work across serverless instances)
+- [ ] The host lets the service start a Node process from the application root and leaves about 450 MB of memory for it. Trust Desk reads `.xlsx`, `.xls`, `.pdf`, and `.docx` files there, one at a time. Check it after deployment with one small file per format on `POST /api/trust-desk/triage`: 415 means that the service cannot read that format and sends it to a reviewer
+- [ ] Upstash Redis is configured, or `EP_RATE_LIMIT_BACKEND=postgres` in an install without egress (without either, almost every write route returns `429`, and other limits are counted per serverless instance)
 - [ ] Database schema is applied and append-only triggers are active on `protocol_events` and `handshake_events`
 - [ ] `npm run check:protocol` passes (write-discipline CI enforcement)
 - [ ] `npm run test:run` passes
@@ -317,6 +318,8 @@ npm run start
 4. **Rate limiting**: Send requests exceeding the configured limit for any category. Confirm `429` responses with `X-RateLimit-*` headers.
 
 5. **Cron execution**: Manually trigger `/api/blockchain/anchor` and `/api/cron/expire` to verify they complete without errors.
+
+6. **Proof links**: Open `/proof`. It must name the public commit that was deployed as its source revision, and a source link must open without signing in to GitHub.
 
 ## Health Check Endpoint
 

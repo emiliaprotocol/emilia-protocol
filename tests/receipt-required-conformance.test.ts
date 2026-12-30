@@ -51,4 +51,18 @@ describe('Receipt Required conformance — example servers earn level RR-1', () 
       expect(report.level).toBe('RR-1');
     });
   }
+
+  it('REGRESSION: a tool the manifest does not list is refused, and a harmless one is listed', async () => {
+    let calls = 0;
+    const callTool = makeGuardedServer({ tool: 'release_payment', perform: async () => { calls += 1; return {}; } });
+    for (const name of ['relase_payment', 'RELEASE_PAYMENT', '', undefined]) {
+      const refused = await callTool(name as string, { amount_minor: 1 });
+      expect(refused.status).toBe(403);
+      expect(refused.body.rejected.reason).toBe('action_not_in_manifest');
+      expect(refused.body.ran).toBeUndefined();
+    }
+    expect(calls).toBe(0);
+    const harmless = await callTool('search_payments', {});
+    expect(harmless).toMatchObject({ status: 200, body: { ran: true } });
+  });
 });

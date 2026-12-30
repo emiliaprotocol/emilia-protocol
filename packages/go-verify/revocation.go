@@ -27,14 +27,31 @@ var revocationStatementKeys = map[string]bool{
 var revocationProofKeys = map[string]bool{
 	"algorithm": true, "revoker_key_id": true, "signature_b64u": true, "public_key": true,
 }
-var revocationInstantProfile = regexp.MustCompile(
-	`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$`,
-)
 
 // CheckResult mirrors the JS { valid, checks } shape for the portable statements.
 type CheckResult struct {
 	Valid  bool            `json:"valid"`
 	Checks map[string]bool `json:"checks"`
+}
+
+var digestText = regexp.MustCompile(`^(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)$`)
+
+// readDigest reads a digest as "<algorithm>:<hex>"; bare hex means SHA-256. Anything
+// else is "".
+func readDigest(value any) string {
+	text, _ := value.(string)
+	read := digestText.FindStringSubmatch(text)
+	if read == nil {
+		return ""
+	}
+	algorithm := read[1]
+	if algorithm == "" {
+		algorithm = "sha256"
+	}
+	if len(read[2]) != map[string]int{"sha256": 64, "sha384": 96, "sha512": 128}[algorithm] {
+		return ""
+	}
+	return algorithm + ":" + strings.ToLower(read[2])
 }
 
 func hexStrip(h any) string {
@@ -232,9 +249,7 @@ func VerifyRevocation(target, statement, opts map[string]any) CheckResult {
 		}
 	}
 
-	revokedAt := getStr(statement, "revoked_at")
-	revokedMs, revokedOK := parseMillis(revokedAt)
-	revokedOK = revokedOK && revocationInstantProfile.MatchString(revokedAt)
+	revokedMs, revokedOK := instantOf(statement["revoked_at"])
 	if !revokedOK {
 		fail("revoked_at_present")
 	}
@@ -301,7 +316,9 @@ func timeSignedPayload(att map[string]any) []byte {
 }
 
 // VerifyTimeAttestation mirrors packages/verify/time-attestation.js. opts keys:
-// tsaKeys, expectedHash (string), notBefore/notAfter (RFC3339 strings).
+// tsaKeys, expectedHash (string), notBefore/notAfter (RFC3339 strings). A bound
+// that is missing or nil does not limit; one that is there but cannot be read
+// refuses the attestation.
 func VerifyTimeAttestation(att, opts map[string]any) CheckResult {
 	checks := map[string]bool{
 		"version": true, "tsa_key_pinned": true, "time_present": true,
@@ -331,16 +348,20 @@ func VerifyTimeAttestation(att, opts map[string]any) CheckResult {
 	if !(pinned != "" && ed25519VerifyBytes(timeSignedPayload(att), pinned, getStr(proof, "signature_b64u"))) {
 		fail("signature_valid")
 	}
-	if eh, ok := opts["expectedHash"].(string); ok {
-		if hexStrip(att["hashed"]) != hexStrip(eh) {
+	// The artifact the relying party holds. Not given (nil) it asks for nothing.
+	// Given, it has to be met, so one that cannot be read refuses the attestation.
+	if given := opts["expectedHash"]; given != nil {
+		if expected := readDigest(given); expected == "" || readDigest(att["hashed"]) != expected {
 			fail("hash_bound")
 		}
 	}
-	if msOK {
-		if nb, ok := parseMillis(getStr(opts, "notBefore")); ok && ms < nb {
+	if from := opts["notBefore"]; from != nil {
+		if bound, ok := instantOf(from); !ok || (msOK && ms < bound) {
 			fail("within_bounds")
 		}
-		if na, ok := parseMillis(getStr(opts, "notAfter")); ok && ms > na {
+	}
+	if to := opts["notAfter"]; to != nil {
+		if bound, ok := instantOf(to); !ok || (msOK && ms > bound) {
 			fail("within_bounds")
 		}
 	}

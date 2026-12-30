@@ -13,6 +13,7 @@
  * receipt from Operator A, Operator B MUST:
  *   1. Resolve A's verification key from A's /.well-known/ep-keys.json
  *      (current key, or a historical key if the receipt predates a rotation).
+ *      A key the document marks compromised or revoked verifies nothing.
  *   2. Verify the Ed25519 signature over the canonical receipt payload.
  *   3. Confirm the receipt is not in A's revocation set.
  *   4. Apply B's *local* trust policy to the verified receipt.
@@ -91,6 +92,13 @@ interface FederationOpts {
     revokedReceiptIds?: Set<string> | string[];
     expectedSigner?: string;
     trustedIssuers?: any;
+    /** Independent proof of when a receipt under a historical key was signed. */
+    historicalKeyTimestamp?: {
+        token: unknown;
+        pinnedTsaKeys: unknown;
+    };
+    /** Refuse a receipt under a historical key without that proof. Default false. */
+    requireHistoricalKeyTimestamp?: boolean;
     /** @deprecated Plain fetch cannot enforce DNS resolution pinning and is rejected online. */
     fetchImpl?: any;
     networkBoundary?: FederationNetworkBoundary;
@@ -106,13 +114,43 @@ interface FederationResult {
     trusted: boolean;
     signer: string | null;
     keyMatched: 'current' | 'historical' | null;
+    /** Present only when a historical key verified the signature. */
+    historical_key?: HistoricalKeyReport;
     checks: Record<string, boolean>;
     error?: string;
     fetched?: Obj;
     revocation_confirmed?: boolean;
     revocation_status?: string;
 }
-/** @typedef {import('./index.js').IssuerPin} IssuerPin */
+/**
+ * What a match against a historical key rests on. `issued_at` is the signer's
+ * own statement, so on its own (`signer_claim`) it does not show that the
+ * receipt was signed before the key was retired. `independent_timestamp` means
+ * a pinned time-stamping authority saw this signature no later than `retired_at`.
+ */
+interface HistoricalKeyReport {
+    retired_at: string;
+    issued_at: string;
+    time_basis: 'signer_claim' | 'independent_timestamp';
+    timestamped_at?: string;
+}
+/**
+ * One key an operator's document advertises for a signer. `status` says which
+ * list it was found in. The other members repeat what the document says about
+ * the key, unchanged, and are present only when the document carries them.
+ */
+export interface OperatorKey {
+    public_key: string;
+    status: 'current' | 'historical';
+    algorithm: string;
+    retired_at?: string;
+    compromised_at?: unknown;
+    revoked_at?: unknown;
+    /** The document's own `status` member. */
+    document_status?: unknown;
+    /** Why this key verifies nothing. Absent for a usable key. */
+    unusable?: string;
+}
 /**
  * Resolve the candidate verification keys an operator advertises for a signer.
  *
@@ -122,16 +160,22 @@ interface FederationResult {
  * verifiable keys. A receipt signed before a rotation must remain verifiable,
  * so we return current keys first and historical keys after, in that order.
  *
+ * A key marked compromised or revoked stays in the list, with its markers and
+ * with `unusable` set, so that a caller can see why it verifies nothing. An
+ * entry in `keys` that says it is retired is returned as historical.
+ *
  * @param {object} discoveryDoc - parsed /.well-known/ep-keys.json
  * @param {string} signerId - the issuing operator's entity_id (receipt.signature.signer)
- * @returns {Array<{ public_key: string, status: 'current'|'historical', algorithm: string, retired_at?: string }>}
+ * @returns {OperatorKey[]}
  */
-export declare function resolveOperatorKeys(discoveryDoc: Obj, signerId: string): Array<{
-    public_key: string;
-    status: 'current' | 'historical';
-    algorithm: string;
-    retired_at?: string;
-}>;
+export declare function resolveOperatorKeys(discoveryDoc: Obj, signerId: string): OperatorKey[];
+/**
+ * The digest a timestamp must cover to show when a federated receipt was signed:
+ * SHA-256 over the signature bytes (base64url-decoded `signature.value`), as
+ * "sha256:<hex>". The signature commits to the payload, and unlike the payload
+ * it cannot have existed before the receipt was signed.
+ */
+export declare function federatedReceiptTimestampDigest(receipt: Obj): string;
 /**
  * Verify a federated receipt fully offline.
  *
@@ -145,6 +189,11 @@ export declare function resolveOperatorKeys(discoveryDoc: Obj, signerId: string)
  * With no pin supplied, a cryptographically-`verified` receipt is still
  * `accepted: false` — the receipt's own `signature.signer` can be anything an
  * attacker chooses, so it can never, by itself, establish trust.
+ *
+ * COMPROMISED KEYS VERIFY NOTHING. A key the document marks compromised or
+ * revoked (`compromised_at`, `revoked_at`, or a `status` with that meaning)
+ * gives `verified: false` whatever `issued_at` the receipt claims. A marker
+ * that cannot be understood counts as compromised.
  *
  * @param {object} receipt - EP-RECEIPT-v1 document. MUST carry
  *   `signature.signer` (issuing operator entity_id) per PIP-006.
@@ -161,6 +210,12 @@ export declare function resolveOperatorKeys(discoveryDoc: Obj, signerId: string)
  *   publicKeys }). A pin binding pins the KEY SOURCE, not just the id: when a
  *   pinned public key is supplied here, the matched verifying key MUST be one
  *   of the pinned keys or acceptance fails closed.
+ * @param {{token:(string|Buffer), pinnedTsaKeys:(string|string[]|object)}} [opts.historicalKeyTimestamp] -
+ *   an RFC 3161 token over `federatedReceiptTimestampDigest(receipt)` from a
+ *   time-stamping authority the relying party pins. Read only when a historical
+ *   key matches; the token must then hold and be no later than `retired_at`.
+ * @param {boolean} [opts.requireHistoricalKeyTimestamp=false] - refuse a receipt
+ *   under a historical key unless that token is supplied and holds
  * @returns {{
  *   accepted: boolean,
  *   verified: boolean,
@@ -168,6 +223,7 @@ export declare function resolveOperatorKeys(discoveryDoc: Obj, signerId: string)
  *   trusted: boolean,
  *   signer: string|null,
  *   keyMatched: 'current'|'historical'|null,
+ *   historical_key?: { retired_at: string, issued_at: string, time_basis: 'signer_claim'|'independent_timestamp', timestamped_at?: string },
  *   checks: object,
  *   error?: string,
  * }}
@@ -233,6 +289,8 @@ declare function originOf(value: unknown): string | null;
  * @param {string} [opts.expectedSigner] - out-of-band single-issuer pin (id only;
  *   like a bare-id trustedIssuers entry, it does not bind the key source, so it
  *   does not by itself authorize fetching a receipt-supplied key_discovery)
+ * @param {object} [opts.historicalKeyTimestamp] - as in verifyFederatedReceiptOffline
+ * @param {boolean} [opts.requireHistoricalKeyTimestamp] - as in verifyFederatedReceiptOffline
  * @param {Function} [opts.statusVerifier] - relying-party configured verifier for
  *   the fetched status document. It receives `(status, { receiptId, signer,
  *   verifyUrl })` and MUST return explicit `authenticated: true`,

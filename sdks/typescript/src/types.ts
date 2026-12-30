@@ -491,6 +491,12 @@ export interface CreateTrustReceiptParams {
 
 export interface TrustReceipt {
   receipt_id: string;
+  /**
+   * For whom the receipt is: ep:org:<organization id>:<environment>, from your account.
+   * Set the same value as `audience` in the verifier or gate that accepts it. Null when
+   * it is not known; such a receipt is never signed.
+   */
+  audience?: string | null;
   decision: GuardDecision;
   observed_decision?: GuardDecision | null;
   policy_id: string;
@@ -501,6 +507,8 @@ export interface TrustReceipt {
   nonce: string;
   expires_at: string;
   signoff_required: boolean;
+  /** 'dual': two different people must approve. */
+  signoff_tier?: 'single' | 'dual' | null;
   signoff_request_id?: string | null;
   risk_flags?: string[];
   receipt_status: ReceiptStatus | string;
@@ -522,14 +530,26 @@ export interface TrustReceiptState {
   after_state_hash?: string | null;
   expires_at: string;
   signoff_required: boolean;
+  /** 'approved_pending_consume' only when everyone who must approve has. */
   receipt_status: ReceiptStatus | string;
+  /** How many different people must approve, and how many approvals count. */
+  approvals_required?: number;
+  approvals_counted?: number;
+  /** Why the requirement is not met yet; null when it is. */
+  approval_refusal?: string | null;
   signoff_key_class?: 'A' | 'B' | 'C' | string | null;
   timeline_event_count: number;
 }
 
 export interface RequestSignoffParams {
   receiptId: string;
+  /** The person to ask, when the receipt needs one. */
   approverId?: string;
+  /**
+   * Both people to ask, when the receipt has signoff_tier 'dual' and no quorum
+   * policy. Send it instead of approverId.
+   */
+  approverIds?: [string, string];
   expiresInMinutes?: number;
   comment?: string;
 }
@@ -543,6 +563,9 @@ export interface SignoffRequest {
   expires_at: string;
   status: 'pending' | string;
   quorum?: { mode: string; required: number; count: number };
+  /** Present when two people were asked. */
+  approvals_required?: number;
+  /** One entry for each person asked, when there are several. */
   signoffs?: Array<{ signoff_id: string; role?: string; approver_id: string }>;
 }
 
@@ -584,6 +607,8 @@ export interface TrustReceiptEvidence {
   verify_with: string;
   receipt_id: string;
   organization_id: string;
+  /** For whom the receipt is, as in the signed payload. */
+  audience?: string | null;
   action: {
     type: string;
     action_hash: string;
@@ -598,6 +623,16 @@ export interface TrustReceiptEvidence {
   };
   signoff: {
     required: boolean;
+    approvals_required?: number;
+    approvals_counted?: number;
+    approval_refusal?: string | null;
+    /** Every approval that counts, oldest first. */
+    approvals?: Array<{
+      approver_id: string | null;
+      approved_at: string | null;
+      approver_key_class: string | null;
+      decision_evidence?: Record<string, unknown> | null;
+    }>;
     approver_id?: string | null;
     approved_at?: string | null;
     rejected_at?: string | null;
@@ -623,7 +658,10 @@ export interface SignoffRequiredContext {
 export interface RequireReceiptParams extends CreateTrustReceiptParams {
   executingSystem: string;
   executionReferenceId?: string;
+  /** The person to ask when one must approve. */
   approverId?: string;
+  /** Both people to ask when the amount needs two (signoff_tier 'dual'). */
+  approverIds?: [string, string];
   signoffComment?: string;
   signoffExpiresInMinutes?: number;
   /**
@@ -804,7 +842,7 @@ export interface EPCommitReceiptResult {
 export interface EPClientOptions {
   /**
    * EP API base URL.
-   * Defaults to https://emiliaprotocol.ai.
+   * Defaults to https://www.emiliaprotocol.ai.
    * Can also be set via the EP_BASE_URL environment variable.
    */
   baseUrl?: string;

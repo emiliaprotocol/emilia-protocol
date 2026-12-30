@@ -52,9 +52,12 @@ const RED_FLAGS = [
 const SIEM_FIELDS = [
   ['@version', 'Format identifier (EP-RECEIPT-v1)'],
   ['payload.receipt_id', 'Unique receipt identifier'],
-  ['payload.action_hash', 'SHA-256 digest of the canonicalized action'],
-  ['payload.approver_id / key_class', 'Named approver and authenticator class'],
-  ['payload.decision', 'approved / rejected'],
+  ['payload.audience', 'Whom the receipt is for: your organization and environment'],
+  ['payload.claim.action_hash', 'SHA-256 digest of the canonicalized action'],
+  ['payload.claim.outcome', 'The issuer’s policy decision: allow or allow_with_signoff'],
+  ['payload.authorization.status', 'State of the approval: approved, approved_pending_consume, or consumed once it has been used'],
+  ['payload.authorization.approver_id', 'Named approver'],
+  ['payload.authorization.approver_key_class', 'Authenticator class of the approval'],
   ['signature.algorithm / value', 'Signature material (verify before ingest)'],
   ['anchor.merkle_root', 'Anchor for tamper-evidence correlation'],
 ];
@@ -101,7 +104,7 @@ export default function AuditorsPage() {
             (<a href="https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/python-verify" style={lnk} target="_blank" rel="noopener noreferrer">Python</a>,{' '}
             <a href="https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/go-verify" style={lnk} target="_blank" rel="noopener noreferrer">Go</a>) in the same
             public repository — three same-team reference ports, all held to the same published conformance
-            suites (21 active suites and 335 vectors), so the verdict does not depend on which language your team runs.
+            suites (21 active suites and 397 vectors), so the verdict does not depend on which language your team runs.
           </li>
           <li style={{ marginBottom: 14 }}>
             <strong style={{ color: color.t1 }}>Read the checks.</strong> Each line is one verified property (table below).
@@ -171,9 +174,9 @@ export default function AuditorsPage() {
         </p>
         <div style={{ border: `1px solid ${color.border}`, borderRadius: radius.base, overflow: 'hidden', marginBottom: 12 }}>
           {SIEM_FIELDS.map(([field, note], i) => (
-            <div key={field} style={{ display: 'flex', gap: 16, padding: '11px 20px', borderTop: i ? `1px solid ${color.border}` : 'none', background: color.card }}>
-              <code style={{ fontFamily: font.mono, fontSize: 12, color: color.blue, flexShrink: 0, width: 220 }}>{field}</code>
-              <span style={{ fontSize: 13.5, color: color.t2 }}>{note}</span>
+            <div key={field} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 16px', padding: '11px 20px', borderTop: i ? `1px solid ${color.border}` : 'none', background: color.card }}>
+              <code style={{ fontFamily: font.mono, fontSize: 12, color: color.blue, width: 300, maxWidth: '100%', overflowWrap: 'anywhere' }}>{field}</code>
+              <span style={{ flex: '1 1 240px', fontSize: 13.5, color: color.t2 }}>{note}</span>
             </div>
           ))}
         </div>

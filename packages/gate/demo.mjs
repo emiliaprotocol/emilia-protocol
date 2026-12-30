@@ -49,19 +49,20 @@ const r = (o) => o.allow ? `\x1b[32mALLOW\x1b[0m` : `\x1b[31mREFUSE ${o.status}\
 line('='.repeat(64));
 line('  EMILIA Gate — Consequence Firewall  (release_payment, critical)');
 line('='.repeat(64));
-line(`\n  1. read_status (not guarded)             -> ${r(await gate.check({ selector: { protocol: 'mcp', tool: 'read_status' } }))}`);
-line(`  2. release_payment, no receipt          -> ${r(await gate.check({ selector: PAY }))}`);
-line(`  3. release_payment, software receipt    -> ${r(await gate.check({ selector: PAY, receipt: receipt('allow'), observedAction: action }))}   (needs class_a)`);
+line(`\n  1. read_status, listed as harmless      -> ${r(await gate.check({ selector: { protocol: 'mcp', tool: 'read_status' } }))}`);
+line(`  2. release_paymnt, not in the manifest  -> ${r(await gate.check({ selector: { protocol: 'mcp', tool: 'release_paymnt' } }))}`);
+line(`  3. release_payment, no receipt          -> ${r(await gate.check({ selector: PAY }))}`);
+line(`  4. release_payment, software receipt    -> ${r(await gate.check({ selector: PAY, receipt: receipt('allow'), observedAction: action }))}   (needs class_a)`);
 const good = receipt('allow_with_signoff');
-line(`  4. release_payment, observed drift      -> ${r(await gate.check({ selector: PAY, receipt: good, observedAction: { ...action, amount_usd: 999999 } }))}`);
+line(`  5. release_payment, observed drift      -> ${r(await gate.check({ selector: PAY, receipt: good, observedAction: { ...action, amount_usd: 999999 } }))}`);
 const run = await gate.run({ selector: PAY, receipt: /** @type {any} */ (good), observedAction: /** @type {any} */ (action) }, async () => ({ released: true, id: 'wire_123' }));
 const a4 = run.authorization;
-line(`  5. release_payment, class_a + bound      -> ${r(a4)}`);
+line(`  6. release_payment, class_a + bound      -> ${r(a4)}`);
 const exec = run.execution;
 line(`     ↳ executed -> execution receipt bound to decision ${exec.authorizes_decision.slice(0, 12)}…`);
-line(`  6. release_payment, SAME receipt again   -> ${r(await gate.check({ selector: PAY, receipt: good, observedAction: action }))}`);
+line(`  7. release_payment, SAME receipt again   -> ${r(await gate.check({ selector: PAY, receipt: good, observedAction: action }))}`);
 const bad = receipt('allow_with_signoff'); bad.payload.claim.amount_usd = 9_999_999;
-line(`  7. release_payment, tampered amount      -> ${r(await gate.check({ selector: PAY, receipt: bad, observedAction: action }))}`);
+line(`  8. release_payment, tampered amount      -> ${r(await gate.check({ selector: PAY, receipt: bad, observedAction: action }))}`);
 
 const chain = gate.evidence.verify();
 const packet = run.packet;

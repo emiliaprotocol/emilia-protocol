@@ -25,6 +25,34 @@ export async function completedSignoffHash(signoff) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** The time text packages/verify/src/instant.ts reads; everything else is NaN. */
+export function parseInstant(value) {
+  const match = typeof value === 'string'
+    && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!match) return NaN;
+  const [, year, month, day, hour, minute, second, fraction = '', sign, offsetHour = '0', offsetMinute = '0'] = match;
+  if (Number(offsetHour) > 23 || Number(offsetMinute) > 59) return NaN;
+  const local = new Date(0);
+  local.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  local.setUTCHours(Number(hour), Number(minute), Number(second), Number(fraction.slice(0, 3).padEnd(3, '0')));
+  if (local.toISOString().slice(0, 19) !== value.slice(0, 19)) return NaN;
+  const offsetMs = (Number(offsetHour) * 60 + Number(offsetMinute)) * 60_000;
+  return local.getTime() + (sign === '-' ? offsetMs : -offsetMs);
+}
+
+/** An approval says exactly `approved`, or predates typed decisions and carries none. */
+function isApprovalContext(context) {
+  if (context === null || typeof context !== 'object' || Array.isArray(context)) return false;
+  return context.decision === undefined || context.decision === 'approved';
+}
+
+/** Either no context carries `field`, or all of them carry one non-empty value. */
+function sharedByAllContexts(contexts, field) {
+  const values = contexts.map((context) => context?.[field]);
+  return values.every((value) => value === undefined)
+    || (typeof values[0] === 'string' && values[0].length > 0 && values.every((value) => value === values[0]));
+}
+
 async function canonicalKeyFingerprint(spkiB64u) {
   try {
     if (typeof spkiB64u !== 'string' || !spkiB64u) return null;
@@ -47,6 +75,9 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
   const checks = {
     all_signatures_valid: false,
     action_binding: false,
+    decisions_approved: false,
+    authorization_instance_shared: false,
+    audience_shared: false,
     distinct_humans: false,
     distinct_keys: false,
     initiator_excluded: false,
@@ -58,6 +89,7 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
   };
   const members = Array.isArray(quorum?.members) ? quorum.members : null;
   const memberResults: Array<{ approver: string | null; role: string | null; valid: boolean }> = [];
+  let reason: string | null = null;
 
   try {
     const policy = quorum?.policy;
@@ -109,14 +141,26 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
       memberResults.push({ approver: m?.signoff?.context?.approver ?? null, role: m?.role ?? null, valid: !!r.valid });
       if (!r.valid) allSigsValid = false;
       if (m?.signoff?.context?.action_hash !== actionHash) allBound = false;
-      const t = Date.parse(m?.signoff?.context?.issued_at ?? '');
+      const t = parseInstant(m?.signoff?.context?.issued_at);
       issuedAts.push(Number.isNaN(t) ? null : t);
     }
     checks.all_signatures_valid = allSigsValid;
     checks.action_binding = allBound;
 
+    // Every member an approval, of the same ceremony and for the same relying
+    // party wherever one of them names it. Mirrors packages/verify/quorum.js.
+    const contexts = members.map((m) => m?.signoff?.context);
+    checks.decisions_approved = contexts.every((context) => isApprovalContext(context));
+    checks.authorization_instance_shared = sharedByAllContexts(contexts, 'authorization_instance');
+    checks.audience_shared = sharedByAllContexts(contexts, 'audience');
+    if (!checks.decisions_approved) reason = 'quorum_decision_not_approved';
+    else if (!checks.authorization_instance_shared) reason = 'quorum_authorization_instance_mismatch';
+    else if (!checks.audience_shared) reason = 'quorum_audience_mismatch';
+
     const counted = members
-      .map((m, i) => ({ m, i, ok: memberResults[i].valid && m?.signoff?.context?.action_hash === actionHash }))
+      .map((m, i) => ({ m, i, ok: memberResults[i].valid
+        && m?.signoff?.context?.action_hash === actionHash
+        && isApprovalContext(m?.signoff?.context) }))
       .filter((x) => x.ok);
 
     const countedApprovers = counted.map((x) => x.m?.signoff?.context?.approver);
@@ -140,13 +184,15 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
       && countedInitiators.every((v) => v === initiator)
       && !countedApprovers.includes(initiator);
 
-    const eligibleSet = new Set(eligible.map((e) => `${e.role} ${e.approver}`));
+    // A seat is a role and a person. Mirrors rosterSlotKey in packages/verify/quorum.js.
+    const seat = (role, approver) => JSON.stringify([role, approver]);
+    const eligibleSet = new Set(eligible.map((e) => seat(e.role, e.approver)));
     checks.roles_admitted = counted.length > 0 && counted.every((x) =>
-      eligibleSet.has(`${x.m?.role} ${x.m?.signoff?.context?.approver}`));
+      eligibleSet.has(seat(x.m?.role, x.m?.signoff?.context?.approver)));
 
     const distinctEligible = new Set(
       counted
-        .filter((x) => eligibleSet.has(`${x.m?.role} ${x.m?.signoff?.context?.approver}`))
+        .filter((x) => eligibleSet.has(seat(x.m?.role, x.m?.signoff?.context?.approver)))
         .map((x) => x.m?.signoff?.context?.approver),
     );
     checks.threshold_met = distinctEligible.size >= required;
@@ -189,6 +235,9 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
 
   const valid = checks.all_signatures_valid
     && checks.action_binding
+    && checks.decisions_approved
+    && checks.authorization_instance_shared
+    && checks.audience_shared
     && checks.distinct_humans
     && checks.distinct_keys
     && checks.initiator_excluded
@@ -197,5 +246,7 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
     && checks.order_satisfied
     && checks.chain_linked
     && checks.within_window;
-  return { valid, checks, members: memberResults };
+  return reason === null
+    ? { valid, checks, members: memberResults }
+    : { valid, checks, members: memberResults, reason };
 }

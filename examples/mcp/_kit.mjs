@@ -203,8 +203,9 @@ export function actionForCall(tool, action, args = {}) {
 // A manifest-driven MCP tool dispatcher. The manifest decides whether a tool
 // requires a receipt; the canonical makeReceiptGate enforces verification +
 // action-binding + reserve→run→commit-after-invocation (replay-safe, one-time
-// consumption) + sanitized {reason} rejections. Read-only / unlisted
-// tools pass straight through. One gate PER action_type (each keeps its own
+// consumption) + sanitized {reason} rejections. A tool the manifest lists as
+// read-only passes straight through; a tool it does not list is refused, so a
+// new or misspelled name cannot slip past. One gate PER action_type (each keeps its own
 // consumed store). Receipt replay state lasts only for this server instance.
 export function makeGuardedServer({ tool, perform = async (_name, args) => ({ ran: true, ...args }) }) {
     const gates = new Map(); // action_type -> makeReceiptGate (own consumed store)
@@ -232,8 +233,14 @@ export function makeGuardedServer({ tool, perform = async (_name, args) => ({ ra
     };
     return async function callTool(name, args = {}, receipt = null) {
         const req = findActionRequirement(MANIFEST, { protocol: 'mcp', tool: name });
-        if (!req || !req.receipt_required) {
-            return { status: 200, body: { ran: true, note: 'read-only / unlisted in manifest — passes through' } };
+        if (!req) {
+            return {
+                status: 403,
+                body: { title: 'Tool not listed in the manifest', rejected: { reason: 'action_not_in_manifest' } },
+            };
+        }
+        if (req.receipt_required === false) {
+            return { status: 200, body: { ran: true, note: 'listed as read-only in the manifest — passes through' } };
         }
         const isPayment = name === 'release_payment';
         const refuse = (reason) => ({

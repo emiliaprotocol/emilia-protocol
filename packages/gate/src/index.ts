@@ -17,6 +17,9 @@
  * Otherwise it is refused with a machine-readable Receipt-Required challenge
  * (HTTP 428). Every decision is appended to a tamper-evident evidence log.
  *
+ * A call that the manifest does not list is refused too (HTTP 403,
+ * `action_not_in_manifest`): a typo or a forgotten entry must not open the door.
+ *
  * It is NOT authentication ("who are you") and NOT permissions ("are you
  * allowed here"). It is a policy-enforcement point that requires portable proof
  * a named human authorized THIS exact action before the world is mutated.
@@ -38,6 +41,7 @@ import {
   receiptAssuranceTier as receiptAssuranceTierFromProof,
   verifyApprovalBinding,
   parseReceiptCarrier,
+  pinnedAudience,
   RECEIPT_REQUIRED_STATUS,
   RECEIPT_REQUIRED_HEADER,
 } from '@emilia-protocol/require-receipt';
@@ -161,6 +165,10 @@ interface GateCallOpts {
   admissibility?: any;
   capability?: any;
   recordExecution?: boolean;
+  /** Refuse an unlisted action even on a gate built with `unlistedActions: 'pass'`. */
+  requireListed?: boolean;
+  /** Refuse any action for which the manifest asks no receipt. */
+  requireReceipt?: boolean;
 }
 
 /** The real (loosely-typed) shape of run()/runCapability()'s settled result, used
@@ -449,8 +457,116 @@ export * from './recovery-admission-postgres.js';
 export * from './recovery-admission-remedy.js';
 export * from './claim-assurance.js';
 export const ASSURANCE_TIERS = ['software', 'class_a', 'quorum'];
-const TIER_RANK = { software: 0, class_a: 1, quorum: 2 };
+// No prototype: a level named like a built-in object member has no rank.
+const TIER_RANK: Record<string, number> = Object.assign(Object.create(null), { software: 0, class_a: 1, quorum: 2 });
 const CAPABILITY_FAILURE_STATUS = 409;
+/** What a gate may do with a call that no manifest entry covers. */
+const UNLISTED_ACTION_MODES: readonly unknown[] = ['refuse', 'pass'];
+/**
+ * Not 428: that status asks for a receipt, and no receipt lifts these refusals.
+ * It also lets an operator tell a gate that guards an action from a gate that
+ * does not know it.
+ */
+const NO_RECEIPT_OPENS_STATUS = 403;
+/** The refusals that no receipt lifts, and what has to happen instead. */
+const NO_RECEIPT_OPENS: Record<string, { title: string; how: string }> = {
+  action_not_in_manifest: {
+    title: 'action not listed',
+    how: 'No receipt can open this call: the gate manifest has no entry for it. The operator must list the '
+      + 'action, with receipt_required: false if it is harmless, and the selector must name it: by its tool, by '
+      + 'its method and path, by its id or by its action type.',
+  },
+  action_not_named: {
+    title: 'action not named',
+    how: 'No receipt can open this call: this gate has no manifest, and the selector does not say which action a '
+      + 'receipt must be for. The operator must give the selector an action_type, or the gate a manifest.',
+  },
+  action_not_guarded: {
+    title: 'action not guarded',
+    how: 'No receipt can open this call: the caller accepts only an action that needs a receipt, and the gate '
+      + 'manifest asks none for this one. The operator must guard the action in the manifest.',
+  },
+};
+
+/** A selector that is not a plain set of fields names no action. */
+function selectorFields(selector: unknown): Obj {
+  return selector !== null && typeof selector === 'object' && !Array.isArray(selector) ? selector as Obj : {};
+}
+
+/**
+ * The level a selector asks for on a gate without a manifest. Both spellings of
+ * the setting count, as they do in `@emilia-protocol/require-receipt`. Two that
+ * differ come back as one name that no level has, so the call is refused.
+ */
+function selectorAssuranceClass(selector: Obj): unknown {
+  const given = [...new Set([selector.assurance_class, selector.assuranceClass].filter((value) => value !== undefined))];
+  return given.length > 1 ? `conflict: ${given.map(String).join(', ')}` : given.length === 1 ? given[0] : 'software';
+}
+
+/** The selector fields that name an action or its address. */
+const NAMING_FIELDS = ['id', 'action_type', 'action', 'protocol', 'tool', 'method', 'path'];
+/** Selector fields that carry a setting or evidence and say nothing about the action. */
+const SELECTOR_SETTINGS = ['assurance_class', 'assuranceClass', 'manifestUrl', 'admissibilityProfile', 'admissibility', 'reliancePacket'];
+
+/**
+ * Does the selector say which action is called? `protocol` and `method` alone do
+ * not, and neither does a field without a value: `{ protocol: 'mcp', tool: undefined }`
+ * comes from a dispatcher that does not know what it is about to run. A name is
+ * text: `{ tool: ['wire'] }` matches no entry, while `handlers[tool]` still finds
+ * the listed tool.
+ */
+function selectorNamesAction(selector: Obj): boolean {
+  if (NAMING_FIELDS.some((field) => typeof (selector[field] ?? '') !== 'string')) return false;
+  return Object.entries(selector).some(([field, value]) => field !== 'protocol' && field !== 'method'
+    && !SELECTOR_SETTINGS.includes(field) && typeof value === 'string' && value.trim() !== '');
+}
+
+/**
+ * Does the selector name the entry it was resolved to, and not only share a
+ * protocol or a method with it? Every field it carries fits the entry already.
+ * An entry is named by its id, its action type or its tool, or by everything its
+ * `match` asks for apart from the protocol. A path without its method is not
+ * enough: under another method it is another action.
+ */
+function selectorNamesEntry(entry: Obj, selector: Obj): boolean {
+  const given = (field: string) => Object.hasOwn(selector, field) && typeof selector[field] === 'string';
+  return ['id', 'action_type', 'action', 'tool'].some(given)
+    || Object.keys(selectorFields(entry.match)).every((field) => field === 'protocol' || given(field));
+}
+
+/**
+ * Does the selector name an action that the manifest lists, be it only in part? An
+ * entry is named by its id, its action type, its tool or its path, or by a `match`
+ * that the selector meets in full. A shared `protocol` or `method` names nothing,
+ * so `{ protocol: 'mcp', tool: 'unknown' }` is an unlisted tool and not a
+ * contradiction. A path under another method is another action.
+ */
+function selectorNamesListedAction(manifest: Obj, selector: Obj): boolean {
+  const actions: Obj[] = Array.isArray(manifest.actions) ? manifest.actions : [];
+  return actions.some((entry) => {
+    const match = selectorFields(entry?.match);
+    const matchFields = Object.keys(match);
+    const same = (field: string, owner: Obj, ownerField = field) => Object.hasOwn(selector, field)
+      && Object.hasOwn(owner, ownerField) && selector[field] === owner[ownerField];
+    const otherMethod = typeof selector.method === 'string' && typeof match.method === 'string'
+      && selector.method.toUpperCase() !== match.method.toUpperCase();
+    return same('id', entry) || same('action_type', entry) || same('action', entry, 'action_type')
+      || same('tool', match) || (same('path', match) && !otherMethod)
+      || (matchFields.length > 0 && matchFields.every((field) => same(field, match)));
+  });
+}
+
+/** The answer for a call that no receipt opens. It must not send anybody to fetch one. */
+function refusalWithoutRemedy(action: string | null, reason: string): ReturnType<typeof receiptChallenge> {
+  const { title, how } = NO_RECEIPT_OPENS[reason]!;
+  const challenge = receiptChallenge(action, reason, { status: NO_RECEIPT_OPENS_STATUS });
+  return {
+    ...challenge,
+    type: `https://emiliaprotocol.ai/errors/${reason}`,
+    title: `EMILIA Gate: ${title}`,
+    required: { ...challenge.required, how },
+  };
+}
 
 function gateOutcomeError(cause: any, {
   outcome,
@@ -868,7 +984,7 @@ export function receiptAssuranceTier(doc: any, opts: ReceiptAssuranceOpts = {}) 
       return entry ? { ...member, approver_public_key: entry.public_key } : null;
     }) : [];
     const membersTrusted = trustedMembers.length > 0 && trustedMembers.every(Boolean);
-    const qr = policy.ok && membersTrusted
+    const qr: { valid: boolean; checks: Obj; reason?: string } = policy.ok && membersTrusted
       ? verifyQuorum({ ...q, policy: policy.policy, members: trustedMembers }, verifyOpts)
       : { valid: false, checks: {} };
     // Every member must have approved THIS action, now. verifyQuorum proves the
@@ -891,7 +1007,7 @@ export function receiptAssuranceTier(doc: any, opts: ReceiptAssuranceOpts = {}) 
         }))
         : [],
       refusal: !policy.ok ? policy.reason
-        : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? null)),
+        : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? qr.reason ?? null)),
     };
     if (qr.valid && policy.ok && membersTrusted && membersBound) {
       detail.tier = 'quorum';
@@ -909,9 +1025,12 @@ export function receiptAssuranceTier(doc: any, opts: ReceiptAssuranceOpts = {}) 
   if ((TIER_RANK[detail.tier] ?? 0) < TIER_RANK.class_a) {
     const so = p.signoff || p.claim?.signoff;
     if (isSignoffEvidence(so)) {
+      // The key id is presenter input: only a named entry the relying party
+      // itself put into its directory counts, never an inherited member.
       const keyId = p.approver_key_id || p.claim?.approver_key_id;
-      const pinnedById = typeof keyId === 'string' && opts.approverKeys
+      const pinnedById = typeof keyId === 'string' && keyId.trim() !== '' && opts.approverKeys
         && typeof opts.approverKeys === 'object' && !Array.isArray(opts.approverKeys)
+        && Object.hasOwn(opts.approverKeys, keyId)
         ? opts.approverKeys[keyId]
         : null;
       const key = pinnedById?.public_key
@@ -961,10 +1080,17 @@ function findPinnedApproverKey(approverKeys: Obj | undefined | null, presentedKe
   if (!approverKeys || typeof approverKeys !== 'object' || Array.isArray(approverKeys)) return null;
   const presentedFingerprint = spkiFingerprint(presentedKey);
   if (!presentedFingerprint || typeof approver !== 'string' || !approver) return null;
-  const matches = Object.values(approverKeys).filter((entry) => entry && typeof entry === 'object'
+  const matches = Object.entries(approverKeys).filter(([name, entry]) => name.trim() !== ''
+    && entry && typeof entry === 'object'
     && entry.approver_id === approver
     && spkiFingerprint(entry.public_key) === presentedFingerprint);
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length !== 1) return null;
+  // The relying party's own entry says what kind of key this is. Whoever holds a
+  // software key can write "user verified" into a signature shaped like a
+  // passkey's, so a key pinned as anything but `key_class: 'A'` never stands for
+  // a person at a device. An entry that states no class keeps counting.
+  const entry = matches[0][1];
+  return entry.key_class === undefined || entry.key_class === null || entry.key_class === 'A' ? entry : null;
 }
 
 /** A quorum evidence doc must carry members with per-signer signoffs to be verifiable. */
@@ -1180,7 +1306,21 @@ export function verifyBusinessAuthorization({ requirement, receipt, assurance, t
  * Create a gate.
  * @param {object} opts
  * @param {object} [opts.manifest]      EP-ACTION-RISK-MANIFEST-v0.1 (which actions are guarded, their tier)
+ * @param {'refuse'|'pass'} [opts.unlistedActions='refuse'] what happens to a call
+ *   that no manifest entry covers. 'refuse' answers `action_not_in_manifest`.
+ *   'pass' lets a call that names an unlisted action run without a receipt and
+ *   records it as `not_guarded`; use it only when one gate also sees harmless
+ *   calls that you do not want to list. A call that names no action at all is
+ *   refused in both modes, and an entry with `receipt_required: false` passes in
+ *   both.
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer keys you trust
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. A key says who issued a receipt, not for whom. An issuer that serves
+ *   several relying parties with one key, such as the EMILIA hosted service, names the
+ *   one it means in every receipt. Such a receipt runs an action here only when it names
+ *   a value given here (`receipt_rejected:audience_mismatch`, `..:audience_unpinned`).
+ *   Once this is set, a receipt that names nobody is refused (`..:audience_missing`).
+ *   An empty value throws when the gate is built (`audience_option_invalid`).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {object} [opts.store]         durable, ownership-fenced, permanent consumption store
  * @param {object} [opts.capabilityStore] Marvel capability budget store. A
@@ -1194,6 +1334,10 @@ export function verifyBusinessAuthorization({ requirement, receipt, assurance, t
  * @param {boolean} [opts.allowEphemeralStore=false] explicit test/demo opt-in for in-memory consumption or capability state
  * @param {object} [opts.log]           evidence log (default in-memory, hash-chained)
  * @param {boolean} [opts.allowInlineKey=false] accept the receipt's own key (integrity, NOT trust)
+ * @param {boolean} [opts.allowUnrecordedApproval=false] at the software tier, accept
+ *   `allow_with_signoff` on the issuer's word. By default the receipt must record
+ *   that the approval was given, or carry evidence of it that this gate verifies.
+ *   Has no effect at Class A and quorum, and never waives a recorded refusal.
  * @param {object} [opts.keyRegistry] a key registry (createKeyRegistry) for rotation + revocation;
  *   if given it supersedes trustedKeys — a receipt is verified only against keys valid (and not
  *   revoked) at its issuance time.
@@ -1224,7 +1368,9 @@ export function verifyBusinessAuthorization({ requirement, receipt, assurance, t
  */
 interface CreateGateOptions {
   manifest?: Obj | null;
+  unlistedActions?: 'refuse' | 'pass';
   trustedKeys?: readonly string[];
+  audience?: string | readonly string[] | null;
   maxAgeSec?: number;
   store?: any;
   log?: any;
@@ -1232,6 +1378,7 @@ interface CreateGateOptions {
   capabilityTrustedIssuerKeys?: string[];
   capabilityCaidResolver?: ((...args: any[]) => any) | null;
   allowInlineKey?: boolean;
+  allowUnrecordedApproval?: boolean;
   allowEphemeralStore?: boolean;
   strictEvidence?: boolean;
   now?: number | (() => number);
@@ -1256,7 +1403,7 @@ interface CreateGateOptions {
   runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
   providerEntryGuard?: ProviderEntryGuard | null;
 }
-export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
+export function createGate({ manifest = null, unlistedActions = 'refuse', trustedKeys = [], audience = null, maxAgeSec = 900, store, log, capabilityStore = null, capabilityTrustedIssuerKeys = [], capabilityCaidResolver = null, allowInlineKey = false, allowUnrecordedApproval = false, allowEphemeralStore = false, strictEvidence = true, now = Date.now, keyRegistry = null, approverKeys = {}, approver_keys = null, verifyAssurance = null, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, requiredAdmissibilityProfile = null, verifyAdmissibilityPacket = null, requiredFieldOriginProfile = null, fieldOriginTrustedKeys = {}, fieldOriginExecutionProgram = null, allowEmbeddedApproverKeys = false, runtimeMonitor = createRuntimeMonitor({ now }), providerEntryGuard = null }: CreateGateOptions = {}) {
   // Keep provider-entry revalidation private and tied to the exact verified
   // receipt. Neither returned evidence nor an awaited integration hook can
   // replace these signed bytes with a different, later-expiring authorization.
@@ -1268,7 +1415,11 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
   // trustedKeys list. A flat list is coerced to an always-valid registry, so
   // existing callers are unchanged.
   const registry = keyRegistry ? asKeyRegistry(keyRegistry) : (trustedKeys.length ? asKeyRegistry(trustedKeys) : null);
+  const acceptedAudience = pinnedAudience({ audience }, 'EMILIA Gate');
   const usesActionControlManifest = manifest?.['@version'] === ACTION_CONTROL_MANIFEST_VERSION;
+  if (!UNLISTED_ACTION_MODES.includes(unlistedActions)) {
+    throw new Error("EMILIA Gate: unlistedActions must be 'refuse' (the default) or 'pass'");
+  }
   if (manifest) {
     const m = usesActionControlManifest
       ? validateActionControlManifest(manifest)
@@ -1424,6 +1575,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     );
   }
 
+  /** The manifest entry that covers a call; null when the manifest does not list it. */
   function resolveRequirement(selector: Obj): Obj | null {
     if (!manifest) return null;
     const controlResolution = usesActionControlManifest
@@ -1432,6 +1584,9 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     const legacyResolution = usesActionControlManifest
       ? null
       : resolveActionRequirement(manifest, selector);
+    // An unknown tool beside a familiar protocol comes back as a conflict. It
+    // names no listed action, so it is unlisted and not contradictory.
+    if (legacyResolution?.status === 'conflict' && !selectorNamesListedAction(manifest, selector)) return null;
     const raw = usesActionControlManifest
       ? (controlResolution?.status === 'one'
           ? controlResolution.action
@@ -1459,6 +1614,10 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
                   ambiguous_action_ids: legacyResolution.action_ids,
                 }
               : null));
+    // An entry that asks no receipt opens the call, so the selector must name it.
+    // `{ protocol: 'mcp' }` from a dispatcher that lost the tool is not the one
+    // harmless tool on the list.
+    if (raw?.receipt_required === false && !selectorNamesEntry(raw, selector)) return null;
     if (!raw || !usesActionControlManifest) return raw;
     // Action Control v0.2 keeps enforcement details under `control`; the Gate's
     // existing execution/business checks consume the normalized flat view.
@@ -1496,10 +1655,12 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     };
   }
 
-  async function check({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, consumptionMode = 'consume', admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null }: {
+  async function check({ selector: givenSelector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, consumptionMode = 'consume', admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false }: {
     selector?: any; receipt?: any; observedAction?: any; consumptionMode?: string;
     fieldOriginEvidence?: any; admissibilityProfile?: any; reliancePacket?: any; admissibility?: any; capability?: any;
+    requireListed?: boolean; requireReceipt?: boolean;
   } = {}) {
+    const selector = selectorFields(givenSelector);
     let revalidateReceipt: (() => ReturnType<typeof verifyEmiliaReceipt>) | null = null;
     const requirement = /** @type {any} */ (resolveRequirement(selector));
     const action = requirement?.action_type || selector.action_type || selector.action || null;
@@ -1517,7 +1678,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     // checks (no manifest requirement) use the documented 'software' default.
     const declaredRequiredTier = requirement
       ? requirement.assurance_class
-      : (selector.assurance_class || 'software');
+      : selectorAssuranceClass(selector);
     const requiredTier = runtimeMonitor?.minimumAssuranceTier(declaredRequiredTier) ?? declaredRequiredTier;
     const pinnedQuorumPolicy = requirement?.quorum_policy
       || (quorumPolicies && typeof quorumPolicies === 'object' ? quorumPolicies[action] : null)
@@ -1601,7 +1762,9 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         value: runtimeCycleId,
         enumerable: false,
       });
-      if (!allow) {
+      if (!allow && Object.hasOwn(NO_RECEIPT_OPENS, reason)) {
+        out.challenge = refusalWithoutRemedy(action, reason);
+      } else if (!allow) {
         const challengeOptions = acquisitionChallengeOptions(requirement, selector, requiredTier, observed);
         out.challenge = receiptChallenge(action, reason, challengeOptions);
         out.header = receiptRequiredHeader({ action, ...challengeOptions });
@@ -1626,11 +1789,37 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         ambiguous_action_ids: requirement.ambiguous_action_ids,
       });
     }
-    // Manifest present and this selector is not guarded (or explicitly not required): pass through.
-    // A runtime safe mode disables pass-through so every action must present
+    // Deny by default: no manifest entry covers this call. A misspelled tool, a
+    // forgotten route or a missing selector must never run without a receipt.
+    // `unlistedActions: 'pass'` is the operator's explicit exception, for calls
+    // that name some other action. It does not cover a call that names nothing or
+    // names a listed action only in part, a call that spends a capability, or a
+    // caller that says its action must be listed. Safe mode suspends it.
+    if (manifest && !requirement && !(unlistedActions === 'pass' && !requireListed && !capability && !runtimeSafeMode
+        && selectorNamesAction(selector) && !selectorNamesListedAction(manifest, selector))) {
+      return decide(false, NO_RECEIPT_OPENS_STATUS, 'action_not_in_manifest', {
+        required_tier: null,
+        // The evidence log keeps plain JSON, which has no field without a value.
+        selector: Object.fromEntries(Object.entries(selector).filter(([, value]) => value !== undefined)),
+      });
+    }
+    // Without a manifest, only the selector says what a receipt must be for. If it
+    // does not, a receipt for any other action would open this call.
+    if (!manifest && !action) {
+      return decide(false, NO_RECEIPT_OPENS_STATUS, 'action_not_named', { required_tier: null });
+    }
+    // The manifest lists this action as harmless, or the operator lets unlisted
+    // actions pass. No receipt is checked, and the evidence says so. A runtime
+    // safe mode disables this pass-through so every action must present
     // cryptographic signoff before the monitor permits execution again.
     if (manifest && (!requirement || requirement.receipt_required === false) && !runtimeSafeMode) {
-      return decide(true, 200, 'not_guarded');
+      const detail = {
+        manifest_action_id: requirement?.id ?? null,
+        ...(requirement ? {} : { required_tier: null }),
+      };
+      return requireReceipt
+        ? decide(false, NO_RECEIPT_OPENS_STATUS, 'action_not_guarded', detail)
+        : decide(true, 200, 'not_guarded', detail);
     }
     // Guarded, but no receipt was presented.
     if (!receipt) {
@@ -1682,8 +1871,9 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     if (bindsObservedAction && !observedActionHash) {
       return decide(false, RECEIPT_REQUIRED_STATUS, 'observed_action_invalid');
     }
-    const v = verifyEmiliaReceipt(receipt, {
+    const receiptPolicy = {
       trustedKeys: effectiveKeys,
+      audience: acceptedAudience,
       allowInlineKey,
       action,
       maxAgeSec,
@@ -1698,7 +1888,12 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
           caidSelector: requirement?.caid_selector || undefined,
         } : {}),
       } : {}),
-    });
+    };
+    let v = verifyEmiliaReceipt(receipt, { ...receiptPolicy, allowUnrecordedApproval });
+    // An approval that the issuer did not record may still be proven by evidence
+    // the receipt carries. That is settled with the assurance tier below.
+    const approvalUnrecorded = v.reason === 'approval_not_recorded';
+    if (approvalUnrecorded) v = verifyEmiliaReceipt(receipt, { ...receiptPolicy, allowUnrecordedApproval: true });
     if (!v.ok) {
       return decide(false, RECEIPT_REQUIRED_STATUS, `receipt_rejected:${v.reason}`, { rejected: v });
     }
@@ -1717,7 +1912,8 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     };
     const verifiedKeys = [...effectiveKeys];
     revalidateReceipt = () => verifyEmiliaReceipt(verifiedReceipt, {
-      trustedKeys: verifiedKeys, allowInlineKey, action, maxAgeSec, now,
+      trustedKeys: verifiedKeys, audience: acceptedAudience, allowInlineKey, action, maxAgeSec, now,
+      allowUnrecordedApproval: approvalUnrecorded || allowUnrecordedApproval,
     });
     // Assurance tier. CRYPTOGRAPHICALLY VERIFIED — never inferred from
     // self-asserted payload fields. The credited tier is the HIGHER of two
@@ -1788,6 +1984,16 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         have_tier: have, need_tier: requiredTier,
         assurance_tier_source: 'cryptographic_verification',
         assurance_detail: assurance.reason || null,
+        tier_evidence: { quorum: tierResult.quorum, signoff: tierResult.signoff },
+      });
+    }
+    // Only a software-tier action gets here without a proven approval.
+    // `allow_with_signoff` then has nothing behind it: no record and no proof.
+    if (approvalUnrecorded && have === 'software') {
+      return decide(false, RECEIPT_REQUIRED_STATUS, 'receipt_rejected:approval_not_recorded', {
+        rejected: { ok: false, reason: 'approval_not_recorded' },
+        have_tier: have, need_tier: requiredTier,
+        assurance_tier_source: 'cryptographic_verification',
         tier_evidence: { quorum: tierResult.quorum, signoff: tierResult.signoff },
       });
     }
@@ -2085,7 +2291,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     const capability = typeof opts.capability === 'function'
       ? await opts.capability(req)
       : (opts.capability ?? req.emiliaCapability ?? req.body?.emilia_capability ?? null);
-    return { selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability };
+    return { selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt) };
   }
 
   function sendRefusal(res, authorization) {
@@ -2260,9 +2466,9 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
    * successful effect commits the reservation, while an exception commits it
    * as indeterminate so the budget can never silently reopen.
    */
-  async function runCapability({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null }: {
+  async function runCapability({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireReceipt = false }: {
     selector?: any; receipt?: any; observedAction?: any; fieldOriginEvidence?: any; admissibilityProfile?: any;
-    reliancePacket?: any; admissibility?: any; capability?: any;
+    reliancePacket?: any; admissibility?: any; capability?: any; requireReceipt?: boolean;
   } = {}, fn, opts: GateCallOpts = {}): Promise<
     | ReturnType<typeof capabilityRefusal>
     | { ok: true; result: any; authorization: any; execution: any; packet: any; capability: any; status?: undefined; body?: undefined; refusal?: undefined; evidence?: undefined }
@@ -2292,6 +2498,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
       check: (input = {}) => check({
         ...input,
         fieldOriginEvidence,
+        requireReceipt,
         capability: {
           capabilityReceipt: context.capabilityReceipt,
           action: context.action,
@@ -2501,19 +2708,20 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
    * never released automatically. Callers that need retries must make the
    * downstream effect idempotent under the receipt id and reconcile its result.
    */
-  async function run({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null }: {
+  async function run({ selector: givenSelector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false }: {
     selector?: any; receipt?: any; observedAction?: any; fieldOriginEvidence?: any; admissibilityProfile?: any;
-    reliancePacket?: any; admissibility?: any; capability?: any;
+    reliancePacket?: any; admissibility?: any; capability?: any; requireListed?: boolean; requireReceipt?: boolean;
   } = {}, fn, opts: GateCallOpts = {}): Promise<
     | Awaited<ReturnType<typeof runCapability>>
     | { ok: false; status: any; body: any; authorization: any; provider_entry_evidence?: any; result?: undefined; execution?: undefined; packet?: undefined }
     | { ok: true; result: any; authorization: any; execution: any; packet: any; provider_entry_evidence?: any; status?: undefined; body?: undefined }
   > {
     if (typeof fn !== 'function') throw new Error('EMILIA Gate run(): fn is required');
+    const selector = selectorFields(givenSelector);
     if (capability) {
-      return runCapability({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }, fn, opts);
+      return runCapability({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }, fn, opts);
     }
-    const authorization = await check({ selector, receipt, observedAction, fieldOriginEvidence, consumptionMode: 'reserve', admissibilityProfile, reliancePacket: presentedPacket, admissibility });
+    const authorization = await check({ selector, receipt, observedAction, fieldOriginEvidence, consumptionMode: 'reserve', admissibilityProfile, reliancePacket: presentedPacket, admissibility, requireListed, requireReceipt });
     if (!authorization.allow) {
       return { ok: false, status: authorization.status, body: authorization.challenge, authorization };
     }
@@ -2524,7 +2732,10 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
     const consumptionKey = authorization.evidence?.consumption_key ?? receiptId;
     // Everything check() reserved, transitioned together. A key leaves the list
     // only once its transition succeeded, so a retry never repeats a commit.
-    const heldKeys: string[] = [consumptionKey, ...(authorization.evidence?.approval_consumption_keys ?? [])];
+    // A call that passed without a receipt reserved nothing. A receipt that
+    // happened to travel with it was never verified and must not be used up.
+    const heldKeys: string[] = authorization.reason === 'not_guarded' ? []
+      : [consumptionKey, ...(authorization.evidence?.approval_consumption_keys ?? [])];
     const transitionHeld = async (transition: 'commit' | 'release', requireTrue: boolean) => {
       while (heldKeys.length > 0) {
         const moved = await consumption[transition]!(heldKeys[0]);
@@ -2797,6 +3008,18 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
       };
     }
     const requirement = resolveRequirement(frozenSelector);
+    if (manifest && !requirement) {
+      // The manifest selects the handler, so an unlisted action has none, whatever
+      // `unlistedActions` says. check() records and words the refusal.
+      const authorization = await check({ selector: frozenSelector, receipt, observedAction, consumptionMode: 'none', requireListed: true });
+      return {
+        ok: false,
+        status: authorization.status,
+        reason: authorization.reason,
+        body: authorization.challenge,
+        authorization,
+      };
+    }
     const action = requirement?.action_type ?? null;
     const prepared = prepareProtectedActionInvocation(protectedRegistry, action, observedAction);
     if (!prepared.ok) {
@@ -2852,7 +3075,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
       const capability = typeof opts.capability === 'function'
         ? await opts.capability(...args)
         : (opts.capability ?? null);
-      const out: GateRunResult = await run({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability }, () => fn(...args), { recordExecution: opts.recordExecution });
+      const out: GateRunResult = await run({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt) }, () => fn(...args), { recordExecution: opts.recordExecution });
       if (!out.ok) {
         const refusal = out.refusal || out.authorization;
         const e = new Error(`EMILIA Gate refused (${refusal.reason})`) as Error & { code?: string; gate?: any };

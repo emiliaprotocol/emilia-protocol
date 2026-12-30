@@ -457,6 +457,55 @@ describe('POST /api/commit/[commitId]/revoke — response shape', () => {
 });
 
 // ============================================================================
+// Event log: who issued, checked and revoked
+// ============================================================================
+
+describe('commit events name the authenticated caller', () => {
+  const CALLER_ROW_ID = '00000000-0000-4000-8000-00000000000a';
+
+  /** [command, actor] of every event the routes appended. */
+  const loggedActors = () => mockServiceClient.from.mock.calls.flatMap(([table], call) => (
+    table === 'protocol_events'
+      ? mockServiceClient.from.mock.results[call].value.insert.mock.calls
+        .map(([event]) => [event.command_type, event.actor_authority_id])
+      : []
+  ));
+
+  beforeEach(() => {
+    authenticateRequest.mockResolvedValue({
+      entity: { id: CALLER_ROW_ID, entity_id: 'test-entity' },
+      permissions: ['write'],
+    });
+  });
+
+  it('records the caller when a commit is issued and its gate_ref is checked', async () => {
+    issueCommit.mockResolvedValue(MOCK_COMMIT);
+
+    const res = await issueRoute(makeRequest({
+      action_type: 'transact',
+      entity_id: 'test-entity',
+      gate_ref: 'epc_gate_allow',
+    }));
+
+    expect(res.status).toBe(201);
+    expect(loggedActors()).toEqual([
+      ['verify_commit', CALLER_ROW_ID],
+      ['issue_commit', CALLER_ROW_ID],
+    ]);
+  });
+
+  it('records the caller when a commit is revoked', async () => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    revokeCommit.mockResolvedValue({ success: true, commit_id: 'epc_test_123' });
+
+    const res = await revokeRoute(makeRequest({ reason: 'policy_change' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(200);
+    expect(loggedActors()).toEqual([['revoke_commit', CALLER_ROW_ID]]);
+  });
+});
+
+// ============================================================================
 // POST /api/commit/[commitId]/receipt
 // ============================================================================
 

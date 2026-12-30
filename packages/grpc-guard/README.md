@@ -12,6 +12,7 @@ const guard = createGrpcReceiptGuard({
   baseAction: 'payments.release',
   target: 'payments.internal.example:443',
   trustedKeys: [process.env.EP_ISSUER_SPKI],   // pinned by you, never inline
+  audience: process.env.EP_RECEIPT_AUDIENCE,   // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   store: postgresConsumptionStore,             // atomic reserve/commit/release
 });
@@ -24,6 +25,14 @@ const { definition, wrap } = createServerInterceptor({
 
 server.addService(definition, wrap(implementation));
 ```
+
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the guard is built.
+
+`audience` is needed when the issuer serves others with the same key, as the EMILIA hosted
+service does. A receipt for somebody else is refused as `audience_mismatch`, and without
+the option every receipt that names an audience is refused as `audience_unpinned`. See
+[your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 ---
 

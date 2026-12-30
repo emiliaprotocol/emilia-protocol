@@ -95,7 +95,7 @@ describe('exact external-result contracts', () => {
       'authority-document-proof-join.v1.json':
         'authority-document-proof-join.exec.v1.json',
     });
-    expect(readSuite('outcome-binding.v1.json').vectors).toHaveLength(35);
+    expect(readSuite('outcome-binding.v1.json').vectors).toHaveLength(36);
     expect(readSuite('outcome-binding.exec.v1.json').vectors).toHaveLength(10);
     expect(readSuite('authority-document-proof-join.v1.json').vectors).toHaveLength(26);
   });

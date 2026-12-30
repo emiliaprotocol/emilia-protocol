@@ -174,6 +174,8 @@ export async function createServiceFixture(testContext: any, {
   logger = null,
   readiness = async () => ({ ok: true }),
   readinessTimeoutMs = 100,
+  audience = undefined,
+  issuers = [],
   authorizeAction = async () => true,
   authorizeEvidence = async (principal: any, _operation: any, tenantId: any, gateId: any) => (
     principal.id === TEST_PRINCIPAL.id && tenantId === TEST_TENANT_ID && gateId === TEST_GATE_ID
@@ -221,7 +223,8 @@ export async function createServiceFixture(testContext: any, {
     gateId: TEST_GATE_ID,
     readiness,
     readinessTimeoutMs,
-    trustedKeys: [harness.publicKey],
+    trustedKeys: [harness.publicKey, ...issuers],
+    audience,
     approverKeys: harness.approverKeys,
     rpId: harness.rpId,
     allowedOrigins: harness.allowedOrigins,

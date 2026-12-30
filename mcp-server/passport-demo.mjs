@@ -50,6 +50,8 @@ function mint(action, outcome, context, approver) {
         issuer: 'ep_mcp_passport_demo',
         subject: context?.subject || 'agent:mcp-client',
         claim: { action_type: action, outcome, context: { ...context, approver: approver || null } },
+        // emilia_authorize mints for a signoff-gated action only once a human is named.
+        ...(approver ? { authorization: { status: 'approved', signoff_required: true, approver_id: approver } } : {}),
         created_at: new Date().toISOString(),
         protocol_version: 'EP-CORE-v1.0',
     };

@@ -188,6 +188,17 @@ describe('Cloud approval endpoint', () => {
     expect(mockCreateReceipt).not.toHaveBeenCalled();
   });
 
+  it('refuses a payee name with hidden or direction-changing characters before anything is minted', async () => {
+    for (const character of ['\u202e', '\u2066', '\u200b', '\ufeff', '\u0085']) {
+      const response = await POST(request('POST', { ...approvalBody(), counterparty_name: `Acme ${character}lacideM` }));
+      expect(response.status).toBe(400);
+      expect((await response.json()).type).toContain('invalid_counterparty_name');
+      expect(response.headers.get('x-emilia-approval-boundary')).toBe('not-entered');
+    }
+    expect(mockCreateReceipt).not.toHaveBeenCalled();
+    expect(mockRequestSignoff).not.toHaveBeenCalled();
+  });
+
   it('does not continue to signoff when receipt minting fails', async () => {
     mockCreateReceipt.mockResolvedValue(Response.json(
       { type: 'authority_not_authorized', detail: 'No active authority.' },

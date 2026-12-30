@@ -58,6 +58,7 @@
  */
 import crypto from 'crypto';
 import { canonicalize } from './index.js';
+import { shown } from './presented-text.js';
 import { verifyAgileSignatureSet, signAgileSet, ML_DSA_65_PUBLIC_KEY_BYTES, ML_DSA_65_SECRET_KEY_BYTES, } from './pq-signature-agility.js';
 export const WITNESS_VERSION = 'EP-WITNESS-v1';
 /**
@@ -69,7 +70,7 @@ export const WITNESS_VERSION = 'EP-WITNESS-v1';
 export const WITNESS_DOMAIN_TAG = 'EP-WITNESS-COSIGN-v1\0';
 const HASH_PREFIX = /^sha256:/i;
 function hexOf(h) {
-    return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+    return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 // The committed bytes: the checkpoint the log signed, i.e. WITHOUT its own
 // log_signature and WITHOUT any witness cosignature envelope fields. This is the
@@ -92,9 +93,16 @@ export function witnessSigningDigest(checkpoint) {
     const signed = committedCheckpoint(checkpoint);
     if (signed === null)
         return null;
+    let canonical;
+    try {
+        canonical = canonicalize(signed);
+    }
+    catch {
+        return null;
+    }
     const preimage = Buffer.concat([
         Buffer.from(WITNESS_DOMAIN_TAG, 'utf8'),
-        Buffer.from(canonicalize(signed), 'utf8'),
+        Buffer.from(canonical, 'utf8'),
     ]);
     return crypto.createHash('sha256').update(preimage).digest();
 }
@@ -441,7 +449,7 @@ export async function verifyWitnessCosignatureV2(checkpoint, cosignature, pinned
     // 1. Version marker. A v1 cosignature handed to the v2 verifier refuses
     //    here, the mirror image of v1 refusing a v2 cosignature.
     if (cosignature.alg !== WITNESS_V2_VERSION) {
-        fail('version', `unsupported version: ${String(cosignature.alg)} (expected ${WITNESS_V2_VERSION})`);
+        fail('version', `unsupported version: ${shown(cosignature.alg)} (expected ${WITNESS_V2_VERSION})`);
     }
     // 2. Witness pin: identified-but-not-trusted. BOTH halves must be pinned
     //    out of band, and the cosignature must name the pinned witness_id. The

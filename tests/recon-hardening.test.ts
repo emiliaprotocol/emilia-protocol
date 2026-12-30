@@ -107,10 +107,13 @@ describe('anonymous recon hardening', () => {
 
   it('source guardrail: public key discovery does not publish registration timelines', () => {
     const src = source('app/api/discovery/keys/route.js');
-    expect(src).not.toMatch(/select\(['"][^'"]*created_at/i);
-    expect(src).not.toMatch(/select\(['"][^'"]*retired_at/i);
-    expect(src).not.toMatch(/\bcreated_at:\s*e\.created_at\b/);
-    expect(src).not.toMatch(/\bretired_at:\s*r\.retired_at\b/);
+    expect(src).not.toMatch(/select\(['"][^'"]*(?:created_at|activated_at)/i);
+    expect(src).not.toMatch(/\b(?:created_at|activated_at):/);
+    // The one date it publishes is when a retired key was retired. Relying
+    // parties need it to verify older receipts (docs/FEDERATION-REGISTRY.md
+    // section 1.2); tests/discovery-keys.test.ts pins the exact entry.
+    expect(src).not.toMatch(/\bretired_at:\s*e\./);
+    expect(src).toMatch(/r\.retire_reason === 'rotation'\s*\?\s*\{ retired_at: r\.retired_at \}/);
   });
 
   it('source guardrail: trust evaluate does not return full profile internals', () => {

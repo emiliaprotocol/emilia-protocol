@@ -72,8 +72,8 @@ func TestOutcomeExistingPredicateVectors(t *testing.T) {
 			t.Fatalf("%s reasons=%v missing %q", getStr(vector, "id"), result.Reasons, containsReason)
 		}
 	}
-	if count != 24 {
-		t.Fatalf("predicate vector count=%d want=24", count)
+	if count != 25 {
+		t.Fatalf("predicate vector count=%d want=25", count)
 	}
 }
 

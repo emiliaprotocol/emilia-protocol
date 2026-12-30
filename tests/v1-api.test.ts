@@ -546,6 +546,49 @@ describe('POST /api/v1/trust-receipts', () => {
     expect(body.execution_binding.required_fields).toContain('after_state_hash');
   });
 
+  it.each([
+    ['no list', {}],
+    ['a null list', { target_changed_fields: null }],
+    ['an empty list', { target_changed_fields: [] }],
+    ['a field name the policy does not know', { target_changed_fields: ['account_number'] }],
+  ])('holds a vendor bank-account change for a person when the request carries %s', async (_label, extra) => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const res = await createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'vendor_bank_account_change',
+      target_resource_id: 'vendor_1',
+      amount: 5_000_000,
+      currency: 'USD',
+      ...extra,
+    }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      decision: 'allow_with_signoff',
+      signoff_required: true,
+      required_assurance: 'A',
+      receipt_status: 'pending_signoff',
+    });
+  });
+
+  it('refuses a request whose two changed-field lists disagree', async () => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const request = (changed_fields: unknown) => createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'benefit_address_change',
+      target_resource_id: 'recipient_1',
+      target_changed_fields: ['display_name'],
+      changed_fields,
+    }));
+    const refused = await request(['mailing_address']);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).type).toContain('ambiguous_changed_fields');
+    // A list with text that has no canonical form is still a refusal, not a crash.
+    expect((await request(['\ud800'])).status).toBe(400);
+    expect((await request(['display_name'])).status).toBe(201);
+  });
+
   it('binds payment material into the canonical action and execution contract', async () => {
     authedAs('user_1');
     mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
@@ -754,16 +797,30 @@ describe('GET /api/v1/trust-receipts/:id', () => {
       { event_type: 'guard.signoff.requested', actor_id: 'user_1', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:00:30Z' },
       { event_type: 'guard.signoff.approved', actor_id: 'user_2', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:01:00Z' },
     ];
-    mockGetGuardedClient.mockReturnValue(makeSupabase({
-      audit_events: { resolve: { data: events, error: null } },
-    }));
-    const res = await readReceipt(req(), {
-      params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const read = async (authorityRows) => {
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: events, error: null } },
+        authorities: { resolve: { data: authorityRows, error: null } },
+      }));
+      const res = await readReceipt(req(), {
+        params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    const body = await read([{ authority_id: 'auth_1', status: 'active', subject_ref: 'user_2', role: null }]);
     expect(body.receipt_status).toBe('approved_pending_consume');
     expect(body.timeline_event_count).toBe(3);
+    expect(body).toMatchObject({ approvals_required: 1, approvals_counted: 1, approval_refusal: null });
+
+    // Consume refuses an approver without authority, so the status is not "approved".
+    expect(await read([])).toMatchObject({
+      receipt_status: 'pending_signoff',
+      approvals_required: 1,
+      approvals_counted: 0,
+      approval_refusal: 'authority_invalid',
+    });
   });
 
   it('hides a receipt from a same-organization peer without receipt.read', async () => {
@@ -1967,6 +2024,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
         actor_type: 'principal',
         after_state: {
           organization_id: 'org_treasury',
+          audience: 'ep:org:org_treasury:production',
           action_type: 'vendor_bank_account_change',
           decision: 'allow_with_signoff',
           enforcement_mode: 'enforce',
@@ -1997,6 +2055,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     expect(body.signed).toBe(true);
     expect(body.document['@version']).toBe('EP-RECEIPT-v1');
     expect(typeof body.public_key).toBe('string');
+    expect(body.document.payload.audience).toBe('ep:org:org_treasury:production');
     expect(body.document.payload.claim.canonical_action).toEqual(canonicalAction);
     expect(body.document.payload.authorization.approver_id).toBe('ap_controller_jane');
     expect(body.document.payload.authorization.status).toBe('consumed');
@@ -2094,6 +2153,43 @@ describe('POST /api/v1/signoffs/request', () => {
       approver_id: 'approver_1',
       status: 'pending',
     });
+  });
+
+  it('binds an approval acquisition to the tenant and the environment of the key that asks', async () => {
+    const TENANT = '33333333-3333-4333-8333-333333333333';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const binding = {
+      acquisition_request_id: `apr_${'a'.repeat(32)}`,
+      acquisition_request_digest: `sha256:${'4'.repeat(64)}`,
+      acquisition_tenant_id: TENANT,
+      acquisition_environment: 'production',
+    };
+    const ask = async ({ key = {}, stored = {}, sent = {} } = {}) => {
+      mockAuthenticateCloudRequest.mockResolvedValue({
+        tenantId: TENANT, environment: 'production', permissions: ['approval_request'], keyId: 'key-approval', ...key,
+      });
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: [{
+          event_type: 'guard.trust_receipt.created',
+          actor_id: 'ep:cloud-key:key-approval',
+          after_state: {
+            organization_id: TENANT, action_type: 'large_payment_release', signoff_required: true, required_assurance: 'A',
+            action_hash: 'a', expires_at: '2999-01-01T00:00:00.000Z', ...binding, ...stored,
+          },
+          created_at: '2026-07-19T20:00:00.000Z',
+        }], error: null } },
+      }));
+      return (await requestSignoff(req({
+        receipt_id: VALID_RECEIPT_ID, approver_id: 'approver_1', return_existing: true, ...binding, ...sent,
+      }, 'ept_live_approval'))).status;
+    };
+    expect(await ask()).toBe(201);
+    // The record and the request agree with each other, and the key belongs to somebody else.
+    expect(await ask({ key: { tenantId: OTHER } })).toBe(409);
+    expect(await ask({ key: { environment: 'staging' } })).toBe(409);
+    expect(await ask({ sent: { acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ stored: { organization_id: OTHER, acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ sent: { acquisition_environment: 'staging' } })).toBe(409);
   });
 
   it('selects actor_id so creator-bound signoff receives the creator identity', async () => {

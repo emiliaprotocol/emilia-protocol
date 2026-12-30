@@ -31,7 +31,7 @@ import { styles, color, font, radius } from '@/lib/tokens';
 import { getServiceClient } from '@/lib/supabase';
 import { logger } from '@/lib/logger.js';
 import { getDemoReceipt, isDemoReceiptId } from '@/lib/demo-receipt.js';
-import { boundSignoffDecisionEvents } from '@/lib/guard-signoff-binding.js';
+import { describeApproval, evaluateReceiptApprovals } from '@/lib/guard-approvals.js';
 
 export const metadata: Metadata = {
   title: 'Authorization Receipt — EMILIA Protocol',
@@ -70,9 +70,11 @@ async function loadReceipt(receiptId) {
     if (!created) return null;
     const base = created.after_state || {};
 
-    // Real receipts may have one OR many signoff approvals. Collect only
-    // approvals tied to creator-issued signoff requests.
-    const approvalEvents = boundSignoffDecisionEvents(events, created, 'guard.signoff.approved');
+    // Real receipts may need one OR several approvals. Show those that count,
+    // and how many the receipt requires: one of two is not an approval. The
+    // same function decides at consume and in the evidence route.
+    const approval = await evaluateReceiptApprovals(supabase, { created, events });
+    const approvers = approval.counted.map(describeApproval);
     const consumeEvent = events.find((e) => e.event_type === 'guard.trust_receipt.consumed');
 
     return {
@@ -93,15 +95,15 @@ async function loadReceipt(receiptId) {
         action: e.action,
       })),
       signoff: {
-        required: !!base.signoff_required,
+        required: approval.required > 0,
         threshold: base.approval_policy || null,
-        approvers: approvalEvents.map((e) => ({
-          id: e.actor_id,
-          role: null,
-          approved_at: e.created_at,
-        })),
-        approver_id: approvalEvents[0]?.actor_id || null,
-        approved_at: approvalEvents[approvalEvents.length - 1]?.created_at || null,
+        approvals_required: approval.required,
+        state: approval.undetermined ? 'unknown'
+          : approval.refusal?.code === 'signoff_rejected' ? 'rejected'
+            : approval.satisfied ? 'met' : 'open',
+        approvers: approvers.map(({ approver_id: id, approved_at }) => ({ id, role: null, approved_at })),
+        approver_id: approvers[0]?.approver_id || null,
+        approved_at: approval.satisfied ? approvers.at(-1)?.approved_at || null : null,
       },
       consume: {
         consumed_at: consumeEvent?.after_state?.consumed_at || null,
@@ -117,6 +119,13 @@ async function loadReceipt(receiptId) {
 }
 
 // ─── Page render ──────────────────────────────────────────────────────────
+
+const APPROVAL_STATES: Record<string, string> = {
+  met: 'The requirement is met.',
+  open: 'This action is not approved.',
+  rejected: 'A named approver rejected this action.',
+  unknown: 'The approver registry cannot be read right now, so nothing is said about approval.',
+};
 
 const STATUS_COLORS = {
   allow:                    { bg: 'rgba(34,197,94,0.10)',   fg: '#16a34a' },
@@ -170,6 +179,7 @@ export default async function ReceiptPage({ params }: PageParams) {
     : (r.signoff?.approver_id
         ? [{ id: r.signoff.approver_id, role: null, approved_at: r.signoff.approved_at }]
         : []);
+  const approvalsRequired = r.signoff?.approvals_required ?? approvers.length;
 
   return (
     <div style={styles.page}>
@@ -276,7 +286,7 @@ export default async function ReceiptPage({ params }: PageParams) {
         </section>
 
         {/* ── 3. Accountable signoff (now multi-approver) ───────── */}
-        {r.signoff?.required && approvers.length > 0 && (
+        {r.signoff?.required && (
           <section style={{ marginBottom: 48 }}>
             <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 8, color: color.t1 }}>
               Accountable signoff
@@ -287,6 +297,12 @@ export default async function ReceiptPage({ params }: PageParams) {
                 {r.signoff.threshold || 'signoff_required'}
               </code>
               . Each approver assumes named, cryptographically bound responsibility for this exact action.
+              {!r.is_demo && (
+                <strong style={{ display: 'block', marginTop: 8, color: color.t1 }}>
+                  Approvals that count: {approvers.length}. Required: {approvalsRequired}.{' '}
+                  {APPROVAL_STATES[r.signoff.state]}
+                </strong>
+              )}
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
               {approvers.map((a, i) => (
@@ -302,7 +318,7 @@ export default async function ReceiptPage({ params }: PageParams) {
                     color: color.green, letterSpacing: 1.5, textTransform: 'uppercase',
                     marginBottom: 6,
                   }}>
-                    Approval {i + 1} of {approvers.length}
+                    Approval {i + 1} of {Math.max(approvalsRequired, approvers.length)}
                   </div>
                   <div style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 600, color: color.t1, marginBottom: 4 }}>
                     {a.id}

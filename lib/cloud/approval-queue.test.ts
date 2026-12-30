@@ -360,6 +360,17 @@ describe('tenant-scoped large-payment approval queue', () => {
       review_path: `/signoff/sig_${receiptId}`,
       consumed_at: null,
       decision_at: null,
+      approvals_required: 0,
+      approvals_counted: 0,
+      approval_refusal: null,
+      reviews: [{
+        approver_id: 'ep:approver:cfo',
+        approver_role: null,
+        signoff_id: `sig_${receiptId}`,
+        review_path: `/signoff/sig_${receiptId}`,
+        decision: null,
+        decided_at: null,
+      }],
     });
     expect(request).not.toHaveProperty('canonical_action');
     expect(request).not.toHaveProperty('nonce');

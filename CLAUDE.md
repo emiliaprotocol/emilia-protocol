@@ -7,7 +7,8 @@
 
 ## Critical
 - **This repo is PUBLIC.** Everything tracked is world-readable. Business, strategy, GTM, investor, fundraising, outreach, competitive, and pitch material belongs in the private `emiliaprotocol/emilia-company` repository, never in tracked paths here. `docs/strategy-private/` remains ignored only as a compatibility safeguard, not as a source of truth. Run `npm run check:repository-boundary` before publishing. When in doubt, don't `git add` it.
-- **main == production within minutes.** Multiple agent sessions commit and push this same checkout in near-real-time, so a local commit is NOT a hold. Anything that must not publish yet goes on a branch or stays outside the repo. Re-fetch before reasoning about origin state.
+- **A push to `main` is public straight away.** Multiple agent sessions commit and push this same checkout in near-real-time, so a local commit is NOT a hold. Work that is not ready for `main` goes on a branch. Anything that must not be public stays outside the repo, because a pushed branch is public too. Re-fetch before reasoning about origin state.
+- **A merge here does not update the live site.** `emiliaprotocol.ai` is deployed from the private `emiliaprotocol/emilia-company` repository and picks up code from here only through a reviewed update to that application's `source-lock.json` (see "Deployment ownership" in `docs/operations/DEPLOYMENT.md`). A fix merged here, security fixes included, is not live until that update ships; check the live site before saying it is.
 - Branch protection is active. Prefer a branch and pull request for reviewable
   changes, and do not treat owner bypass as independent review. Until a second
   human maintainer exists, any owner-bypass direct push must be locally verified

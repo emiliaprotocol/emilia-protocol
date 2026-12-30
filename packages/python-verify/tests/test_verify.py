@@ -120,13 +120,13 @@ def test_tampered_anchor_fails():
 
 def test_scope_containment_nonnumeric_cap_does_not_crash():
     """Regression (surface audit P0): a non-numeric max_value_usd must not raise
-    an uncaught ValueError in the verifier. It coerces to NaN (JS Number() /
-    Go toFloat() parity) so the comparison is false rather than crashing."""
+    an uncaught ValueError in the verifier. It reads as NaN, which containment
+    reports as a violation."""
     import math
     from emilia_verify import _num, _js_min, _scope_containment_violations
     assert math.isnan(_num("abc"))
     assert _num("1850") == 1850.0
-    assert _num("") == 0.0
+    assert math.isnan(_num(""))
     assert (_num("abc") > _num(100)) is False
     assert math.isnan(_js_min(_num("abc"), 100.0))
     assert _js_min(50.0, 100.0) == 50.0

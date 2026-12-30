@@ -66,6 +66,8 @@ func TestVerifyRevocationAcceptsFractionalSecondGrammarBoundaries(t *testing.T) 
 	for _, revokedAt := range []string{
 		"2026-06-20T12:00:00.1Z",
 		"2026-06-20T12:00:00.123456789Z",
+		"2026-06-20T12:00:00.1234567890Z",
+		"2026-06-20T12:00:00.0000000000000000000000000000001Z",
 	} {
 		t.Run(revokedAt, func(t *testing.T) {
 			target, statement, opts := signedRevocationForTimestamp(t, revokedAt)

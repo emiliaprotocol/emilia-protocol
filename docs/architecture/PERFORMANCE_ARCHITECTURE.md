@@ -15,9 +15,11 @@ Request → Middleware → Auth → Protocol Write → RPC → Response
 
 ### 1. Middleware (Edge)
 
-Protocol write routes (`POST /api/handshake`, `/verify`, `/present`, `/revoke`) **bypass** the Upstash rate limiter entirely. Auth + DB-level idempotency provide sufficient protection without the network roundtrip penalty.
+Protocol write routes (`POST /api/handshake`, `/verify`, `/present`, `/revoke`) go through the rate limiter before the route handler runs. They count against the `protocol_write` limit: 60 requests per minute per client IP address, for all routes in that category together. Upstash Redis counts them, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`. If that store is unreachable they return `503`. If production has no such store they return `429`.
 
-Non-protocol routes still go through Upstash-backed rate limiting.
+From 28 March to 2 April 2026 these routes bypassed the limiter. This document dates from that period, so the create and verify figures under [Roundtrip Budget](#roundtrip-budget) do not include the call to Redis.
+
+Most other API routes go through the limiter too. The exceptions are marked `rateCategory: null` in `middleware.ts`.
 
 ### 2. Auth: `resolve_authenticated_actor()` RPC
 
@@ -73,13 +75,9 @@ Reads happen in JS (parties, presentations, binding, policy). Verification logic
 
 Unique constraint on `signoff_id` in `signoff_consumptions` enforces one-time consumption at the DB level.
 
-### 6. Overload Guard
+### 6. Overload Guard (removed)
 
-Per-instance concurrency counter (`MAX_CONCURRENT=50`). When exceeded:
-- Returns `503 Service Unavailable`
-- Includes `Retry-After: 2` header
-- No request queueing, no timeout collapse
-- Prefers bounded rejection over unbounded wait
+From 28 March to 7 April 2026, `POST /api/handshake` counted concurrent requests per instance (`MAX_CONCURRENT=50`) and refused more with `503` and `Retry-After: 2`. It was removed because each instance counted only its own requests. Rate limits (section 1) bound the load now; see [OVERLOAD_BEHAVIOR.md](../operations/OVERLOAD_BEHAVIOR.md).
 
 ---
 

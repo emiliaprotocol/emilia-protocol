@@ -44,6 +44,7 @@
  * Setup:
  *   EP_BASE_URL=https://www.emiliaprotocol.ai
  *   EP_API_KEY=ep_live_...  (for authenticated writes; registration is public)
+ *   EP_APPROVER_ID=ep:approver:...  (who has to approve what ep_guard_action holds)
  *
  * @license Apache-2.0
  */
@@ -59,15 +60,13 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { AutoReceiptMiddleware } from './auto-receipt.js';
+import { AutoReceiptMiddleware, DEFAULT_API_URL } from './auto-receipt.js';
 
 /** @type {(raw: string) => { ok: boolean, reason?: string }} */
 let strictJsonGate;
 try { ({ strictJsonGate } = await import('@emilia-protocol/verify/strict-json')); }
 catch { ({ strictJsonGate } = await import('../packages/verify/strict-json.js')); }
 
-// NOTE: use the www host. The apex 307-redirects to www, and fetch drops the
-// Authorization header on the cross-origin redirect — which would 401 authed calls.
 const MAX_API_RESPONSE_BYTES = 8 * 1024 * 1024;
 const API_TIMEOUT_MS = 15_000;
 
@@ -91,8 +90,9 @@ export function normalizeSecureBaseUrl(value, label = 'EP_BASE_URL') {
   return parsed.toString().replace(/\/+$/, '');
 }
 
-const BASE_URL = normalizeSecureBaseUrl(process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai');
+const BASE_URL = normalizeSecureBaseUrl(process.env.EP_BASE_URL || DEFAULT_API_URL);
 const API_KEY = process.env.EP_API_KEY || '';
+const APPROVER_ID = process.env.EP_APPROVER_ID || '';
 
 // =============================================================================
 // Auto-Receipt Middleware (Sprint 2)
@@ -106,7 +106,7 @@ const API_KEY = process.env.EP_API_KEY || '';
  * variables so the operator doesn't need to expose them to the agent.
  */
 const autoReceipt = new AutoReceiptMiddleware({
-  epApiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://emiliaprotocol.ai',
+  epApiUrl: process.env.EP_AUTO_RECEIPT_URL || DEFAULT_API_URL,
   epApiKey: process.env.EP_AUTO_RECEIPT_KEY || API_KEY,
   optIn: process.env.EP_AUTO_RECEIPT_OPT_IN === 'true',
   entityId: process.env.EP_AUTO_RECEIPT_ENTITY_ID || '',
@@ -141,7 +141,7 @@ async function epFetch(path, opts?: { method?: string; auth?: boolean; body?: an
     if (!gate.ok) throw new Error(`EP API returned ambiguous or invalid JSON: ${gate.reason}`);
     data = JSON.parse(raw);
   }
-  if (!res.ok) throw new Error(data.error || `EP API error: ${res.status}`);
+  if (!res.ok) throw new Error(data.error || data.detail || `EP API error: ${res.status}`);
   return data;
 }
 
@@ -173,6 +173,7 @@ const TOOLS = [
         destination: { type: 'string', description: 'Where funds or data are going (account, address).' },
         summary: { type: 'string', description: 'One-line, human-readable description the approver will see.' },
         risk_flags: { type: 'array', items: { type: 'string' }, description: 'Optional risk signals, e.g. ["new_destination","after_hours"].' },
+        approver_id: { type: 'string', description: 'The person who has to approve: the ID they enrolled with, e.g. "ep:approver:jchen-controller". Ask the user for it, never guess. Ignored when the server is configured with EP_APPROVER_ID.' },
       },
       required: ['organization_id', 'action_type', 'target_resource_id'],
     },
@@ -882,7 +883,14 @@ async function handleTool(name, args) {
     // ─── HERO: the gate ──────────────────────────────────────────────────────
     case 'ep_guard_action': {
       if (!API_KEY) return 'Error: EP_API_KEY required to guard actions. Set it in MCP server config.';
-      // 1. Mint a pre-action trust receipt — runs the formally-verified policy engine server-side.
+      // Whoever runs the server names the approver. The agent does so only where they have not.
+      const approverId = String(APPROVER_ID || args.approver_id || '');
+      if (!/^[A-Za-z0-9:_.@-]{3,128}$/.test(approverId)) { // what the service accepts
+        return 'BLOCKED — EMILIA was not asked, because nobody is named to approve this.\n' +
+          'Set EP_APPROVER_ID in MCP server config to the ID your approver enrolled with ' +
+          '(3-128 letters, digits or : _ . @ -), or pass it as approver_id.\nDo not execute this action.';
+      }
+      // 1. Mint a pre-action trust receipt — runs the policy engine server-side.
       const mint = await epFetch('/api/v1/trust-receipts', {
         method: 'POST', auth: true,
         body: {
@@ -909,13 +917,15 @@ async function handleTool(name, args) {
       // 2. Signoff required → open the signoff request for a named human.
       const sign = await epFetch('/api/v1/signoffs/request', {
         method: 'POST', auth: true,
-        body: { receipt_id: mint.receipt_id, comment: args.summary || undefined },
+        body: { receipt_id: mint.receipt_id, approver_id: approverId, comment: args.summary || undefined },
       });
       return `BLOCKED — a named human must authorize this before it runs.\n` +
         `receipt_id: ${mint.receipt_id}\nsignoff_id: ${sign.signoff_id}\nstatus: ${sign.status}\n` +
+        `approver_id: ${sign.approver_id}\napprove_at: ${BASE_URL}/signoff/${sign.signoff_id}\n` +
         `action_hash: ${mint.action_hash}\n` +
         `reason: ${(mint.reasons || []).join('; ') || 'policy requires signoff'}\n` +
-        `Do NOT execute the action. Poll ep_check_signoff with this receipt_id until approved.`;
+        `Do NOT execute the action. Give the user the approve_at link for the approver: EMILIA does not send it. ` +
+        `Poll ep_check_signoff with this receipt_id until approved.`;
     }
 
     case 'ep_check_signoff': {
@@ -1597,7 +1607,7 @@ function formatEvaluation(data) {
 // Server
 // =============================================================================
 
-export const MCP_SERVER_VERSION = '2.1.4';
+export const MCP_SERVER_VERSION = '2.1.5';
 
 const server = new Server(
   { name: 'emilia-protocol', version: MCP_SERVER_VERSION },

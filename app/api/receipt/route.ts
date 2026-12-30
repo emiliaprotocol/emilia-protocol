@@ -6,6 +6,7 @@ import { getGuardedClient } from '@/lib/write-guard';
 import { open as openSecret } from '@/lib/crypto/secret-box';
 import { canonicalize } from '@/lib/guard-evidence-receipt';
 import { epProblem } from '@/lib/errors';
+import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '@/lib/logger.js';
 
@@ -83,11 +84,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Build receipt payload (canonical format)
     const receiptId = `ep_r_${crypto.randomBytes(16).toString('hex')}`;
     const now = new Date().toISOString();
+    // For whom: the organization of the account, never a value from the body. An
+    // account without one signs with a key that nobody else uses, so its receipts
+    // name no audience.
+    const audience = accountReceiptAudience(auth);
 
     const payload = {
       receipt_id: receiptId,
       issuer,
       subject,
+      ...(audience ? { audience } : {}),
       claim: {
         action_type: actionType,
         outcome,

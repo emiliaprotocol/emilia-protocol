@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import Any, Callable, Iterable, Optional
@@ -34,14 +35,105 @@ from langchain_core.tools import BaseTool, ToolException
 from .client import EmiliaGateClient, EmiliaConfigError, EmiliaUnreachable, GateResult
 from .digest import action_digest, canonicalize
 
-# Same irreversible-action heuristic as the Claude Agent SDK hook.
+# Same irreversible-action heuristic as the Claude Agent SDK hook. Tools about bank
+# accounts and payees are decided by _changes_destination below: changing one waits
+# for a person, reading one does not.
 DEFAULT_MATCH = re.compile(
     r"(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post"
-    r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice"
-    r"|bank|beneficiary|payee)", re.I)
+    r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice)", re.I)
 
+_log = logging.getLogger("langchain_emilia")
 _BANKISH = re.compile(r"bank|account|payee|beneficiary|remittance", re.I)
 _AMOUNT_KEYS = ("amount", "value", "total", "amount_usd")
+
+# A tool that changes where money goes: a bank account, a wallet, a funding source, or
+# the record of somebody who gets paid. It is held unless its name says that it only
+# reads, so a verb that nobody listed is held too. The two Claude guards use the same
+# words, here and below, and one table of names in tests/destination_tools.json tests
+# all three.
+_DESTINATION = re.compile(
+    r"bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier"
+    r"|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?"
+    r"|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?"
+    r"|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?"
+    r"|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings"
+    r"|settlement)_(?:accounts?|details?|instructions?|methods?|sources?))_")
+_OTHER_BANKS = re.compile(r"(?:memory|knowledge|question)_?banks?")
+_READS = re.compile(
+    r"_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list"
+    r"|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary"
+    r"|transactions?|view)_")
+_CHANGES = re.compile(
+    r"_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert"
+    r"|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify"
+    r"|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute"
+    r"|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload"
+    r"|upsert|write)_")
+
+
+def _spelled(name: str) -> str:
+    """The name in lower case, with _ around every word."""
+    name = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
+    return "_" + re.sub(r"[^a-z0-9]+", "_", name.lower()) + "_"
+
+
+def _changes_destination(name: str) -> bool:
+    words = _OTHER_BANKS.sub("", _spelled(name))
+    if not _DESTINATION.search(words):
+        return False
+    # Whether it reads is up to the tool's own name, not the name of its server.
+    return bool(_CHANGES.search(words)) or not _READS.search(_spelled(re.sub(r"^mcp__.*?__", "", name)))
+
+
+# A tool that changes who may do what, up to which amount, with which key, or where
+# something is sent. Its name has one of these words and a verb that changes something,
+# and the first verb decides: list_update_policies only reads. EMILIA's policy has no
+# action type for such a change, so the service is not asked. add_user, update_contact
+# and share_file are routine and pass.
+_CONTROL = re.compile(
+    r"_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|levels?|matri(?:x|ces)|rules?"
+    r"|workflows?)|admins?|administrators?|superusers?|authori[sz]ed_users?|delegates?"
+    r"|service_accounts?|permissions?|privileges?|entitlements?|roles?|acls?|polic(?:y|ies)"
+    r"|ownership|protected_branch(?:es)?|branch_protections?|access_(?:controls?|keys?|levels?"
+    r"|lists?|requests?|rights?|rules?|tokens?)|ship_to|(?:shipping|delivery|mailing"
+    r"|pickup)_(?:address(?:es)?|destinations?|locations?|points?)|(?:account|approval|card|credit"
+    r"|daily|monthly|purchase|rate|risk|spend|spending|trading|transaction|usage|weekly)_(?:caps?"
+    r"|limits?|thresholds?)|budgets?|quotas?|(?:api|encryption|gpg|kms|master|private|root|signing"
+    r"|ssh)_keys?|(?:api|auth|bearer|bot|oauth|refresh|security|service|session)_tokens?|secrets?"
+    r"|passwords?|passphrases?|passcodes?|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi"
+    r"|second)_factor|recovery_(?:codes?|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?"
+    r"|forwarding|forwarders?|auto_?forwards?|(?:inbox|mail|mailbox)_rules?"
+    r"|notification_address(?:es)?|webhooks?|(?:callback|redirect)_ur[il]s?|firewalls?"
+    r"|security_groups?|(?:allow|white)_?lists?)_|_access_$")
+# Some words count only after certain verbs: who owns a deal is routine, and so are the
+# tracking number of a shipment and the limits of a chart.
+_CONTROL_PAIRS = re.compile(
+    r"_(?:(?:add|invite|make|promote)_(?:[a-z0-9]+_)?(?:co_?)?owners?|(?:divert|redirect"
+    r"|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass"
+    r"|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?"
+    r"|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)"
+    r"|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?)_")
+_MORE_CHANGES = re.compile(
+    r"_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease"
+    r"|demote|detach|elevate|extend|generate|increase|invite|issue|lower|make|manage|override"
+    r"|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_")
+_LOOKS = re.compile(
+    r"_(?:check|count|describe|fetch|find|get|list|read|search|show|validate|verify|view)_")
+# create_budget_report changes no limit.
+_WRITES_ABOUT = re.compile(
+    r"_(?:reports?|summar(?:y|ies))_$")
+_ALTERS = re.compile(f"{_CHANGES.pattern}|{_MORE_CHANGES.pattern}")
+
+
+def _changes_control(name: str) -> bool:
+    own = _spelled(re.sub(r"^mcp__.*?__", "", name))
+    if _CONTROL_PAIRS.search(own):
+        return True
+    if not _CONTROL.search(own) or _WRITES_ABOUT.search(own):
+        return False
+    change, look = _ALTERS.search(own), _LOOKS.search(own)
+    # get_or_create_api_key says that it does both.
+    return bool(change and (not look or change.start() < look.start() or re.search(r"_(?:and|or)_", own)))
 
 
 class EmiliaDenied(ToolException):
@@ -86,7 +178,9 @@ class EmiliaGuard:
             raise ValueError("mode must be 'enforce' or 'observe'")
         self.mode = mode
         self.client = client or (EmiliaGateClient() if mode == "enforce" else None)
-        self.match = match or (lambda name: bool(DEFAULT_MATCH.search(name)))
+        self.match = match or (
+            lambda name: bool(DEFAULT_MATCH.search(name)) or _changes_destination(name) or _changes_control(name))
+        self._own_match = match is not None
         self.action_types = dict(action_types or {})
         self.wait_for_approval = wait_for_approval
         # When True (default), denials/holds are returned to the model as the
@@ -111,9 +205,22 @@ class EmiliaGuard:
     def _action_type_for(self, tool_name: str) -> str:
         if tool_name in self.action_types:
             return self.action_types[tool_name]
-        if _BANKISH.search(tool_name):
+        if _BANKISH.search(tool_name) or _changes_destination(tool_name):
             return "vendor_bank_account_change"
         return "ai_agent_payment_action"
+
+    def _held_here(self, tool_name: str) -> Optional[GateResult]:
+        """Hold a change that EMILIA's policy has no action type for, without asking the service.
+
+        Your own `match` or an entry in `action_types` decides instead.
+        """
+        if (self._own_match or tool_name in self.action_types or DEFAULT_MATCH.search(tool_name)
+                or _changes_destination(tool_name) or not _changes_control(tool_name)):
+            return None
+        return GateResult("pending", reasons=[
+            "it changes who may do what, a limit, a key, or where something is sent, and EMILIA's policy has no "
+            "action type for that, so nobody can approve it there. Have a person do it, or name an action type for "
+            "this tool in action_types"])
 
     @staticmethod
     def _amount_from(args: Any) -> Optional[float]:
@@ -123,6 +230,12 @@ class EmiliaGuard:
                 if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
                     return float(v)
         return None
+
+    def _signoff_opened(self, tool_name: str, digest: str, opened: GateResult) -> None:
+        """Give the approver's link while the guard waits, not only after it."""
+        self._emit({"event": "signoff_opened", "tool": tool_name, "digest": digest,
+                    "receipt_id": opened.receipt_id, "signoff_url": opened.signoff_url})
+        _log.warning("EMILIA — %s has to approve %s: %s", self.client.approver_id, tool_name, opened.signoff_url)
 
     # -- the precondition --------------------------------------------------------
 
@@ -143,12 +256,13 @@ class EmiliaGuard:
             return None
 
         try:
-            result = self.client.gate(
+            result = self._held_here(tool_name) or self.client.gate(
                 action_type=self._action_type_for(tool_name),
                 target=f"{tool_name}#sha256:{digest}",
                 amount=self._amount_from(args),
                 comment=f"LangChain tool {tool_name}",
                 wait_for_approval=self.wait_for_approval,
+                on_signoff=lambda opened: self._signoff_opened(tool_name, digest, opened),
             )
         except EmiliaConfigError:
             raise
@@ -174,7 +288,8 @@ class EmiliaGuard:
             )
         self._emit({"event": "pending", "tool": tool_name, "digest": digest,
                     "receipt_id": result.receipt_id, "signoff_url": result.signoff_url})
-        where = f" Approve at {result.signoff_url} and run the action again." if result.signoff_url else ""
+        where = (f" The approver decides at {result.signoff_url}. A repeated call asks for a new approval."
+                 if result.signoff_url else "")
         raise EmiliaApprovalPending(
             f"EMILIA — held for human approval; {'; '.join(result.reasons) or 'signoff pending'}."
             f" {tool_name} was NOT executed.{where}",

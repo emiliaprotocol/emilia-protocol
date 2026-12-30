@@ -8,6 +8,9 @@ Production posture:
 - `EP_KMS_KEY_ID` or `EP_HSM_KEY_ID` set
 - local/env private-key signing refused in government mode
 - trusted issuer keys pinned with `EP_TRUSTED_ISSUER_KEYS`
+- the audience that names you in receipts set with `EP_RECEIPT_AUDIENCE` when an issuer
+  you pin signs for others too, like the EMILIA hosted service
+  (`docs/trust-receipt-spec.md`, section 2.1)
 - WebAuthn RP ID pinned with `EP_WEBAUTHN_RP_ID`
 - key validity windows enforced by strict verification
 

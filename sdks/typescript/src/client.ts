@@ -51,8 +51,9 @@ import type {
 
 import { EPError } from './types.js';
 
-const SDK_VERSION = '0.11.1';
-const DEFAULT_BASE_URL = 'https://emiliaprotocol.ai';
+const SDK_VERSION = '0.11.2';
+// The bare domain redirects to www, and fetch drops Authorization on the way.
+const DEFAULT_BASE_URL = 'https://www.emiliaprotocol.ai';
 const DEFAULT_TIMEOUT = 30_000;
 
 // ----------------------------------------------------------------------------
@@ -547,7 +548,10 @@ export class EPClient {
     );
   }
 
-  /** Request human signoff for a receipt that requires approval. */
+  /**
+   * Request human signoff for a receipt that requires approval: from one person
+   * (approverId), or from both people of a two-person receipt (approverIds).
+   */
   async requestSignoff(params: RequestSignoffParams): Promise<SignoffRequest> {
     return this.request<SignoffRequest>('/api/v1/signoffs/request', {
       method: 'POST',
@@ -555,6 +559,7 @@ export class EPClient {
       body: {
         receipt_id: params.receiptId,
         approver_id: params.approverId,
+        approver_ids: params.approverIds,
         expires_in_minutes: params.expiresInMinutes,
         comment: params.comment,
       },
@@ -628,12 +633,18 @@ export class EPClient {
 
     let signoff: SignoffRequest | undefined;
     if (receipt.signoff_required) {
-      if (!params.approverId && !params.quorumPolicy) {
-        throw new EPError('Receipt requires signoff; pass approverId or quorumPolicy', 409, 'missing_approver_id');
+      // The amount decides whether one person or two must approve.
+      const twoPeople = receipt.signoff_tier === 'dual' && !params.quorumPolicy ? params.approverIds : undefined;
+      if (!twoPeople && !params.approverId && !params.quorumPolicy) {
+        throw new EPError(
+          'Receipt requires signoff; pass approverId (approverIds when two people must approve) or quorumPolicy',
+          409,
+          'missing_approver_id',
+        );
       }
       signoff = await this.requestSignoff({
         receiptId: receipt.receipt_id,
-        approverId: params.approverId,
+        ...(twoPeople ? { approverIds: twoPeople } : { approverId: params.approverId }),
         expiresInMinutes: params.signoffExpiresInMinutes,
         comment: params.signoffComment,
       });
@@ -1015,12 +1026,14 @@ export class EPClient {
   }
 
   /**
-   * Health check. Returns subsystem status.
+   * Readiness check. Resolves only when the API is ready. When it is not, the
+   * API answers 503 and this throws an `EPError` with `status` 503; the error
+   * does not carry the `not_ready` response body.
    *
    * @example
    * ```typescript
    * const health = await ep.health();
-   * console.log(health.status); // "ok"
+   * console.log(health.status); // "ready"
    * ```
    */
   async health(): Promise<{ status: string; [key: string]: unknown }> {

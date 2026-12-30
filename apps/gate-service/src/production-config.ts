@@ -357,6 +357,7 @@ export async function createProductionGateConfig({
       return { ok: consumption.ok === true && evidence.ok === true && actions.ok === true };
     },
     trustedKeys: trust.trustedKeys,
+    audience: trust.audience,
     keyRegistry: trust.keyRegistry,
     approverKeys: trust.approverKeys,
     rpId: trust.rpId,

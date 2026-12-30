@@ -4,6 +4,163 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Breaking: `allow_with_signoff` needs its approval at the software tier
+
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
+then move this package's pin to it.
+
+- A software-tier action accepted a receipt that says `allow_with_signoff` on the
+  issuer's word. The receipt must now record that the approval was given, or
+  carry evidence of it that this gate verifies. Otherwise it is refused as
+  `receipt_rejected:approval_not_recorded`. `allowUnrecordedApproval: true` keeps
+  the old behavior at that tier.
+- At Class A and quorum no record is needed: the approval itself is verified
+  there, and a receipt without it is still `assurance_too_low`. That includes a
+  receipt whose `authorization` only says that a signoff is required.
+- A receipt that records its approval as already used (`authorization.status` is
+  `consumed`) is refused at every tier, as
+  `receipt_rejected:approval_already_consumed`. `reperformEvidence` only reads and
+  still re-verifies such a receipt.
+- A receipt that records its approval as open or refused is refused at every
+  tier, as `receipt_rejected:approval_not_granted`, or as
+  `receipt_rejected:assurance_decision_not_approved` for an embedded signoff. An
+  embedded denial was `assurance_too_low` at Class A and quorum before.
+- Re-performance does not re-judge an unrecorded approval, just as it does not
+  re-judge freshness. Both were the relying party's policy at decision time.
+
+### Breaking: a receipt that names an audience runs an action only for that audience
+
+Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
+change. Publish that first, then move this package's pin to it.
+
+- `createGate` and `createTrustedActionFirewall` take the option `audience`: the value, or
+  a list of the values, that name you in receipts. A receipt that says for whom it is, in
+  its signed member `audience`, is accepted only when the option has exactly that value.
+  Otherwise it is refused as `receipt_rejected:audience_mismatch`, or as
+  `receipt_rejected:audience_unpinned` when the option is not set. A receipt that names
+  nobody runs as before, until the option is set: then it is
+  `receipt_rejected:audience_missing`. The rule holds at every tier, for capabilities, and
+  again at the recheck right before the provider call.
+- **What to change if you trust the key of the EMILIA hosted service: set `audience` to
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt
+  of the hosted service is refused as `audience_unpinned`.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- `reperformEvidence` takes the same option as an auditor's pin. Without it, a carried
+  receipt that names an audience is reported as `receipt:audience_unpinned`.
+- An `audience` that names nobody, such as an empty string, throws when the gate is built
+  (`audience_option_invalid`).
+
+### Security: the reliance kernel names every approval that is used up
+
+- `createRelianceKernel().check()` returns `consumption_keys` with an allowed
+  verdict when the profile requires one-time use, and writes them to the evidence
+  log: the receipt, and every approval a human signed for it. `isConsumed` is
+  asked about each of them, so one approval in a second receipt is refused.
+- What to change: `isConsumed` looks up the whole key it is given, and the caller
+  reserves all `consumption_keys` in one atomic step before the action; see
+  `docs/EP-RELIANCE-KERNEL-SPEC.md`. This needs the `@emilia-protocol/verify`
+  release that carries the same change.
+
+### Security: every member of a quorum must be an approval
+
+- `createQuorumTrustProgramAdapter` refuses a quorum with a member whose signed
+  decision is present and not `approved` (`quorum_decision_not_approved`),
+  whichever quorum verifier it was given. When the verifier names its refusal
+  with a `quorum_...` reason, the adapter passes that name on.
+- Everything in this package that calls `verifyQuorum` from
+  `@emilia-protocol/verify` follows its new rule: all members approve, and all
+  name the same `authorization_instance` and `audience` where one of them does.
+- Where a receipt's quorum evidence is refused by that verifier, the tier evidence
+  carries its reason in `quorum.refusal`.
+- `reperformEvidence` reports a genuine signed denial attached to an entry that
+  let the action run as `signoff:decision_not_approved`. Under an entry that
+  refused the action it still counts as re-verified evidence.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence.
+
+### Security: Gate refuses an action that its manifest does not list
+
+- A call that no manifest entry covers is refused with HTTP 403 and the reason
+  `action_not_in_manifest`, in `check()`, `run()`, `runRegistered()`, `route()`,
+  `guard()`, the MCP wrappers and the system-of-record adapters. So is a call
+  with an empty or missing selector. Until now such a call ran without a receipt:
+  a misspelled tool, a route nobody had listed or a selector function that
+  returned nothing left the action unguarded. The answer carries no
+  `Receipt-Required` header, because no receipt opens an unlisted action.
+- `createGate({ unlistedActions: 'pass' })` is for a gate that also sees harmless
+  calls you do not want to list. The default is `'refuse'`, and any other value
+  throws. A call that names no action, names a listed one only in part, spends a
+  capability or comes from an adapter is refused even then.
+- An entry with `receipt_required: false` opens only a call that names it: by its
+  tool, by its method and path, by its id or by its action type. A selector such
+  as `{ protocol: 'http', method: 'GET' }` was matched to the only harmless GET
+  route on the list and ran without a receipt.
+- `requireListed: true` and `requireReceipt: true` on a single call refuse an
+  action that is not listed, or one that needs no receipt (`action_not_guarded`).
+- The reliance packet of a call that ran without a verified receipt says
+  `do_not_rely` and marks the receipt, its level and its single use as not
+  established. It said `rely` before. The new field `reason` names what stands
+  against reliance.
+- Such a call uses no receipt up. With a durable store it failed after the action
+  had already run.
+- A receipt program refuses an action for which the manifest asks no receipt,
+  instead of certifying that a receipt was matched.
+- A gate built without a manifest refuses a call whose selector has no
+  `action_type` (`action_not_named`). It accepted a receipt for any action there.
+- **What to change:** list every action your gate sees. A harmless one gets an
+  entry with `receipt_required: false`, and its selector gives the tool, or the
+  method and the path. Or build the gate with
+  `unlistedActions: 'pass'` if you accept that unlisted actions run unguarded. On a
+  gate without a manifest, give every selector its `action_type`; for
+  `gateMcpTool()` that is the `action` option.
+- **Check your web routes.** The first web example in the README wrapped a route
+  that no default entry covers, so that route was not guarded. If you copied it,
+  add an entry for your route as the new example shows, and call the route once
+  without a receipt: the answer must be 428.
+
+### Security: a built manifest must say everything exactly
+
+- `toActionControl` and `createDefaultActionControlManifest({ extraActions })`
+  throw when an action gives an `assurance_class` or a `risk` that is not one of
+  the documented values (`assurance_class_unknown`, `risk_unknown`). Until now an
+  unknown level was written into the manifest as `software` and an unknown risk
+  as `high`, which also removed the rule that a critical action needs a person.
+- `assuranceClass`, the spelling of the option in the other packages, is now read
+  as well: in such an action, and in the selector of a gate without a manifest.
+  It was ignored in both places, which left the level at `software`. Two
+  different levels are refused (`assurance_class_conflict`, or
+  `unknown_required_tier` for a selector).
+- They also throw when an action does not say whether it needs a receipt:
+  `receipt_required` must be `true` or `false` (`receipt_required_unknown`). An
+  action that left it out was built as harmless, whatever its risk.
+- `check` on a gate without a manifest refuses an empty `selector.assurance_class`
+  as `unknown_required_tier` instead of reading it as `software`.
+- What to change: correct the spelling, and state `receipt_required` in every
+  action. Leaving the level or the risk out keeps its default. `createGate`
+  already refused misspelled levels in a manifest.
+
+### Security: an age limit that cannot be read admits nothing
+
+- With `@emilia-protocol/require-receipt` 0.10.0, a gate whose `maxAgeSec` is no
+  number of seconds, such as `NaN` from an unset environment variable, refuses every
+  receipt as `receipt_rejected:receipt_expired`. It accepted receipts of any age.
+- What to change: pass a number, or `0` if you want no limit.
+
+### Security: an approver key counts only as a named entry of your directory
+
+- `approverKeys` is matched by the names you put there yourself. An entry under
+  an empty or blank name, or a member that the directory object merely inherits,
+  earns no human assurance (`assurance_too_low`).
+- An entry that states a `key_class` other than `'A'`, such as a software key,
+  stands for no person at a device. It earns neither `class_a` nor a seat in a
+  quorum, as in `@emilia-protocol/verify` and `@emilia-protocol/require-receipt`.
+- What to change: give every entry in `approverKeys` a non-empty name, and give the
+  passkeys of people `key_class: 'A'`, written exactly so. An entry that states no
+  class counts as before. Plain objects and parsed JSON work as before.
+
 ## 0.30.3
 
 - Pin `@emilia-protocol/verify` 8.0.1 and `@emilia-protocol/require-receipt`

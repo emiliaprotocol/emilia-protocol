@@ -561,6 +561,11 @@ describe('profile strictness refusals (Finding 2)', () => {
     });
     expect(result.valid).toBe(false);
     expect(result.reason).toBe('kid_mismatch');
+    // Given, the pin has to be met, whatever its kind.
+    for (const expectedKid of [{}, [expected.cose_kid], 0, ''] as any[]) {
+      expect(verifyReceiptCoseSign1(new Uint8Array(Buffer.from(expected.cose_sign1_hex, 'hex')), { ...pins, expectedKid }).reason)
+        .toBe('kid_mismatch');
+    }
   });
 
   it('a pinned kid that matches byte-for-byte still verifies', () => {

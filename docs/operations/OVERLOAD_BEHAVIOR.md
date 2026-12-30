@@ -1,124 +1,84 @@
 # EP Overload Behavior
 
 **Status:** Production
-**Date:** 2026-03-28
+**Date:** 2026-12-30
+
+The application does not limit how many requests it handles at once, and it
+never returns `503` because it is busy. Rate limits bound the load from each
+client. Beyond that, the host decides how many function instances run. When
+requests arrive faster than the instances and the database can serve them, they
+get slower, and one that takes too long ends with an error from the host.
+
+Trust Desk is the one exception. Each instance reads `.xlsx`, `.xls`, `.pdf` and
+`.docx` files one after the other. A file that waits more than 10 seconds goes to
+a reviewer, and `POST /api/trust-desk/triage` returns `415`.
 
 ---
 
-## Design Principle
+## Rate limits
 
-EP prefers **bounded rejection** over **unbounded queueing**.
-
-Under overload, the system returns fast 503 responses with explicit retry semantics. It does not queue requests into timeout collapse.
-
----
-
-## Overload Response
-
-When concurrency exceeds the per-instance limit:
+`middleware.ts` puts almost every API route in a category. `RATE_LIMITS` in
+`lib/rate-limit.ts` sets how many requests one client IP address may make per
+category and time window. A request over the limit is refused before the route
+runs:
 
 ```http
-HTTP/1.1 503 Service Unavailable
-Retry-After: 2
+HTTP/1.1 429 Too Many Requests
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 42
+Retry-After: 42
 Content-Type: application/json
 
 {
-  "error": "Service overloaded",
-  "retry_after": 2
+  "error": "Rate limit exceeded",
+  "limit": 60,
+  "window_seconds": 60,
+  "retry_after": 42
 }
 ```
 
-### Fields
+On a host other than Vercel, set `EP_TRUSTED_CLIENT_IP_HEADER` to the header in
+which your proxy passes the client address. Without it, all clients share one
+limit.
 
-| Field | Value | Meaning |
-|-------|-------|---------|
-| HTTP status | 503 | Service temporarily unavailable |
-| `Retry-After` | 2 | Retry after 2 seconds |
-| `error` | `Service overloaded` | Machine-readable reason |
+If the store that counts requests is unreachable, almost every write route
+returns `503` rather than run without a limit. The time to wait is only in the
+body; there is no `Retry-After` header:
 
----
-
-## What Happens Under Overload
-
-| Guarantee | Status |
-|-----------|--------|
-| Fast rejection (< 5ms) | Yes |
-| Explicit retry semantics | Yes |
-| No partial writes | Yes |
-| No silent event omission | Yes |
-| No ambiguous timeout | Yes |
-| No duplicate consumption | Yes |
-| No stale binding reuse | Yes |
-| Immediate recovery on load reduction | Yes |
-
-## What Never Happens Under Overload
-
-- Requests do NOT queue indefinitely waiting for a function slot
-- Handshakes are NOT partially created (no parties without binding, no binding without event)
-- Events are NOT silently dropped
-- Signoffs are NOT double-consumed
-- Auth is NOT weakened or bypassed
-- Rate limiting is NOT the bottleneck (protocol routes bypass Upstash)
-
----
-
-## Operating Bands
-
-### Supported Band (up to ~100 concurrent users)
-
-| Metric | Target |
-|--------|--------|
-| p50 | < 250ms |
-| p90 | < 500ms |
-| Error rate | < 1% |
-| Throughput | ~40 req/s |
-| Correctness | All invariants hold |
-
-### Overload Band (100-500 concurrent users)
-
-| Behavior | Expected |
-|----------|----------|
-| Admission control | 503 + Retry-After |
-| Partial writes | None |
-| Event loss | None |
-| Correctness | All invariants hold |
-| Recovery time | Immediate |
-
----
-
-## Implementation
-
-Per-instance concurrency counter in the route handler:
-
-```javascript
-let _inflight = 0;
-const MAX_CONCURRENT = 50;
-
-if (_inflight >= MAX_CONCURRENT) {
-  return Response.json(
-    { error: 'Service overloaded', retry_after: 2 },
-    { status: 503, headers: { 'Retry-After': '2' } }
-  );
+```json
+{
+  "error": "Service temporarily unavailable — rate limiting backend offline",
+  "retry_after": 60
 }
-_inflight++;
-try { /* handle request */ }
-finally { _inflight--; }
 ```
 
-Each Vercel serverless function instance tracks its own concurrency. Under Fluid Compute, warm instances share load across invocations.
+---
+
+## What holds under any load
+
+- A handshake is created with its parties, binding and events in one database
+  transaction. It exists completely or not at all.
+- A handshake and a signoff can each be consumed only once. Unique constraints
+  in the database enforce this.
+- Authentication and rate limits are not skipped.
 
 ---
 
-## Client Guidance
+## Client guidance
 
-When receiving a 503:
+1. On `429`, wait the number of seconds in `Retry-After`.
+2. On `503`, wait the number of seconds in `retry_after`.
+3. After a timeout or a lost connection, the request may still have succeeded.
+   Send `POST /api/handshake` again with the same `idempotency_key`: it returns
+   the existing handshake and does not create a second one.
 
-1. Wait the `Retry-After` duration (2 seconds)
-2. Retry with the same idempotency key
-3. The system will either accept the request or return another 503
-4. Idempotency keys ensure no duplicate creates on retry
+---
 
-Do NOT:
-- Retry immediately without waiting
-- Retry without the original idempotency key
-- Interpret 503 as a permanent failure
+## The former overload guard
+
+From 28 March to 7 April 2026, `POST /api/handshake` refused more than 50
+requests at a time with `503` and `Retry-After: 2`. Each function instance
+counted only its own requests, so this did not protect the service as a whole,
+and it was removed. The load tests in [PERFORMANCE_PROOF.md](PERFORMANCE_PROOF.md)
+and [OPERATING_ENVELOPE.md](OPERATING_ENVELOPE.md) were made while it was there.

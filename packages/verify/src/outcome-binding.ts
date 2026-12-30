@@ -7,6 +7,7 @@
  * policy may add constraints; it can never replace or loosen signed intent.
  */
 import crypto from 'node:crypto';
+import { parseInstant } from './instant.js';
 import { canonicalizeStrictJson } from './strict-json.js';
 import {
   DIVERGENCE_OUTCOMES,
@@ -59,7 +60,8 @@ export const OUTCOME_BINDING_SET_RESULT_VERSION = 'EP-OUTCOME-BINDING-SET-RESULT
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 const KEY_ID_RE = /^ep:executor-key:sha256:[0-9a-f]{64}$/;
 const SOURCE_KEY_ID_RE = /^ep:outcome-source-key:sha256:[0-9a-f]{64}$/;
-const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+/** Pattern tests turn a list or an object into text first; only text can match here. */
+const matches = (pattern: RegExp, value: unknown): boolean => typeof value === 'string' && pattern.test(value);
 const TOP_KEYS = new Set([
   '@version', 'receipt_id', 'receipt_digest', 'action_hash', 'consumption_nonce', 'execution_id',
   'executor_id', 'executed_at', 'observed_effects', 'observed_effects_digest', 'proof',
@@ -89,19 +91,6 @@ const normalizeDigest = (value: unknown): string | null => (
 function exactKeys(value: unknown, allowed: Set<string>): value is Obj {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).every((key) => allowed.has(key)));
-}
-
-function strictInstantMs(value: unknown): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_INSTANT);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
 }
 
 function publicKeyB64u(key: any): string {
@@ -296,7 +285,7 @@ export function buildOutcomeAttestation({
   if (typeof consumption_nonce !== 'string' || !consumption_nonce) throw new Error('consumption_nonce is required');
   if (typeof execution_id !== 'string' || !execution_id) throw new Error('execution_id is required');
   if (typeof executor_id !== 'string' || !executor_id) throw new Error('executor_id is required');
-  if (!Number.isFinite(strictInstantMs(executed_at))) throw new Error('executed_at must be a strict RFC 3339 instant');
+  if (!Number.isFinite(parseInstant(executed_at))) throw new Error('executed_at must be a strict RFC 3339 instant');
   if (!signer?.privateKey) throw new Error('signer.privateKey is required');
   const publicKey = signer.publicKey || publicKeyB64u(signer.privateKey);
   const keyId = executorKeyId(publicKey);
@@ -364,10 +353,10 @@ export function verifyOutcomeAttestation(attestation: Obj, opts: OutcomeOptions 
       || typeof attestation.consumption_nonce !== 'string' || !attestation.consumption_nonce
       || typeof attestation.execution_id !== 'string' || !attestation.execution_id
       || typeof attestation.executor_id !== 'string' || !attestation.executor_id
-      || !DIGEST_RE.test(attestation.observed_effects_digest || '')
+      || !matches(DIGEST_RE, attestation.observed_effects_digest)
       || !exactKeys(attestation.proof, PROOF_KEYS)
       || attestation.proof.algorithm !== 'Ed25519'
-      || !KEY_ID_RE.test(attestation.proof.key_id || '')
+      || !matches(KEY_ID_RE, attestation.proof.key_id)
       || typeof attestation.proof.public_key !== 'string'
       || typeof attestation.proof.signature_b64u !== 'string') {
     errors.push('malformed_outcome_attestation');
@@ -409,8 +398,8 @@ export function verifyOutcomeAttestation(attestation: Obj, opts: OutcomeOptions 
   }
   if (!checks.signature) errors.push('executor_signature_invalid');
 
-  const executedAt = strictInstantMs(attestation.executed_at);
-  const nowMs = now === undefined ? Date.now() : strictInstantMs(now);
+  const executedAt = parseInstant(attestation.executed_at);
+  const nowMs = now === undefined ? Date.now() : parseInstant(now);
   checks.execution_time = Number.isFinite(executedAt)
     && Number.isFinite(nowMs)
     && executedAt <= nowMs;
@@ -451,9 +440,9 @@ export function buildOutcomeObservation({
         && (typeof source.facility_id !== 'string' || !source.facility_id))) {
     throw new Error('source must carry a closed role, source_id, source_class, and optional facility_id');
   }
-  const fromMs = strictInstantMs(observed_from);
-  const untilMs = strictInstantMs(observed_until);
-  const attestedMs = strictInstantMs(attested_at);
+  const fromMs = parseInstant(observed_from);
+  const untilMs = parseInstant(observed_until);
+  const attestedMs = parseInstant(attested_at);
   if (![fromMs, untilMs, attestedMs].every(Number.isFinite)
       || fromMs > untilMs || untilMs > attestedMs) {
     throw new Error('observation timestamps must be strict RFC 3339 instants ordered observed_from <= observed_until <= attested_at');
@@ -525,10 +514,10 @@ export function verifyOutcomeObservation(observation: Obj, opts: OutcomeSetOptio
       || typeof observation.source?.source_class !== 'string' || !observation.source.source_class
       || (observation.source?.facility_id !== undefined
         && (typeof observation.source.facility_id !== 'string' || !observation.source.facility_id))
-      || !DIGEST_RE.test(observation.observed_effects_digest || '')
+      || !matches(DIGEST_RE, observation.observed_effects_digest)
       || !exactKeys(observation.proof, PROOF_KEYS)
       || observation.proof.algorithm !== 'Ed25519'
-      || !SOURCE_KEY_ID_RE.test(observation.proof.key_id || '')
+      || !matches(SOURCE_KEY_ID_RE, observation.proof.key_id)
       || typeof observation.proof.public_key !== 'string'
       || typeof observation.proof.signature_b64u !== 'string') {
     errors.push('malformed_outcome_observation');
@@ -576,19 +565,19 @@ export function verifyOutcomeObservation(observation: Obj, opts: OutcomeSetOptio
   }
   if (!checks.signature) errors.push('outcome_source_signature_invalid');
 
-  const fromMs = strictInstantMs(observation.observed_from);
-  const untilMs = strictInstantMs(observation.observed_until);
-  const attestedMs = strictInstantMs(observation.attested_at);
-  const nowMs = opts.now === undefined ? Date.now() : strictInstantMs(opts.now);
+  const fromMs = parseInstant(observation.observed_from);
+  const untilMs = parseInstant(observation.observed_until);
+  const attestedMs = parseInstant(observation.attested_at);
+  const nowMs = opts.now === undefined ? Date.now() : parseInstant(opts.now);
   checks.observation_time = [fromMs, untilMs, attestedMs, nowMs].every(Number.isFinite)
     && fromMs <= untilMs && untilMs <= attestedMs && attestedMs <= nowMs;
   if (!checks.observation_time) errors.push('observation_time_invalid_or_future');
 
-  const validFromMs = strictInstantMs(pin?.valid_from);
-  const validToMs = strictInstantMs(pin?.valid_to);
+  const validFromMs = parseInstant(pin?.valid_from);
+  const validToMs = parseInstant(pin?.valid_to);
   const status = pin?.status;
   const compromisedAtMs = pin?.compromised_at === undefined
-    ? NaN : strictInstantMs(pin.compromised_at);
+    ? NaN : parseInstant(pin.compromised_at);
   const statusShapeValid = status === 'active' || status === 'retired' || status === 'compromised';
   const compromiseShapeValid = status === 'compromised'
     ? Number.isFinite(compromisedAtMs)
@@ -805,8 +794,8 @@ export function verifyOutcomeObservationSet(
   if (!windowsValid) errors.push('outcome_observation_windows_malformed');
   if (windowsValid) {
     for (const window of windows) {
-      const notBeforeMs = strictInstantMs(window?.not_before);
-      const notAfterMs = strictInstantMs(window?.not_after);
+      const notBeforeMs = parseInstant(window?.not_before);
+      const notAfterMs = parseInstant(window?.not_after);
       const maximumDelay = window?.max_attestation_delay_ms;
       const sourceClass = window?.source_class;
       const shapeValid = window && typeof window === 'object' && !Array.isArray(window)
@@ -834,9 +823,9 @@ export function verifyOutcomeObservationSet(
         continue;
       }
       for (const observation of matches) {
-        const fromMs = strictInstantMs(observation.observed_from);
-        const untilMs = strictInstantMs(observation.observed_until);
-        const attestedMs = strictInstantMs(observation.attested_at);
+        const fromMs = parseInstant(observation.observed_from);
+        const untilMs = parseInstant(observation.observed_until);
+        const attestedMs = parseInstant(observation.attested_at);
         const relationValid = window.relation === 'exact'
           ? fromMs === notBeforeMs && untilMs === notAfterMs
           : window.relation === 'within'
@@ -1245,7 +1234,7 @@ export async function buildOutcomeAttestationV2({
   if (typeof consumption_nonce !== 'string' || !consumption_nonce) throw new Error('consumption_nonce is required');
   if (typeof execution_id !== 'string' || !execution_id) throw new Error('execution_id is required');
   if (typeof executor_id !== 'string' || !executor_id) throw new Error('executor_id is required');
-  if (!Number.isFinite(strictInstantMs(executed_at))) throw new Error('executed_at must be a strict RFC 3339 instant');
+  if (!Number.isFinite(parseInstant(executed_at))) throw new Error('executed_at must be a strict RFC 3339 instant');
   const s = signer as OutcomeV2Signer;
   if (!s?.privateKey) throw new Error('signer.privateKey is required');
   if (!s?.pqPrivateKey) throw new Error('signer.pqPrivateKey is required');
@@ -1310,10 +1299,10 @@ export async function verifyOutcomeAttestationV2(attestation: Obj, opts: Outcome
       || typeof attestation.consumption_nonce !== 'string' || !attestation.consumption_nonce
       || typeof attestation.execution_id !== 'string' || !attestation.execution_id
       || typeof attestation.executor_id !== 'string' || !attestation.executor_id
-      || !DIGEST_RE.test(attestation.observed_effects_digest || '')
+      || !matches(DIGEST_RE, attestation.observed_effects_digest)
       || !exactKeys(attestation.proof, PROOF_V2_KEYS)
-      || !KEY_ID_RE.test(attestation.proof.key_id || '')
-      || !PQ_KEY_ID_RE.test(attestation.proof.pq_key_id || '')
+      || !matches(KEY_ID_RE, attestation.proof.key_id)
+      || !matches(PQ_KEY_ID_RE, attestation.proof.pq_key_id)
       || typeof attestation.proof.public_key !== 'string'
       || typeof attestation.proof.pq_public_key !== 'string'
       || !Array.isArray(attestation.proof.signatures) || attestation.proof.signatures.length !== 2) {
@@ -1377,8 +1366,8 @@ export async function verifyOutcomeAttestationV2(attestation: Obj, opts: Outcome
   }
   if (!checks.signature) errors.push('executor_signature_invalid');
 
-  const executedAt = strictInstantMs(attestation.executed_at);
-  const nowMs = now === undefined ? Date.now() : strictInstantMs(now);
+  const executedAt = parseInstant(attestation.executed_at);
+  const nowMs = now === undefined ? Date.now() : parseInstant(now);
   checks.execution_time = Number.isFinite(executedAt)
     && Number.isFinite(nowMs)
     && executedAt <= nowMs;
@@ -1429,9 +1418,9 @@ export async function buildOutcomeObservationV2({
         && (typeof source.facility_id !== 'string' || !source.facility_id))) {
     throw new Error('source must carry a closed role, source_id, source_class, and optional facility_id');
   }
-  const fromMs = strictInstantMs(observed_from);
-  const untilMs = strictInstantMs(observed_until);
-  const attestedMs = strictInstantMs(attested_at);
+  const fromMs = parseInstant(observed_from);
+  const untilMs = parseInstant(observed_until);
+  const attestedMs = parseInstant(attested_at);
   if (![fromMs, untilMs, attestedMs].every(Number.isFinite)
       || fromMs > untilMs || untilMs > attestedMs) {
     throw new Error('observation timestamps must be strict RFC 3339 instants ordered observed_from <= observed_until <= attested_at');
@@ -1510,10 +1499,10 @@ export async function verifyOutcomeObservationV2(observation: Obj, opts: Outcome
       || typeof observation.source?.source_class !== 'string' || !observation.source.source_class
       || (observation.source?.facility_id !== undefined
         && (typeof observation.source.facility_id !== 'string' || !observation.source.facility_id))
-      || !DIGEST_RE.test(observation.observed_effects_digest || '')
+      || !matches(DIGEST_RE, observation.observed_effects_digest)
       || !exactKeys(observation.proof, PROOF_V2_KEYS)
-      || !SOURCE_KEY_ID_RE.test(observation.proof.key_id || '')
-      || !PQ_SOURCE_KEY_ID_RE.test(observation.proof.pq_key_id || '')
+      || !matches(SOURCE_KEY_ID_RE, observation.proof.key_id)
+      || !matches(PQ_SOURCE_KEY_ID_RE, observation.proof.pq_key_id)
       || typeof observation.proof.public_key !== 'string'
       || typeof observation.proof.pq_public_key !== 'string'
       || !Array.isArray(observation.proof.signatures) || observation.proof.signatures.length !== 2) {
@@ -1583,19 +1572,19 @@ export async function verifyOutcomeObservationV2(observation: Obj, opts: Outcome
   }
   if (!checks.signature) errors.push('outcome_source_signature_invalid');
 
-  const fromMs = strictInstantMs(observation.observed_from);
-  const untilMs = strictInstantMs(observation.observed_until);
-  const attestedMs = strictInstantMs(observation.attested_at);
-  const nowMs = opts.now === undefined ? Date.now() : strictInstantMs(opts.now);
+  const fromMs = parseInstant(observation.observed_from);
+  const untilMs = parseInstant(observation.observed_until);
+  const attestedMs = parseInstant(observation.attested_at);
+  const nowMs = opts.now === undefined ? Date.now() : parseInstant(opts.now);
   checks.observation_time = [fromMs, untilMs, attestedMs, nowMs].every(Number.isFinite)
     && fromMs <= untilMs && untilMs <= attestedMs && attestedMs <= nowMs;
   if (!checks.observation_time) errors.push('observation_time_invalid_or_future');
 
-  const validFromMs = strictInstantMs(pin?.valid_from);
-  const validToMs = strictInstantMs(pin?.valid_to);
+  const validFromMs = parseInstant(pin?.valid_from);
+  const validToMs = parseInstant(pin?.valid_to);
   const status = pin?.status;
   const compromisedAtMs = pin?.compromised_at === undefined
-    ? NaN : strictInstantMs(pin.compromised_at);
+    ? NaN : parseInstant(pin.compromised_at);
   const statusShapeValid = status === 'active' || status === 'retired' || status === 'compromised';
   const compromiseShapeValid = status === 'compromised'
     ? Number.isFinite(compromisedAtMs)

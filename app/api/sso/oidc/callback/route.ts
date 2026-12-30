@@ -6,13 +6,12 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import type { ResponseCookie } from 'next/dist/compiled/@edge-runtime/cookies';
-import { getGuardedClient } from '@/lib/write-guard';
 import { discover, exchangeCode, validateIdToken, assertSafeDiscoveryEndpoints } from '@/lib/sso/oidc';
 import { loadConnection, spOrigin } from '@/lib/sso/config';
 import { validateOidcRedirectUri, validateSsoProviderUrl } from '@/lib/sso/url-policy';
 import { verifyState, SSO_STATE_COOKIE } from '@/lib/sso/state';
 import { mintSession, SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from '@/lib/sso/session';
-import { normalizeUserName } from '@/lib/scim/core';
+import { resolveDirectoryUser } from '@/lib/sso/directory';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 
@@ -82,7 +81,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return epProblem(401, 'id_token_invalid', verdict.error || 'ID token did not validate');
   }
 
-  const directory = await resolveDirectory(tenant, verdict.email || verdict.subject);
+  // `verdict.email` is set only when the provider states that it verified the
+  // address. Without that, the subject alone says who this is.
+  const { directory } = await resolveDirectoryUser(tenant, {
+    subject: verdict.subject,
+    verifiedEmail: verdict.email,
+  });
   if (!directory.matched || !directory.active) {
     return epProblem(403, 'sso_identity_not_provisioned', 'The asserted identity is not active in this tenant directory');
   }
@@ -112,23 +116,4 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // The one-shot login state has served its purpose.
   res.cookies.delete(SSO_STATE_COOKIE);
   return res;
-}
-
-async function resolveDirectory(
-  tenant: string,
-  userName: string,
-): Promise<{ matched: boolean; active: boolean; user_id?: string; error?: string }> {
-  try {
-    const supabase = getGuardedClient();
-    const { data } = await supabase
-      .from('scim_users')
-      .select('id, active')
-      .eq('tenant_id', tenant)
-      .eq('user_name', normalizeUserName(userName))
-      .maybeSingle();
-    if (!data) return { matched: false, active: false };
-    return { matched: true, active: data.active !== false, user_id: data.id };
-  } catch {
-    return { matched: false, active: false, error: 'directory_lookup_failed' };
-  }
 }

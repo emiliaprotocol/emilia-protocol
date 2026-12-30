@@ -28,6 +28,7 @@ The decision-making functions:
 
 - **`verifyReceipt(doc, publicKeyBase64url, opts)`** — `src/index.ts:404`. Simple
   receipt: Ed25519 over the canonical `payload`, plus an optional Merkle anchor.
+  A receipt that carries an incomplete anchor is invalid; it is never skipped.
   This is the primitive the bond's simple-receipt claim rests on. Web mirror:
   `src/web.ts:180`.
 - **`verifyTrustReceipt(receipt, opts)`** — `src/index.ts:1552`. The full I-D
@@ -40,7 +41,9 @@ The decision-making functions:
   consistency). This is where "the NAMED human signed that EXACT action" is
   actually established. Node-only — there is no web `verifyTrustReceipt`.
 - **`verifyCommitmentProof`**, **`verifyReceiptBundle`**, **`verifyMerkleAnchor`**,
-  **`verifyWebAuthnSignoff`** — supporting surfaces (both runtimes).
+  **`verifyWebAuthnSignoff`** — supporting surfaces (both runtimes). The
+  signature of a commitment proof covers the whole document without its
+  `signature` member, so its claim and end date are signed.
 
 ## 2. How a receipt is parsed and the signed message is reconstructed
 
@@ -99,8 +102,9 @@ it cannot cause a downgrade because the crypto is pinned by key type. See §5.
 
 ## 4. Key resolution and trust pinning
 
-Keys are **always relying-party-supplied and pinned**; the verifier never
-resolves a key from the document, from an embedded field, or from the network:
+Keys are **always relying-party-supplied and pinned**; outside the federation
+client, which reads an operator's key document, the verifier never resolves a key
+from the document, from an embedded field, or from the network:
 
 - `verifyReceipt(doc, publicKeyBase64url)` — the caller passes the exact key.
 - `verifyTrustReceipt(receipt, { approverKeys, logPublicKey })` — approver keys
@@ -111,6 +115,10 @@ resolves a key from the document, from an embedded field, or from the network:
   approver. Missing or mismatched identity is a hard signature failure.
 - **Compromise is terminal and retroactive** (`compromised_at`), independent of
   the presenter-claimed `issued_at` window (`src/index.ts:1747`).
+- **Operator keys in a key document get the same treatment.**
+  `verifyFederatedReceipt*` refuses a key that the document marks as compromised
+  or revoked, in any list and under any entity, before it looks at a date. A
+  marker that cannot be understood counts as compromised.
 - `base64url` decoding is strict/canonical on both runtimes (round-trip check),
   killing malleability via non-canonical encodings.
 
@@ -131,7 +139,9 @@ The result deliberately separates cryptographic authenticity from admission:
 Offline verification does **not** enforce single-use by itself and never claims
 to: `decision_scope.replay_status` stays `not_evaluated`. Opt-in
 `opts.consumptionProof` (EP-SMT-CONSUME-v1) proves a nonce transitioned
-absent→present once across two append-only-linked heads, and even then the result
+absent→present once across two append-only-linked heads. The nonce must be the
+receipt's own `consumption.nonce` (and the signed `authorization_instance`, where
+there is one); a proof about another number fails the check. Even then the result
 is labelled `presented_consumption_proof_verified_not_atomic_admission`. Atomic
 replay prevention is the enforcement point's job (the Gate), not the verifier's.
 

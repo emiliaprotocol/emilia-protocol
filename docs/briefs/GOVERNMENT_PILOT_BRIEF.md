@@ -1,7 +1,7 @@
 # Government Pilot Brief
 
 ## What's new (June 2026)
-- **21 suites / 340 vectors across three same-team language ports**, plus a separately authored Rust verifier rebuilt from pinned public source and tested against 359 hostile cases — external interoperability evidence a relying party can reproduce without trusting the vendor.
+- **21 suites / 397 vectors across three same-team language ports**, plus a separately authored Rust verifier rebuilt from pinned public source and tested against 359 hostile cases — external interoperability evidence a relying party can reproduce without trusting the vendor.
 - **Composition (EP-AEC):** EP composes delegation, policy-permit, and human-authorization receipts into one offline SATISFIED/UNSATISFIED evidence verdict. The agency's executor makes the separate authorization decision.
 - **Regulated-domain reach:** EU AI Act Article 14 alignment plus a healthcare profile (the mandated independent double-check, PHI-free receipts) extend the same primitive across oversight regimes.
 
@@ -43,8 +43,8 @@ Government fraud and unauthorized action often occur inside approved-looking wor
 - Database: 46 EP-only tables, zero foreign artifacts
 - 27 CI quality gates across 12 automated workflows; all GitHub Actions SHA-pinned for supply chain security
 - Production observability: structured JSON logging with correlation IDs, Sentry error reporting on client/server/edge runtimes, graceful shutdown, Kubernetes liveness/readiness probe documentation
-- Explicit supported-band and overload-band operating envelopes published
-- Fast 503 backpressure under overload — no timeout collapse, no silent failures
+- Operating envelope from the March 2026 load test published
+- Rate limits per endpoint category: a request over the limit gets HTTP 429 with the time to wait, and almost every write endpoint refuses requests while the limiter is down
 
 ## 30-day pilot outcome
 - One payment destination change workflow protected

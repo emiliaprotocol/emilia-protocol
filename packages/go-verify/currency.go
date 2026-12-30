@@ -121,24 +121,6 @@ func currencyHexOf(h string) string {
 	return ""
 }
 
-// instantMs parses an RFC 3339 instant to epoch milliseconds. Returns (0, false)
-// on any unparseable input — the fail-safe convention (a bad clock never
-// silently becomes "now"). Mirrors currency.js instantMs / Date.parse for the
-// RFC 3339 shapes EP timestamps use.
-func instantMs(s string) (int64, bool) {
-	if s == "" {
-		return 0, false
-	}
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		t, err = time.Parse(time.RFC3339, s)
-		if err != nil {
-			return 0, false
-		}
-	}
-	return t.UnixMilli(), true
-}
-
 // isoFromMs renders epoch ms as the millisecond-precision ISO 8601 UTC string
 // JS `new Date(ms).toISOString()` produces: YYYY-MM-DDTHH:MM:SS.sssZ.
 func isoFromMs(ms int64) string {
@@ -201,7 +183,7 @@ func EvaluateCurrency(args CurrencyArgs) CurrencyResult {
 		nowMs = time.Now().UnixMilli()
 		nowOK = true
 	} else {
-		nowMs, nowOK = instantMs(*args.Now)
+		nowMs, nowOK = parseMillis(*args.Now)
 	}
 	var evaluatedAt *string
 	if nowOK {
@@ -232,9 +214,9 @@ func EvaluateCurrency(args CurrencyArgs) CurrencyResult {
 
 	// The head must carry a well-formed observation instant. A malformed head
 	// cannot certify freshness => "unknown" (not "fresh", not "stale").
-	headMs, headOK := instantMs(args.FreshHead.ObservedAt)
+	headMs, headOK := parseMillis(args.FreshHead.ObservedAt)
 	if !headOK {
-		headMs, headOK = instantMs(args.FreshHead.IssuedAt)
+		headMs, headOK = parseMillis(args.FreshHead.IssuedAt)
 	}
 	if !headOK {
 		return result("unknown", CurrencyReasonFreshHeadMalformed)

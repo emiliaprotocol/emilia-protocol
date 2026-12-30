@@ -323,7 +323,7 @@ export function generatePullRequest(report, { project } = {}) {
         lines.push('These tool calls can mutate money, data, permissions, or production but do not declare required receipt evidence:', '');
         for (const f of failing)
             lines.push(`- \`${f.operation}\` — ${f.family} — ${f.fix}`);
-        lines.push('', '### Fix', '', '```js', `import { createGate } from '@emilia-protocol/gate';`, `import { gateMcpTool } from '@emilia-protocol/gate/mcp';`, '', `const gate = createGate({ manifest, trustedKeys: [process.env.EMILIA_ISSUER] });`);
+        lines.push('', '### Fix', '', '```js', `import { createGate } from '@emilia-protocol/gate';`, `import { gateMcpTool } from '@emilia-protocol/gate/mcp';`, '', `const gate = createGate({ manifest, trustedKeys: [process.env.EMILIA_ISSUER], audience: process.env.EMILIA_AUDIENCE });`);
         for (const f of failing)
             lines.push(`server.tool('${f.operation}', gateMcpTool(gate, { tool: '${f.operation}' }, handler));`);
         lines.push('```', '', `Then rerun \`npx @emilia-protocol/fire-drill <manifest>\` and separately execute the EG-1 runtime conformance suite.`);

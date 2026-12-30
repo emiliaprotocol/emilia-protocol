@@ -32,9 +32,11 @@ def _b64u(b: bytes) -> str:
 
 
 _UNSET = object()
+_APPROVED = {"status": "approved", "signoff_required": True, "approver_id": "alice@futureenterprises.example"}
 
 
-def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSET):
+def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSET, members=None):
+    """A signed receipt that records its approval, or carries ``members`` instead."""
     payload = {
         "receipt_id": "rcpt_" + uuid.uuid4().hex,
         "subject": "alice@futureenterprises.example",
@@ -43,6 +45,7 @@ def mint(action, outcome="allow_with_signoff", created_at=None, expires_at=_UNSE
     }
     if expires_at is not _UNSET:
         payload["expires_at"] = expires_at
+    payload.update({"authorization": _APPROVED} if members is None else members)
     sig = _SK.sign(canonicalize(payload).encode("utf-8"))
     return {
         "@version": "EP-RECEIPT-v1",
@@ -138,6 +141,196 @@ def test_outcome_not_accepted_refused():
         assert False, "expected outcome rejection"
     except ReceiptRequired as e:
         assert e.reason == "outcome_not_accepted"
+
+
+# ``allow_with_signoff`` says that a person has to sign off, not that they did. The
+# same records are exercised against the JavaScript verifier in
+# packages/require-receipt/recorded-approval.test.ts.
+_NOT_GRANTED = (
+    {"status": "pending_signoff", "signoff_required": True},
+    {"status": "pending_signoff"},
+    {"status": "PENDING_SIGNOFF"},
+    {"status": "pending", "signoff_required": True},
+    {"status": "challenge_viewed", "signoff_required": True},
+    {"status": "denied", "signoff_required": True},
+    {"status": "denied", "signoff_required": False},
+    {"status": "rejected", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "expired", "signoff_required": True},
+    {"status": "revoked", "signoff_required": True, "approved_at": "2026-01-01T00:00:00Z"},
+    {"status": "cancelled"},
+    {"status": "canceled", "signoff_required": True},
+    {"status": "refused"},
+    {"status": "withdrawn", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "superseded", "signoff_required": False},
+    {"status": "indeterminate"},
+    {"status": "observed", "signoff_required": True},
+)
+# The payload asks for a signoff and records none. Nothing says that somebody refused.
+_REQUIRED_UNRECORDED = (
+    {"signoff_required": True},
+    {"signoff_required": True, "status": None, "approver_id": None, "approved_at": None},
+    {"signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "issued", "signoff_required": True},
+    {"status": "escalated", "signoff_required": True, "approver_id": "a", "approved_at": "b"},
+    {"status": {"value": "approved"}, "signoff_required": True},
+    {"signoff_required": "true"},
+)
+_GRANTED = (
+    {"status": "approved", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "approved_pending_consume", "signoff_required": True},
+    {"status": "approved_pending_consume", "signoff_required": False, "approver_id": None},
+    {"signoff_required": True, "approver_id": "ep:approver:cfo", "approved_at": "2026-01-01T00:00:00Z"},
+)
+_CONSUMED = {"status": "consumed", "signoff_required": True, "approver_id": "ep:approver:cfo",
+             "approved_at": "2026-01-01T00:00:00Z"}
+# None of these says that anyone approved, or that anyone refused.
+_UNRECORDED = (
+    {},
+    {"claim": {"action_type": "payment.release"}},
+    {"authorization": {"status": "issued", "signoff_required": False}},
+    {"authorization": {"approver_id": "ep:approver:cfo"}},
+    {"authorization": {"scheme": "oauth2", "status": "active", "scopes": ["payments"]}},
+    {"authorization": None},
+    {"authorization": "approved"},
+    {"authorization": [{"status": "approved"}]},
+    {"signoff": {"context": {"approver": "ep:approver:cfo"}}},
+)
+
+
+def signoff_receipt(members, outcome="allow_with_signoff"):
+    """A receipt with exactly these members; a claim among them still states the outcome."""
+    members = dict(members)
+    if "claim" in members:
+        members["claim"] = {"outcome": outcome, **members["claim"]}
+    return mint("payment.release", outcome=outcome, members=members)
+
+
+def test_unapproved_receipt_is_refused_before_reservation():
+    class Store:
+        reserved = 0
+
+        def reserve(self, _receipt_id):
+            self.reserved += 1
+            return True
+
+        def commit(self, _receipt_id):
+            return True
+
+        release = commit
+
+    store, ran = Store(), []
+    cases = [({"authorization": record}, "approval_not_granted") for record in _NOT_GRANTED]
+    cases += [({"authorization": record}, "approval_not_recorded") for record in _REQUIRED_UNRECORDED]
+    cases += [(members, "approval_not_recorded") for members in _UNRECORDED]
+    cases += [({"authorization": _CONSUMED}, "approval_already_consumed")]
+    for decision in ("denied", "declined", "amended", "rejected", None, "APPROVED"):
+        signoff = {"context": {"approver": "ep:approver:cfo", "decision": decision}}
+        claim = {"action_type": "payment.release", "outcome": "allow_with_signoff", "signoff": signoff}
+        cases += [({"signoff": signoff}, "assurance_decision_not_approved"),
+                  ({"claim": claim}, "assurance_decision_not_approved")]
+    for members, reason in cases:
+        for outcomes in (("allow", "allow_with_signoff"), None):
+            result = gate(store=store, allowed_outcomes=outcomes).check(signoff_receipt(members))
+            assert result["ok"] is False, members
+            assert result["reason"] == reason, (members, result)
+    try:
+        gate(store=store).run(mint("payment.release", members=cases[0][0]), lambda: ran.append(1))
+        assert False, "expected a refusal"
+    except ReceiptRequired as e:
+        assert e.reason == "approval_not_granted"
+    assert store.reserved == 0 and ran == []
+
+
+def test_a_required_approval_that_is_not_recorded_is_refused_for_allow_too():
+    for record in _REQUIRED_UNRECORDED:
+        receipt = signoff_receipt({"authorization": record}, outcome="allow")
+        assert gate().check(receipt)["reason"] == "approval_not_recorded", record
+        assert gate(allow_unrecorded_approval=True).check(receipt)["ok"] is True, record
+        # Above the software tier the approval itself is verified.
+        verified = gate(assurance_class="class_a", verify_assurance=lambda _r, _c: {"ok": True, "tier": "class_a"})
+        assert verified.check(signoff_receipt({"authorization": record}))["ok"] is True, record
+        # The person's own no, recorded beside it, is still a no.
+        denied = {"authorization": record, "signoff": {"context": {"decision": "denied"}}}
+        for g in (gate(), gate(allow_unrecorded_approval=True), verified):
+            assert g.check(signoff_receipt(denied))["reason"] == "assurance_decision_not_approved", record
+
+
+def test_a_used_approval_never_runs_again():
+    verified = {"assurance_class": "class_a", "verify_assurance": lambda _r, _c: {"ok": True, "tier": "class_a"}}
+    for outcome in ("allow_with_signoff", "allow"):
+        receipt = signoff_receipt({"authorization": _CONSUMED}, outcome=outcome)
+        for options in ({}, {"allow_unrecorded_approval": True}, verified):
+            assert gate(**options).check(receipt)["reason"] == "approval_already_consumed", (outcome, options)
+
+
+def test_recorded_approval_runs():
+    for record in _GRANTED:
+        out = gate().run(mint("payment.release", members={"authorization": record}), lambda: "ran")
+        assert out == "ran", record
+    signoff = {"context": {"decision": "approved"}}
+    assert gate().run(mint("payment.release", members={"signoff": signoff}), lambda: "ran") == "ran"
+
+
+def test_allow_needs_no_recorded_approval():
+    for members in _UNRECORDED:
+        assert gate().run(signoff_receipt(members, outcome="allow"), lambda: "ran") == "ran", members
+
+
+def test_deny_receipt_can_be_read_as_a_record():
+    denied = mint("payment.release", outcome="deny", members={"authorization": {"status": "denied"}})
+    assert gate().check(denied)["reason"] == "outcome_not_accepted"
+    assert gate(allowed_outcomes=("deny",)).check(denied)["ok"] is True
+
+
+def test_unrecorded_approval_needs_the_exact_opt_out_which_waives_nothing_recorded():
+    opted_out = {"allow_unrecorded_approval": True}
+    for members in _UNRECORDED:
+        assert gate(**opted_out).run(signoff_receipt(members), lambda: "ran") == "ran", members
+    for value in (False, None, "true", 1):
+        refused = gate(allow_unrecorded_approval=value).check(signoff_receipt({}))
+        assert refused["reason"] == "approval_not_recorded", value
+    for members, reason in (
+        ({"authorization": {"status": "pending_signoff"}}, "approval_not_granted"),
+        ({"signoff": {"context": {"decision": "denied"}}}, "assurance_decision_not_approved"),
+    ):
+        assert gate(**opted_out).check(signoff_receipt(members))["reason"] == reason
+
+
+def test_decorator_and_tool_wrapper_pass_the_opt_out_through():
+    class Tool:
+        name = "refund"
+
+        def _run(self, amount):
+            return amount
+
+    def refund(amount):
+        return amount
+
+    for options, runs in (({}, False), ({"allow_unrecorded_approval": True}, True)):
+        held = {}
+        common = {"trusted_keys": [TRUSTED_KEY], "get_receipt": lambda *_a, **_k: held["receipt"], **options}
+        for guarded in (require_receipt("payment.refund", **common)(refund),
+                        guard_crewai_tool(Tool(), "payment.refund", **common)._run):
+            bound = bind_call_action("payment.refund", "refund", {"amount": 5})
+            held["receipt"] = mint(bound, members={})
+            if runs:
+                assert guarded(amount=5) == 5
+                continue
+            try:
+                guarded(amount=5)
+                assert False, "expected a refusal"
+            except ReceiptRequired as e:
+                assert e.reason == "approval_not_recorded"
+
+
+def test_above_the_software_tier_the_verifier_decides_not_the_record():
+    recorded = {"authorization": {"status": "approved", "signoff_required": True}}
+    for members in ({}, recorded):
+        for tier, expected in (("class_a", None), ("software", "assurance_too_low")):
+            result = gate(
+                assurance_class="class_a", verify_assurance=lambda _r, _c, t=tier: {"ok": True, "tier": t},
+            ).check(signoff_receipt(members))
+            assert result.get("reason") == expected, (members, tier, result)
 
 
 def test_indeterminate_failure_consumes_and_refuses_retry():
@@ -341,6 +534,15 @@ def _iso(delta):
     return (datetime.now(timezone.utc) + delta).isoformat()
 
 
+def test_an_age_limit_that_is_no_positive_number_builds_no_gate():
+    for limit in (float("nan"), 0, -1, "900", True):
+        try:
+            gate(max_age_sec=limit)
+            assert False, f"{limit!r} must not build a gate"
+        except ValueError as e:
+            assert "max_age_sec must be positive or None" in str(e)
+
+
 def test_signed_expires_at_is_absolute_when_max_age_is_disabled():
     g = gate(max_age_sec=None)
     r = mint("payment.release", created_at=_iso(timedelta(days=-30)), expires_at=_iso(timedelta(days=-30)))
@@ -377,6 +579,116 @@ def test_unexpired_signed_expires_at_still_runs():
     assert g.run(mint("payment.release", expires_at=_iso(timedelta(hours=1))), lambda: "ran") == "ran"
     # No expires_at at all remains valid under the relative-age policy.
     assert g.run(mint("payment.release"), lambda: "ran") == "ran"
+
+
+# One issuer key can sign for many relying parties, and says in the signed receipt for
+# whom it is. The same cases, with the same answers, are in
+# packages/require-receipt/audience.test.ts.
+OURS = "ep:org:acme:production"
+THEIRS = "ep:org:mallory:production"
+
+
+def receipt_for(action, *audience):
+    """A receipt for ``audience``. Without an argument it names nobody."""
+    members = {"authorization": _APPROVED}
+    if audience:
+        members["audience"] = audience[0]
+    return mint(action, members=members)
+
+
+def outcome(g, receipt):
+    ran = []
+    try:
+        g.run(receipt, lambda: ran.append(True))
+        assert ran == [True]
+        return "ran"
+    except ReceiptRequired as e:
+        assert ran == []
+        return e.reason
+
+
+def test_a_receipt_opens_only_the_gate_of_the_party_it_names():
+    action = "payment.release"
+    assert outcome(gate(audience=OURS), receipt_for(action, OURS)) == "ran"
+    assert outcome(gate(audience=THEIRS), receipt_for(action, THEIRS)) == "ran"
+    assert outcome(gate(audience=OURS), receipt_for(action, THEIRS)) == "audience_mismatch"
+    assert outcome(gate(audience=THEIRS), receipt_for(action, OURS)) == "audience_mismatch"
+    # Not set: a receipt that names somebody is refused, one that names nobody is as before.
+    assert outcome(gate(), receipt_for(action, OURS)) == "audience_unpinned"
+    assert outcome(gate(), receipt_for(action)) == "ran"
+    assert outcome(gate(audience=OURS), receipt_for(action)) == "audience_missing"
+    # Several values.
+    for several in ([OURS, "ep:org:acme:staging"], (OURS, "ep:org:acme:staging"), {OURS, "ep:org:acme:staging"}):
+        assert outcome(gate(audience=several), receipt_for(action, OURS)) == "ran"
+        assert outcome(gate(audience=several), receipt_for(action, "ep:org:acme:staging")) == "ran"
+        assert outcome(gate(audience=several), receipt_for(action, "ep:org:acme:development")) == "audience_mismatch"
+
+
+def test_only_the_exact_audience_matches():
+    for named in (
+        "ep:org:acme:development", "ep:org:ACME:production", f"{OURS} ", f"{OURS}:x", "ep:org:acme", "",
+        None, [OURS], {"value": OURS}, 7, True,
+    ):
+        assert outcome(gate(audience=OURS), receipt_for("payment.release", named)) == "audience_mismatch", named
+        assert outcome(gate(), receipt_for("payment.release", named)) == "audience_unpinned", named
+
+
+def test_the_audience_is_read_only_after_the_signature():
+    altered = receipt_for("payment.release", THEIRS)
+    altered["payload"]["audience"] = OURS
+    for g in (gate(audience=OURS), gate()):
+        assert outcome(g, altered) == "untrusted_or_invalid_signature"
+
+
+def test_no_other_setting_stands_in_for_the_audience():
+    proves_everything = {"assurance_class": "quorum", "verify_assurance": lambda _r, _c: True}
+    waivers = {"allow_unrecorded_approval": True, "allowed_outcomes": None, "max_age_sec": None, **proves_everything}
+    assert outcome(gate(**waivers), receipt_for("payment.release", THEIRS)) == "audience_unpinned"
+    assert outcome(gate(audience=OURS, **waivers), receipt_for("payment.release", THEIRS)) == "audience_mismatch"
+    assert outcome(gate(audience=OURS, **waivers), receipt_for("payment.release", OURS)) == "ran"
+
+
+def test_a_receipt_for_somebody_else_is_not_spent():
+    g = gate(audience=OURS)
+    foreign = receipt_for("payment.release", THEIRS)
+    assert outcome(g, foreign) == "audience_mismatch"
+    assert outcome(gate(audience=THEIRS, store=g._store), foreign) == "ran"
+
+
+def test_an_audience_that_names_nobody_stops_the_program_when_the_gate_is_built():
+    for audience in ("", "  ", [], (), set(), [""], [OURS, ""], [OURS, None], 7, True, {}, {"value": OURS}):
+        for build in (
+            lambda a: gate(audience=a),
+            lambda a: require_receipt("payment.release", trusted_keys=[TRUSTED_KEY], audience=a)(lambda: "ran"),
+        ):
+            try:
+                build(audience)
+                assert False, f"built with audience={audience!r}"
+            except ValueError as e:
+                assert "audience_option_invalid" in str(e)
+
+
+def test_the_decorator_and_the_crewai_tool_ask_the_same_question():
+    def wire(amount):
+        return f"sent {amount}"
+
+    class Tool:
+        name = "wire"
+
+        def __init__(self):
+            self.func = wire
+
+    for build, tool_name in (
+        (lambda a: require_receipt("payment.release", trusted_keys=[TRUSTED_KEY], audience=a)(wire), "wire"),
+        (lambda a: guard_crewai_tool(Tool(), "payment.release", trusted_keys=[TRUSTED_KEY], audience=a).func, "wire"),
+    ):
+        bound = bind_call_action("payment.release", tool_name, {"amount": 5})
+        for audience, expected in ((OURS, "sent 5"), (THEIRS, "audience_mismatch")):
+            with using_receipt(receipt_for(bound, audience)):
+                try:
+                    assert build(OURS)(5) == expected
+                except ReceiptRequired as e:
+                    assert e.reason == expected
 
 
 def test_assurance_verifier_must_return_an_explicit_ok():

@@ -8,6 +8,382 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: a hosted receipt says for whom it is, and is accepted only there
+
+- The hosted service signs for all its customers with one operator key. Every receipt it
+  signs with that key names the customer in the signed member `audience`:
+  `ep:org:<organization id>:<environment>` (`docs/trust-receipt-spec.md`, section 2.1). The
+  value comes from the authenticated account, never from the request. When the account is
+  not known, nothing is signed. The public demos name `ep:org:<demo organization>:demo`.
+- Everything that accepts a receipt takes your own value, or a list of values, as
+  `audience`: `@emilia-protocol/require-receipt`, `@emilia-protocol/gate`, the tool,
+  gateway, gRPC and pull request guards, `emilia-crewai`, `emilia-smolagents`,
+  `examples/executor_approval_gate.py` and `POST /api/v1/guarded`. A receipt that names
+  somebody is accepted only where exactly that value is set. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when none is set. Once a value is set, a
+  receipt that names nobody is `audience_missing`.
+- New members in answers: `audience` when a receipt is created and with its evidence,
+  `receipt_audience` when an API key is issued.
+- The GitHub and consequence-control Gate services take `audience` in their trust settings
+  (`EMILIA_GATE_TRUST_JSON`, `EMILIA_CONSEQUENCE_GATE_TRUST_JSON`). The `verify-receipt`
+  GitHub Action has an optional input `audience`: with it only a receipt for that value
+  passes, without it the log says whom the receipt is for.
+- **What to change if you accept receipts of the hosted service: set `audience` to your own
+  value where you pin the key.** In the packages this is the option `audience`; for
+  `/api/v1/guarded` and `examples/executor_approval_gate.py` it is the variable
+  `EP_RECEIPT_AUDIENCE`. Until you do, every hosted receipt is refused there.
+- If you check EP-APPROVAL-v1 receipts against the closed schema in `openapi.yaml`, take
+  the new schema: `audience` is a required member now.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+
+### Breaking: the finance and government prechecks ask what the main endpoint asks
+
+- `/api/v1/adapters/fin/*/precheck` and `/api/v1/adapters/gov/*/precheck` run the checks of
+  `POST /api/v1/trust-receipts` through the same function and give the same answers: the
+  authority registry decides about the caller (`403 not_admissible:authority_*`), the
+  organization's quorum template and the amount about a supplied `quorum_policy` (`422`,
+  `503`), and `actor_id` may only repeat the caller (`403 actor_id_mismatch`). The receipt
+  binds the authority and records the quorum, and consume demands that quorum.
+- They also name the same reason for a request they cannot take: a key without the
+  permission gets `403 insufficient_permissions` and an outage of the key service
+  `503 auth_service_unavailable`, both `401` before, and a body that is not a JSON object
+  gets `400 invalid_body`.
+- An ordinary key needs an authority entry, even in observe mode. A guided pilot starts on a
+  pilot key: a key from `/api/pilot/sandbox/provision` observes without an entry, and its
+  receipts say that there is none.
+- A `quorum_policy` that nobody could ever meet is refused with `422 invalid_quorum_policy`,
+  at the prechecks and at the main endpoint.
+- An observe receipt can be neither sent for approval nor approved
+  (`409 observe_receipt_not_authority`), as it can be neither consumed, attested nor signed.
+- **What to change if you call a precheck with an ordinary key:** have the operator add an
+  entry for the entity id of that key to the authority registry
+  (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`), for the action types and amounts it starts.
+
+### An approval asked for through `POST /api/v1/approvals` reaches its approver
+
+- The route that asks the approver compared the tenant of the request with the id of the
+  Cloud key instead of the tenant of that key. No request passed, so every EP-APPROVAL-v1
+  request ended as `indeterminate`. It compares tenant with tenant now. The key's
+  environment, the receipt and the request have to match as before.
+- What to change: nothing.
+
+### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
+
+- What an action demands there follows from its exact name. The action types of the
+  guard policy (`vendor_bank_account_change`, `large_payment_release`, the `gov.*` types
+  and the others in `lib/guard-policies.ts`) need the approver's own proof (Class A), as
+  `payment.release` does. A signed "allow" alone gets `428`.
+- A name that is not in the table, for example a misspelled one, is refused with
+  `400 action_not_listed`, with or without a receipt.
+- What to change: if you run this endpoint for an action of your own, pin a quorum policy
+  for exactly that name in `EP_QUORUM_POLICIES`.
+
+### The official vectors notice a missing safety rule
+
+- `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`
+  from 14 to 22 and `quorum.v1.json` from 24 to 39; the corpus now has 397
+  vectors in the same 21 suites. Before, a verifier could leave out expiry, the
+  named approver, the validity of a key, the approved action or policy,
+  self-approval, the number of approvals, or user presence and still pass. Now
+  each of these rules has a vector in which nothing else is wrong. The vectors
+  published earlier are unchanged, byte for byte.
+- `CONFORMANCE.md` says what passing a vector file shows and what it does not.
+  The former claim "EP-RECEIPT-v1 conformant — vectors v1.0.0" is replaced by one
+  that names the file, the number of vectors and the SHA-256 of the file.
+- What to change: run your verifier against the three files again. A claim made
+  over the earlier files still holds for those files only. The
+  verifiers in this repository passed the new §6.2 and quorum vectors unchanged;
+  the three vectors with an incomplete anchor need their next release.
+
+### How a Merkle branch is hashed, and what `in_bounds` means
+
+- The documents now say wherever they define `EP-MERKLE-v2` that a branch is
+  SHA-256 over `0x01` and the two children as 64 lowercase hex characters each,
+  and not over their raw bytes. The rule and the verifiers are unchanged.
+- Two new accepted vectors show it, one for an anchor (`receipts.v1.json`) and one
+  for the log of a §6.2 Trust Receipt (`trust-receipt.exec.v1.json`). In both, the
+  order by position differs from the sorted order. Until now a verifier that sorts
+  each pair passed both files.
+- An Outcome Binding result of `in_bounds` means that every prediction held. It
+  does not say that nothing else happened: an observed effect that no prediction
+  names changes nothing. This is intended and unchanged; `CONFORMANCE.md` and the
+  README of `packages/verify` now say it, and a vector in
+  `outcome-binding.v1.json` pins it.
+- What to change: if you read `in_bounds` as "nothing else happened", name every
+  effect you rule out with the predicate `absent`. If you maintain a verifier, run
+  it against the three files again.
+- The author of an independent checker for EP-RECEIPT-v1 brought these points up
+  (issue 965).
+
+### An incomplete anchor makes a receipt invalid
+
+- `docs/trust-receipt-spec.md` and `/spec/trust-receipt` say that an anchor needs
+  `leaf_hash`, `merkle_proof` and `merkle_root`, that a receipt with an incomplete
+  one is invalid, and that `null` means no anchor. All verifiers follow the rule;
+  see the changelogs of `packages/verify`, `packages/python-verify` and
+  `packages/go-verify`.
+
+### A failed blockchain anchor is tried again
+
+- When the on-chain step of the anchor job failed, its receipts stayed assigned to a batch
+  that nothing published later. The next run now publishes that batch again, with the same
+  root, before it takes new receipts.
+- A batch counts as anchored only when its own transaction is mined and successful. A
+  reverted or replaced transaction does not count.
+- A batch is published only when it holds all its receipts, so no receipt ends up in two
+  confirmed batches.
+- `GET /api/verify/{receiptId}` gives `anchored_at` only once the batch has a transaction,
+  as the time the anchor was confirmed.
+
+### A stolen operator key verifies nothing
+
+- The federation verifier honours `compromised_at`, `revoked_at` and `status` in
+  an operator's key document; see `packages/verify/CHANGELOG.md`.
+- `/.well-known/ep-keys.json` publishes `retired_at` for a key retired by
+  rotation, so receipts from before a rotation verify again. A key retired for
+  any other reason is published with `status: "compromised"` and `revoked_at`,
+  and without `retired_at`.
+- The `verify-receipt` GitHub Action applies the same rules to the key set it
+  fetches: a key marked as compromised or revoked verifies nothing, and a
+  retired key verifies only receipts with an `issued_at` up to its `retired_at`.
+  A workflow that pins `public-key` is not affected.
+- `fetch_well_known_signer_keys` in `examples/executor_approval_gate.py` leaves
+  out keys that the document marks as compromised, revoked or retired.
+- `conformance/federation.mjs`, the check an operator runs to join, gives its
+  pre-rotation receipt the `issued_at` that the retirement rule needs, and checks
+  the compromised case.
+- What to change: operators follow `docs/FEDERATION-REGISTRY.md` sections 1.2
+  and 5 for keys that were stolen or retired.
+
+### Every member of a quorum must be an approval
+
+- The quorum verifiers in JavaScript, the browser, Python and Go read the decision
+  each member signed. One member that did not approve, or that names another
+  ceremony or audience than the rest, makes the whole document invalid; see the
+  changelogs of `packages/verify`, `packages/python-verify`, `packages/go-verify`
+  and `packages/gate`.
+- The hosted signing trail turns such a signer away before the signature is
+  stored, and the consume gate reads the signed answer as well as the record it
+  stands in.
+- `quorum.v1.json` has nine new vectors for these rules, two of them quorums that
+  must be accepted. The vectors published earlier are unchanged, byte for byte.
+- What to change: keep a signed denial as separate evidence, not as a member of a
+  quorum. If your contexts name an `authorization_instance` or an `audience`, give
+  every member of one quorum the same one.
+
+### Dates are read by one rule, and an unreadable date closes its window
+
+- `conformance/vectors/time-text.v1.json` lists which time texts are readable and
+  which millisecond each one means. The JavaScript, Python and Go verifiers and
+  the browser quorum check are tested against it.
+- `EP-REVOCATION-v1` no longer refuses a `revoked_at` with more than nine fraction
+  digits. The vector that said so keeps its signed bytes and is now called
+  `accept_timestamp_with_more_than_nine_fractional_digits`. The JSON Schemas of
+  revocations, outcome bindings and authority joins allow the same.
+- What to change: an implementation of `EP-REVOCATION-v1` must honor such a
+  statement. A key directory writes its dates in RFC 3339 form, with a time and an
+  offset, or leaves them out.
+
+### A malformed delegation chain is refused
+
+- `docs/EP-PROVENANCE-RECEIPT-SPEC.md` says when a `delegation_chain` is malformed,
+  how a value cap is written, and that a delegation without a `delegatee` cannot be
+  continued. The three verifiers and `lib/provenance` give the same answers.
+
+### Agent hooks stop the call when their check cannot run
+
+- The Claude Code plugin, the hook in `examples/claude-code` and the one in
+  `docs/AGENT-GATE.md` set `"onFailure": "block"`. Without it Claude Code ran the
+  tool call when the check could not start: Node.js or the file missing, or a crash.
+- The Claude Agent SDK example sets `on_failure="block"` and a `timeout` longer than
+  its wait for a person, because a hook that ran out of time let the call go ahead.
+- The plugin's guard asks a human about a tool call it cannot read. It let such a
+  call pass before.
+- What to change: update the plugin, or add the setting to a hook you copied. It
+  needs a Claude Code or SDK version that knows it, so test it once by renaming the
+  script: the next command must be refused.
+
+### Guard policy: a request cannot talk its way out of a signoff
+
+- A vendor bank-account change (`vendor_bank_account_change`) always waits for
+  a named person with a passkey, whatever the request says about the change, on
+  `POST /api/v1/trust-receipts` and on every FinGuard and GovGuard adapter.
+- A benefit address change (`benefit_address_change`) passes without a person
+  only when the request names at least one changed field, every field it names
+  is cosmetic (today that is `display_name`), and neither the before/after
+  states nor a routing field in the same request shows another change. A
+  request that names no field, or a field the policy does not know, waits for
+  a person.
+- The dual-authorization tier (≥ $1M) depends on the action type and the
+  amount only. A release that also names a money-destination field keeps it.
+- The policy engine needs a named person for an action type it has no rule for,
+  a misspelled one included. The hosted routes refuse such a type before that,
+  with `400 invalid_action_type`. So does `scripts/emilia-gate.mjs --action`,
+  with exit 2 and the list of the types it knows.
+- A request that carries both `target_changed_fields` and its older name
+  `changed_fields` with different contents is refused with
+  `400 ambiguous_changed_fields`.
+- The hashed policy content is now `EP-GUARD-POLICY-v3`, so `policy_hash`
+  changes for every policy id. Receipts issued earlier keep the terms they
+  were issued with until they expire, at most 24 hours later.
+- What to change: handle `pending_signoff` for these two actions if your
+  integration treated them as automatic. If an authority registry entry pins a
+  `policy_hash`, pin the new value; until then its requests are refused as a
+  policy mismatch. Leave bookkeeping members such as `updated_at` out of the
+  two states if a cosmetic benefit change should keep passing on its own.
+
+### Changes of a bank account or an order wait for a person in the exchange, and the agent guards hold tools that change where money goes
+
+- The exchange clears `supplier.bank_account.change` and `order.change` only after
+  the person behind the agent has approved that exact request with a passkey,
+  whatever rule either company chose. `GET /api/v1/exchange/terms` and the company
+  page say so. These are the requests that an agent cannot sign with a company's own
+  key either. For every other kind the rule stays the choice of the two companies.
+- Where a company chose a limit, a person approves an order or an accepted quote
+  with a total of 0, as one without a total. A return or a cancellation may say 0.
+- The Claude Code plugin, the Agent SDK guard and `langchain-emilia` hold every
+  tool whose name says that it changes where money goes: a bank account, an IBAN,
+  a routing number, a payee, or the record of a vendor or supplier. A tool whose
+  name says that it only reads one is not held for that. The guards report such a
+  call as `vendor_bank_account_change` and name the changed field.
+- What to change: an agent that changes orders or bank accounts through the
+  exchange asks its person when the answer is `person_must_approve`, as
+  `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. Give
+  the real total of an order or a quote. In the guards, expect a question before
+  tools such as `update_vendor`.
+
+### The sign-up page hands out a key that works
+
+- `/signup` gives out a pilot key: it watches and reports, and it can approve or stop
+  nothing. The page shows the first action and the report as two commands. It used to ask
+  for an entity registration, which the hosted service keeps closed.
+- The link that an approver gets opens the sign-off again. The page behind it said
+  "Signoff not found" for every link.
+
+### Approval page: payee, destination, and hidden characters
+
+- The approval page prints payee and destination as labelled lines next to
+  amount and currency. An action that pays money or changes where it goes, but
+  leaves one of them out, says "not stated in this request".
+- A request is refused with `400 hostile_display_codepoints` when the payee
+  name or another payment field holds a hidden or direction-changing character:
+  bidirectional controls, zero-width characters, or control characters. The
+  same check now also sees the target an adapter takes from its own field, such
+  as `vendor_id` or `case_id`, and the two states of a policy rollout.
+  `POST /api/cloud/approvals` and `EP-APPROVAL-v1` requests refuse such a payee
+  name before anything is created.
+- The text a phone shows follows the same rule:
+  `POST /api/v1/mobile/actions/{actionReference}/supersede` refuses a
+  `presentation` that holds such a character. Actions already waiting on a
+  phone are not affected.
+- Whatever else the page prints from the signed action shows such a character
+  as `<U+202E>` instead of applying it.
+- The signed rendering (`EP-WYSIWYS-RENDER-v1`) and its display hash are
+  unchanged, so approvals requested earlier stay valid.
+- What to change: remove such characters from names and references before you
+  send them. They often come along when text is copied from documents or web
+  pages. Names in any script are fine without them; the zero-width joiners some
+  scripts use inside a word count as hidden characters here.
+
+### Trust Desk: one questionnaire file cannot hold up the service
+
+- An `.xlsx` file is unpacked under hard limits before the spreadsheet library
+  sees it: at most 2,048 entries, 16 MB for one entry, 64 MB in total, and 200
+  times the compressed size. This is the check `.docx` files already had, now
+  one shared function. In `.xlsx` files it also accepts sizes stored behind the
+  data, which LibreOffice and Java programs write, when they repeat the
+  directory exactly.
+- A file must be what its name says: `.xlsx` a workbook in a ZIP container,
+  `.xls` an Excel 97-2003 file or older compound file. Web pages, text,
+  OpenDocument, and other files under these names are no longer parsed.
+- `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
+  of their own, one after the other. It may take 10 seconds and 384 MB of
+  memory and return 8 million characters, and it receives no secrets.
+- Pasted text and `.csv`, `.tsv`, `.json`, `.md`, and `.txt` files are read in the
+  server itself. They may hold 100,000 rows, lines, or list items with text,
+  4,096 fields in a row, and 8 million characters. Blank rows and lines do not
+  count.
+- Whatever goes over a limit or cannot be read gets the existing answer: a
+  reviewer looks at it (`extraction_unsupported:<format>`), and
+  `POST /api/trust-desk/triage` returns 415. A file that a parser rejected used
+  to end as a failed engagement.
+- What to change: save an export that is really a web page or text, but carries
+  the name `.xls`, as a real workbook or as `.csv`. If you host the service
+  yourself, it must be allowed to start a Node process from the application
+  root; without that, these four formats go to a reviewer.
+
+### Single sign-on: an unverified e-mail address does not say who you are
+
+- With OpenID Connect, a login belongs to the directory user whose `externalId`
+  or `userName` is the token's `sub`. The `email` claim counts only when the
+  token also says `"email_verified": true`; `validateIdToken` returns no
+  `email` otherwise, and the session does not carry the address.
+- With SAML, a login belongs to the directory user whose `externalId` or
+  `userName` is the `NameID`. The e-mail attribute no longer plays a part.
+- Exactly one active user must match. A login that matches nobody, or whose
+  `sub` and verified address belong to two users, gets the existing
+  `403 sso_identity_not_provisioned`.
+- What to change: if your OpenID provider does not send `email_verified`,
+  provision its `sub` as `externalId`. Microsoft Entra ID sends neither a
+  verified address nor a `sub` you can provision, so connect it through SAML.
+  If your SAML `NameID` is neither the `userName` nor the `externalId` you
+  provision, change it to one of them. See
+  [`docs/SSO.md`](docs/SSO.md#whose-login-it-is).
+
+### Approvals that need more than one person (hosted service)
+
+- A receipt that needs two people (`signoff_tier: dual`, payments of 1,000,000
+  and above) or a quorum is signed by `GET /api/v1/trust-receipts/{id}/evidence`
+  only when everyone who must approve has. This holds with
+  `EP_TIER_QUORUM_ENFORCE=false` too: that switch only decides what consume
+  accepts and whether one person may be asked.
+- Every place that states an approval now uses the decision consume uses
+  (`lib/guard-approvals.ts`): the receipt status, the Cloud approval list, the
+  Authority Inbox, the receipts dashboard and the receipt page. Until everyone
+  has approved they say pending, and `approvals_counted` of
+  `approvals_required`. `approval_refusal` names what is missing.
+- The signed `authorization` additionally states `approvals_required`, every
+  counted approval in `approvals` (who, when, key class) and the
+  `quorum_policy` if there is one. `approver_id`, `approved_at` and
+  `approver_key_class` still describe the first approval.
+- The text each approver's device signs states how many people the receipt
+  requires (`required_approvals`) and which of those asked the signer is
+  (`approver_index`). For a receipt that needs one person it is unchanged.
+- A `dual` receipt can get its second approval: `POST /api/v1/signoffs/request`
+  takes both people in `approver_ids` and records both requests together.
+  `POST /api/cloud/approvals` takes the second person in `second_approver_id`
+  and returns a review address for each of them in `reviews`. The create answer
+  states `signoff_tier`.
+
+What you have to change:
+
+- For payments and disbursements of 1,000,000 and above, name two different
+  people. Requests that name one are refused before anything is created or asked:
+  `two_approvers_required` at `/api/v1/signoffs/request`,
+  `second_approver_required` at `/api/cloud/approvals` and at
+  `POST /api/v1/approvals`, whose EP-APPROVAL-v1 request has room for one
+  approver only. A receipt that already asked one person has to be created
+  again.
+- A `quorum_policy` may not ask for fewer people than the amount requires
+  (`quorum_policy_below_tier`), and for these amounts its roster may not name one
+  person, or the creator, in two spellings (`approvers_not_distinct`).
+- A receipt signed before this change does not say how many people were
+  required. For amounts that need two people, and for quorums, fetch the
+  evidence again: it is unsigned if somebody is missing.
+- With `EP_TIER_QUORUM_ENFORCE=false`, a payment that needs two people and was
+  approved by one can still be consumed, but has no signed receipt.
+- The approver of a one-person receipt, too, must hold a valid authority and
+  key before the receipt is called approved or signed, as consume has always
+  required. Enrolling a passkey does not grant an authority; check that every
+  approver has one.
+- While the approver registry cannot be read, the status is pending with
+  `approver_registry_unavailable`, the evidence is unsigned, and the Cloud
+  lists answer with an error.
+- In a supplied `quorum_policy`, two spellings of one name are one person for every amount
+  (`approvers_not_distinct`), one person never fills two places, and an approver id that
+  cannot open a sign-off is refused when the receipt is created (`invalid_quorum_policy`).
+- `risk_flags` that are not a list of names answer 400 `invalid_risk_flags`.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

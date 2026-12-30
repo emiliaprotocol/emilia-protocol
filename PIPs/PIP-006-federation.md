@@ -128,7 +128,11 @@ Federation enables receipt portability. It does not enable trust laundering.
 
 - **Key rotation:** Operators MUST publish current and historical keys
   in `/.well-known/ep-keys.json` so receipts signed before a rotation
-  remain verifiable.
+  remain verifiable. A historical key MUST carry `retired_at`.
+- **Key compromise:** Operators MUST mark a stolen key as compromised or
+  revoked in the same document (`docs/FEDERATION-REGISTRY.md` §1.2). Such
+  a key verifies nothing, whatever `issued_at` a receipt claims, and a
+  marker that cannot be understood counts as compromised.
 - **Revocation:** Operators MUST honor their own revocation lists.
   Receipts are short-lived by design; a revocation that arrives after
   the action has executed is a dispute, not a verification failure.

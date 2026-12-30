@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- Added `approver_ids` to `RequestSignoffParams` and `RequireReceiptParams`: both
+  people to ask when a receipt needs two (`signoff_tier == "dual"`, payments of
+  1,000,000 and above). The service refuses a request that names only one of
+  them. `require_receipt` uses `approver_ids` for such a receipt and
+  `approver_id` otherwise, so one call can carry both.
+- Added `signoff_tier` to `TrustReceipt`, `approvals_required`,
+  `approvals_counted` and `approval_refusal` to `TrustReceiptState`, and
+  `approvals_required` to `SignoffRequest`. `receipt_status` is
+  `approved_pending_consume` only when everyone who must approve has.
+- Added `audience` to `TrustReceipt`: for whom the receipt is,
+  `ep:org:<organization id>:<environment>`. Set the same value as `audience` in the
+  verifier or gate that accepts your receipts.
+
+## 0.11.2
+
+- Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
+  and `urllib` refuses a redirected `POST`, so every write failed with
+  `EP API error: 308`. If you set `base_url` or `EP_BASE_URL` to
+  `https://emiliaprotocol.ai`, change it to the `www` address.
+
 ## 0.11.1 (2026-09-13)
 
 - Use Twine 7 in the release pipeline to validate Hatchling's standard 2.5

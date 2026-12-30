@@ -24,7 +24,7 @@ from emilia_smolagents import (
     using_receipt,
 )
 from emilia_verify import canonicalize
-from smolagents import Model, Tool, ToolCallingAgent, tool
+from smolagents import CodeAgent, Model, Tool, ToolCallingAgent, tool
 from smolagents.models import (
     ChatMessage,
     ChatMessageToolCall,
@@ -44,7 +44,14 @@ PUBLIC_KEY = b64u(
 
 
 def mint(
-    action, *, key=KEY, created_at=None, expires_at=None, outcome="allow_with_signoff"
+    action,
+    *,
+    key=KEY,
+    created_at=None,
+    expires_at=None,
+    outcome="allow_with_signoff",
+    approval="approved",
+    **members,
 ):
     payload = {
         "receipt_id": f"receipt_{uuid.uuid4().hex}",
@@ -52,8 +59,11 @@ def mint(
         "subject": "demo-operator@example.invalid",
         "claim": {"action_type": action, "outcome": outcome},
     }
+    if approval is not None:
+        payload["authorization"] = {"status": approval, "signoff_required": True}
     if expires_at is not None:
         payload["expires_at"] = expires_at
+    payload.update(members)
     return {
         "@version": "EP-RECEIPT-v1",
         "payload": payload,
@@ -207,7 +217,16 @@ def test_receipt_cannot_move_to_changed_arguments_or_omitted_default_digest():
 
 @pytest.mark.parametrize(
     "mutation",
-    ["forged", "untrusted", "expired_age", "expired_signed", "deny", "future"],
+    [
+        "forged",
+        "untrusted",
+        "expired_age",
+        "expired_signed",
+        "deny",
+        "future",
+        "approval_pending",
+        "approval_not_recorded",
+    ],
 )
 def test_invalid_authority_refuses_before_provider_entry(mutation):
     raw = RefundTool()
@@ -235,6 +254,10 @@ def test_invalid_authority_refuses_before_provider_entry(mutation):
             action,
             created_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
         )
+    elif mutation == "approval_pending":
+        receipt = mint(action, approval="pending_signoff")
+    elif mutation == "approval_not_recorded":
+        receipt = mint(action, approval=None)
     with using_receipt(receipt), pytest.raises(ReceiptRequired):
         guarded(**ARGS)
     assert raw.calls == []
@@ -410,6 +433,37 @@ def test_real_tool_calling_agent_parallel_duplicate_is_refused_offline():
         "replay_refused" in str(getattr(step, "error", ""))
         for step in agent.memory.steps
     )
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["no receipt", "receipt"])
+def test_real_code_agent_runs_the_tool_only_with_a_receipt(approved):
+    raw = RefundTool()
+    receipts = []
+    guarded = wrap(raw, get_receipt=lambda _arguments: receipts[0] if approved else None)
+    receipts.append(mint(guarded.bound_action_for(**ARGS)))
+
+    class ScriptedModel(Model):
+        def __init__(self):
+            super().__init__(model_id="offline-scripted-test")
+            self.turn = 0
+
+        def generate(self, messages, **kwargs):
+            self.turn += 1
+            call = 'issue_refund(order_id="order-42", amount_cents=2500)'
+            code = call if self.turn < 3 else 'final_answer("checked")'
+            return ChatMessage(
+                role=MessageRole.ASSISTANT,
+                content=f"Thought: next step.\n<code>\n{code}\n</code>",
+            )
+
+    agent = CodeAgent(
+        tools=[guarded], model=ScriptedModel(), max_steps=4, verbosity_level=0
+    )
+    assert agent.run("Run the scripted code; no network or model inference.") == "checked"
+    assert len(raw.calls) == (1 if approved else 0)
+    errors = [str(step.error) for step in agent.memory.steps if getattr(step, "error", None)]
+    assert len(errors) == (1 if approved else 2)
+    assert ("replay_refused" if approved else "receipt_required") in errors[-1]
 
 
 def test_context_receipt_is_not_silently_assumed_to_cross_worker_threads():
@@ -719,6 +773,51 @@ def test_class_a_is_not_satisfied_by_software_signature_or_diagnostic_string():
         ):
             guarded(**ARGS)
         assert raw.calls == []
+
+
+@pytest.mark.parametrize("level", ["Class_A", "class-a", "quorum ", "", None, True])
+def test_a_misspelled_assurance_level_stops_the_program_at_construction(level):
+    with pytest.raises(ValueError, match="assurance_class must be"):
+        wrap(assurance_class=level)
+
+
+@pytest.mark.parametrize(
+    ("setting", "named", "expected"),
+    [
+        ("ep:org:acme:production", "ep:org:acme:production", "ran"),
+        (
+            ["ep:org:acme:production", "ep:org:acme:staging"],
+            "ep:org:acme:staging",
+            "ran",
+        ),
+        (None, None, "ran"),
+        ("ep:org:acme:production", "ep:org:mallory:production", "audience_mismatch"),
+        (None, "ep:org:acme:production", "audience_unpinned"),
+        ("ep:org:acme:production", None, "audience_missing"),
+    ],
+)
+def test_a_tool_runs_only_on_a_receipt_for_its_own_audience(setting, named, expected):
+    raw = RefundTool()
+    guarded = wrap(raw, audience=setting)
+    arguments = {"order_id": "order-1", "amount_cents": 500}
+    receipt = mint(
+        guarded.bound_action_for(**arguments),
+        **({} if named is None else {"audience": named}),
+    )
+    if expected == "ran":
+        with using_receipt(receipt):
+            assert guarded(**arguments) == {"recorded": True}
+        assert len(raw.calls) == 1
+    else:
+        assert_refused(guarded, expected, receipt=receipt, arguments=arguments)
+        assert raw.calls == []
+        assert raw.setup_calls == 0
+
+
+@pytest.mark.parametrize("audience", ["", [], ["ep:org:acme:production", None], 7])
+def test_an_audience_that_names_nobody_stops_the_program_at_construction(audience):
+    with pytest.raises(ValueError, match="audience_option_invalid"):
+        wrap(audience=audience)
 
 
 def test_shared_store_covers_multiple_wrappers_and_commit_failure_is_closed():

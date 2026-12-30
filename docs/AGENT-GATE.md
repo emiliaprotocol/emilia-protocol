@@ -3,8 +3,8 @@
 **One file that puts an AI agent's irreversible actions behind EMILIA's real
 policy engine — locally, with no network and no API key.**
 
-`scripts/emilia-gate.mjs` runs `lib/guard-policies.js` (the same formally-modeled
-decision logic behind GovGuard/FinGuard) in-process and answers one question
+`scripts/emilia-gate.mjs` runs `lib/guard-policies.js` (the same decision logic
+as behind GovGuard/FinGuard) in-process and answers one question
 about any action: **allow / allow-with-signoff / deny.** Every decision is a
 signed, offline-verifiable receipt.
 
@@ -42,17 +42,27 @@ Add to `.claude/settings.json` in your repo:
   "hooks": {
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [
-        { "type": "command", "command": "node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/emilia-gate.mjs\" --hook" }
+        {
+          "type": "command",
+          "command": "node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/emilia-gate.mjs\" --hook",
+          "onFailure": "block"
+        }
       ] }
     ]
   }
 }
 ```
-Now the agent **cannot run** a live-payment command, a force-delete of a
-protected path, a force-push, or destructive SQL without EMILIA holding it for a
-human signed-yes. The agent literally has no path around the gate.
+Now a live-payment command, a force-delete of a protected path, a force-push,
+destructive SQL, or any other command that is not on the read-only list is held
+for a human signed-yes.
 
-> **Kill switch:** `EMILIA_GATE=off` (env) → always allow. Or remove the hook.
+`"onFailure": "block"` matters. Without it, Claude Code runs the command when the
+check itself cannot run: Node.js is not installed, the file is missing, or the
+script crashes. A Claude Code version that does not know the setting ignores it, so
+try it once: rename the script for a moment, and a command must be refused.
+
+> **Switching it off:** remove the hook. `EMILIA_GATE=off` does not open the gate;
+> it holds every command.
 
 ---
 
@@ -60,15 +70,18 @@ human signed-yes. The agent literally has no path around the gate.
 
 | Pattern | Decision | Decided by |
 |---|---|---|
-| Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real, formally-modeled one) |
+| Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real one) |
 | `--action` with a hard-deny risk flag (impossible travel, compromised device) | `deny` | **guard-policies engine** |
+| `--action` with an action type the engine does not know, a misspelled one included | refused, exit 2, with the known types | agent-gate |
 | `rm -rf` of `/`, `~`, `*`, `.git`; force-push; `DROP TABLE`; destructive Supabase | `allow_with_signoff` | agent-gate high-risk rule |
-| Everything else | `allow` | agent-gate (no match) |
+| A command on the read-only list (`ls`, `cat`, `git status`, …) | `allow` | agent-gate |
+| Any other command | `allow_with_signoff` | agent-gate (not recognized) |
 
-**Honesty note:** money/benefit decisions come from the formally-modeled engine
+**Honesty note:** money/benefit decisions come from the policy engine
 (`evaluateGuardPolicy`). Irreversible-infrastructure decisions come from the
-gate's own clearly-labeled rule — we don't claim the formal proofs cover
-`rm -rf`. The receipt records which engine decided.
+gate's own clearly-labeled rule. Both are tested; neither is covered by the formal
+proofs, which describe the protocol around them. The receipt records which engine
+decided.
 
 ## The receipt
 Every decision emits an `EP-RECEIPT-v1`, Ed25519-signed by a stable local
@@ -80,8 +93,10 @@ That's the point of the whole protocol: the decision isn't just made, it's
 ## Hosted vs. local
 This file uses the engine **in-process** (no key, no network) — ideal for hooks
 and CI. To gate against the **hosted** network policy (centrally managed
-policies, audit, multi-tenant), call `POST /api/trust/gate` with an API key from
-[/signup](https://www.emiliaprotocol.ai/signup) instead. Same decision vocabulary.
+policies, audit, multi-tenant), call `POST /api/trust/gate` with an API key of your
+organization instead ([ask for a pilot](https://www.emiliaprotocol.ai/pilot)). Same
+decision vocabulary. The test key from
+[/signup](https://www.emiliaprotocol.ai/signup) only watches; it cannot call this route.
 
 ---
 Apache-2.0 · part of [EMILIA Protocol](https://www.emiliaprotocol.ai)

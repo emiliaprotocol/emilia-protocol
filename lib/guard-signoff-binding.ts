@@ -76,3 +76,32 @@ export function findBoundSignoffDecision(
 ): GuardAuditEvent | null {
   return boundSignoffDecisionEvents(events, createdEvent, eventType)[0] || null;
 }
+
+export function timestampMs(value: unknown): number | null {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * When an event took effect. Both the event record and its embedded
+ * decision/effect time are evidence; the later instant is the conservative
+ * boundary for expiry and ordering. Null when a recorded time is unusable.
+ */
+export function eventEffectiveTime(
+  event: GuardAuditEvent | null | undefined,
+  stateField: string,
+): number | null {
+  if (!event || typeof event !== 'object') return null;
+  const candidates = [event.created_at, event.after_state?.[stateField]]
+    .filter((value) => value !== undefined && value !== null && value !== '');
+  if (candidates.length === 0) return null;
+  const parsed = candidates.map(timestampMs);
+  if (parsed.some((value) => value === null)) return null;
+  return Math.max(...(parsed as number[]));
+}

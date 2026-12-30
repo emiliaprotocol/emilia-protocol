@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { canonicalEvidenceJson } from '../../../packages/gate/evidence.js';
 import {
   DELETE_BODY,
   OBSERVED_ACTION,
@@ -244,6 +246,35 @@ test('a receipt for the wrong action makes zero DELETE calls', async (t) => {
   assert.equal(response.status, 428);
   assert.match(response.body.detail, /action|receipt/i);
   assert.equal(fixture.deleteCalls.length, 0);
+});
+
+test('a receipt deletes only where the audience it names is set', async (t) => {
+  // One issuer key, many customers: the signed member `audience` says for whom a receipt is.
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuer = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const OURS = 'ep:org:acme:production';
+  for (const [audience, named, reason] of [
+    [OURS, { audience: OURS }, null],
+    [['ep:org:acme:staging', OURS], { audience: OURS }, null],
+    [undefined, {}, null],
+    [OURS, { audience: 'ep:org:mallory:production' }, 'audience_mismatch'],
+    [undefined, { audience: OURS }, 'audience_unpinned'],
+    [OURS, {}, 'audience_missing'],
+  ]) {
+    const fixture = await createServiceFixture(t, { audience, issuers: [issuer] });
+    const { payload } = fixture.harness.mint({ outcome: 'allow_with_signoff' });
+    const signed = { ...payload, ...named };
+    const value = crypto.sign(null, Buffer.from(canonicalEvidenceJson(signed)), privateKey).toString('base64url');
+    const response = await fixture.request('/v1/actions', {
+      method: 'POST',
+      body: DELETE_BODY,
+      carrier: receiptCarrier({ '@version': 'EP-RECEIPT-v1', payload: signed, signature: { algorithm: 'Ed25519', value } }),
+    });
+    const what = JSON.stringify([audience, named, response.body]);
+    assert.equal(response.status, reason ? 428 : 200, what);
+    assert.equal(fixture.deleteCalls.length, reason ? 0 : 1, what);
+    if (reason) assert.match(JSON.stringify(response.body), new RegExp(reason), what);
+  }
 });
 
 test('an untrusted receipt cannot authorize itself with an inline issuer key', async (t) => {

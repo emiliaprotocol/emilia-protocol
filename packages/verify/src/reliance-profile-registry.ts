@@ -157,12 +157,13 @@ export function verifyRelianceProfileEntry(entry: Obj, opts: RegistryOptions = {
   if (entry.profile_hash !== profileHash(entry.profile)) return fail('profile_hash_mismatch', { entry_digest: digest });
   checks.profile_hash = true;
 
-  if (typeof opts.expectProfileId === 'string' && entry.profile_id !== opts.expectProfileId) {
+  if (opts.expectProfileId !== undefined && opts.expectProfileId !== null && entry.profile_id !== opts.expectProfileId) {
     checks.profile_id = false;
     return { verified: false, accepted: false, profile: null, checks, reason: 'profile_id_mismatch', entry_digest: digest };
   }
   const minEpoch = opts.expectMinEpoch;
-  if (typeof minEpoch === 'number' && Number.isSafeInteger(minEpoch) && !(Number.isSafeInteger(entry.registry_epoch) && entry.registry_epoch >= minEpoch)) {
+  if (minEpoch !== undefined && minEpoch !== null
+    && !(Number.isSafeInteger(minEpoch) && Number.isSafeInteger(entry.registry_epoch) && entry.registry_epoch >= minEpoch)) {
     checks.epoch_fresh = false;
     return { verified: false, accepted: false, profile: null, checks, reason: 'stale_registry', entry_digest: digest };
   }
@@ -532,13 +533,13 @@ export async function verifyRelianceProfileEntryV2(entry: Obj, opts: RegistryV2O
   if (entry.profile_hash !== profileHash(entry.profile)) return fail('profile_hash_mismatch', { entry_digest: digest });
   checks.profile_hash = true;
 
-  if (typeof opts.expectProfileId === 'string' && entry.profile_id !== opts.expectProfileId) {
+  if (opts.expectProfileId !== undefined && opts.expectProfileId !== null && entry.profile_id !== opts.expectProfileId) {
     checks.profile_id = false;
     return { verified: false, accepted: false, profile: null, checks, reason: 'profile_id_mismatch', entry_digest: digest };
   }
   const minEpoch = opts.expectMinEpoch;
-  if (typeof minEpoch === 'number' && Number.isSafeInteger(minEpoch)
-    && !(Number.isSafeInteger(entry.registry_epoch) && entry.registry_epoch >= minEpoch)) {
+  if (minEpoch !== undefined && minEpoch !== null
+    && !(Number.isSafeInteger(minEpoch) && Number.isSafeInteger(entry.registry_epoch) && entry.registry_epoch >= minEpoch)) {
     checks.epoch_fresh = false;
     return { verified: false, accepted: false, profile: null, checks, reason: 'stale_registry', entry_digest: digest };
   }

@@ -51,6 +51,7 @@ def issue_receipt(action_type: str, approver: str, signing_key: Ed25519PrivateKe
         "subject": "agent:cosa-l5-plane",
         "created_at": _now_iso(),
         "claim": {"action_type": action_type, "outcome": "allow_with_signoff", "approver": approver},
+        "authorization": {"status": "approved", "signoff_required": True, "approver_id": approver},
     }
     sig = signing_key.sign(canonicalize(payload).encode("utf-8"))
     return {
@@ -64,7 +65,7 @@ def require_receipt(action_type: str, trusted_key_b64u: str):
     """COSA L7 gate. Fail-closed: the wrapped (irreversible) action runs only if
     a presented receipt (1) verifies offline against the PINNED approver key,
     (2) is bound to THIS action_type (no confused deputy), and (3) carries an
-    approval outcome. Pin the key out of band — never trust a key inside the
+    approval outcome and records that the approval was given and not yet used. Pin the key out of band — never trust a key inside the
     receipt."""
     def wrap(fn):
         @functools.wraps(fn)
@@ -80,6 +81,10 @@ def require_receipt(action_type: str, trusted_key_b64u: str):
                     f"L7/EP: receipt authorizes '{claim.get('action_type')}', not '{action_type}' — refused")
             if claim.get("outcome") not in ("allow", "allow_with_signoff"):
                 raise PermissionError(f"L7/EP: outcome '{claim.get('outcome')}' is not an approval — refused")
+            record = receipt["payload"].get("authorization")          # the outcome alone does not say the human approved
+            state = record.get("status") if isinstance(record, dict) else None
+            if state not in ("approved", "approved_pending_consume") and (state or claim["outcome"] == "allow_with_signoff"):
+                raise PermissionError(f"L7/EP: the receipt records no usable approval (authorization.status: {state!r}) — refused")
             return fn(*args, **kwargs)   # verified: a named human authorized exactly this action, offline
         return guarded
     return wrap

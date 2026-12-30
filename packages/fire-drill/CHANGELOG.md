@@ -1,6 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+- The suggested fix sets `audience` next to `trustedKeys`: an issuer key can sign for many
+  customers, and the audience says which receipts are for you.
+
 ## 0.5.2 (2026-08-30)
 
 - Refresh the static declaration classifier and registry corpus for current

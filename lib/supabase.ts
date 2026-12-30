@@ -51,8 +51,21 @@ export interface AuthResult {
   auth_strength?: string | null;
 }
 
+/**
+ * supabase-js always asks for <url>/rest/v1/<path>. PostgREST itself serves
+ * <url>/<path>.
+ */
+const postgrestDirectFetch: typeof fetch = (input, init) => {
+  if (input instanceof Request) return fetch(input, init);
+  const target = new URL(input);
+  if (target.pathname.startsWith('/rest/v1/')) {
+    target.pathname = target.pathname.slice('/rest/v1'.length);
+  }
+  return fetch(target, init);
+};
+
 export function getServiceClient(): SupabaseClient {
-  const { url, serviceRoleKey } = getSupabaseConfig();
+  const { url, serviceRoleKey, postgrestDirect } = getSupabaseConfig();
   if (!url || !serviceRoleKey) {
     throw new Error('Missing Supabase environment variables');
   }
@@ -66,6 +79,7 @@ export function getServiceClient(): SupabaseClient {
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
+    ...(postgrestDirect ? { global: { fetch: postgrestDirectFetch } } : {}),
   });
 }
 

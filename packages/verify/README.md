@@ -41,6 +41,19 @@ console.log(result);
 // { valid: true, checks: { version: true, signature: true, anchor: null } }
 ```
 
+### Authentic does not mean "for me"
+
+`valid: true` says that the holder of this key signed these bytes. It does not say that the
+receipt is for you. One issuer can sign for many customers with one key. The hosted EMILIA
+service does, and names the customer in the signed member `audience`,
+`ep:org:<organization id>:<environment>`. An authentic receipt for another customer is still
+authentic.
+
+Before you act on a receipt, compare `receipt.payload.audience` with your own value. Better,
+let [`@emilia-protocol/require-receipt`](../require-receipt/README.md#only-receipts-that-are-for-you)
+decide: it takes your value as `audience` and also checks the action, the approval, freshness
+and one-time use.
+
 ## In the browser, edge, or Deno
 
 The default entry uses Node's `crypto`. For any runtime with the W3C Web Crypto
@@ -451,21 +464,39 @@ Verify an EP-RECEIPT-v1 document. Performs three independent checks:
 
 1. **Version** — Document format is EP-RECEIPT-v1
 2. **Signature** — Ed25519 signature over canonical payload
-3. **Anchor** (if present) — Merkle proof reconstructs claimed root
+3. **Anchor** (if present) — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)`, where `left` and `right` are the two children as 64 lowercase hex characters each, as UTF-8, not as 32 raw bytes; `position` says which side the sibling is on, and the pair is never sorted. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `{ allowLegacyMerkle: true }` as the third argument.
 
 Returns `{ valid, checks, error? }`.
+
+A receipt without an anchor (absent or `null`) reports `checks.anchor: null`. A
+receipt that carries an anchor is valid only if the anchor holds: an incomplete
+one, without `leaf_hash`, `merkle_proof` or `merkle_root`, is invalid with an error
+that begins `anchor_incomplete`. It is never skipped.
 
 ### `verifyMerkleAnchor(leafHash, proof, expectedRoot)`
 
 Verify a Merkle inclusion proof. The root can be independently checked on Base L2 via [Basescan](https://basescan.org).
 
+`verifyMerkleAnchor` only folds a proof, and it uses the legacy sorted-pair form unless you pass `{ v2: true }` as the fourth argument. To check a receipt's anchor, use `verifyReceipt`, which also checks the leaf against the payload.
+
 Returns `boolean`.
 
 ### `verifyCommitmentProof(proof, publicKeyBase64url)`
 
-Verify an EP-PROOF-v1 commitment proof. Checks expiry and signature.
+Verify an EP-PROOF-v1 commitment proof. The Ed25519 signature covers the canonical
+JSON of the whole document without its `signature` member, so the claim, the
+commitment and `expires_at` are all signed. Changing any of them is an invalid
+signature, and a signature over `commitment` alone is refused with
+`signature_covers_commitment_only`. A signed `expires_at` must be an RFC 3339
+instant that has not passed.
 
-Returns `{ valid, claim, error? }`.
+Returns `{ valid, claim, signed, expires_at }` for a valid proof. `claim` is the
+signed claim; `expires_at` is the signed end date, or `null` when the proof has
+none. Any other result is `{ valid: false, claim: null, error }`.
+
+`{ allowUnsigned: true }` only checks the structure and stated end date of a
+document that has neither signature nor key. Its result says `signed: false`:
+nobody vouches for the claim or the date.
 
 ### `verifyReceiptBundle(bundle, publicKeyBase64url)`
 
@@ -529,10 +560,16 @@ Trust Receipt — all six steps, no network:
 3. Verify each signoff signature (Class-A WebAuthn or Class-B Ed25519) against the pinned approver key, checking the key's validity window and refusing any key directory entry carrying `compromised_at`
 4. Separation of duties — initiator in no approver slot, approvers pairwise distinct, approval count ≥ `required_approvals`
 5. Merkle inclusion of the receipt leaf against the checkpoint root, and the
-   checkpoint signature against the trusted log key. The signature is Ed25519
+   checkpoint signature against the trusted log key. The leaf is hex
+   `SHA-256(0x00 || canonicalize(receipt))`, taken without `log_proof` and
+   `approver_key_proofs`. Each step of `inclusion_path` is hashed as in an
+   anchor: hex `SHA-256(0x01 || left || right)` over the 64 lowercase hex
+   characters of both children, not over raw bytes. A sibling is hashed as it is
+   written, so its `hash` has no `sha256:` prefix. The signature is Ed25519
    over the raw 32-byte SHA-256 digest of the UTF-8 JCS serialization of the
-   checkpoint after removing `log_signature` (exact current-profile object:
-   `{log_key_id, root_hash, tree_size}`). It is not a signature over the JSON
+   checkpoint after removing `log_signature`, with every other member it has:
+   `{log_key_id, merkle_alg, root_hash, tree_size}`. A checkpoint from before
+   EP-MERKLE-v2 has no `merkle_alg`. It is not a signature over the JSON
    text or an encoded digest string.
 6. `signed_at` / `committed_at` within `[issued_at, expires_at]`
 
@@ -550,6 +587,18 @@ result MUST NOT be described as proof of threshold, roster order, or ordered
 chain linkage unless `verifyQuorum` also accepts the exact members and pinned
 policy.
 
+Every member of a quorum document must be an approval. A device signs whatever
+its person answered, so `verifyQuorum` reads the decision inside each signed
+context: it must be exactly `approved`, or absent in a context that predates
+typed decisions. One member with any other value makes the whole document
+invalid, even when enough others approved: `checks.decisions_approved` is false
+and `reason` is `quorum_decision_not_approved`. Keep a signed denial as evidence
+of the denial, not as a member of a quorum. If any member's context carries
+`authorization_instance` or `audience`, every member must carry the same
+non-empty value; otherwise `authorization_instance_shared` or `audience_shared`
+is false and the reason is `quorum_authorization_instance_mismatch` or
+`quorum_audience_mismatch`.
+
 The strong ordered profile is `EP-QUORUM-SIGNOFF-CHAIN-v1`. Set
 `ordered_chain: true`, pin that exact `ordered_chain_profile`, and pass the
 entire trusted policy as `verifyQuorum(document, { expectedPolicy, ...opts })`.
@@ -562,6 +611,18 @@ fresh signatures. The result proves dependency on completed prior proofs,
 not trusted wall-clock time or human comprehension. Unpinned verification
 establishes only internal consistency; a supplied policy is not its own authority.
 
+Dates and times are RFC 3339 text with an upper-case `T` and `Z` and an explicit
+offset, such as `2026-06-13T11:00:00Z` or `2026-06-13T13:00:00.25+02:00`. The date
+and the time must exist. A fraction may have any number of digits; what lies below
+a millisecond is cut off before two times are compared. The JavaScript, Python and
+Go verifiers are tested against one table of readable and unreadable texts,
+`conformance/vectors/time-text.v1.json`.
+
+A date that is missing or null sets no limit. A date that is present but cannot
+be read closes the window it bounds: a pinned key with such a `valid_to` signs
+nothing. The same holds for the `notBefore` and `notAfter` options of a time
+attestation, where only `undefined` counts as missing.
+
 `valid_from` / `valid_to` express ordinary issuance and rotation windows.
 `compromised_at` is different: its presence is a terminal relying-party directory
 fact, so a stolen key cannot evade it by signing a backdated `issued_at`. When a
@@ -572,7 +633,11 @@ offline historical verification; trusted timestamp evidence is still required
 when a deployment needs to prove when a receipt was actually created.
 `evaluateReliance` treats its `input.now` as the authoritative decision clock
 and forwards that exact instant into receipt verification; callers do not need,
-and cannot use, a separate `opts.now` to weaken the temporal check.
+and cannot use, a separate `opts.now` to weaken the temporal check. Under a
+profile that requires one-time use, `evaluateReliance` asks the relying party's
+`isConsumed(key)` about the receipt and about every signed approval in it, and
+returns the keys to mark as used in `consumption_keys`; see
+[the kernel specification](../../docs/EP-RELIANCE-KERNEL-SPEC.md#what-the-consumption-lookup-is-asked).
 
 For a current reliance decision, set `verificationMode: 'current'` and pass the
 relying party's trusted `now`. Current mode requires every signing key to remain
@@ -602,7 +667,9 @@ a malformed exact-target statement is `indeterminate` and also refuses.
 Current-mode financial actions at or above USD 100,000 require a pinned RFC
 3161 `timestampProof`. The built-in trigger recognizes payment, transfer, wire,
 disbursement, purchase, refund, and financial action types. Other deployments
-can require the same control explicitly with `requireTimestampProof: true`.
+can require the same control explicitly with `requireTimestampProof: true`. The
+token must be about this receipt; see
+[the digests that count](#transparency-revocation-time-and-consumption-checks).
 
 Class-A WebAuthn verification surfaces `sign_count`, backup eligibility, backup
 state, and a counter status under `webauthn_signoffs`. Pass the previously
@@ -685,6 +752,23 @@ predictions, supplied policy predictions, checks, reasons, and typed outcome;
 two different signed inputs do not share a digest merely because they reach the
 same reduced verdict.
 
+**`in_bounds` does not say that nothing else happened.** A prediction constrains
+only the effect type and the target it names. An observed effect that no
+prediction names, of another type or on another target, changes nothing: the
+outcome stays `in_bounds` and `valid` stays `true`. If an effect must not happen,
+name it, in the signed predictions or in your own policy:
+
+```js
+policyPredictedEffects: [
+  { effect_type: 'account_close', target: 'acct:vendor-9', predicate: { op: 'absent' } },
+],
+```
+
+Targets are literal and a wildcard is refused, so this covers what you list and
+nothing more. To refuse everything else, compare the type and target of each entry
+in `attestation.observed_effects` with your own list. Neither way finds an effect
+that the executor did not report.
+
 ### `verifyOutcomeObservationSet(predictions, observations, opts)` — experimental
 
 Reconcile executor, system-of-record, and independent-observer claims without
@@ -726,7 +810,9 @@ even under alternate text encodings. Different keys in one declared control
 domain also do not establish independence. A declared control domain is a
 relying-party input, not proof of organizational separation or physical truth.
 Missing, non-current, non-distinct, stale, or window-mismatched evidence returns
-`lifecycle_state: 'indeterminate'`; it never authorizes blind replay.
+`lifecycle_state: 'indeterminate'`; it never authorizes blind replay. As in
+`verifyOutcomeBinding`, an observed effect that no prediction names does not
+change the outcome.
 
 #### Advisory: the PIP-007 initiator escalation attestation — *requires 1.4.0*
 
@@ -759,13 +845,13 @@ const r = verifyTrustReceipt(receipt, {
   // 1. Witness quorum (EP-WITNESS-v1): k distinct pinned witnesses cosigned the head.
   witnessQuorum: { cosignatures, pinnedWitnessKeys, k: 2 },
 
-  // 2. Trusted-time proof (RFC 3161): a pinned TSA timestamped a digest you choose.
-  timestampProof: { token, expectedDigest, pinnedTsaKeys },
+  // 2. Trusted-time proof (RFC 3161): a pinned TSA timestamped a digest of THIS receipt.
+  timestampProof: { token, pinnedTsaKeys },
 
   // 3. Currency (EP-CURRENCY-v1): passes ONLY on a proven-fresh signed head.
   currency: { now, maxStalenessSeconds, freshHead, freshHeadRequired },
 
-  // 4. Consumption proof (EP-SMT-CONSUME-v1): a nonce went absent -> present once.
+  // 4. Consumption proof (EP-SMT-CONSUME-v1): THIS receipt's nonce went absent -> present once.
   consumptionProof: bundle,
 
   // 5. Initiator-software attestation (EP-INITIATOR-ATTESTATION-v1).
@@ -780,12 +866,29 @@ const r = verifyTrustReceipt(receipt, {
 // module result is surfaced under the matching top-level member.
 ```
 
+A timestamp or consumption proof satisfies its check only when it is about the
+receipt being verified:
+
+- **Timestamp.** The verifier computes the digests that count from the receipt:
+  `action_hash` (SHA-256 of the canonical Action Object), `receipt_leaf` (the
+  EP-MERKLE-v2 leaf, SHA-256 of `0x00` and the canonical receipt without
+  `log_proof` and `approver_key_proofs`), and `checkpoint_root` (once inclusion
+  and the log signature verified). `timestamp_proof.bound_to` names the one the
+  token covers. `expectedDigest` is optional and picks one of the three; any
+  other value is refused with `digest_not_derived_from_receipt`.
+- **Consumption.** The bundle's `nonce` must be the receipt's
+  `consumption.nonce`, or the check fails with `nonce_not_signed_in_receipt`.
+  Where the approvers signed an `authorization_instance`, the nonce must equal
+  it in every context (`nonce_is_not_the_signed_authorization_instance`).
+  `consumption.nonce_signed_by_approvers` is `false` when only the log signed the
+  number; the same approval can then sit in another receipt under another number.
+
 Honesty boundaries (also stated in each module):
 
 - **Witness quorum** proves `k` trusted witnesses saw **one** head (the local, single-view half of equivocation detection). It does **not** prove no different head was shown elsewhere; that cross-view gossip is the deployment's responsibility.
-- **Timestamp proof** proves a TSA asserted the digest existed at `gen_time` (the bytes predate `gen_time`). It is authentic-as-of-token only and says nothing about current TSA-certificate validity or revocation, and it does not prove the action was correct or authorized.
+- **Timestamp proof** proves a TSA asserted the digest existed at `gen_time` (the bytes predate `gen_time`). It is authentic-as-of-token only and says nothing about current TSA-certificate validity or revocation, and it does not prove the action was correct or authorized. A token over `action_hash` dates the action, not the approval; only `receipt_leaf` and `checkpoint_root` cover the signatures. The verifier reports `gen_time` and does not compare it with the dates in the receipt.
 - **Currency** is a separate axis from offline authenticity. `checks.currency` passes **only** on status `fresh`; both `stale` and the honest offline default **`unknown`** fail the opted-in gate, because offline verification can **never** establish currency. Read `result.currency.currency_at_T` to tell `unknown` (offline only) apart from `stale`.
-- **Consumption proof** proves the tree-shaped consumption facts only. Checkpoint **signatures** and currency of the later head are the caller's responsibility.
+- **Consumption proof** proves the tree-shaped consumption facts only. Checkpoint **signatures**, the link between the two consumption-tree roots and those checkpoints, and currency of the later head are the caller's responsibility: nothing in the bundle shows that the log recorded these two roots.
 - **Initiator attestation** says **which** software asked; it does **not** prove the software behaved (the labels are self-asserted, and the digest is authentic-as-supplied, not proof of correct execution).
 - **Revocation statements** prove only what the presented, pinned statements
   establish. Absence from a supplied list is not proof of current
@@ -822,6 +925,7 @@ const verdict = await verifyFederatedReceipt(receipt, {
   statusVerifier: verifyPinnedCurrentStatus,
 });
 // { accepted, verified, revoked, signer, keyMatched: 'current'|'historical', checks }
+// plus historical_key when a retired key matched
 
 // If the live revocation surface is unavailable, a valid signature remains
 // verified:true but accepted is false until status can be confirmed.
@@ -836,10 +940,26 @@ hostname TLS/SNI validation, report the connected address, and refuse
 redirects. A plain injected `fetch` is deliberately insufficient against DNS
 rebinding.
 
-`resolveOperatorKeys(discoveryDoc, signerId)` is also exported (current keys
-first, then `historical_keys` whose signed `issued_at` is no later than a valid
-`retired_at`). See
-`docs/FEDERATION-REGISTRY.md` for the operator discovery convention.
+**Retired and stolen operator keys.** A key in `historical_keys` verifies only a
+receipt whose signed `issued_at` is no later than a valid `retired_at`. A key the
+document marks as compromised or revoked (`compromised_at`, `revoked_at`, or a
+`status` with that meaning) verifies nothing, whatever date the receipt claims;
+a marker that cannot be understood counts as compromised. The result is then
+`verified: false` with an error that begins `operator_key_compromised`.
+
+`issued_at` is the signer's own statement, so a match against a historical key is
+reported as such: `keyMatched: 'historical'` and
+`historical_key: { retired_at, issued_at, time_basis: 'signer_claim' }`. To ask
+for independent proof of time, pass `requireHistoricalKeyTimestamp: true` with
+`historicalKeyTimestamp: { token, pinnedTsaKeys }`, an RFC 3161 token over
+`federatedReceiptTimestampDigest(receipt)` that is no later than `retired_at`.
+
+`resolveOperatorKeys(discoveryDoc, signerId)` is also exported: current keys
+first, then historical ones. It keeps compromised keys in its answer, with their
+markers and with `unusable` saying why the key verifies nothing; do not verify
+with a key that has `unusable` set. See
+[`docs/FEDERATION-REGISTRY.md`](../../docs/FEDERATION-REGISTRY.md) for the
+operator discovery convention and for what an operator publishes after a theft.
 
 ## Design Principles
 
@@ -860,7 +980,8 @@ Receipt Document (EP-RECEIPT-v1)
 │   ├── signer: "ep_entity_..."
 │   └── value: base64url signature
 └── anchor (optional)
-    ├── leaf_hash: SHA-256 of receipt
+    ├── alg: "EP-MERKLE-v2"
+    ├── leaf_hash: hex SHA-256(0x00 || canonicalize(payload))
     ├── merkle_proof: [{hash, position}, ...]
     ├── merkle_root: root hash
     └── chain: "base-sepolia"
@@ -868,7 +989,8 @@ Receipt Document (EP-RECEIPT-v1)
 Verification:
 1. Canonicalize payload → sorted-key JSON
 2. Verify Ed25519(canonical_payload, signature, public_key)
-3. If anchor: reconstruct Merkle root from proof, compare
+3. If anchor: require alg "EP-MERKLE-v2", compare leaf_hash with the leaf
+   recomputed from payload, reconstruct Merkle root from proof, compare
 ```
 
 ## Getting Public Keys

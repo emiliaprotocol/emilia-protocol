@@ -20,6 +20,10 @@ function boundedText(value: unknown, max = 512): string | null {
   return normalized ? normalized.slice(0, max) : null;
 }
 
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
 function parseLimit(value: string | null): number | null {
   if (value === null) return DEFAULT_LIMIT;
   if (!/^[1-9][0-9]*$/.test(value)) return null;
@@ -53,6 +57,8 @@ function normalizeRun(receipt: Record<string, unknown>) {
       : null,
     currency: boundedText(receipt.currency, 16),
     signoff_required: receipt.signoff_required === true,
+    approvals_required: count(receipt.approvals_required),
+    approvals_counted: count(receipt.approvals_counted),
   };
 }
 

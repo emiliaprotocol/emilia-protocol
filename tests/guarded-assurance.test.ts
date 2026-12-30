@@ -16,6 +16,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import crypto from 'node:crypto';
 import { createEg1Harness } from '../packages/gate/eg1-conformance.js';
+import { isListedAction, requiredAssuranceForAction } from '../lib/gov-receipt-verifier.js';
+import { GUARD_ACTION_TYPES } from '../lib/guard-policies.js';
 
 const canon = (v) => (v === null || v === undefined ? JSON.stringify(v)
   : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
@@ -45,7 +47,7 @@ function mintSoftware(action) {
 // A receipt that SELF-ASSERTS a signoff/quorum in its claim but carries no
 // verifiable assurance_proof — this is the exact attack: a software-tier receipt
 // dressed up to look authorized. Must still be refused.
-function mintSelfAssertedSignoff(action) {
+function mintSelfAssertedSignoff(action, members = {}) {
   const payload = {
     receipt_id: `rcpt_selfassert_${crypto.randomBytes(6).toString('hex')}`,
     subject: 'agent:test',
@@ -56,6 +58,7 @@ function mintSelfAssertedSignoff(action) {
       approver: 'ep:approver:i-say-so',
       quorum: { threshold: 2, signers: ['ep:approver:a', 'ep:approver:b'] },
     },
+    ...members,
   };
   const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
@@ -174,5 +177,97 @@ describe('/api/v1/guarded assurance-tier enforcement', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.allowed).toBe(true);
+  });
+
+  it('REFUSES allow_with_signoff for a pass-through action unless the receipt records the approval', async () => {
+    const POST = await setupWith();
+    for (const [members, status, reason] of [
+      [{}, 402, 'approval_not_recorded'],
+      [{ authorization: { status: 'pending_signoff', signoff_required: true } }, 402, 'approval_not_granted'],
+      [{ authorization: { status: 'approved', signoff_required: true } }, 200, undefined],
+    ] as const) {
+      const res = await POST(guardedRequest(mintSelfAssertedSignoff(PASS_THROUGH, members), PASS_THROUGH));
+      expect(res.status).toBe(status);
+      expect((await res.json()).rejected?.reason).toBe(reason);
+    }
+  });
+
+  it('a recorded approval does not stand in for the proof a higher tier needs', async () => {
+    const POST = await setupWith();
+    const doc = mintSelfAssertedSignoff(CLASS_A_ACTION, { authorization: { status: 'approved', signoff_required: true } });
+    const res = await POST(guardedRequest(doc, CLASS_A_ACTION));
+    expect(res.status).toBe(428);
+    expect((await res.json()).rejected).toMatchObject({ need_tier: 'class_a', have_tier: 'software' });
+  });
+});
+
+describe('/api/v1/guarded: what an action demands follows from its exact name', () => {
+  // The answer to a plain "allow" receipt of the pinned issuer for this action.
+  const plain = async (action) => {
+    const POST = await setupWith();
+    const res = await POST(guardedRequest(mintSoftware(action), action));
+    const { allowed, rejected } = await res.json();
+    return { status: res.status, allowed, reason: rejected?.reason, need: rejected?.need_tier };
+  };
+  afterEach(() => {
+    for (const name of ['EP_TRUSTED_ISSUER_KEYS', 'EP_PINNED_APPROVER_KEYS', 'EP_WEBAUTHN_RP_ID',
+      'EP_WEBAUTHN_ALLOWED_ORIGINS', 'EP_QUORUM_POLICIES']) delete process.env[name];
+  });
+
+  it('every action type of the guard policy is listed and needs a named human', async () => {
+    expect(Object.values(GUARD_ACTION_TYPES)).toContain('vendor_bank_account_change');
+    for (const action of Object.values(GUARD_ACTION_TYPES)) {
+      expect(isListedAction(action), action).toBe(true);
+      expect(requiredAssuranceForAction(action), action).toBe('class_a');
+      expect(await plain(action), action).toEqual({
+        status: 428, allowed: undefined, reason: expect.stringMatching(/^assurance_/), need: 'class_a',
+      });
+    }
+  });
+
+  it('a named human who proves the approval still gets through', async () => {
+    const action = 'vendor_bank_account_change';
+    const harness = createEg1Harness({ action: { action_type: action }, idPrefix: 'vb' });
+    const POST = await setupWith({ harness });
+    const res = await POST(guardedRequest(harness.mint({ outcome: 'allow_with_signoff' }), action));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ allowed: true, action });
+  });
+
+  it.each([
+    ['unlisted', 'warehouse.robot.move'],
+    ['misspelled', 'vendor_bank_acount_change'],
+    ['one letter short', 'payment.releas'],
+    ['listed under another name', 'payment_release'],
+    ['a name every object inherits', 'constructor'],
+  ])('refuses a name that is %s, and says so', async (_what, action) => {
+    expect(isListedAction(action)).toBe(false);
+    expect(requiredAssuranceForAction(action)).toBe('quorum');
+    expect(await plain(action)).toEqual({ status: 400, allowed: undefined, reason: 'action_not_listed', need: undefined });
+    // Also before a receipt is there, so nobody goes and gets one for it.
+    const POST = await setupWith();
+    const res = await POST(guardedRequest(null, action));
+    expect(res.status).toBe(400);
+    expect((await res.json()).rejected.reason).toBe('action_not_listed');
+  });
+
+  it('an action of your own runs only on the quorum that is pinned for exactly that name', async () => {
+    const action = 'warehouse.robot.move';
+    const harness = createEg1Harness({ action: { action_type: action }, idPrefix: 'wr' });
+    const POST = await setupWith({ harness });
+    process.env.EP_QUORUM_POLICIES = JSON.stringify({ [action]: harness.quorumPolicy });
+    const alone = await POST(guardedRequest(harness.mint({ outcome: 'allow_with_signoff' }), action));
+    expect(alone.status).toBe(428);
+    expect((await alone.json()).rejected).toMatchObject({ need_tier: 'quorum', have_tier: 'class_a' });
+    const together = await POST(guardedRequest(harness.mint({ outcome: 'allow_with_signoff', quorum: { threshold: 2 } }), action));
+    expect(await together.json()).toMatchObject({ allowed: true, action });
+  });
+
+  it('no action, or a table that cannot be read, demands the strongest tier', () => {
+    for (const action of [undefined, null, '', 7]) expect(requiredAssuranceForAction(action)).toBe('quorum');
+    for (const manifest of [null, {}, { actions: null }, { actions: [{ assurance_class: 'software' }] }]) {
+      expect(requiredAssuranceForAction('payment.release', { manifest })).toBe('quorum');
+    }
+    expect(requiredAssuranceForAction('read.status')).toBe('software');
   });
 });

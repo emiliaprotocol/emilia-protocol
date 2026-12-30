@@ -11,22 +11,24 @@ connected build machine                 isolated host (no network)
 ─────────────────────────               ──────────────────────────
 bundle.sh                               install.sh
   docker build (app)                      docker load images.tar
-  docker pull (db, rest)                  apply migrations
+  docker pull (db, rest)                  set up roles, apply migrations
   docker save → images.tar                docker compose up  (internal network)
-  tar → ep-airgap-<ver>.tar.gz   ──USB──▶ verify.sh  (health + offline verify + no-egress)
+  tar → ep-airgap-<ver>.tar.gz   ──USB──▶ verify.sh  (ready + offline verify + no-egress)
 ```
 
 ## What's in the bundle
 
 | File | Purpose |
 |---|---|
-| `images.tar` | the EP app image + Postgres + PostgREST (`docker save`) |
+| `images.tar` | the EP app image + Postgres with pgvector + PostgREST (`docker save`) |
 | `docker-compose.airgap.yml` | the stack on an `internal: true` network (no egress) |
+| `sql/*.sql` | roles, extensions and the rate limiter that hosted EP gets from its platform |
 | `migrations/*.sql` | the EP schema, applied at install |
-| `install.sh` | offline install + bring-up |
-| `verify.sh` | post-install smoke: health, offline verification, **proves no egress** |
+| `skip-migrations.txt` | the few migrations that concern only the hosted database, each with its reason |
+| `install.sh` | offline install + bring-up; safe to run again |
+| `verify.sh` | post-install smoke: readiness, rate limiter, offline verification, **proves no egress** |
 | `verify-offline.sh` | EP receipts verify with zero network (the core property) |
-| `.env.airgap.example` | secrets template |
+| `.env.airgap.example` | settings and secrets template |
 
 ## Build (connected machine)
 
@@ -39,24 +41,66 @@ images). Verify the checksum, then transfer the tarball to the isolated host.
 
 ### Generate keys
 
-On the connected machine, mint the self-host secrets:
+On the connected machine, in this repository after `npm ci`, generate every
+secret the install needs:
 
 ```bash
-SUPABASE_JWT_SECRET=$(openssl rand -hex 32)
-# Service-role + anon JWTs signed with that secret (HS256), role claim set
-# accordingly — see scripts/airgap-keys.mjs for a generator, or your KMS.
+node scripts/airgap-keys.mjs
 ```
+
+| Secret | What it is for |
+|---|---|
+| `POSTGRES_PASSWORD` | the database superuser, used by `install.sh` only |
+| `POSTGREST_DB_PASSWORD` | the login of the REST service, which has no privileges of its own |
+| `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
+| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days |
+| `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; keep it for as long as anyone verifies them |
+| `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
+
+`install.sh` refuses to run while one of them is missing or malformed.
 
 ## Install (isolated host)
 
+Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js for the offline
+verification step.
+
 ```bash
 tar xzf ep-airgap-<version>.tar.gz && cd ep-airgap-<version>
-cp .env.airgap.example .env.airgap     # fill in — install.sh refuses CHANGE_ME
-./install.sh                            # load → migrate → up → verify
+cp .env.airgap.example .env.airgap     # replace the secrets with the generated ones
+./install.sh                            # load → set up → migrate → up → verify
 ```
 
-EP comes up on `http://127.0.0.1:8080` (loopback only). Put your own
-reverse proxy / mTLS in front per your enclave's policy.
+EP comes up on `http://172.30.250.10:3000`. Docker publishes no ports from an
+internal network, so there is no `localhost` address, but the host itself can
+reach this one and no other machine can. If the subnet is already in use in your
+enclave, change `EP_AIRGAP_SUBNET` and `EP_AIRGAP_APP_ADDRESS`.
+
+Put your own reverse proxy / mTLS in front, on the same host, per your enclave's
+policy. Have it pass the client address in a header and name that header in
+`EP_TRUSTED_CLIENT_IP_HEADER`. Until then, all clients share one rate limit.
+
+### The first API key
+
+Registration is closed. Open it for one request, from the host:
+
+```bash
+compose="docker compose --env-file .env.airgap -f docker-compose.airgap.yml"
+EP_ENABLE_PUBLIC_ENTITY_REGISTRATION=true $compose up -d --wait app
+curl -X POST http://172.30.250.10:3000/api/entities/register \
+  -H 'content-type: application/json' \
+  -d '{"entity_id":"operator","display_name":"Operator","entity_type":"agent","description":"First key"}'
+$compose up -d --wait app              # closes registration again
+```
+
+The answer contains the key (`api_key`) once. Store it.
+
+### Later
+
+- **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run its
+  `install.sh`. It applies only the migrations that are new.
+- **Renew the tokens** before they expire: run `SUPABASE_JWT_SECRET=<your secret>
+  node scripts/airgap-keys.mjs --tokens`, replace the two tokens in `.env.airgap`,
+  and run `install.sh`.
 
 ## The air-gap guarantee
 
@@ -66,6 +110,16 @@ inside the app container and asserting it fails. EP's value still holds with no
 network — receipts, Merkle anchors, and Class-A signoffs verify with pure crypto
 (`verify-offline.sh`).
 
+Hosted EP counts requests in Upstash Redis, which this network cannot reach. Here
+the bundled Postgres counts them (`EP_RATE_LIMIT_BACKEND=postgres`), so the limits
+are the same and outlive a restart. If the database does not answer, writes are
+refused.
+
+The container check is `/api/live`, so that a supervisor does not restart the app
+because of a database outage. `verify.sh` waits for `/api/health`, which also
+covers the database. See
+[HEALTH_PROBES.md](../../docs/operations/HEALTH_PROBES.md).
+
 ## What is tested, and where
 
 - **Statically (CI, no Docker):** `deploy/airgap/audit.sh` asserts the network
@@ -73,12 +127,13 @@ network — receipts, Merkle anchors, and Class-A signoffs verify with pure cryp
   performs no network fetch, and the offline-verification inputs are present.
 - **Offline core (anywhere):** `deploy/airgap/verify-offline.sh` proves EP
   receipt verification runs with zero network.
-- **Full no-egress run (Docker host):** `verify.sh` runs on install and proves
-  health + no egress on the actual stack.
+- **The whole install (CI, Docker):** `deploy/airgap/test-install.sh` builds the
+  bundle, installs it as described above, creates an API key, writes and verifies
+  a handshake, restarts the app, and installs again.
+- **On your host:** `verify.sh` runs on every install and proves readiness + no
+  egress on the actual stack.
 
-> **Boundary — honest:** this artifact is built and statically validated, and its
-> offline-verification core is proven anywhere. The full containerized no-egress
-> run executes on a Docker-capable host (the operator's, or a CI runner via
-> `workflow_dispatch`); it has not been run on a specific agency's
-> certified-isolated hardware — that is the deployment step performed with the
-> agency during onboarding. Everything that step needs is in this bundle.
+> **Boundary — honest:** CI installs this on an ordinary, connected Docker host.
+> It has not been run on a specific agency's certified-isolated hardware — that is
+> the deployment step performed with the agency during onboarding. Everything that
+> step needs is in this bundle.

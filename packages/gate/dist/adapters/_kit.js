@@ -6,6 +6,10 @@
  * gate.run(), and FAIL CLOSED — if the gate refuses, the real client call is
  * never made and we throw EMILIA_RECEIPT_REQUIRED.
  *
+ * The gate's manifest must list the op. An adapter call names a destructive
+ * operation, so it is never treated as an unlisted harmless one: it is refused
+ * with `action_not_in_manifest` even by a gate built with `unlistedActions: 'pass'`.
+ *
  * An op spec is: { selector, observed(params) -> {fields...},
  * actuator?(params, observed) -> {fields...}, perform(client, actuator) -> result }.
  * `observed` must return the same material fields the action pack binds, drawn
@@ -64,7 +68,7 @@ export function createAdapter({ system, ops }) {
         if (!spec)
             throw new Error(`${system} adapter: unknown op "${op}" (expected one of: ${OPS.join(', ')})`);
         if (!receipt) {
-            const refused = await gate.run({ selector: spec.selector, receipt: null, observedAction: null }, () => { throw new Error('unreachable_adapter_effect'); });
+            const refused = await gate.run({ selector: spec.selector, receipt: null, observedAction: null, requireListed: true }, () => { throw new Error('unreachable_adapter_effect'); });
             const e = new Error(`EMILIA Gate refused ${system}:${op} — ${refused.authorization.reason}`);
             e.code = 'EMILIA_RECEIPT_REQUIRED';
             e.status = refused.status;
@@ -81,7 +85,7 @@ export function createAdapter({ system, ops }) {
         // bound digest (SQL, RLS, secret values, queries) must opt in with an explicit
         // actuator() constructor. The unrestricted caller object is never passed.
         const actuator = canonicalActuatorObject(typeof spec.actuator === 'function' ? spec.actuator(input, observedAction) : observedAction);
-        const out = await gate.run({ selector: spec.selector, receipt, observedAction }, () => spec.perform(client, actuator));
+        const out = await gate.run({ selector: spec.selector, receipt, observedAction, requireListed: true }, () => spec.perform(client, actuator));
         if (!out.ok) {
             const e = new Error(`EMILIA Gate refused ${system}:${op} — ${out.authorization.reason}`);
             e.code = 'EMILIA_RECEIPT_REQUIRED';

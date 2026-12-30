@@ -28,6 +28,7 @@ function mint({ action, omitId = false } = {}) {
         subject: 'alice@ex',
         created_at: new Date().toISOString(),
         claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'alice@ex' },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'alice@ex' },
     };
     const sig = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey);
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: sig.toString('base64url') }, public_key: TRUSTED };

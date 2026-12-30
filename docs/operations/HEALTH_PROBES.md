@@ -37,6 +37,15 @@ Any false, missing, malformed, unavailable, or thrown dependency response
 { "status": "not_ready" }
 ```
 
+A healthy check makes five Data API calls and waits at most three seconds for
+all of them. Three return HTTP 200. Two return HTTP 400 because they send input
+that the function must refuse. None returns 5xx, so a server error on these
+paths is a real fault, and an error-rate alarm on the Data API stays usable.
+
+One exception: until the migration `20261230050000_agent_record_reader_check` is
+applied, the check calls the three Agent Record readers directly, and the Data
+API records each healthy answer as HTTP 500.
+
 ## Kubernetes
 
 ```yaml
@@ -69,6 +78,8 @@ startupProbe:
 ```
 
 For Docker or standalone process supervision, use `/api/live` for restart
-decisions and `/api/health` for load-balancer admission. A successful liveness
+decisions and `/api/health` for load-balancer admission. The
+[air-gapped install](../../deploy/airgap/README.md) does so: its container check
+is `/api/live`, and `verify.sh` waits for `/api/health`. A successful liveness
 probe is never evidence that migrations, capability provisioning, or production
 dependencies are ready.

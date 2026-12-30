@@ -125,14 +125,23 @@ export async function handleSignoffDecision(request, params, decision) {
       return epProblem(410, 'signoff_expired', 'Signoff approval window has expired');
     }
 
-    const { data: priorDecisions } = await supabase
+    const { data: receiptEvents, error: eventsErr } = await supabase
       .from('audit_events')
       .select('event_type, after_state')
       .eq('target_type', 'trust_receipt')
       .eq('target_id', receiptId)
-      .in('event_type', ['guard.signoff.approved', 'guard.signoff.rejected']);
+      .in('event_type', ['guard.trust_receipt.created', 'guard.signoff.approved', 'guard.signoff.rejected']);
+    if (eventsErr) {
+      logger.error('[guard] signoff decision: load receipt failed:', eventsErr);
+      return epProblem(500, 'internal_error', 'Failed to load receipt');
+    }
+    // As in lib/webauthn-signoff.ts: an observe receipt is telemetry and never approved.
+    const created = (receiptEvents || []).find((e) => e.event_type === 'guard.trust_receipt.created');
+    if (created?.after_state?.enforcement_mode === 'observe') {
+      return epProblem(409, 'observe_receipt_not_authority', 'Observe-mode receipts record policy telemetry and cannot be approved');
+    }
 
-    const alreadyDecided = (priorDecisions || []).some(
+    const alreadyDecided = (receiptEvents || []).some(
       (e) => e.after_state?.signoff_id === signoffId,
     );
     if (alreadyDecided) {

@@ -51,7 +51,7 @@ export default function CompareHumanInTheLoopPage() {
           A button press approves &ldquo;an action.&rdquo; It is usually not cryptographically bound to the exact parameters — the amount, the destination, the beneficiary — so the same approval can authorize a different action than the one the human saw. It can often be replayed. And the evidence it leaves is a row in a database you control, which is precisely what a regulator or an insurer will not take at face value.
         </p>
         <p className="ep-reveal" style={styles.body}>
-          EMILIA binds the signoff to the exact action, makes it one-time consumable, and mints an authorization receipt (formerly Trust Receipt) anyone can verify offline (Ed25519 + Merkle, no account, no call home). The policy engine underneath is formally verified, not glue code you have to trust.
+          EMILIA binds the signoff to the exact action, makes it one-time consumable, and mints an authorization receipt (formerly Trust Receipt) anyone can verify offline (Ed25519 + Merkle, no account, no call home). The protocol&rsquo;s core rules are checked with formal models, not glue code you have to trust.
         </p>
       </section>
 

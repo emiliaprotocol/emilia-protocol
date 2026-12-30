@@ -179,6 +179,43 @@ function check(id, ok, detail: string | Obj | null = null) {
 }
 
 /**
+ * What a decision says about the receipt behind it. "The call was allowed" is
+ * not evidence of a receipt: a manifest entry with `receipt_required: false`, or
+ * `unlistedActions: 'pass'`, lets a call run without one, and a receipt that
+ * merely travelled with such a call was never verified.
+ */
+function receiptFacts(decision: Obj | null | undefined) {
+  const allowed = decision?.allow === true;
+  const reason = typeof decision?.reason === 'string' && decision.reason ? decision.reason : null;
+  const receiptId = decision?.evidence?.receipt_id || decision?.receipt_id || null;
+  // 'allow' is the one reason Gate gives after it verified a receipt.
+  const verified = allowed && reason === 'allow' && Boolean(receiptId);
+  return {
+    allowed, reason, receiptId, verified,
+    /** The call ran, and no verified receipt stands behind it. */
+    ranWithout: allowed && !verified,
+    withoutDetail: `no receipt was checked for this call (${reason ?? 'no reason recorded'})`,
+  };
+}
+
+/** Was the receipt used up? The answer is null when the decision does not establish it. */
+function receiptUsedOnce(decision: Obj | null | undefined, receipt: ReturnType<typeof receiptFacts>): {
+  ok: boolean | null; detail: string | null;
+} {
+  if (receipt.ranWithout) return { ok: false, detail: receipt.withoutDetail };
+  if (receipt.reason === 'replay_refused') return { ok: false, detail: null };
+  if (!receipt.verified) return { ok: null, detail: null };
+  if (decision?.evidence?.capability || decision?.capability) {
+    return { ok: null, detail: 'the call spent a capability; its base receipt is not used up' };
+  }
+  const mode = decision?.evidence?.consumption_mode ?? decision?.consumption_mode;
+  if (mode === 'consume' || mode === 'reserve') return { ok: true, detail: null };
+  return mode === 'none'
+    ? { ok: false, detail: 'the receipt was checked but not used up (consumption mode none)' }
+    : { ok: null, detail: 'the decision does not record whether the receipt was used up' };
+}
+
+/**
  * @param {{ decision?: any, execution?: any, evidence?: any, manifest?: any, binding?: any, admissibility?: any, verifier?: string }} [o]
  */
 export async function buildReliancePacket({
@@ -214,7 +251,8 @@ export async function buildReliancePacket({
     || decision?.evidence?.execution_binding
     || decision?.execution_binding
     || null;
-  const allowed = decision?.allow === true;
+  const receipt = receiptFacts(decision);
+  const usedOnce = receiptUsedOnce(decision, receipt);
   const evidenceOk = evidenceCheck.ok === true;
   const bindingOk = bindingCheck ? bindingCheck.ok === true : true;
 
@@ -225,17 +263,28 @@ export async function buildReliancePacket({
   const adm = normalizeAdmissibility(admissibility);
   const admissibilityOk = adm === null ? true : adm.admissible === true;
 
-  const verdict = allowed && executionBound && evidenceOk && bindingOk && admissibilityOk ? 'rely' : 'do_not_rely';
+  const verdict = receipt.verified && executionBound && evidenceOk && bindingOk && admissibilityOk ? 'rely' : 'do_not_rely';
+  // The first thing that stands against reliance, by name.
+  const reason = verdict === 'rely' ? null
+    : (!receipt.verified ? receipt.reason ?? 'no_verified_receipt'
+      : !executionBound ? 'execution_not_bound_to_decision'
+        : !evidenceOk ? evidenceCheck.reason || 'evidence_log_not_intact'
+          : !bindingOk ? 'execution_fields_not_bound'
+            : 'admissibility_not_admissible');
 
   return {
     '@version': RELIANCE_PACKET_VERSION,
     product: 'EMILIA Gate',
     verifier,
     verdict,
+    // Why this packet says do_not_rely; null when it says rely.
+    reason,
     summary: {
       action: decision?.action || null,
-      receipt_id: decision?.evidence?.receipt_id || decision?.receipt_id || null,
-      subject: decision?.evidence?.subject || null,
+      // An id that merely travelled with a call that needed no receipt was never
+      // verified. It stays in the evidence log and is not repeated here.
+      receipt_id: receipt.ranWithout ? null : receipt.receiptId,
+      subject: receipt.ranWithout ? null : decision?.evidence?.subject || null,
       policy_id: decision?.evidence?.evaluated_policy_id || null,
       policy_hash: decision?.evidence?.evaluated_policy_hash || null,
       tenant_id: decision?.evidence?.evaluated_tenant_id || null,
@@ -266,9 +315,15 @@ export async function buildReliancePacket({
       validation_error: adm.validation_error ?? null,
     },
     checks: [
-      check('receipt_present_and_valid', allowed && !String(decision?.reason || '').startsWith('receipt_rejected'), decision?.reason || null),
-      check('assurance_sufficient', allowed || decision?.reason !== 'assurance_too_low', decision?.reason === 'assurance_too_low' ? 'receipt tier below action requirement' : null),
-      check('receipt_one_time_consumed', allowed || decision?.reason === 'replay_refused' ? decision?.reason !== 'replay_refused' : null),
+      check('receipt_present_and_valid', receipt.verified, receipt.reason),
+      check(
+        'assurance_sufficient',
+        receipt.verified ? true : (receipt.ranWithout || receipt.reason === 'assurance_too_low' ? false : null),
+        receipt.reason === 'assurance_too_low' ? 'receipt tier below action requirement'
+          : (receipt.ranWithout ? receipt.withoutDetail
+            : (receipt.verified ? null : 'not established: the call was refused')),
+      ),
+      check('receipt_one_time_consumed', usedOnce.ok, usedOnce.detail),
       check('execution_fields_bound', bindingCheck ? bindingCheck.ok === true : null, bindingCheck ? { missing_observed_fields: bindingCheck.missing_observed_fields || [], mismatched_fields: bindingCheck.mismatched_fields || [] } : 'no material execution-field binding required by this action'),
       check('execution_attests_decision', executionBound, execution ? null : 'no execution record supplied'),
       check('evidence_log_intact', evidenceCheck.ok === true, evidenceCheck.reason || null),
@@ -285,7 +340,11 @@ export async function buildReliancePacket({
     ],
     manifest_version: manifest?.['@version'] || null,
     limitations: [
-      'The packet proves the gate verified a receipt and enforced its configured policy; it does not prove the human made a wise decision.',
+      receipt.verified
+        ? 'The packet proves the gate verified a receipt and enforced its configured policy; it does not prove the human made a wise decision.'
+        : (receipt.ranWithout
+          ? 'This call ran without a verified receipt. The packet proves only that the gate recorded it; nobody\'s authorization stands behind it.'
+          : 'The gate did not let this call run. The packet proves only that the gate recorded the refusal.'),
       'Identity, authority enrollment, and key custody remain external trust roots that must be operated correctly.',
       'For execution-field binding, observedAction must come from the system of record, not from attacker-controlled request input.',
       'An admissible verdict means the evidence bundle cleared the bar THIS relying party pinned; it does not establish the action is correct, safe, or currently valid beyond the freshness bounds evaluated. The verdict is computed OFFLINE by the relying party against its own pinned profile — EMILIA neither hosts the authoritative registry nor adjudicates.',

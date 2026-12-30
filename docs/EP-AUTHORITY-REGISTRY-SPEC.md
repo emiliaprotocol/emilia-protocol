@@ -175,6 +175,21 @@ shadow  →  warn  →  enforce_critical  →  enforce_default
   authority. An unset or unrecognized `EP_AUTHORITY_ENFORCEMENT` resolves here,
   so a missing or misspelled variable cannot silently disable enforcement.
 
+**Where it applies.** `POST /api/v1/trust-receipts` and the finance and government
+prechecks (`/api/v1/adapters/fin/*/precheck`, `/api/v1/adapters/gov/*/precheck`)
+run the same check (`lib/guard-receipt-checks.ts`) and give the same answers, in
+every enforcement mode the caller names. A key that calls one of them needs an
+entry whose `subject_ref` is its entity id, in its organization, that covers the
+action type and the amount. The operator adds the entry; there is no address for it.
+
+There is one exception. A key that the server itself issued as a self-serve pilot
+(`/api/pilot/sandbox/provision`) can do nothing but observe, and its organization
+starts with an empty registry. For such a key a missing entry does not refuse. The
+verdict is written into the receipt and the audit event with
+`admissibility: "observed"`. An entry that is revoked, has expired or does not cover
+the action refuses a pilot key too, and so does a registry that cannot be read. An
+observe receipt can be neither approved, signed, consumed nor attested.
+
 The rollout discipline runs the other way: a deployment that is still populating
 its registry sets `shadow` or `warn` deliberately, reads the
 `rules-engine.v0.shadow` and `guard.authority.denied` events until the registry

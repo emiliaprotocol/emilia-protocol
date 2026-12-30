@@ -6,8 +6,10 @@
 // deliberately limited to ceremonies that are fully implemented end to end.
 
 import { approvalActionHash } from '@emilia-protocol/require-receipt';
+import { hasHostileText } from '@emilia-protocol/verify';
 import { computeCaid } from '@/caid/impl/js/caid.mjs';
 import { activeCaidDefinition, CAID_REGISTRY_ENUM_SNAPSHOTS, registryDefinition } from '@/lib/caid-registry';
+import { approvalsForPaymentRelease } from '@/lib/guard-tier.js';
 
 type JsonObject = Record<string, any>;
 
@@ -233,7 +235,8 @@ export function parseApprovalCreateRequest(input: unknown): ApprovalParseResult 
       || typeof action.counterparty_name !== 'string'
       || !action.counterparty_name.trim()
       || action.counterparty_name.length > 160
-      || CONTROL_CHARACTERS.test(action.counterparty_name)) {
+      || CONTROL_CHARACTERS.test(action.counterparty_name)
+      || hasHostileText(action.counterparty_name)) {
     return error('invalid_action_material', 'payment-release action material is invalid');
   }
 
@@ -245,6 +248,16 @@ export function parseApprovalCreateRequest(input: unknown): ApprovalParseResult 
   const actionHash = approvalActionHash(action);
   if (challenge.action_hash !== actionHash) {
     return error('action_hash_mismatch', 'challenge action_hash does not bind the exact action');
+  }
+  // An EP-APPROVAL-v1 request names one approver, and so does the receipt it
+  // ends in. A payment that needs two people is refused before anything is
+  // reserved or created.
+  if (approvalsForPaymentRelease(action.amount_usd, action.currency) > 1) {
+    return error(
+      'second_approver_required',
+      'This payment requires two different people to approve, and an EP-APPROVAL-v1 request names one. Request it with POST /api/cloud/approvals and second_approver_id.',
+      422,
+    );
   }
 
   const normalizedAction = JSON.parse(JSON.stringify(action));

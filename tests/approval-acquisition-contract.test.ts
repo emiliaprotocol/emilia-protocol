@@ -150,6 +150,24 @@ describe('EP-APPROVAL-v1 fixed payment profile', () => {
     for (const candidate of cases) expect(parseApprovalCreateRequest(candidate).ok).toBe(false);
   });
 
+  it('refuses a payee name with hidden or direction-changing characters, however well it is bound', async () => {
+    const { provisional } = fixture();
+    const { approvalActionHash } = await import('@emilia-protocol/require-receipt');
+    const named = (counterparty_name: string) => {
+      const { action_caid: _caid, ...material } = { ...provisional.action, counterparty_name };
+      const identity = buildPaymentReleaseActionIdentity(material);
+      if (!identity.ok) throw new Error(identity.detail);
+      const action = { ...material, action_caid: identity.actionCaid };
+      return parseApprovalCreateRequest({
+        ...provisional, action, challenge: { ...provisional.challenge, action_hash: approvalActionHash(action) },
+      });
+    };
+    expect(named('Bicycle Shop \u0634\u0631\u0643\u0629').ok).toBe(true);
+    for (const character of ['\u202e', '\u2066', '\u200b', '\ufeff', '\u0085']) {
+      expect(named(`Bicycle ${character}pohS`)).toMatchObject({ ok: false, code: 'invalid_action_material' });
+    }
+  });
+
   it('rejects hidden, symbolic, and accessor state before normalizing the request', async () => {
     const { provisional } = fixture();
     const { approvalActionHash } = await import('@emilia-protocol/require-receipt');

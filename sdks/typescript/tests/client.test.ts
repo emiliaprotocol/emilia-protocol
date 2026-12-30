@@ -15,6 +15,7 @@ import {
   type GuardQuorumPolicy,
 } from '../src/types.js';
 import * as publicSdk from '../src/index.js';
+import { startProductionHosts } from '../../../tests/helpers/production-hosts.mjs';
 
 // ---------------------------------------------------------------------------
 // Helper – build a mock fetch that resolves with the given payload / status
@@ -102,7 +103,26 @@ describe('EPClient constructor', () => {
     const { client, mockFetch } = makeClient({ entity_id: 'x', display_name: 'X', entity_type: 'agent', current_confidence: 'confident', historical_establishment: true, effective_evidence_current: 1, effective_evidence_historical: 1, compat_score: 80 });
     client.trustProfile('x');
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toMatch(/^https:\/\/emiliaprotocol\.ai\//);
+    expect(url).toMatch(/^https:\/\/www\.emiliaprotocol\.ai\//);
+  });
+
+  it('delivers requests and the API key to the live host with default settings', async () => {
+    vi.stubEnv('EP_BASE_URL', undefined);
+    const hosts = await startProductionHosts({ decision: 'allow' });
+    try {
+      const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: hosts.fetch });
+      await client.trustProfile('merchant-xyz');
+      await client.trustGate({ entityId: 'agent-v2', action: 'execute_payment' });
+      // Node's fetch follows a redirect to another host without Authorization.
+      expect(hosts.received.map(({ method, path, headers }) => [method, path, headers.authorization])).toEqual([
+        ['GET', '/api/trust/profile/merchant-xyz', 'Bearer ep_live_test_key'],
+        ['POST', '/api/trust/gate', 'Bearer ep_live_test_key'],
+      ]);
+      expect(JSON.parse(hosts.received[1].body).entity_id).toBe('agent-v2');
+    } finally {
+      vi.unstubAllEnvs();
+      await hosts.close();
+    }
   });
 
   it('strips a trailing slash from baseUrl', () => {
@@ -178,7 +198,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(profile);
     const result = await client.trustProfile('merchant-xyz');
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/trust/profile/merchant-xyz');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/trust/profile/merchant-xyz');
     expect(init.method ?? 'GET').toBe('GET');
     expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer ep_live_test_key');
     expect(result.entity_id).toBe('merchant-xyz');
@@ -197,7 +217,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(evalResult);
     const result = await client.trustEvaluate('e1', 'standard', { geo: 'US' });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/trust/evaluate');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/trust/evaluate');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.entity_id).toBe('e1');
@@ -211,7 +231,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(gateResult);
     const result = await client.trustGate({ entityId: 'agent-v2', action: 'execute_payment', policy: 'strict', valueUsd: 500 });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/trust/gate');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/trust/gate');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.entity_id).toBe('agent-v2');
@@ -224,7 +244,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(statsData);
     const result = await client.stats();
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/stats');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/stats');
     expect(init.method ?? 'GET').toBe('GET');
     expect(result.total_entities).toBe(100);
   });
@@ -233,7 +253,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient({ status: 'ok' });
     const result = await client.health();
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/health');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/health');
     expect(result.status).toBe('ok');
   });
 
@@ -242,7 +262,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(receiptPayload);
     await client.submitReceipt({ entity_id: 'e1', transaction_ref: 'tx1', transaction_type: 'purchase', agent_behavior: 'completed', delivery_accuracy: 98 });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/receipts/submit');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/receipts/submit');
     expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
     expect(headers['Authorization']).toBe('Bearer ep_live_test_key');
@@ -255,7 +275,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(disputeData);
     const result = await client.fileDispute({ receiptId: 'r1', reason: 'fraudulent_receipt', description: 'desc' });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/disputes/file');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/disputes/file');
     expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
     expect(headers['Authorization']).toMatch(/^Bearer /);
@@ -269,15 +289,15 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(policiesData);
     const result = await client.listPolicies();
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/policies');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/policies');
     expect(init.method ?? 'GET').toBe('GET');
     expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer ep_live_test_key');
     expect(result.policies).toHaveLength(1);
   });
 
   it('createTrustReceipt — POST /api/v1/trust-receipts with auth and snake_case body', async () => {
-    const { client, mockFetch } = makeClient(TRUST_RECEIPT);
-    await client.createTrustReceipt({
+    const { client, mockFetch } = makeClient({ ...TRUST_RECEIPT, audience: 'ep:org:org_1:production' });
+    const receipt = await client.createTrustReceipt({
       organizationId: 'org_1',
       actionType: 'large_payment_release',
       targetResourceId: 'payment_123',
@@ -289,7 +309,7 @@ describe('HTTP method and path routing', () => {
     });
 
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/v1/trust-receipts');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/v1/trust-receipts');
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer ep_live_test_key');
     const body = JSON.parse(init.body as string);
@@ -299,6 +319,9 @@ describe('HTTP method and path routing', () => {
     expect(body.after_state.amount).toBe(82000);
     expect(body.target_changed_fields).toEqual(['amount']);
     expect(body.risk_flags).toEqual(['amount_threshold']);
+    // For whom the receipt is; the request never says it.
+    expect(receipt.audience).toBe('ep:org:org_1:production');
+    expect(body).not.toHaveProperty('audience');
   });
 
   it('serializes the runtime policy-rollout action and ordered quorum contract', async () => {
@@ -335,7 +358,7 @@ describe('HTTP method and path routing', () => {
       executionReferenceId: 'exec_1',
     });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`https://emiliaprotocol.ai/api/v1/trust-receipts/${TRUST_RECEIPT.receipt_id}/consume`);
+    expect(url).toBe(`https://www.emiliaprotocol.ai/api/v1/trust-receipts/${TRUST_RECEIPT.receipt_id}/consume`);
     const body = JSON.parse(init.body as string);
     expect(body.action_hash).toBe('sha256:action');
     expect(body.executing_system).toBe('payments-api');
@@ -394,7 +417,7 @@ describe('HTTP method and path routing', () => {
     const calls = mockFetch.mock.calls as Array<[string, RequestInit]>;
     expect(calls.map(([url, init]) => ({
       method: init.method ?? 'GET',
-      path: url.replace('https://emiliaprotocol.ai', ''),
+      path: url.replace('https://www.emiliaprotocol.ai', ''),
     }))).toEqual([
       { method: 'GET', path: `/api/v1/trust-receipts/${TRUST_RECEIPT.receipt_id}` },
       { method: 'POST', path: '/api/v1/signoffs/request' },
@@ -416,7 +439,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(commitResult);
     const result = await client.issueCommit({ action_type: 'transact', entity_id: 'e1', policy: 'strict', max_value_usd: 200 });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/commit/issue');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/commit/issue');
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>)['Authorization']).toMatch(/^Bearer /);
     expect(result.decision).toBe('allow');
@@ -428,7 +451,7 @@ describe('HTTP method and path routing', () => {
     const { client, mockFetch } = makeClient(revokeResult);
     const result = await client.revokeCommit('epc_1', 'no longer needed');
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/commit/epc_1/revoke');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/commit/epc_1/revoke');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.reason).toBe('no longer needed');
@@ -527,7 +550,7 @@ describe('requireReceipt wrapper', () => {
     expect(out.consume.status).toBe('consumed');
     expect(out.executionStatus).toBe('attested');
     expect(out.execution?.binding_status).toBe('match');
-    const paths = mockFetch.mock.calls.map(([url]) => String(url).replace('https://emiliaprotocol.ai', ''));
+    const paths = mockFetch.mock.calls.map(([url]) => String(url).replace('https://www.emiliaprotocol.ai', ''));
     expect(paths).toEqual([
       '/api/v1/trust-receipts',
       `/api/v1/trust-receipts/${TRUST_RECEIPT.receipt_id}/consume`,
@@ -611,8 +634,59 @@ describe('requireReceipt wrapper', () => {
     expect(caught).toBeInstanceOf(EPError);
     expect(caught?.code).toBe('signoff_required');
     expect(runMutation).not.toHaveBeenCalled();
-    const paths = mockFetch.mock.calls.map(([url]) => String(url).replace('https://emiliaprotocol.ai', ''));
+    const paths = mockFetch.mock.calls.map(([url]) => String(url).replace('https://www.emiliaprotocol.ai', ''));
     expect(paths).toEqual(['/api/v1/trust-receipts', '/api/v1/signoffs/request']);
+  });
+
+  it('asks both people when the amount needs two, and one person otherwise', async () => {
+    const signoffs = [
+      { signoff_id: 'sig_1', approver_id: 'ap_controller' },
+      { signoff_id: 'sig_2', approver_id: 'ap_cfo' },
+    ];
+    for (const [tier, asked] of [
+      ['dual', { approver_ids: ['ap_controller', 'ap_cfo'] }],
+      ['single', { approver_id: 'ap_controller' }],
+    ] as const) {
+      const mockFetch = makeSequenceFetch([
+        { payload: { ...TRUST_RECEIPT, signoff_required: true, signoff_tier: tier, receipt_status: 'pending_signoff' } },
+        { payload: { receipt_id: TRUST_RECEIPT.receipt_id, status: 'pending', approvals_required: 2, signoffs }, status: 201 },
+        { payload: { receipt_id: TRUST_RECEIPT.receipt_id, status: 'consumed' } },
+      ]);
+      const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: mockFetch as unknown as typeof fetch });
+      const onSignoffRequired = vi.fn(async () => true);
+
+      await client.requireReceipt({
+        actionType: 'large_payment_release',
+        targetResourceId: 'payment_123',
+        executingSystem: 'payments-api',
+        approverId: 'ap_controller',
+        approverIds: ['ap_controller', 'ap_cfo'],
+        onSignoffRequired,
+      }, async () => ({ payment_id: 'payment_123' }));
+
+      const [, init] = mockFetch.mock.calls[1] as unknown as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toEqual({ receipt_id: TRUST_RECEIPT.receipt_id, ...asked });
+      expect(onSignoffRequired).toHaveBeenCalledWith(expect.objectContaining({
+        signoff: expect.objectContaining({ signoffs }),
+      }));
+    }
+  });
+
+  it('fails closed when the receipt needs a signoff and nobody is named', async () => {
+    const mockFetch = makeSequenceFetch([
+      { payload: { ...TRUST_RECEIPT, signoff_required: true, signoff_tier: 'single', receipt_status: 'pending_signoff' } },
+    ]);
+    const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: mockFetch as unknown as typeof fetch });
+    const runMutation = vi.fn();
+    await expect(client.requireReceipt({
+      actionType: 'large_payment_release',
+      targetResourceId: 'payment_123',
+      executingSystem: 'payments-api',
+      // Two names do not say which of them approves a one-person receipt.
+      approverIds: ['ap_controller', 'ap_cfo'],
+    }, runMutation)).rejects.toMatchObject({ code: 'missing_approver_id' });
+    expect(runMutation).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it('does not run the mutation when consume fails', async () => {
@@ -869,7 +943,7 @@ describe('Additional public methods', () => {
     const { client, mockFetch } = makeClient(regData);
     const result = await client.registerEntity({ entityId: 'new-agent', displayName: 'New Agent', entityType: 'agent', description: 'test', capabilities: ['payment'] });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/entities/register');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/entities/register');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.entity_type).toBe('agent');
@@ -881,7 +955,7 @@ describe('Additional public methods', () => {
     const { client, mockFetch } = makeClient(preflightData);
     const result = await client.installPreflight('mcp-server-1', 'mcp_server_safe_v1', { host: 'claude-desktop' });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/trust/install-preflight');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/trust/install-preflight');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.context?.host).toBe('claude-desktop');
@@ -893,7 +967,7 @@ describe('Additional public methods', () => {
     const { client, mockFetch } = makeClient(delegData);
     const result = await client.createDelegation({ principalId: 'p1', agentEntityId: 'a1', scope: ['purchase'], maxValueUsd: 1000, expiresAt: '2026-12-31' });
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/delegations/create');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/delegations/create');
     expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
     expect(headers['Authorization']).toMatch(/^Bearer /);
@@ -907,7 +981,7 @@ describe('Additional public methods', () => {
     const { client, mockFetch } = makeClient(disputeData);
     const result = await client.disputeStatus('dp1');
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/disputes/dp1');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/disputes/dp1');
     expect(result.status).toBe('pending');
   });
 
@@ -916,7 +990,7 @@ describe('Additional public methods', () => {
     const { client, mockFetch } = makeClient(statusData);
     const result = await client.getCommitStatus('epc_1');
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://emiliaprotocol.ai/api/commit/epc_1');
+    expect(url).toBe('https://www.emiliaprotocol.ai/api/commit/epc_1');
     expect((init.headers as Record<string, string>)['Authorization']).toMatch(/^Bearer /);
     expect(result.commit.commit_id).toBe('epc_1');
   });

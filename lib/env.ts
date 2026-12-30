@@ -63,11 +63,19 @@ export function assertServerEnv(
 // SUPABASE
 // =============================================================================
 
-export function getSupabaseConfig(): { url: string | undefined; serviceRoleKey: string | undefined; anonKey: string | undefined } {
+export function getSupabaseConfig(): {
+  url: string | undefined;
+  serviceRoleKey: string | undefined;
+  anonKey: string | undefined;
+  postgrestDirect: boolean;
+} {
   return {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    // Supabase serves PostgREST under /rest/v1. An install that runs PostgREST
+    // itself (deploy/airgap) points the URL straight at it, without a prefix.
+    postgrestDirect: process.env.EP_POSTGREST_DIRECT === 'true',
   };
 }
 
@@ -301,11 +309,11 @@ export function getAgentRecordCreationCapability(): string | null {
 // GOVERNMENT / HIGH-ASSURANCE DEPLOYMENT
 // =============================================================================
 
-function splitKeyList(raw: string): string[] {
+function splitKeyList(raw: string, label = 'trusted issuer keys'): string[] {
   if (!raw) return [];
   if (raw.trim().startsWith('[')) {
-    const parsed = parseStrictEnvJson(raw, 'trusted issuer keys');
-    if (!Array.isArray(parsed)) throw new Error('trusted issuer keys must be a JSON array or comma-separated list');
+    const parsed = parseStrictEnvJson(raw, label);
+    if (!Array.isArray(parsed)) throw new Error(`${label} must be a JSON array or comma-separated list`);
     return parsed.map((v) => String(v).trim()).filter(Boolean);
   }
   return raw.split(',').map((v) => v.trim()).filter(Boolean);
@@ -317,6 +325,8 @@ function splitKeyList(raw: string): string[] {
  */
 export function getGovVerifierConfig(): {
   trustedIssuerKeys: string[];
+  /** Whom a receipt has to be for (docs/trust-receipt-spec.md, section 2.1). null: not set. */
+  audience: string[] | null;
   govStrict: boolean;
   rpId: string | null;
   allowedOrigins: string[];
@@ -337,8 +347,12 @@ export function getGovVerifierConfig(): {
     if (isProduction()) throw new Error(`EP_WEBAUTHN_ALLOWED_ORIGINS invalid: ${e.message}`);
     envLogger.warn(`ENV WARNING: EP_WEBAUTHN_ALLOWED_ORIGINS invalid (${e.message}), ignoring`);
   }
+  // Unlike a list that can be ignored while developing: a value that is set and cannot
+  // be read, or that names nobody, never counts as "not set".
+  const rawAudience = (process.env.EP_RECEIPT_AUDIENCE || '').trim();
   return {
     trustedIssuerKeys,
+    audience: rawAudience ? splitKeyList(rawAudience, 'EP_RECEIPT_AUDIENCE') : null,
     // Gov-strict is an EXPLICIT deployment mode (EP_GOV_STRICT=true), not auto-on
     // for any production build. Non-demo guarded endpoints still require pinned
     // issuer keys; /api/demo/* is the only self-signed playground.
@@ -469,7 +483,11 @@ export function getAuditRetentionConfig(): { hotDays: number; coldDays: number; 
  * Rate limiter deployment posture. High-assurance deployments must use a
  * durable/shared backend, not per-instance memory.
  */
-export function getRateLimitConfig(): { durableRequired: boolean; trustedClientIpHeader: string | null } {
+export function getRateLimitConfig(): {
+  durableRequired: boolean;
+  trustedClientIpHeader: string | null;
+  postgres: { endpoint: string; serviceRoleKey: string } | null;
+} {
   const configuredHeader = process.env.EP_TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase() || null;
   const allowedHeaders = new Set(['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'fly-client-ip']);
   return {
@@ -483,7 +501,20 @@ export function getRateLimitConfig(): { durableRequired: boolean; trustedClientI
     trustedClientIpHeader: configuredHeader && allowedHeaders.has(configuredHeader)
       ? configuredHeader
       : null,
+    postgres: getPostgresRateLimiter(),
   };
+}
+
+/**
+ * EP_RATE_LIMIT_BACKEND=postgres keeps the counters in the deployment's own
+ * database, for installs that cannot reach Upstash (deploy/airgap). It is never
+ * inferred, and the database needs deploy/airgap/sql/rate-limit.sql.
+ */
+function getPostgresRateLimiter(): { endpoint: string; serviceRoleKey: string } | null {
+  const { url, serviceRoleKey, postgrestDirect } = getSupabaseConfig();
+  if (process.env.EP_RATE_LIMIT_BACKEND !== 'postgres' || !url || !serviceRoleKey) return null;
+  const base = `${url.replace(/\/+$/, '')}${postgrestDirect ? '' : '/rest/v1'}`;
+  return { endpoint: `${base}/rpc/take_rate_limit`, serviceRoleKey };
 }
 
 /**
@@ -567,9 +598,9 @@ export function getSecretBoxKey(): string | null {
 
 export function getEPConfig(): { apiUrl: string; apiKey: string; baseUrl: string } {
   return {
-    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://emiliaprotocol.ai',
+    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://www.emiliaprotocol.ai',
     apiKey: process.env.EP_API_KEY || '',
-    baseUrl: process.env.EP_BASE_URL || 'https://emiliaprotocol.ai',
+    baseUrl: process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai',
   };
 }
 
@@ -661,6 +692,34 @@ export function getCronSecret(): string | null {
 
 export function getGitHubToken(): string | null {
   return process.env.GITHUB_TOKEN || null;
+}
+
+// =============================================================================
+// PUBLIC SOURCE REVISION
+// =============================================================================
+
+/**
+ * The commit of the public emiliaprotocol/emilia-protocol repository that this
+ * build's code came from, or null when the build names none. /proof states it
+ * and pins its source links to it.
+ *
+ * VERCEL_GIT_COMMIT_SHA is no substitute: it is a commit of the deployed
+ * repository, which may be private. That commit is refused here as well, unless
+ * this repository is the one deployed.
+ *
+ * The NEXT_PUBLIC_ prefix makes Next inline the value into server code, so one
+ * set only for the build still reaches a page that renders per request.
+ */
+export function getPublicSourceRevision(): string | null {
+  const revision = process.env.NEXT_PUBLIC_EMILIA_SOURCE_REVISION;
+  if (!revision) return null;
+  const deployedRepository = `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`;
+  if (!/^[0-9a-f]{40}$/.test(revision)
+      || (revision === process.env.VERCEL_GIT_COMMIT_SHA && deployedRepository !== 'emiliaprotocol/emilia-protocol')) {
+    envLogger.warn('ENV WARNING: NEXT_PUBLIC_EMILIA_SOURCE_REVISION is not a full public commit id, ignoring');
+    return null;
+  }
+  return revision;
 }
 
 // =============================================================================

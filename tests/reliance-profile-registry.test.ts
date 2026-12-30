@@ -54,6 +54,16 @@ describe('EP-RELIANCE-PROFILE-REGISTRY-v1 conformance', () => {
 });
 
 describe('EP-RELIANCE-PROFILE-REGISTRY-v1 invariants', () => {
+  it('REGRESSION: a pin on the profile or epoch that is given has to be met, whatever its kind', () => {
+    const accepted = (pins: any) => verifyRelianceProfileEntry(baseEntry(), {
+      pinnedRegistryKeys: [{ registry_id: 'emilia-registrar', public_key: registrarPub }], ...pins,
+    }).accepted;
+    for (const wrong of ['3', NaN, {}, '']) expect(accepted({ expectMinEpoch: wrong })).toBe(false);
+    for (const wrong of [['ncpdp.specialty-pa.v1'], {}, 0, '']) expect(accepted({ expectProfileId: wrong })).toBe(false);
+    expect(accepted({ expectMinEpoch: 3, expectProfileId: 'ncpdp.specialty-pa.v1' })).toBe(true);
+    expect(accepted({ expectMinEpoch: null, expectProfileId: null })).toBe(true);
+  });
+
   it('a pinned entry resolves a well-formed profile the kernel accepts', () => {
     const r = run('none');
     expect(r.accepted).toBe(true);

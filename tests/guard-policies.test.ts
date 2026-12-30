@@ -16,6 +16,8 @@ import {
   hashCanonicalAction,
   computeGuardPolicyHash,
   guardPolicyContentHash,
+  isKnownGuardAction,
+  GUARD_POLICY_CONTENT,
   ATTESTATION_STATEMENT_MAX,
   GUARD_DECISIONS,
   GUARD_ACTION_TYPES,
@@ -378,6 +380,127 @@ describe('evaluateGuardPolicy: default-allow', () => {
     });
     expect(r.decision).toBe(GUARD_DECISIONS.ALLOW);
     expect(r.signoffRequired).toBe(false);
+  });
+});
+
+// ─── What a request says about its changed fields ─────────────────────────
+//
+// The list of changed fields is written by the caller. This table pins, for
+// EVERY action type, what happens when that list is missing, empty, or names a
+// field the engine does not know. An action type without a line here fails the
+// first test, so nobody can add one without deciding these three cases.
+const PERSON = 'person with a passkey';
+const CHANGED_FIELD_TABLE: Record<string, { missing: string; empty: string; unknown: string }> = {
+  benefit_bank_account_change: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  benefit_address_change: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  caseworker_override: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  'gov.vendor_payment_destination_change': { missing: PERSON, empty: PERSON, unknown: PERSON },
+  'gov.disbursement_release': { missing: PERSON, empty: PERSON, unknown: PERSON },
+  'gov.grant_disbursement': { missing: PERSON, empty: PERSON, unknown: PERSON },
+  'gov.provider_enrollment_change': { missing: PERSON, empty: PERSON, unknown: PERSON },
+  'gov.eligibility_override': { missing: PERSON, empty: PERSON, unknown: PERSON },
+  vendor_bank_account_change: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  beneficiary_creation: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  large_payment_release: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  ai_agent_payment_action: { missing: PERSON, empty: PERSON, unknown: PERSON },
+  policy_rollout: { missing: PERSON, empty: PERSON, unknown: PERSON },
+};
+
+function outcome(input: Record<string, unknown>): string {
+  const r = evaluateGuardPolicy(input as never);
+  if (r.decision === GUARD_DECISIONS.ALLOW_WITH_SIGNOFF && r.signoffRequired && r.requiredAssurance === 'A') return PERSON;
+  return `${r.decision}, signoffRequired=${r.signoffRequired}, assurance=${r.requiredAssurance ?? 'none'}`;
+}
+
+describe('evaluateGuardPolicy: the changed-field list cannot talk the policy down', () => {
+  it('has a line for every action type', () => {
+    expect(Object.keys(CHANGED_FIELD_TABLE).sort()).toEqual(Object.values(GUARD_ACTION_TYPES).sort());
+  });
+
+  it.each(Object.entries(CHANGED_FIELD_TABLE))('%s: missing, empty and unknown list', (actionType, expected) => {
+    expect({
+      missing: outcome({ actionType }),
+      empty: outcome({ actionType, targetChangedFields: [] }),
+      unknown: outcome({ actionType, targetChangedFields: ['account_number'] }),
+    }).toEqual(expected);
+  });
+
+  it('holds a vendor bank-account change for a person whatever the amount or field names', () => {
+    const actionType = GUARD_ACTION_TYPES.VENDOR_BANK_ACCOUNT_CHANGE;
+    for (const amount of [undefined, 0, 1, 5_000_000]) {
+      for (const targetChangedFields of [undefined, [], ['display_name'], ['Bank_Account'], ['bank_account']]) {
+        expect(outcome({ actionType, amount, targetChangedFields })).toBe(PERSON);
+      }
+    }
+  });
+
+  it('needs a person for an action type it has no rule for, however harmless the rest looks', () => {
+    const names = [
+      'authorized_signer_change', 'credit_limit_change', 'read_balance', '', undefined, null, 7,
+      // Close to a known one is not known.
+      'vendor_bank_acount_change', 'Benefit_Address_Change', ' benefit_address_change', 'benefit_address_change ', 'benefit-address-change',
+      // Names every object has.
+      'constructor', 'toString', '__proto__',
+    ];
+    for (const actionType of names) {
+      expect(isKnownGuardAction(actionType)).toBe(false);
+      for (const rest of [{}, { targetChangedFields: ['display_name'] }, { targetChangedFields: ['display_name'], amount: 0 }, { targetChangedFields: ['iban'] }]) {
+        expect(outcome({ actionType, ...rest }), JSON.stringify([actionType, rest])).toBe(PERSON);
+      }
+    }
+    for (const actionType of Object.values(GUARD_ACTION_TYPES)) expect(isKnownGuardAction(actionType)).toBe(true);
+    // It never relaxes a refusal, and observing blocks nothing.
+    expect(evaluateGuardPolicy({ actionType: 'x', riskFlags: ['impossible_travel'] }).decision).toBe(GUARD_DECISIONS.DENY);
+    const observed = applyEnforcementMode(evaluateGuardPolicy({ actionType: 'x' }), ENFORCEMENT_MODES.OBSERVE);
+    expect(observed).toMatchObject({ decision: GUARD_DECISIONS.OBSERVE, observed_decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF });
+    expect(buildInitiatorAttestation(evaluateGuardPolicy({ actionType: 'x' }), { actionType: 'x', policyId: 'p' })).toMatchObject({ escalation_trigger: 'policy_rule' });
+  });
+
+  it('lets a benefit address change pass only when every named field is cosmetic', () => {
+    const actionType = GUARD_ACTION_TYPES.BENEFIT_ADDRESS_CHANGE;
+    expect(evaluateGuardPolicy({ actionType, targetChangedFields: ['display_name'] }).decision).toBe(GUARD_DECISIONS.ALLOW);
+    for (const targetChangedFields of [
+      ['display_name', 'mailing_address'],
+      ['display_name', 'street_line_1'],
+      ['display_name', ''],
+      ['Display_Name'],
+    ]) {
+      expect(outcome({ actionType, targetChangedFields }), JSON.stringify(targetChangedFields)).toBe(PERSON);
+    }
+  });
+
+  it('counts a change the request shows but does not list', () => {
+    const actionType = GUARD_ACTION_TYPES.BENEFIT_ADDRESS_CHANGE;
+    expect(outcome({
+      actionType, targetChangedFields: ['display_name'], undeclaredChangedFields: ['mailing_address'],
+    })).toBe(PERSON);
+    // It adds to the list, it never stands in for a missing one.
+    expect(outcome({
+      actionType, targetChangedFields: [], undeclaredChangedFields: ['display_name'],
+    })).toBe(PERSON);
+  });
+
+  it.each([
+    [GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE],
+    [GUARD_ACTION_TYPES.GOV_DISBURSEMENT_RELEASE],
+    [GUARD_ACTION_TYPES.GOV_GRANT_DISBURSEMENT],
+  ])('%s keeps its value tier when the request names a money-destination field', (actionType) => {
+    for (const amount of [100, 50_000, 999_999, 1_000_000, 5_000_000]) {
+      const plain = evaluateGuardPolicy({ actionType, amount, targetChangedFields: [] });
+      const named = evaluateGuardPolicy({ actionType, amount, targetChangedFields: ['bank_account'] });
+      expect(named.signoffTier, `amount ${amount}`).toBe(plain.signoffTier);
+    }
+    const large = evaluateGuardPolicy({ actionType, amount: 1_000_000, targetChangedFields: ['payment_destination_hash'] });
+    expect(large.signoffTier).toBe('dual');
+    expect(large.reasons.join(' ')).toMatch(/dual authorization/);
+  });
+
+  it('puts the lists that decide these cases into the hashed policy content', () => {
+    expect(GUARD_POLICY_CONTENT.policy_engine).toBe('EP-GUARD-POLICY-v3');
+    expect(GUARD_POLICY_CONTENT.mint_critical_floor_actions).toContain(GUARD_ACTION_TYPES.VENDOR_BANK_ACCOUNT_CHANGE);
+    expect(GUARD_POLICY_CONTENT.benefit_cosmetic_fields).toEqual(['display_name']);
+    expect(GUARD_POLICY_CONTENT.known_actions).toEqual(Object.values(GUARD_ACTION_TYPES));
+    expect(GUARD_POLICY_CONTENT.unknown_action_decision).toBe(GUARD_DECISIONS.ALLOW_WITH_SIGNOFF);
   });
 });
 

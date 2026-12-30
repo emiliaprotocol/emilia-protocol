@@ -4,6 +4,14 @@
 // while building the response.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  approvalProgress,
+  decideReceiptApprovals,
+  loadApprovalFacts,
+  NO_APPROVAL_FACTS,
+  type ApprovalFacts,
+  type ReceiptTimeline,
+} from '@/lib/guard-approvals.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
 import { resolveReceiptStatus } from '@/lib/guard-evidence-receipt.js';
 
@@ -29,6 +37,9 @@ interface GuardReceipt {
   currency: string | null;
   created_at: string;
   signoff_required: boolean;
+  approvals_required: number;
+  approvals_counted: number;
+  approval_refusal: string | null;
 }
 
 export const RECENT_EVENT_LIMIT = 500;
@@ -51,7 +62,10 @@ function validEnvironment(value) {
   return value === 'development' || value === 'staging' || value === 'production';
 }
 
-export function replayGuardReceipts(events, allowedReceiptIds, tenantId, environment) {
+/** This tenant's timelines in one environment, one per receipt. */
+function receiptTimelines(
+  events, allowedReceiptIds, tenantId, environment,
+): (ReceiptTimeline & { receiptId: string })[] {
   if (!validTenantId(tenantId) || !validEnvironment(environment)) return [];
   const allowed = new Set(allowedReceiptIds);
   const byReceipt = new Map();
@@ -63,21 +77,35 @@ export function replayGuardReceipts(events, allowedReceiptIds, tenantId, environ
     if (!byReceipt.has(event.target_id)) byReceipt.set(event.target_id, []);
     byReceipt.get(event.target_id).push(event);
   }
-
-  const receipts: GuardReceipt[] = [];
-  for (const [receiptId, receiptEvents] of byReceipt) {
+  return [...byReceipt].flatMap(([receiptId, receiptEvents]) => {
     const eventsAsc = [...receiptEvents].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     const created = eventsAsc.find((event) => (
       event.event_type === 'guard.trust_receipt.created'
       && event.after_state?.organization_id === tenantId
     ));
-    if (!created) continue;
+    return created ? [{ receiptId, created, events: eventsAsc }] : [];
+  });
+}
+
+/**
+ * @param facts  the registry rows the approvals are judged against; without
+ *   them no approval counts
+ */
+export function replayGuardReceipts(
+  events, allowedReceiptIds, tenantId, environment, facts: ApprovalFacts = NO_APPROVAL_FACTS,
+) {
+  const receipts: GuardReceipt[] = [];
+  for (const { receiptId, created, events: eventsAsc } of (
+    receiptTimelines(events, allowedReceiptIds, tenantId, environment)
+  )) {
     const base = created.after_state || {};
+    const approval = decideReceiptApprovals({ created, events: eventsAsc, facts });
 
     const status = resolveReceiptStatus(base, {
       consumed: eventsAsc.find((event) => event.event_type === 'guard.trust_receipt.consumed'),
       rejected: findBoundSignoffDecision(eventsAsc, created, 'guard.signoff.rejected'),
       approved: findBoundSignoffDecision(eventsAsc, created, 'guard.signoff.approved'),
+      approval,
     });
 
     receipts.push({
@@ -104,6 +132,7 @@ export function replayGuardReceipts(events, allowedReceiptIds, tenantId, environ
       currency: base.currency ?? null,
       created_at: created.created_at,
       signoff_required: !!base.signoff_required,
+      ...approvalProgress(approval),
     });
   }
 
@@ -241,8 +270,17 @@ export async function loadTenantGuardReceipts({
       return [{ ...event, tenant_id: tenantId, environment }];
     });
 
+    const facts = await loadApprovalFacts(
+      supabase,
+      tenantId,
+      receiptTimelines(events, receiptIds, tenantId, environment),
+    );
+    if (facts.credentials.error || facts.authorities.error) {
+      return { receipts: [], error: 'Approver registry unavailable.' };
+    }
+
     return {
-      receipts: replayGuardReceipts(events, receiptIds, tenantId, environment),
+      receipts: replayGuardReceipts(events, receiptIds, tenantId, environment, facts),
       error: null,
       // The tenant prequery is deliberately capped. Equality means that more
       // rows may exist; callers must label the page as bounded, not complete.

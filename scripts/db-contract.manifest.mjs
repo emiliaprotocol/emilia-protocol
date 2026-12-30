@@ -346,7 +346,14 @@ export const contract = {
         api_keys: ['key_hash', 'key_prefix', 'revoked_at', 'invalidated_at', 'entity_id', 'label', 'auth_strength'],
         entities: ['display_name', 'display_name_key', 'organization_id', 'status', 'metadata'],
         signoff_challenges: ['quorum_policy'],
-        receipts: ['receipt_id'],
+        receipts: ['receipt_id', 'idempotency_key'],
+        // Journaled as applied, yet the hosted database lacked these until
+        // 20261230080000 and refused the writes that need them.
+        handshake_consumptions: ['consumed_by_action'],
+        continuity_claims: ['withdrawn_at', 'withdrawn_by', 'withdrawn_reason', 'frozen_dispute_id'],
+        trust_reports: ['reporter_ip_hash'],
+        webhook_deliveries: ['attempts', 'response_status', 'next_retry_at', 'delivered_at'],
+        webhook_endpoints: ['failure_count', 'last_success_at', 'last_failure_at'],
         authorities: ['key_id', 'public_key', 'role', 'status', 'valid_from', 'valid_to',
             'revoked_at', 'organization_id', 'subject_type', 'subject_ref', 'assurance_class',
             'action_scopes', 'max_amount_usd', 'currency', 'delegation_parent', 'policy_hash'],
@@ -469,7 +476,7 @@ export const contract = {
     // failure and therefore violates the live contract.
     requiredIndexes: {
         security_events: ['idx_security_events_single_child_per_parent'],
-        receipts: ['idx_receipts_single_child_per_parent'],
+        receipts: ['idx_receipts_single_child_per_parent', 'idx_receipts_idempotency_key'],
         authorities: ['idx_authorities_delegation_parent'],
         commits: ['idx_commits_kid'],
         partner_inquiries: ['idx_partner_inquiries_email'],

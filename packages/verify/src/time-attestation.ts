@@ -30,6 +30,8 @@
  */
 import crypto, { type KeyObject } from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import {
   verifyAgileSignatureSet,
   signAgileSet,
@@ -67,17 +69,64 @@ export interface TimeAttestationResult {
   errors: string[];
 }
 
-// Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
-// fail closed (never match a real digest) and stay cross-language consistent. (HI-2)
-const hexOf = (h: unknown): string => {
-  const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
-  return /^[0-9a-f]{64}$/.test(s) ? s : '';
-};
+const DIGEST_HEX_LENGTH: Record<string, number> = { sha256: 64, sha384: 96, sha512: 128 };
+
+/**
+ * A digest as `<algorithm>:<hex>`; bare hex means SHA-256. Evidence records renew
+ * with SHA-384 and SHA-512, so those are read as well. Anything else is ''.
+ */
+function digestOf(value: unknown): string {
+  const read = typeof value === 'string' ? /^(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)$/.exec(value) : null;
+  if (!read) return '';
+  const [, algorithm = 'sha256', hex] = read;
+  return hex.length === DIGEST_HEX_LENGTH[algorithm] ? `${algorithm}:${hex.toLowerCase()}` : '';
+}
+
+/**
+ * The artifact the relying party holds. An expectation that was not given
+ * (undefined or null) asks for nothing. One that was given has to be met, so one
+ * that cannot be read, such as the bytes of a digest, refuses the attestation.
+ */
+function checkExpectedHash(
+  hashed: unknown, opts: { expectedHash?: unknown }, fail: (check: string, reason: string) => void,
+): void {
+  if (opts.expectedHash === undefined || opts.expectedHash === null) return;
+  const expected = digestOf(opts.expectedHash);
+  if (expected === '') {
+    fail('hash_bound', 'expectedHash was given but is not a digest written as hex text');
+  } else if (digestOf(hashed) !== expected) {
+    fail('hash_bound', `attestation hashed ${digestOf(hashed)} != expected ${expected}`);
+  }
+}
 
 function instantMs(s: unknown): number | null {
-  if (typeof s !== 'string' || s.length === 0) return null;
-  const t = Date.parse(s);
+  const t = parseInstant(s);
   return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * Hold the attested time against the relying party's notBefore / notAfter. A
+ * bound that was not given (undefined) does not limit. A bound that was given
+ * but cannot be read refuses the attestation: it must never turn into "no limit".
+ */
+function checkBounds(
+  ms: number | null,
+  opts: { notBefore?: unknown; notAfter?: unknown },
+  fail: (check: string, message: string) => void,
+): void {
+  const read = (bound: unknown): number => {
+    if (typeof bound === 'number') return bound;
+    if (bound instanceof Date) return bound.getTime();
+    return parseInstant(bound);
+  };
+  for (const name of ['notBefore', 'notAfter'] as const) {
+    if (opts[name] === undefined) continue;
+    const bound = read(opts[name]);
+    if (Number.isNaN(bound)) fail('within_bounds', `${name} was given but is not a readable date`);
+    else if (ms !== null && (name === 'notBefore' ? ms < bound : ms > bound)) {
+      fail('within_bounds', `attested time is ${name === 'notBefore' ? 'before' : 'after'} ${name}`);
+    }
+  }
 }
 
 /**
@@ -93,7 +142,8 @@ export function timeAttestationSignedBytes(att: TimeAttestation): Buffer {
   return timeSignedPayload(att);
 }
 
-// The fixed bytes the TSA signature is bound to, recomputed independently.
+// The fixed bytes the TSA signature is bound to, recomputed independently. Throws
+// for a value that has no canonical form.
 function timeSignedPayload(att: TimeAttestation): Buffer {
   return Buffer.from(
     canonicalize({
@@ -106,9 +156,10 @@ function timeSignedPayload(att: TimeAttestation): Buffer {
   );
 }
 
-function verifyEd25519(bytes: Buffer, publicKeyB64u: unknown, signatureB64u: unknown): boolean {
+function verifyEd25519(att: TimeAttestation, publicKeyB64u: unknown, signatureB64u: unknown): boolean {
   try {
-    if (!bytes || !publicKeyB64u || !signatureB64u) return false;
+    if (!publicKeyB64u || !signatureB64u) return false;
+    const bytes = timeSignedPayload(att);
     const key = crypto.createPublicKey({ key: Buffer.from(String(publicKeyB64u), 'base64url'), format: 'der', type: 'spki' });
     return crypto.verify(null, bytes, key, Buffer.from(String(signatureB64u), 'base64url'));
   } catch {
@@ -143,7 +194,7 @@ export function verifyTimeAttestation(att: TimeAttestation | null | undefined, o
     fail('signature_valid', 'no time attestation presented (fail-closed)');
     return { valid: false, checks, errors };
   }
-  if (att['@version'] !== TIME_ATTESTATION_VERSION) fail('version', `unsupported version: ${att['@version']}`);
+  if (att['@version'] !== TIME_ATTESTATION_VERSION) fail('version', `unsupported version: ${shown(att['@version'])}`);
 
   const proof = att.proof || null;
   const authorityId = typeof att.ts_authority_id === 'string' ? att.ts_authority_id : '';
@@ -155,21 +206,12 @@ export function verifyTimeAttestation(att: TimeAttestation | null | undefined, o
   const ms = instantMs(att.time);
   if (ms === null) fail('time_present', 'time is absent or not a well-formed RFC 3339 instant');
 
-  const sigOk = pinned && verifyEd25519(timeSignedPayload(att), pinned, proof?.signature_b64u);
+  const sigOk = pinned && verifyEd25519(att, pinned, proof?.signature_b64u);
   if (!sigOk) fail('signature_valid', 'TSA signature does not verify under the pinned key over the recomputed bytes');
 
-  if (typeof opts.expectedHash === 'string') {
-    if (hexOf(att.hashed) !== hexOf(opts.expectedHash)) {
-      fail('hash_bound', `attestation hashed ${hexOf(att.hashed)} != expected ${hexOf(opts.expectedHash)}`);
-    }
-  }
+  checkExpectedHash(att.hashed, opts, fail);
 
-  if (ms !== null) {
-    const nb = opts.notBefore === undefined ? null : new Date(opts.notBefore).getTime();
-    const na = opts.notAfter === undefined ? null : new Date(opts.notAfter).getTime();
-    if (nb !== null && !Number.isNaN(nb) && ms < nb) fail('within_bounds', 'attested time is before notBefore');
-    if (na !== null && !Number.isNaN(na) && ms > na) fail('within_bounds', 'attested time is after notAfter');
-  }
+  checkBounds(ms, opts, fail);
 
   const valid = Object.values(checks).every(Boolean);
   return { valid, checks, errors };
@@ -362,7 +404,7 @@ export async function verifyTimeAttestationV2(
   // 1. Version marker. A v1 attestation handed to the v2 verifier refuses
   //    here, the mirror image of the v1 verifier refusing a v2 attestation.
   if (att['@version'] !== TIME_ATTESTATION_V2_VERSION) {
-    fail('version', `unsupported version: ${att['@version']}`);
+    fail('version', `unsupported version: ${shown(att['@version'])}`);
   }
 
   const proof = (att.proof || null) as TimeAttestationV2Proof | null;
@@ -465,18 +507,9 @@ export async function verifyTimeAttestationV2(
     }
   }
 
-  if (typeof opts.expectedHash === 'string') {
-    if (hexOf(att.hashed) !== hexOf(opts.expectedHash)) {
-      fail('hash_bound', `attestation hashed ${hexOf(att.hashed)} != expected ${hexOf(opts.expectedHash)}`);
-    }
-  }
+  checkExpectedHash(att.hashed, opts, fail);
 
-  if (ms !== null) {
-    const nb = opts.notBefore === undefined ? null : new Date(opts.notBefore).getTime();
-    const na = opts.notAfter === undefined ? null : new Date(opts.notAfter).getTime();
-    if (nb !== null && !Number.isNaN(nb) && ms < nb) fail('within_bounds', 'attested time is before notBefore');
-    if (na !== null && !Number.isNaN(na) && ms > na) fail('within_bounds', 'attested time is after notAfter');
-  }
+  checkBounds(ms, opts, fail);
 
   return done();
 }
@@ -575,7 +608,7 @@ export async function buildTimeAttestationV2({
   if (typeof tsAuthorityId !== 'string' || tsAuthorityId.length === 0) {
     throw new Error('buildTimeAttestationV2 requires ts_authority_id');
   }
-  if (typeof hashed !== 'string' || hexOf(hashed) === '') {
+  if (typeof hashed !== 'string' || !digestOf(hashed).startsWith('sha256:')) {
     throw new Error('buildTimeAttestationV2 requires hashed as sha256:<hex> (fail-closed honesty gate)');
   }
   if (typeof time !== 'string' || instantMs(time) === null) {

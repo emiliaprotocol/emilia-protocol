@@ -23,7 +23,8 @@ const COMMON_FIELDS = Object.freeze([
   'after_state_hash',
 ]);
 
-const MONEY_FIELDS = Object.freeze([
+/** Who is paid, how much, and where the money goes. */
+export const MONEY_FIELDS: readonly string[] = Object.freeze([
   'amount',
   'currency',
   'counterparty_name',
