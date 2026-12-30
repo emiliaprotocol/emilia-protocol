@@ -39,7 +39,7 @@ Behavior:
 | Call | Decision |
 |---|---|
 | money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection; `ask` on timeout/error (**fail-closed**) |
-| destructive `Bash` (`rm -rf`, `git push --force`, `terraform apply`, …) | `ask` (local human prompt; never sent to the policy engine) |
+| destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (local human prompt; never sent to the policy engine) |
 | everything else | passes through untouched |
 
 Verify any receipt offline — no account, no network trust:
