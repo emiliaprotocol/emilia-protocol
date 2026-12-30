@@ -599,6 +599,11 @@ Authorization: Bearer ep_live_...
 }
 ```
 
+The answer also has `receipt_audience`,
+`ep:org:33333333-3333-4333-8333-333333333333:production`. Every receipt made with
+this key names it. Set the same value as `audience` in the verifier or gate that
+checks those receipts.
+
 After the intended human has completed Class-A WebAuthn enrollment, grant only
 the authority needed for rollout:
 

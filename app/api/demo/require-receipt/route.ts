@@ -24,6 +24,9 @@
  * can try the loop with a self-signed EP-RECEIPT-v1 document. Production
  * integrations pin trusted issuer keys.
  *
+ * The demo asks for whom a receipt is, as a real gate does: its own receipts name
+ * the demo's audience, and one that names somebody else, or nobody, is refused.
+ *
  * Present a receipt via header `X-EMILIA-Receipt: base64(<EP-RECEIPT-v1 JSON>)`
  * or body `{ "emilia_receipt": <doc> }`.
  */
@@ -40,6 +43,7 @@ import {
   receiptRequiredHeader,
 } from '../../../../packages/require-receipt/index.js';
 import { makeReceiptGate } from '../../../../packages/require-receipt/gate.js';
+import { demoReceiptAudience } from '@/lib/demo-receipt';
 import { readLimitedJson } from '@/lib/http/body-limit';
 
 export const runtime = 'nodejs';
@@ -85,6 +89,7 @@ const DEMO_ACTIONS = {
 };
 
 const DEFAULT_DEMO = 'release_funds';
+const DEMO_AUDIENCE = demoReceiptAudience('demo_org');
 const gates = new Map();
 const DEMO_RP_ID = 'www.emiliaprotocol.ai';
 const DEMO_ORIGIN = `https://${DEMO_RP_ID}`;
@@ -198,6 +203,7 @@ function gateFor(demo: any): any {
     gates.set(demo.id, makeReceiptGate({
       action: demo.action_type,
       allowInlineKey: true,
+      audience: DEMO_AUDIENCE,
       allowedOutcomes: ['allow', 'allow_with_signoff'],
       assuranceClass: demo.assurance_class,
       quorum: demo.quorum,
@@ -235,6 +241,7 @@ function bodySummary(demo: any): any {
     action: boundActionFor(demo),
     action_type: demo.action_type,
     target: demo.target,
+    audience: DEMO_AUDIENCE,
     assurance_class: demo.assurance_class,
     quorum: demo.quorum,
     policy_id: demo.policy_id,
@@ -282,6 +289,7 @@ function signDemoReceipt(demo: any): any {
     : {};
   const payload: any = {
     receipt_id: `rcpt_demo_${crypto.randomBytes(8).toString('hex')}`,
+    audience: DEMO_AUDIENCE,
     subject: 'agent:demo-breaker',
     created_at: new Date().toISOString(),
     claim: {

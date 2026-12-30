@@ -22,6 +22,7 @@ import { authenticateGuardRequest, isCloudGuardPrincipal } from '@/lib/guard-aut
 import { authEntityId } from '@/lib/auth-projections.js';
 import { resolveVerifiedAuthStrength } from '@/lib/auth-strength.js';
 import { resolveAuthorizedOrg } from '@/lib/tenant-binding';
+import { accountReceiptAudience, loadReceiptAudience } from '@/lib/receipt-audience.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import {
@@ -105,6 +106,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return epProblem(orgResolution.error.status, orgResolution.error.code, orgResolution.error.detail);
     }
     body.organization_id = orgResolution.organizationId;
+    const audience = accountReceiptAudience(auth);
 
     // ── Required fields (per MD §2.2) ─────────────────────────────────────
     const required = ['organization_id', 'action_type', 'target_resource_id'];
@@ -308,6 +310,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
         return NextResponse.json({
           receipt_id: replay.target_id,
+          audience: await loadReceiptAudience(supabase, { event_type: 'guard.trust_receipt.created', actor_id, after_state: state }),
           decision: state.decision,
           observed_decision: state.observed_decision || null,
           policy_id: state.policy_id,
@@ -627,6 +630,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         before_state: null,
         after_state: {
           organization_id: body.organization_id,
+          // For whom the receipt is, from the authenticated account. The evidence
+          // address signs it (lib/receipt-audience.ts).
+          audience,
           action_type: body.action_type,
           policy_id: policyId,
           policy_hash: policyHash,
@@ -811,6 +817,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         receipt_id: receiptId,
+        // The value a checker of this receipt has to be set to (option `audience`).
+        audience,
         decision: decision.decision,
         observed_decision: decision.observed_decision || null,
         policy_id: policyId,

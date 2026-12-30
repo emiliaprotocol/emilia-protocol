@@ -36,6 +36,7 @@ verifier reads them:
 ```json
 {
   "receipt_id": "ep_...",
+  "audience": "ep:org:acme:production",
   "created_at": "2026-06-04T00:00:00Z",
   "expires_at": "2026-06-04T00:15:00Z",
   "claim": {
@@ -57,6 +58,7 @@ verifier reads them:
 | Member | What `@emilia-protocol/require-receipt` does with it |
 |---|---|
 | `receipt_id` | Identifies the receipt for one-time use. A consuming gate refuses a receipt without it. |
+| `audience` | Optional. For whom the receipt is (§2.1). When present, the relying party must have set exactly this value. When absent, a relying party that has set one refuses the receipt. |
 | `created_at` | Freshness. Refused when missing, unparseable, in the future, or older than the relying party's limit (900 s by default). |
 | `expires_at` | Optional. When present, the receipt is refused from that instant on, whatever the age limit. |
 | `claim.action_type` | Must equal the action the relying party is about to run. |
@@ -81,6 +83,44 @@ example. The signature on such a receipt still verifies (§6), but `require-rece
 it, because it finds no `created_at`. `issued_at` has one use left: a federated receipt
 checked against a *retired* operator key must also sign an `issued_at` no later than the
 key's `retired_at`.
+
+### 2.1 For whom a receipt is
+A signature says who issued a receipt. It does not say for whom. One issuer can sign for many
+relying parties with one key. Each of them trusts that key, so without more, a receipt that one
+of them obtained would count at all of them. Such an issuer names the party it means in the
+signed member `audience`. An issuer that signs for one party only may leave it out.
+
+The hosted EMILIA service signs for all its customers with one operator key. Every receipt it
+signs with that key names the customer:
+
+```
+ep:org:<organization id>:<environment>
+```
+
+- `<organization id>` is the organization, or tenant, of the account that created the receipt.
+  It may contain colons. The environment is what follows the last one.
+- `<environment>` is `production`, `staging` or `development`: the environment of the Cloud API
+  key that created the receipt. An entity key (`ep_live_...`) has none of its own and counts as
+  `production`. The public demos write `demo`, which no account has.
+- Both come from the authenticated account, never from the request. When the service cannot tell
+  the account, it signs nothing.
+- `POST /api/receipt` signs with the key of the calling account, not with the operator key. It
+  names the organization when the account has one.
+
+The relying party sets its own value, or a list of the values it accepts, as the option
+`audience` of its verifier or gate. Values are compared whole and exactly:
+
+| The receipt names | `audience` is set | `audience` is not set |
+|---|---|---|
+| the value, or one of the values, that is set | goes on | – |
+| anything else, also something that is not a string | refused: `audience_mismatch` | refused: `audience_unpinned` |
+| nobody (no member `audience`) | refused: `audience_missing` | goes on |
+
+Take the value from your own account: the answer that issues a Cloud API key has it as
+`receipt_audience`, and the answer to every receipt you create has it as `audience`. Do not copy
+it from a receipt that somebody presents to you.
+
+If you accept receipts that another organization obtains, list the value of that organization too.
 
 ## 3. Canonicalization (the exact bytes that get signed)
 Recursive, depth-first key sort at every level:
@@ -117,7 +157,8 @@ sufficient — nested keys must be ordered too.)
 A malformed receipt MUST verify as invalid — never raise.
 
 **Valid is not accepted.** These steps show that the holder of a key signed these bytes. Before acting, a relying party
-also checks that the key is one it pinned and that the §2 members match the action in front of it.
+also checks that the key is one it pinned, that the receipt is for it (§2.1), and that the §2 members match the action
+in front of it. An authentic receipt for somebody else is still authentic.
 
 ## 7. Reference implementations
 | Language | Package | Crypto |

@@ -25,6 +25,7 @@ import {
 } from '@/lib/guard-approvals.js';
 import { signEvidenceReceipt } from '@/lib/guard-evidence-receipt.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
+import { loadReceiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
 import { canReadReceipt } from '@/lib/tenant-binding';
 
@@ -116,9 +117,12 @@ export async function GET(
     // receipt requires — for a two-person receipt also when the deployment does
     // not enforce the second person at consume); in that case we keep
     // returning the existing unsigned ep-guard-evidence-v1 packet below and
-    // fabricate nothing.
+    // fabricate nothing. The signed payload also says for whom the receipt is.
+    // That is the account that CREATED it, not the one that reads it here.
+    let audience: string | null = null;
     let signed: ReturnType<typeof signEvidenceReceipt> = null;
     try {
+      audience = await loadReceiptAudience(supabase, created);
       signed = signEvidenceReceipt({
         receiptId,
         base,
@@ -127,6 +131,7 @@ export async function GET(
         consumed: consumed || null,
         issuedAt: created.created_at,
         approval,
+        audience,
       });
     } catch (e) {
       // Never let signing failure break evidence retrieval — degrade to the
@@ -147,6 +152,8 @@ export async function GET(
       verify_with: '@emilia-protocol/verify',
       receipt_id: receiptId,
       organization_id: base.organization_id,
+      // The value a checker of this receipt has to be set to (option `audience`).
+      audience,
       actor: {
         id: created.actor_id,
         type: created.actor_type,

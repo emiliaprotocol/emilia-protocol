@@ -570,7 +570,10 @@ is a super-capability. The four `receipt.*` permissions let an integration mint
 an exact grant for reading the receipt envelope, reading its evidence,
 consuming it, or recording execution without granting unrelated tenant access.
 
-**Response** (201): The one-time `api_key`, `tenant_id`, and storage warning.
+**Response** (201): The one-time `api_key`, `tenant_id`, `receipt_audience`, and
+storage warning. `receipt_audience` is `ep:org:<tenant id>:<environment>`: every
+receipt that is made with this key names it, and the verifier or gate that is to
+accept those receipts has to be set to exactly this value (option `audience`).
 
 ---
 

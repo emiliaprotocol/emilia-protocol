@@ -14,6 +14,7 @@ import { verifyReceipt } from '../packages/verify/index.js';
 import { verifyReceipt as verifyReceiptWeb } from '../packages/verify/web.js';
 import { makeReceiptGate, verifyEmiliaReceipt } from '../packages/require-receipt/index.js';
 import { signEvidenceReceipt, _resetForTesting } from '../lib/guard-evidence-receipt.js';
+import { receiptAudience, RECEIPT_ENVIRONMENTS } from '../lib/receipt-audience.js';
 import { signOperatorFixture } from '../scripts/gen-operator-fixture.mjs';
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -80,9 +81,10 @@ function sign(payload: any, { anchored = false } = {}): any {
   return receipt;
 }
 
-/** A relying party that binds the exact action, not only its type. */
+/** A relying party that is named by the page's example and binds the exact action, not only its type. */
 const accept = (receipt: any, options: Record<string, unknown> = {}): any => verifyEmiliaReceipt(receipt, {
   trustedKeys: [publicKey],
+  audience: payloadExample.audience,
   action: 'payment.release',
   requiredFields: ['action_type', 'amount', 'destination', 'currency'],
   ...options,
@@ -100,7 +102,7 @@ describe('docs/trust-receipt-spec.md builds a receipt the verifiers accept', () 
 
   it('runs once through a gate', async () => {
     const receipt = sign(issue());
-    const gate = makeReceiptGate({ action: 'payment.release', trustedKeys: [publicKey] });
+    const gate = makeReceiptGate({ action: 'payment.release', trustedKeys: [publicKey], audience: payloadExample.audience });
     expect((await gate.run(receipt, {}, () => 'released')).ok).toBe(true);
     const replay: any = await gate.run(receipt, {}, () => 'released twice');
     expect(replay.body.rejected.reason).toBe('replay_refused');
@@ -122,6 +124,8 @@ describe('docs/trust-receipt-spec.md builds a receipt the verifiers accept', () 
 describe('each member the page names is the one the verifier reads', () => {
   const rename = (from: string, to: string) => (target: any) => { target[to] = target[from]; delete target[from]; };
   const cases: [string, (payload: any) => void, string][] = [
+    ['audience', (payload) => { payload.audience = 'ep:org:somebody-else:production'; }, 'audience_mismatch'],
+    ['audience', rename('audience', 'aud'), 'audience_missing'],
     ['created_at', rename('created_at', 'issued_at'), 'receipt_expired'],
     ['expires_at', (payload) => { payload.expires_at = new Date(Date.now() - 1).toISOString(); }, 'receipt_expired'],
     ['claim.action_type', (payload) => rename('action_type', 'action')(payload.claim), 'action_mismatch'],
@@ -144,10 +148,28 @@ describe('each member the page names is the one the verifier reads', () => {
     });
   }
 
+  it('audience: section 2.1 shows the format the hosted service writes and every refusal', () => {
+    const section = /^### 2\.1 [\s\S]*?(?=^## )/m.exec(page)?.[0] ?? '';
+    const format = /```\n(.+)\n```/.exec(section)?.[1] ?? '';
+    for (const environment of RECEIPT_ENVIRONMENTS) {
+      expect(section).toContain(`\`${environment}\``);
+      expect(receiptAudience('<organization id>', environment)).toBe(format.replace('<environment>', environment));
+    }
+    expect(payloadExample.audience).toBe(receiptAudience('acme', 'production'));
+    const { audience, ...unnamed } = issue();
+    const answers = [
+      accept(sign({ ...unnamed, audience: [audience] })),
+      accept(sign({ ...unnamed, audience }), { audience: undefined }),
+      accept(sign(unnamed)),
+    ].map(({ reason }) => reason);
+    expect(answers).toEqual(['audience_mismatch', 'audience_unpinned', 'audience_missing']);
+    for (const reason of answers) expect(section).toContain(`\`${reason}\``);
+  });
+
   it('receipt_id: a gate refuses a receipt without it', async () => {
     const payload = issue();
     delete payload.receipt_id;
-    const gate = makeReceiptGate({ action: 'payment.release', trustedKeys: [publicKey] });
+    const gate = makeReceiptGate({ action: 'payment.release', trustedKeys: [publicKey], audience: payloadExample.audience });
     const refused: any = await gate.run(sign(payload), {}, () => 'released');
     expect(refused.body.rejected.reason).toBe('missing_receipt_id');
   });
@@ -185,7 +207,10 @@ describe('the operator signs what the public surfaces show', () => {
     expect(verifyReceipt(document, key)).toMatchObject({ valid: true, checks: { signature: true, anchor: true } });
     const demand = { trustedKeys: [key], action: 'large_payment_release', requiredFields: ['amount', 'target_resource_id'] };
     const inTime = () => Date.parse(document.payload.created_at) + 60_000;
-    expect(verifyEmiliaReceipt(document, { ...demand, now: inTime })).toMatchObject({ ok: true, outcome: 'allow_with_signoff' });
+    expect(verifyEmiliaReceipt(document, { ...demand, audience: 'ep:org:org_demo:production', now: inTime }))
+      .toMatchObject({ ok: true, outcome: 'allow_with_signoff' });
+    // It is for one organization, so whoever does not name that one does not accept it.
+    expect(verifyEmiliaReceipt(document, { ...demand, now: inTime })).toMatchObject({ ok: false, reason: 'audience_unpinned' });
   });
 
   it('app/auditors: every payload path in the field list resolves in a signed receipt', () => {
@@ -193,6 +218,7 @@ describe('the operator signs what the public surfaces show', () => {
     const signed: any = signEvidenceReceipt({
       receiptId: 'tr_1',
       issuedAt: at(-60_000),
+      audience: 'ep:org:org_1:production',
       base: {
         action_type: 'large_payment_release', decision: 'allow_with_signoff', enforcement_mode: 'enforce',
         policy_id: 'p1', policy_hash: 'sha256:c', action_hash: 'sha256:d', signoff_required: true,

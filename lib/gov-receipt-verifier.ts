@@ -4,7 +4,9 @@
 //
 // Core verification stays in packages/verify and packages/require-receipt. This
 // file is the deployment posture wrapper: production pins issuer keys, disables
-// inline/self-asserted keys, and runs Trust Receipt verification in strict mode.
+// inline/self-asserted keys, accepts a receipt that says for whom it is only when
+// EP_RECEIPT_AUDIENCE names exactly that, and runs Trust Receipt verification in
+// strict mode.
 
 import { getGovVerifierConfig, getPinnedApproverKeys, getPinnedQuorumPolicies } from './env.js';
 import { GUARD_POLICY_CONTENT } from './guard-policies.js';
@@ -36,6 +38,9 @@ export function productionReceiptVerifierOptions({
 } = {}) {
   return {
     trustedKeys: config.trustedIssuerKeys,
+    // One issuer key can sign for many customers. A receipt for somebody else
+    // authorizes nothing here.
+    audience: config.audience,
     // Production/reference endpoints never accept self-asserted issuer keys.
     // Integrity-only demos live under /api/demo/* and opt into allowInlineKey
     // locally so the trust boundary is impossible to confuse.

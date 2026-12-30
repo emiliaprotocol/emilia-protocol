@@ -3,6 +3,7 @@
   "payload": {
     "receipt_id": "ep_demo_8c1f2a",
     "issuer": "ep_operator_emilia_primary",
+    "audience": "ep:org:org_demo:production",
     "protocol_version": "EP-CORE-v1.0",
     "claim": {
       "action_type": "large_payment_release",
@@ -55,7 +56,7 @@
     "key_class": "C",
     "key_id": "ep-signing-key-1",
     "key_source": "operator-commit-signing-key",
-    "value": "NoBRO1TNzrDjFdBw_aefQEMLKQF_Yy8CeLDx8aYKHHaR8gLudneCHxdlnS5wrCvTSiS_MSDxJ0bsVS5beYMqBA"
+    "value": "XISKvWclPkmEcytVQ7b9tRKPxJfIu9v0BD8JGeQsQ7SSWM4ues6ZaRPywiRXGQxeGvCJqjc5IUBYT7xq8QVDAA"
   },
   "metadata": {
     "operator": "ep_operator_emilia_primary",
@@ -63,8 +64,8 @@
   },
   "anchor": {
     "alg": "EP-MERKLE-v2",
-    "leaf_hash": "513b911596802dc2e83c84b91fc9e4858fbbf415fff759fd379e05d31953f584",
+    "leaf_hash": "cdbbf2f007e89c9e122bcc67c52ce05a3ff5f63bebfc112452cd42db75f3f852",
     "merkle_proof": [],
-    "merkle_root": "513b911596802dc2e83c84b91fc9e4858fbbf415fff759fd379e05d31953f584"
+    "merkle_root": "cdbbf2f007e89c9e122bcc67c52ce05a3ff5f63bebfc112452cd42db75f3f852"
   }
 }

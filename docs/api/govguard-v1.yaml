@@ -1371,8 +1371,8 @@ components:
           type: object
           additionalProperties: false
           required:
-            [receipt_id, issuer, protocol_version, profile, request_id, claim,
-             authorization, created_at, expires_at]
+            [receipt_id, issuer, audience, protocol_version, profile, request_id,
+             claim, authorization, created_at, expires_at]
           properties:
             receipt_id:
               type: string
@@ -1380,6 +1380,13 @@ components:
             issuer:
               type: string
               enum: [ep_operator_emilia_primary]
+            audience:
+              type: string
+              pattern: '^ep:org:.+:(production|staging|development)$'
+              description: |
+                For whom the receipt is: the tenant and environment of the Cloud
+                API key that asked for the approval. The relying service has to be
+                set to exactly this value, or it refuses the receipt.
             protocol_version:
               type: string
               enum: [EP-CORE-v1.0]
@@ -1735,6 +1742,16 @@ components:
         receipt_id:
           type: string
           example: tr_4f2a1b8c9d3e7f0a4b1c8d3e9f2a4b1c
+        audience:
+          type: string
+          nullable: true
+          example: 'ep:org:acme:production'
+          description: |
+            For whom the receipt is, `ep:org:<organization id>:<environment>`,
+            taken from the authenticated account. The signed receipt says the
+            same, and a verifier or gate that trusts the operator key has to be
+            set to exactly this value. Null when the account's audience is not
+            known; such a receipt is never signed.
         decision:
           type: string
           enum: [allow, observe, allow_with_signoff, deny]
@@ -2298,6 +2315,13 @@ components:
           pattern: '^tr_[a-f0-9]{32}$'
         organization_id:
           type: string
+        audience:
+          type: string
+          nullable: true
+          description: |
+            For whom the receipt is, as in the signed payload. A verifier or gate
+            that trusts the operator key has to be set to exactly this value. Null
+            when it is not known, and then nothing is signed.
         actor:
           type: object
         action:

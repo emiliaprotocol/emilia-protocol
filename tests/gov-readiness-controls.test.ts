@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -18,16 +18,18 @@ import {
   productionReceiptVerifierOptions,
   verifyReceiptForProduction,
 } from '../lib/gov-receipt-verifier.js';
+import { getGovVerifierConfig } from '../lib/env.js';
 import { resolveAuthorizedOrg } from '../lib/tenant-binding.js';
 import { runKeyCompromiseDrill } from '../scripts/drills/key-compromise-drill.mjs';
 
-function signedReceipt({ action = 'payment.release', outcome = 'allow' } = {}) {
+function signedReceipt({ action = 'payment.release', outcome = 'allow', ...members }: Record<string, any> = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const payload = {
     receipt_id: 'rcpt_gov_test',
     subject: 'ep:subject:test',
     created_at: new Date().toISOString(),
     claim: { action_type: action, outcome },
+    ...members,
   };
   const signature = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey).toString('base64url');
   const publicKeyB64u = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
@@ -41,6 +43,42 @@ function signedReceipt({ action = 'payment.release', outcome = 'allow' } = {}) {
     },
   };
 }
+
+describe('EP_RECEIPT_AUDIENCE: whom a receipt has to be for', () => {
+  const OURS = 'ep:org:acme:production';
+  /** What a deployment with this setting says to a receipt of the issuer it pins. */
+  const verdict = (setting: string | undefined, members: object) => {
+    const { doc, publicKeyB64u } = signedReceipt(members);
+    vi.stubEnv('EP_TRUSTED_ISSUER_KEYS', publicKeyB64u);
+    vi.stubEnv('EP_RECEIPT_AUDIENCE', setting);
+    const result = verifyReceiptForProduction(doc, { action: 'payment.release' });
+    return result.ok ? 'accepted' : result.reason;
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('accepts a receipt that names somebody only when the setting has exactly that value', () => {
+    for (const setting of [OURS, ` ${OURS} `, `ep:org:acme:staging, ${OURS}`, JSON.stringify([OURS])]) {
+      expect(verdict(setting, { audience: OURS }), setting).toBe('accepted');
+      expect(verdict(setting, { audience: 'ep:org:mallory:production' }), setting).toBe('audience_mismatch');
+      expect(verdict(setting, {}), setting).toBe('audience_missing');
+    }
+  });
+
+  it('while it is not set, only a receipt that names nobody is accepted', () => {
+    for (const setting of [undefined, '', '  ']) {
+      expect(verdict(setting, {})).toBe('accepted');
+      expect(verdict(setting, { audience: OURS })).toBe('audience_unpinned');
+    }
+  });
+
+  it('a setting that names nobody or cannot be read never counts as not set', () => {
+    for (const setting of [',', '[]', '[""]']) {
+      for (const members of [{}, { audience: OURS }]) expect(verdict(setting, members), setting).toBe('audience_option_invalid');
+    }
+    vi.stubEnv('EP_RECEIPT_AUDIENCE', `[${OURS}`);
+    expect(() => getGovVerifierConfig()).toThrow(/EP_RECEIPT_AUDIENCE/);
+  });
+});
 
 describe('government readiness controls', () => {
   it('production receipt verifier pins keys and refuses inline-only trust', () => {

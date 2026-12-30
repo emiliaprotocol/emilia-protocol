@@ -72,6 +72,7 @@ const DOC = `{
 
 const PAYLOAD = `{
   "receipt_id": "ep_...",
+  "audience":   "ep:org:acme:production",
   "created_at": "2026-06-04T00:00:00Z",
   "expires_at": "2026-06-04T00:15:00Z",
   "claim": {
@@ -141,6 +142,14 @@ export default async function TrustReceiptSpecPage() {
             the receipt must also record the approval in <code style={mono}>authorization</code> or carry evidence of it that verifies. The <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/trust-receipt-spec.md" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>source document</a> lists
             what a verifier does with each member.
           </P>
+          <P>
+            A signature says who issued a receipt, not for whom. The hosted EMILIA service signs for all its customers with
+            one key, so every receipt names the customer in <code style={mono}>audience</code>:
+            {' '}<code style={mono}>ep:org:&lt;organization id&gt;:&lt;environment&gt;</code>. Set the same value in your verifier or
+            gate. A receipt for somebody else is refused there (<code style={mono}>audience_mismatch</code>), and so is every receipt that
+            names somebody while you have set no value (<code style={mono}>audience_unpinned</code>). Your value is in the answer that
+            issues a Cloud API key (<code style={mono}>receipt_audience</code>) and in the answer to every receipt you create.
+          </P>
 
           <H2>3. Canonicalization</H2>
           <P>The exact bytes that get signed. Recursive, depth-first key sort at every level — byte-identical on signer and verifier for any nesting depth. A shallow sort is <em>not</em> sufficient; nested keys must be ordered too.</P>
@@ -170,7 +179,7 @@ export default async function TrustReceiptSpecPage() {
             <li>If <code style={mono}>anchor</code> is present, <code style={mono}>leaf_hash</code> must equal the leaf recomputed from the payload, and the root reconstructed from <code style={mono}>leaf_hash</code> + <code style={mono}>merkle_proof</code> must equal <code style={mono}>merkle_root</code>.</li>
             <li><strong>Valid</strong> iff version holds, signature verifies, and (anchor absent OR anchor reconstructs). A malformed receipt verifies as invalid — never raises.</li>
           </ol>
-          <P>Valid is not accepted. These steps show that the holder of a key signed these bytes. Before acting, a relying party also checks that the key is one it pinned and that the payload members match the action in front of it.</P>
+          <P>Valid is not accepted. These steps show that the holder of a key signed these bytes. Before acting, a relying party also checks that the key is one it pinned, that the receipt names it as the audience, and that the payload members match the action in front of it.</P>
 
           <H2>7. Reference implementations</H2>
           <P>Interop is tested: a receipt signed on the JS side verifies under the Python implementation, and vice versa.</P>

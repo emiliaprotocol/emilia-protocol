@@ -8,6 +8,30 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: a hosted receipt says for whom it is, and is accepted only there
+
+- The hosted service signs for all its customers with one operator key. Every receipt it
+  signs with that key names the customer in the signed member `audience`:
+  `ep:org:<organization id>:<environment>` (`docs/trust-receipt-spec.md`, section 2.1). The
+  value comes from the authenticated account, never from the request. When the account is
+  not known, nothing is signed. The public demos name `ep:org:<demo organization>:demo`.
+- Everything that accepts a receipt takes your own value, or a list of values, as
+  `audience`: `@emilia-protocol/require-receipt`, `@emilia-protocol/gate`, the tool,
+  gateway, gRPC and pull request guards, `emilia-crewai`, `emilia-smolagents`,
+  `examples/executor_approval_gate.py` and `POST /api/v1/guarded`. A receipt that names
+  somebody is accepted only where exactly that value is set. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when none is set. Once a value is set, a
+  receipt that names nobody is `audience_missing`.
+- New members in answers: `audience` when a receipt is created and with its evidence,
+  `receipt_audience` when a Cloud API key is issued.
+- **What to change if you accept receipts of the hosted service: set `audience` to your own
+  value where you pin the key.** In the packages this is the option `audience`; for
+  `/api/v1/guarded` and `examples/executor_approval_gate.py` it is the variable
+  `EP_RECEIPT_AUDIENCE`. Until you do, every hosted receipt is refused there.
+- If you check EP-APPROVAL-v1 receipts against the closed schema in `openapi.yaml`, take
+  the new schema: `audience` is a required member now.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+
 ### An approval asked for through `POST /api/v1/approvals` reaches its approver
 
 - The route that asks the approver compared the tenant of the request with the id of the

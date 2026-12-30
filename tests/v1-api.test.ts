@@ -2024,6 +2024,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
         actor_type: 'principal',
         after_state: {
           organization_id: 'org_treasury',
+          audience: 'ep:org:org_treasury:production',
           action_type: 'vendor_bank_account_change',
           decision: 'allow_with_signoff',
           enforcement_mode: 'enforce',
@@ -2054,6 +2055,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     expect(body.signed).toBe(true);
     expect(body.document['@version']).toBe('EP-RECEIPT-v1');
     expect(typeof body.public_key).toBe('string');
+    expect(body.document.payload.audience).toBe('ep:org:org_treasury:production');
     expect(body.document.payload.claim.canonical_action).toEqual(canonicalAction);
     expect(body.document.payload.authorization.approver_id).toBe('ap_controller_jane');
     expect(body.document.payload.authorization.status).toBe('consumed');
