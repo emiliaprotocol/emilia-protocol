@@ -21,7 +21,7 @@
     "coveredModelActions": 28,
     "actionCompleteModels": 1,
     "formalMutationOperators": 51,
-    "evidenceSha256": "8e1c90aabaef7a85ba5f88fa4ad8eb4911e968fdcff2ae12f5b230fc8d833402",
+    "evidenceSha256": "99a19d798b74825ab282c5217867d64f0ba3658a8459f695d9200153bb664bf6",
     "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
   },
   "formalEvidenceCoverage": {
@@ -105,11 +105,11 @@
     "status": "passed",
     "claims": 35,
     "evidenceFiles": 264,
-    "evidenceBundleSha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+    "evidenceBundleSha256": "d41713802e4e015da48ddb8e8995af0ca82a23236d9a31f37a04606b675de82a"
   },
   "conformance": {
     "suites": 21,
-    "vectors": 340,
+    "vectors": 397,
     "referencePorts": 3,
     "relationship": "same_team_ports"
   },
