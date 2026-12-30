@@ -17,6 +17,7 @@ from emilia_protocol import (
     CreateTrustReceiptParams,
     EPClient,
     EPError,
+    Party,
     QuorumApprover,
     QuorumPolicy,
     RequestSignoffParams,
@@ -245,7 +246,7 @@ class TestCoreRouteContracts(unittest.TestCase):
             "mutual",
             "strict",
             [
-                {"entityRef": "agent-a", "role": "initiator"},
+                {"entityRef": "agent-a", "role": "initiator", "assuranceLevel": "high"},
                 {"entity_ref": "service-b", "role": "responder"},
             ],
             binding={"purpose": "payment"},
@@ -287,7 +288,18 @@ class TestCoreRouteContracts(unittest.TestCase):
         )
         create_body = client.calls[0]["body"]
         self.assertEqual(create_body["policy_id"], "strict")
-        self.assertEqual(create_body["parties"][0], {"entity_ref": "agent-a", "role": "initiator"})
+        # A stated level is sent, and a party without one says nothing about it.
+        self.assertEqual(
+            create_body["parties"],
+            [
+                {"entity_ref": "agent-a", "role": "initiator", "assurance_level": "high"},
+                {"entity_ref": "service-b", "role": "responder"},
+            ],
+        )
+        self.assertEqual(
+            Party("agent-a", "initiator", assurance_level="medium").to_dict(),
+            {"entity_ref": "agent-a", "role": "initiator", "assurance_level": "medium"},
+        )
         self.assertNotIn("policyId", create_body)
         self.assertEqual(create_body["action_type"], "payment.release")
         present_body = client.calls[2]["body"]

@@ -268,7 +268,10 @@ class EPClient:
                 continue
             entity_ref = party.get("entity_ref") or party.get("entityRef")
             role = party.get("role")
-            normalized_parties.append(Party(str(entity_ref or ""), str(role or "")))
+            level = party.get("assurance_level") or party.get("assuranceLevel")
+            normalized_parties.append(
+                Party(str(entity_ref or ""), str(role or ""), str(level) if level else None)
+            )
         params = InitiateHandshakeParams(
             mode=mode,
             policy_id=policy_id,

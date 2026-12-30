@@ -24,9 +24,15 @@ class Party:
 
     entity_ref: str
     role: str
+    #: The level stated for this party: low, medium, substantial or high. The
+    #: check compares it with the minimum that the policy has for the role.
+    assurance_level: Optional[str] = None
 
     def to_dict(self) -> JsonObject:
-        return {"entity_ref": self.entity_ref, "role": self.role}
+        party: JsonObject = {"entity_ref": self.entity_ref, "role": self.role}
+        if self.assurance_level is not None:
+            party["assurance_level"] = self.assurance_level
+        return party
 
 
 @dataclass(frozen=True)

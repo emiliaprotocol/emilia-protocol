@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `Party` takes `assurance_level` (`low`, `medium`, `substantial` or `high`), and
+  `initiate_handshake` sends it. State the level that the handshake policy asks
+  for each role: the check compares the two.
 - `verify` takes `nonce`, `payload`, `action_hash` and `policy_hash` and sends them. The
   service compares them with what the handshake was opened for and rejects a handshake
   for good when one is missing. `Handshake` carries `action_hash` and `policy_hash`.

@@ -906,12 +906,13 @@ const TOOLS = [
         policy_id: { type: 'string', description: 'UUID of the handshake policy, which is not one of ep_list_policies. If you do not know it, pass any name: the answer lists the active policies.' },
         parties: {
           type: 'array',
-          description: 'Parties in the handshake (min 2). Each: { entity_ref, role }. Exactly one is the initiator, and that is the entity of your API key.',
+          description: 'Parties in the handshake (min 2). Each: { entity_ref, role, assurance_level }. Exactly one is the initiator, and that is the entity of your API key. State the assurance_level that the policy asks for each role: the check compares the two.',
           items: {
             type: 'object',
             properties: {
               entity_ref: { type: 'string' },
               role: { type: 'string', enum: ['initiator', 'responder', 'verifier', 'delegate'] },
+              assurance_level: { type: 'string', enum: ['low', 'medium', 'substantial', 'high'] },
             },
             required: ['entity_ref', 'role'],
           },

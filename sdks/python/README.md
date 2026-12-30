@@ -147,8 +147,9 @@ handshake = client.initiate_handshake(
     policy_id="...",  # one that GET /api/handshake-policies lists; a name is not accepted
     payload=payload,
     parties=[
-        Party(entity_ref="agent-a", role="initiator"),
-        Party(entity_ref="service-b", role="responder"),
+        # State the level that the policy asks for each role.
+        Party(entity_ref="agent-a", role="initiator", assurance_level="high"),
+        Party(entity_ref="service-b", role="responder", assurance_level="substantial"),
     ],
     action_type="payment.release",
     resource_ref="payment-123",
