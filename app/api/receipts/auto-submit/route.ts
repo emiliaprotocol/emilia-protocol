@@ -36,7 +36,7 @@ import crypto from 'crypto';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityActor, type AuthActor } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { epProblem, ProtocolWriteError } from '@/lib/errors';
+import { EP_ERRORS, epProblem, ProtocolWriteError } from '@/lib/errors';
 import { getAutoSubmitSecret } from '@/lib/env';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
@@ -80,6 +80,7 @@ async function authenticateAutoSubmit(request: NextRequest): Promise<AutoSubmitA
   if (authHeader?.startsWith('Bearer ep_')) {
     const auth = await authenticateRequest(request);
     // If Bearer was provided but invalid, fail immediately — don't fall through
+    if (auth.status === 503) return { refusal: EP_ERRORS.AUTH_UNAVAILABLE() };
     if (auth.error) return { refusal: epProblem(401, 'unauthorized', auth.error) };
     return { actor: authEntityActor(auth) };
   }

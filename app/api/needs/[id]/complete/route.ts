@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -26,6 +26,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }

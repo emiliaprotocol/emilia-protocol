@@ -302,6 +302,8 @@ All EP telemetry logs are JSON with `_ep_telemetry: true`. Configure your log ag
 4. Create a separate saved search for `WRITE_DISCIPLINE_VIOLATION`
 5. Create a separate saved search for `EVENT_PERSISTENCE_FAILED`
 
+An error passed to the logger adds `name`, `message`, `code`, `status`, `cause`, `errors` and `stack` to its log line, or nests them under the key it was passed as. Causes are followed for at most three levels, messages are cut at 500 characters and stacks at eight frames. Other properties of an error are not logged. Text that matches a known secret pattern is replaced with `[REDACTED]` on every line.
+
 ### Vercel Log Drain
 
 If deployed on Vercel, configure a log drain to your observability platform (Datadog, Axiom, etc.) to capture all structured logs from serverless function invocations.

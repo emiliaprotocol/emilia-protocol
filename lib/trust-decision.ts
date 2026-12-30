@@ -25,7 +25,7 @@ export function buildTrustDecision({
   profileSummary?: Record<string, any>;
   extensions?: Record<string, any>;
 }): Record<string, any> {
-  return {
+  const core = {
     decision,
     entity_id: entityId,
     policy_used: policyUsed,
@@ -35,8 +35,10 @@ export function buildTrustDecision({
     appeal_path: appealPath || '/api/disputes/report',
     context_used: contextUsed || null,
     profile_summary: profileSummary || null,
-    ...(extensions || {}),
   };
+  // An extension adds a field and never replaces one, least of all the decision.
+  // `core` comes first for the order of the JSON and last to win.
+  return { ...core, ...(extensions || {}), ...core };
 }
 
 /**

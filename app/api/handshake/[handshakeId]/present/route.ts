@@ -28,6 +28,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;

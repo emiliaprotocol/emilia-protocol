@@ -52,6 +52,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
+import { EP_ERRORS } from '@/lib/errors';
+import { logger } from '@/lib/logger.js';
 
 // Brand tokens duplicated as literals (SVG must be self-contained — no JS theme
 // vars survive into a cached <img>). Matches lib/tokens.js: ink, gold, green.
@@ -130,7 +132,7 @@ async function resolveCapability(entityId: string): Promise<Record<string, any>>
   };
 }
 
-function renderSvg({ entityId, capabilityOn }: Record<string, any>): string {
+function renderSvg({ entityId, capabilityOn, unavailable }: Record<string, any>): string {
   const left = 'EMILIA';
   // The capability claim. ON ⇒ a verifiable receipt exists. Otherwise we show a
   // neutral "—" rather than any negative/score-like signal.
@@ -149,11 +151,11 @@ function renderSvg({ entityId, capabilityOn }: Record<string, any>): string {
   const verifyUrl = `${PUBLIC_BASE}/verify`;
   const claim = capabilityOn
     ? `EMILIA capability: a verifiable authorization receipt (EP-RECEIPT-v1) exists for this entity. Re-derive: ${profileUrl} then verify a real receipt at ${verifyUrl}. This is a capability, not a score — no ranking, no counts, no volume.`
-    : `EMILIA capability: no verifiable authorization receipt found for this entity. Re-derive: ${profileUrl}. This is a capability check, not a score.`;
+    : `EMILIA capability: ${unavailable ? 'could not be checked right now' : 'no verifiable authorization receipt found for this entity'}. Re-derive: ${profileUrl}. This is a capability check, not a score.`;
 
   const ariaLabel = capabilityOn
     ? `EMILIA authorization receipts: ON — verify`
-    : `EMILIA authorization receipts: not found`;
+    : `EMILIA authorization receipts: ${unavailable ? 'temporarily unavailable' : 'not found'}`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${h}" role="img" aria-label="${xmlEscape(ariaLabel)}">
   <title>${xmlEscape(ariaLabel)}</title>
@@ -190,10 +192,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   let cap;
   try {
     cap = await resolveCapability(entity);
-  } catch {
+  } catch (err) {
     // Fail closed to a neutral badge — never error a public <img> with private
-    // detail, never assert a capability we could not confirm.
-    cap = { found: false, capabilityOn: false };
+    // detail, never assert a capability we could not confirm, and never claim
+    // that there is no receipt when nobody could look.
+    logger.error('[badge] capability lookup failed:', err);
+    cap = { found: false, capabilityOn: false, unavailable: true };
   }
   const elapsed = Date.now() - startedAt;
   if (elapsed < BADGE_MIN_MS) {
@@ -201,6 +205,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   if (format === 'json') {
+    if (cap.unavailable) return EP_ERRORS.TRUST_UNAVAILABLE();
     // Machine-readable, still leak-free: a boolean capability + the public,
     // independently-checkable verification path. No counts, no score.
     return NextResponse.json(
@@ -227,12 +232,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     );
   }
 
-  const svg = renderSvg({ entityId: entity, capabilityOn: cap.capabilityOn });
+  const svg = renderSvg({ entityId: entity, capabilityOn: cap.capabilityOn, unavailable: cap.unavailable });
 
   return new NextResponse(svg, {
     status: 200,
     headers: {
-      ...CACHE_HEADERS,
+      ...(cap.unavailable ? { 'Cache-Control': 'no-store' } : CACHE_HEADERS),
       'Content-Type': 'image/svg+xml; charset=utf-8',
       // The SVG is static markup with no scripts; lock it down anyway since it
       // renders cross-origin inside arbitrary pages.

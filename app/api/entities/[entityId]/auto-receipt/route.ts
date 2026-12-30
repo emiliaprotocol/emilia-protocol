@@ -55,6 +55,7 @@ export async function GET(
 
     // Authenticate
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return EP_ERRORS.UNAUTHORIZED();
     }
@@ -114,6 +115,7 @@ export async function POST(
 
     // Authenticate
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return EP_ERRORS.UNAUTHORIZED();
     }

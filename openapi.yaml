@@ -278,6 +278,8 @@ paths:
           description: Authenticated entity does not match requested entity
         '404':
           description: Entity not found
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/evaluate:
     post:
@@ -314,6 +316,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustDecision'
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/install-preflight:
     post:
@@ -344,7 +348,9 @@ paths:
                   type: object
       responses:
         '200':
-          description: Preflight decision (allow/review/deny)
+          description: Preflight decision. `allow` only if the trust policy and every software check pass, otherwise `deny`
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/gate:
     post:
@@ -389,6 +395,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustDecision'
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/zk-proof:
     post:
@@ -2579,6 +2587,8 @@ paths:
                 $ref: '#/components/schemas/NeedBroadcastResponse'
         '401':
           description: Authentication required
+        '503':
+          description: The API key could not be looked up; try again later
 
   /api/needs/{id}/claim:
     post:
@@ -2611,6 +2621,8 @@ paths:
           description: Need already claimed or not open
         '410':
           description: Need has expired
+        '503':
+          description: The API key, the need or trust data could not be read, or the claim could not be stored; try again later
 
   /api/needs/{id}/complete:
     post:
@@ -2768,7 +2780,9 @@ paths:
         '503':
           description: >-
             Nothing can be signed at the moment, for example because the signing
-            key is revoked (`commit_signing_key_revoked`) and not yet replaced.
+            key is revoked (`commit_signing_key_revoked`) and not yet replaced. Or
+            the API key or trust data could not be read; then nothing is known
+            about the entity. Try again later.
 
   /api/commit/verify:
     post:
@@ -9002,7 +9016,10 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      description: EP API key (ep_live_...)
+      description: |
+        EP API key (ep_live_...). A key that is not valid is answered with `401`. When the
+        key cannot be looked up, every endpoint answers `503 auth_service_unavailable`;
+        that says nothing about the key, so keep it and try again later.
     ArenaSessionAuth:
       type: http
       scheme: bearer

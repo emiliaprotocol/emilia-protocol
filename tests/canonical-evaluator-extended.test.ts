@@ -409,9 +409,16 @@ describe('canonicalEvaluate — EP-IX continuity with principal_id', () => {
     inheritedDisputesChain.then = (r) =>
       Promise.resolve({ count: 3, data: null, error: null }).then(r);
 
+    // The claim names the predecessor; its disputes are filed under its database id.
+    const predecessorEntityChain = makeChain({ data: [{ id: 'db-old-001' }], error: null });
+
+    let entitiesCallIdx = 0;
     let continuityClaimsCallIdx = 0;
     mockSupabase.from.mockImplementation((table, callIdx) => {
-      if (table === 'entities') return makeChain({ data: entity, error: null });
+      if (table === 'entities') {
+        entitiesCallIdx++;
+        return entitiesCallIdx === 1 ? makeChain({ data: entity, error: null }) : predecessorEntityChain;
+      }
       if (table === 'receipts') {
         const rc = makeChain({ data: [], error: null });
         rc.then = (r) => Promise.resolve({ data: [], error: null }).then(r);
@@ -446,6 +453,8 @@ describe('canonicalEvaluate — EP-IX continuity with principal_id', () => {
     expect(result.continuity.mode).toBe('successor');
     expect(result.continuity.whitewashing_risk).toBe(true); // rejectedClaims=1 > 0
     expect(result.continuity.inherits_historical_establishment).toBe(true); // transfer_policy=full
+    expect(predecessorEntityChain.in).toHaveBeenCalledWith('entity_id', ['old-entity-001']);
+    expect(result.continuity.inherited_dispute_count).toBe(3);
   });
 });
 

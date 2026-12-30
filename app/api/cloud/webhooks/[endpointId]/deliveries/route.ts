@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem, EP_ERRORS, epDbError } from '@/lib/errors';
+import { AuthUnavailableError, epDbError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../../lib/logger.js';
 
 /**
@@ -74,6 +74,7 @@ export async function GET(
       tenant_id: auth.tenantId,
     });
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', err.message);
     }
