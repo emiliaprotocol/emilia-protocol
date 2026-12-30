@@ -667,6 +667,7 @@ function refused(verdict: string, reason: string, checks: AnyRecord, extra: AnyR
 }
 
 function parseClientData(signoff: AnyRecord): AnyRecord | null {
+  if (typeof signoff.webauthn?.client_data_json !== 'string') return null;
   try {
     const bytes = Buffer.from(signoff.webauthn.client_data_json, 'base64url');
     if (bytes.length === 0 || bytes.length > 16 * 1024) return null;

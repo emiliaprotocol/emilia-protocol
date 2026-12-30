@@ -5,6 +5,26 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+### Security: unsigned receipt fields are validated before they are decoded
+
+- `verifyEmiliaReceipt` checks the type and encoding of `signature.value`, and
+  of the inline `public_key` when `allowInlineKey` is set, before it
+  canonicalizes the payload, decodes a key or verifies a signature.
+- `signature.value` must be the canonical unpadded base64url encoding of a
+  64-byte Ed25519 signature, as `@emilia-protocol/verify` already requires.
+  Anything else is refused as `bad_signature_encoding`. Compatibility note:
+  padded, standard-base64 and other non-canonical spellings were accepted here
+  before and are now refused. `@emilia-protocol/issue` emits the canonical form.
+- With `allowInlineKey`, a `public_key` that is not a string, or is longer than
+  an Ed25519 key, is refused as `malformed_receipt`. Inline keys are no longer
+  kept in the parsed-key cache; pinned keys still are.
+- `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
+  charge a container's members to `maxNodes` before enumerating them, so an
+  oversized or deeply nested value is refused early. The same values are
+  accepted, with the same canonical bytes; when a value breaks several rules at
+  once the error may name the node count instead.
+- The generated zero-dependency drop-in carries the same checks.
+
 ## 0.9.1
 
 ### Security: an embedded human approval must approve this action, now

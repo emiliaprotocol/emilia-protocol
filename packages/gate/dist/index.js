@@ -527,6 +527,8 @@ export function receiptAssuranceTier(doc, opts = {}) {
  * key may elevate the path-(b) tier. Never throws.
  */
 function spkiFingerprint(value) {
+    if (typeof value !== 'string')
+        return null;
     try {
         const key = crypto.createPublicKey({ key: Buffer.from(value, 'base64url'), format: 'der', type: 'spki' });
         return crypto.createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex');

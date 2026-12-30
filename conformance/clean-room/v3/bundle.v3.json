@@ -3,8 +3,8 @@
   "claim_scope": "expectation-separated evaluation of the pinned v2 corpus with opaque run handles and fresh canonicalization challenges; independent construction acceptance requires a separate trusted-attestor signature",
   "source_manifest": {
     "path": "conformance/conformance-manifest.json",
-    "sha256": "237c7c18a5ee9f7d623e191d7a7216fbf27b5643d7c476cccd67ee572df319ac",
-    "manifest_sha256": "bc888f58c965a2100a2b905631f8af86c1708ebb50e35b0311f86c6036685bac"
+    "sha256": "04934f0ffcd08fec11f70b89d7366b35f5ab820ac219d8d542a4d73ab7c679c8",
+    "manifest_sha256": "0f3ca40c1e086a68ee5a55ffc3861c0f87c58c2b78ce0897b863fdae380e8972"
   },
   "runner_protocol": {
     "version": "EP-CONFORMANCE-FILE-RUNNER-v3",

@@ -115,8 +115,8 @@
     },
     {
       "path": "packages/verify/dist/strict-json.js",
-      "bytes": 12606,
-      "sha256": "b67774aeb747410cddea51df267ad7f42b94281ad0db1876bf419f131610bfb3"
+      "bytes": 13135,
+      "sha256": "707aad9895e36e6d95a9d2aa38e2d57887594ba43c4118ddd46a5ca4f6e35793"
     },
     {
       "path": "packages/verify/vendor/caid.mjs",

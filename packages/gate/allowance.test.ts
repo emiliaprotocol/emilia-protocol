@@ -308,6 +308,49 @@ test('one allowance binds exactly one capability envelope and refuses delegation
   assert.equal(result.reason, 'allowance_capability_binding_mismatch');
 });
 
+test('a capability issuer key that is not text is refused, not decoded', async () => {
+  const keys = material();
+  const receipt = authorizationReceipt(keys);
+  const issued = issueGateAllowance({
+    authorizationReceipt: receipt,
+    allowance: allowanceInput(receipt, keys),
+    signer: keys.signer,
+    capabilityIssuerPrivateKey: keys.pair.privateKey,
+    capabilityRevocationMode: 'direct',
+  });
+  for (const public_key of [{ length: 4 }, ['AA'], 7, null]) {
+    const store = createMemoryCapabilityStore();
+    assert.equal(store.registerCapability(issued.capabilityReceipt), true);
+    initializeCurrentStatus(store, issued);
+    const result = await executeWithGateAllowance({
+      allowance: issued.allowance,
+      capabilityReceipt: {
+        ...issued.capabilityReceipt,
+        capability_signature: { ...issued.capabilityReceipt.capability_signature, public_key },
+      },
+      secret: issued.secret,
+      action: payout('payout:untyped-key', { amount: 500 }),
+      operationId: 'payout:untyped-key',
+      store,
+      executeAction: async () => assert.fail('an unreadable issuer key must not execute'),
+      verifyAuthorizationReceipt: () => true,
+      verifyAllowanceStatus: () => currentStatus(),
+      trustedAllowanceKeys: keys.trustedKeys,
+      trustedCapabilityIssuerKeys: [keys.publicKey],
+      expected: {
+        allowance_id: 'allowance:stripe-payout:01',
+        tenant_id: 'tenant:example',
+        subject_id: 'agent:finance:01',
+        audience: 'gate:finance:production',
+        connector_id: 'stripe',
+        authorizer_id: 'customer:example-security',
+      },
+      now: NOW,
+    });
+    assert.deepEqual(result, { ok: false, reason: 'allowance_capability_binding_mismatch' });
+  }
+});
+
 test('allowed draws run unattended and atomically deplete the aggregate allowance', async () => {
   const keys = material();
   const receipt = authorizationReceipt(keys);
