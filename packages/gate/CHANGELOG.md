@@ -116,6 +116,9 @@ change. Publish that first, then move this package's pin to it.
   `observedAction` held a function or a promise. Nothing ran, but the receipt could not be
   used again. Such an observation is now refused as `observed_action_invalid` before anything
   is reserved.
+- A record with a binary column (a `Buffer` or a typed array) or a back-reference made
+  `run()` throw after the receipt was reserved. Such a record now runs. A provider-entry
+  guard is handed a frozen copy; the bytes of a typed array in it cannot be frozen.
 
 ### Added
 

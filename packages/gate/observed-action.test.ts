@@ -438,6 +438,28 @@ test('REGRESSION: a record that is more than data is refused before the approval
   assert.equal(whole.authorization.detail, 'observedAction as a whole cannot be copied');
 });
 
+test('REGRESSION: a record with a binary column, a back-reference or deep nesting runs on its approval', async () => {
+  let nested: object = {};
+  for (let depth = 0; depth < 20_000; depth += 1) nested = { nested };
+  const row = (extra: object) => ({ ...WIRE, ...extra }) as any;
+  const cyclic = row({ items: [] });
+  cyclic.items.push({ parent: cyclic });
+  for (const [label, observedAction] of [
+    ['a Buffer', row({ fingerprint: Buffer.from('ab') })],
+    ['a Uint8Array', row({ bytes: new Uint8Array([1, 2]) })],
+    ['a back-reference', cyclic],
+    ['deep nesting', row({ nested })],
+  ] as [string, object][]) {
+    let handed: any = null;
+    const gate = gateFor(LISTED, { providerEntryGuard: (context: any) => { handed = context.observed_action; return { ok: true }; } });
+    const out = await gate.run({ selector: TOOL, receipt: receipt(WIRE), observedAction }, async () => 'paid');
+    // Deep nesting can be beyond what can be copied. Then nothing is used up.
+    if (label === 'deep nesting' && !out.ok) { assert.equal(out.authorization.reason, 'observed_action_invalid'); continue; }
+    assert.equal(out.result, 'paid', label);
+    assert.ok(Object.isFrozen(handed), `${label}: the guard cannot rewrite what it is handed`);
+  }
+});
+
 test('the execution record has to name the same action, or the packet does not say rely', async () => {
   const gate = gateFor(null);
   const authorize = () => gate.check({ selector: TYPE, receipt: receipt(signedAs(WIRE)), observedAction: WIRE });
