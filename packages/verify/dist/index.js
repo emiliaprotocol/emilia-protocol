@@ -847,20 +847,20 @@ export function auditApproverKeyDirectoryTransition(previousApproverKeys, nextAp
     }
     return { valid: errors.length === 0, errors, transitions };
 }
+/**
+ * Whether `t` lies inside [from, to]. A bound that is missing or null does not
+ * limit the window. A bound that is there but cannot be read closes it: a date
+ * nobody can read must never turn into "no limit". The comparisons are written
+ * so that an unreadable value (NaN) fails them.
+ */
 function withinWindow(t, from, to) {
     const ts = parseInstant(t);
     if (Number.isNaN(ts))
         return false;
-    if (from) {
-        const f = parseInstant(from);
-        if (Number.isNaN(f) || ts < f)
-            return false;
-    }
-    if (to) {
-        const g = parseInstant(to);
-        if (Number.isNaN(g) || ts > g)
-            return false;
-    }
+    if (from !== undefined && from !== null && !(ts >= parseInstant(from)))
+        return false;
+    if (to !== undefined && to !== null && !(ts <= parseInstant(to)))
+        return false;
     return true;
 }
 function parseClassAAssertion(webauthn) {

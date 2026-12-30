@@ -81,6 +81,31 @@ function instantMs(s: unknown): number | null {
 }
 
 /**
+ * Hold the attested time against the relying party's notBefore / notAfter. A
+ * bound that was not given (undefined) does not limit. A bound that was given
+ * but cannot be read refuses the attestation: it must never turn into "no limit".
+ */
+function checkBounds(
+  ms: number | null,
+  opts: { notBefore?: unknown; notAfter?: unknown },
+  fail: (check: string, message: string) => void,
+): void {
+  const read = (bound: unknown): number => {
+    if (typeof bound === 'number') return bound;
+    if (bound instanceof Date) return bound.getTime();
+    return parseInstant(bound);
+  };
+  for (const name of ['notBefore', 'notAfter'] as const) {
+    if (opts[name] === undefined) continue;
+    const bound = read(opts[name]);
+    if (Number.isNaN(bound)) fail('within_bounds', `${name} was given but is not a readable date`);
+    else if (ms !== null && (name === 'notBefore' ? ms < bound : ms > bound)) {
+      fail('within_bounds', `attested time is ${name === 'notBefore' ? 'before' : 'after'} ${name}`);
+    }
+  }
+}
+
+/**
  * The fixed bytes a TSA signature over this attestation is bound to,
  * recomputed independently of how the attestation was presented.
  *
@@ -164,12 +189,7 @@ export function verifyTimeAttestation(att: TimeAttestation | null | undefined, o
     }
   }
 
-  if (ms !== null) {
-    const nb = opts.notBefore === undefined ? null : new Date(opts.notBefore).getTime();
-    const na = opts.notAfter === undefined ? null : new Date(opts.notAfter).getTime();
-    if (nb !== null && !Number.isNaN(nb) && ms < nb) fail('within_bounds', 'attested time is before notBefore');
-    if (na !== null && !Number.isNaN(na) && ms > na) fail('within_bounds', 'attested time is after notAfter');
-  }
+  checkBounds(ms, opts, fail);
 
   const valid = Object.values(checks).every(Boolean);
   return { valid, checks, errors };
@@ -471,12 +491,7 @@ export async function verifyTimeAttestationV2(
     }
   }
 
-  if (ms !== null) {
-    const nb = opts.notBefore === undefined ? null : new Date(opts.notBefore).getTime();
-    const na = opts.notAfter === undefined ? null : new Date(opts.notAfter).getTime();
-    if (nb !== null && !Number.isNaN(nb) && ms < nb) fail('within_bounds', 'attested time is before notBefore');
-    if (na !== null && !Number.isNaN(na) && ms > na) fail('within_bounds', 'attested time is after notAfter');
-  }
+  checkBounds(ms, opts, fail);
 
   return done();
 }

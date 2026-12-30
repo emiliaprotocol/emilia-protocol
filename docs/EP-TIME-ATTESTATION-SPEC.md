@@ -57,7 +57,8 @@ any gap yields `valid: false`:
 5. **hash_bound** *(when `opts.expectedHash` is supplied)* — the attested
    `hashed` equals the expected artifact hash.
 6. **within_bounds** *(when `opts.notBefore` / `opts.notAfter` are supplied)* —
-   the attested time falls within the window.
+   the attested time falls within the window. A bound that was supplied but cannot
+   be read refuses the attestation; it is never treated as no bound.
 
 ## Honest boundary — what this proves, and what it does not
 

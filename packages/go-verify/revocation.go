@@ -301,7 +301,9 @@ func timeSignedPayload(att map[string]any) []byte {
 }
 
 // VerifyTimeAttestation mirrors packages/verify/time-attestation.js. opts keys:
-// tsaKeys, expectedHash (string), notBefore/notAfter (RFC3339 strings).
+// tsaKeys, expectedHash (string), notBefore/notAfter (RFC3339 strings). A bound
+// that is missing or nil does not limit; one that is there but cannot be read
+// refuses the attestation.
 func VerifyTimeAttestation(att, opts map[string]any) CheckResult {
 	checks := map[string]bool{
 		"version": true, "tsa_key_pinned": true, "time_present": true,
@@ -336,11 +338,13 @@ func VerifyTimeAttestation(att, opts map[string]any) CheckResult {
 			fail("hash_bound")
 		}
 	}
-	if msOK {
-		if nb, ok := parseMillis(getStr(opts, "notBefore")); ok && ms < nb {
+	if from := opts["notBefore"]; from != nil {
+		if bound, ok := instantOf(from); !ok || (msOK && ms < bound) {
 			fail("within_bounds")
 		}
-		if na, ok := parseMillis(getStr(opts, "notAfter")); ok && ms > na {
+	}
+	if to := opts["notAfter"]; to != nil {
+		if bound, ok := instantOf(to); !ok || (msOK && ms > bound) {
 			fail("within_bounds")
 		}
 	}

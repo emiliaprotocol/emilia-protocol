@@ -47,18 +47,23 @@ func jsonNumEquals(v any, want float64) bool {
 	}
 }
 
-func withinWindowGo(t, frm, to string) bool {
-	ts, ok := parseMillis(t)
+// withinWindowGo reports whether t lies inside [from, to]. A bound that is
+// missing or null does not limit the window. A bound that is there but cannot be
+// read closes it: a date nobody can read must never turn into "no limit". The
+// values are taken as presented, so a bound that is not a string counts as
+// present and unreadable, never as absent.
+func withinWindowGo(t, from, to any) bool {
+	at, ok := instantOf(t)
 	if !ok {
 		return false
 	}
-	if frm != "" {
-		if f, ok2 := parseMillis(frm); ok2 && ts < f {
+	if from != nil {
+		if start, readable := instantOf(from); !readable || at < start {
 			return false
 		}
 	}
-	if to != "" {
-		if tt, ok2 := parseMillis(to); ok2 && ts > tt {
+	if to != nil {
+		if end, readable := instantOf(to); !readable || at > end {
 			return false
 		}
 	}
@@ -282,7 +287,7 @@ func VerifyTrustReceipt(receipt map[string]any, opts map[string]any) TrustReceip
 			signaturesOK = false
 			continue
 		}
-		if !withinWindowGo(getStr(ctx, "issued_at"), getStr(keyEntry, "valid_from"), getStr(keyEntry, "valid_to")) {
+		if !withinWindowGo(ctx["issued_at"], keyEntry["valid_from"], keyEntry["valid_to"]) {
 			signaturesOK = false
 			continue
 		}
@@ -447,7 +452,7 @@ func VerifyTrustReceipt(receipt map[string]any, opts map[string]any) TrustReceip
 
 	windowsOK := len(validSignoffs) > 0
 	for _, a := range validSignoffs {
-		if !withinWindowGo(a.signedAt, getStr(a.ctx, "issued_at"), getStr(a.ctx, "expires_at")) {
+		if !withinWindowGo(a.signedAt, a.ctx["issued_at"], a.ctx["expires_at"]) {
 			windowsOK = false
 		}
 	}
@@ -457,7 +462,7 @@ func VerifyTrustReceipt(receipt map[string]any, opts map[string]any) TrustReceip
 	} else {
 		for _, c := range contexts {
 			ctx := getMap(c)
-			if !withinWindowGo(committedAt, getStr(ctx, "issued_at"), getStr(ctx, "expires_at")) {
+			if !withinWindowGo(committedAt, ctx["issued_at"], ctx["expires_at"]) {
 				windowsOK = false
 				break
 			}

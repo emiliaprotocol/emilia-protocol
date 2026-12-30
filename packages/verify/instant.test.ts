@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { canonicalize } from './index.js';
+import { canonicalize, verifyTrustReceipt } from './index.js';
 import { parseInstant } from './instant.js';
 import { verifyTimeAttestation, TIME_ATTESTATION_VERSION } from './time-attestation.js';
 
@@ -21,6 +21,30 @@ test('parseInstant reads the shared table of time texts', () => {
   }
   for (const value of [...TABLE.not_text, undefined, new Date(0), Object('2026-06-13T11:00:00Z')]) {
     assert.ok(Number.isNaN(parseInstant(value)), String(value));
+  }
+});
+
+// ── a date that cannot be read closes the window it bounds ──────────────────
+const RECEIPT = load('trust-receipt.exec.v1.json').vectors.find((v: any) => v.id === 'accept_valid_receipt');
+function withPinnedKey(change: object): boolean {
+  const { approver_keys, log_public_key, ...rest } = structuredClone(RECEIPT.verification);
+  const [keyId] = Object.keys(approver_keys);
+  Object.assign(approver_keys[keyId], change);
+  return verifyTrustReceipt(RECEIPT.trust_receipt, {
+    ...rest, ...RECEIPT.verify_opts, approverKeys: approver_keys, logPublicKey: log_public_key,
+  }).valid;
+}
+
+test('an unreadable validity date never counts as no limit', () => {
+  assert.equal(withPinnedKey({}), true);
+  assert.equal(withPinnedKey({ valid_from: null, valid_to: null }), true);
+  assert.equal(withPinnedKey({ valid_to: '2036-01-01T00:00:00.0000000000Z' }), true);
+  assert.equal(withPinnedKey({ valid_to: '2020-01-01T00:00:00Z' }), false, 'a retired key');
+  for (const bound of ['valid_from', 'valid_to']) {
+    for (const { text } of unreadable) assert.equal(withPinnedKey({ [bound]: text }), false, `${bound} ${JSON.stringify(text)}`);
+    for (const value of TABLE.not_text.filter((v: unknown) => v !== null)) {
+      assert.equal(withPinnedKey({ [bound]: value }), false, `${bound} ${JSON.stringify(value)}`);
+    }
   }
 });
 
@@ -40,4 +64,22 @@ test('time attestations: a genuine signature does not make an unreadable time re
     const { valid, checks } = attested(text)();
     assert.deepEqual([valid, checks.signature_valid, checks.time_present], [false, true, false], JSON.stringify(text));
   }
+});
+
+test('time attestations: a bound that was given must be readable', () => {
+  const verify = attested('2026-06-13T11:00:00Z');
+  const at = Date.parse('2026-06-13T11:00:00Z');
+  for (const bounds of [
+    {}, { notBefore: undefined, notAfter: undefined },
+    { notBefore: '2026-06-13T11:00:00Z', notAfter: '2026-06-13T13:00:00.0009+02:00' },
+    { notBefore: at, notAfter: new Date(at) },
+  ]) assert.deepEqual([verify(bounds).valid, verify(bounds).errors], [true, []]);
+  for (const name of ['notBefore', 'notAfter']) {
+    for (const value of [...unreadable.map((c: any) => c.text), null, NaN, new Date(NaN), true, [], {}]) {
+      const { valid, checks, errors } = verify({ [name]: value });
+      assert.deepEqual([valid, checks.within_bounds, errors], [false, false, [`${name} was given but is not a readable date`]], String(value));
+    }
+  }
+  assert.deepEqual(verify({ notBefore: at + 1 }).errors, ['attested time is before notBefore']);
+  assert.deepEqual(verify({ notAfter: at - 1 }).errors, ['attested time is after notAfter']);
 });

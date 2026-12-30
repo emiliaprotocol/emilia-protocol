@@ -45,6 +45,11 @@ a millisecond is cut off before two times are compared. The JavaScript, Python a
 Go verifiers are tested against one table of readable and unreadable texts,
 `conformance/vectors/time-text.v1.json`.
 
+A date that is missing or `None` sets no limit. A date that is present but cannot
+be read closes the window it bounds: a pinned key with such a `valid_to` signs
+nothing. The same holds for the `notBefore` and `notAfter` options of a time
+attestation.
+
 For a quorum, call `verify_quorum(quorum, {"expectedPolicy": trusted_policy,
 "rpId": rp_id, "allowedOrigins": origins})`. `expectedPolicy` pins the entire
 policy; without it, a valid result means internal consistency, not satisfaction

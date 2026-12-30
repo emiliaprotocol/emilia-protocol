@@ -77,6 +77,11 @@ a millisecond is cut off before two times are compared. The JavaScript, Python a
 Go verifiers are tested against one table of readable and unreadable texts,
 `conformance/vectors/time-text.v1.json`.
 
+A date that is missing or nil sets no limit. A date that is present but cannot be
+read closes the window it bounds: a pinned key with such a `valid_to` signs
+nothing. The same holds for the `notBefore` and `notAfter` options of a time
+attestation.
+
 ## Cross-language guarantee
 
 `go test ./...` verifies the **same JS-signed receipt fixture** that the Python

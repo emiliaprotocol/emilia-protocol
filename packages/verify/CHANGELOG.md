@@ -31,6 +31,18 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Security: a validity date that cannot be read closes its window
+
+- A date that is present but unreadable now always refuses, also when it is an
+  empty string or another empty value. Only a date that is missing or `null` sets
+  no limit. This covers `valid_from` and `valid_to` of a pinned key and the
+  `issued_at` and `expires_at` of a context in `verifyTrustReceipt`.
+- `verifyTimeAttestation` and `verifyTimeAttestationV2` refuse an attestation when
+  `notBefore` or `notAfter` was given but cannot be read (`within_bounds`). Such a
+  bound used to be ignored. Only `undefined` counts as not given.
+
+What to change: leave a date out, or set it to `null`, when there is no limit.
+
 ### Changed: one reading of time text in JavaScript, Python and Go
 
 - `verifyTrustReceipt`, `verifyQuorum`, `verifyProvenanceOffline` (v1 and v2),

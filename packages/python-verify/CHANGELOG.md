@@ -23,6 +23,17 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Security: a validity date that cannot be read closes its window
+
+- A date that is present but unreadable now always refuses, also when it is an
+  empty string or another empty value. Only a date that is missing or `None` sets
+  no limit. This covers `valid_from` and `valid_to` of a pinned key and the
+  `issued_at` and `expires_at` of a context in `verify_trust_receipt`.
+- `verify_time_attestation` refuses an attestation when `notBefore` or `notAfter`
+  was given but cannot be read. Such a bound used to be ignored.
+
+What to change: leave a date out, or set it to `None`, when there is no limit.
+
 ### Changed: one reading of time text in JavaScript, Python and Go
 
 - Every verifier in this package reads time text by one rule:
@@ -33,7 +44,8 @@ audience, give every member of one quorum the same one.
   documents and outcome bindings no longer refuse more than nine fraction digits.
 - `verify_quorum` and `evaluate_agent_binding` used to take whatever the Python
   version could read. They now refuse a date alone, a time without an offset, a
-  space for the `T` and lower case. A trailing newline is refused everywhere.
+  space for the `T` and lower case. A trailing newline and digits other than 0 to
+  9 are refused everywhere.
 - The result no longer depends on the Python version, and the year 0000 is read
   as in the other languages. `EP-RESOLUTION-BME04-v1` keeps the narrower form its
   contract states.

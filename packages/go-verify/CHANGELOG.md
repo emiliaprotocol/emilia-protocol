@@ -22,6 +22,19 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Security: a validity date that cannot be read closes its window
+
+- `VerifyTrustReceipt` refuses a signature when the pinned key's `valid_from` or
+  `valid_to`, or the context's `issued_at` or `expires_at`, is present but cannot
+  be read. Such a date used to be ignored in this package, unlike in the
+  JavaScript and Python verifiers. Only a date that is missing or null sets no
+  limit. Provenance chains and evidence chains follow.
+- `VerifyTimeAttestation` refuses an attestation when `notBefore` or `notAfter`
+  was given but cannot be read. Such a bound used to be ignored.
+
+What to change: write the dates of your key directory in RFC 3339 form, with a
+time and an offset. Leave a date out, or set it to null, when there is no limit.
+
 ### Changed: one reading of time text in JavaScript, Python and Go
 
 - Every verifier in this package reads time text by one rule:

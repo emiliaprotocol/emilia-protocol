@@ -1081,13 +1081,16 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
         if _hex_of(att.get("hashed")) != _hex_of(opts.get("expectedHash")):
             fail("hash_bound", "attestation hashed != expected")
 
-    if ms is not None:
-        nb = _instant_ms(opts.get("notBefore")) if isinstance(opts.get("notBefore"), str) else None
-        na = _instant_ms(opts.get("notAfter")) if isinstance(opts.get("notAfter"), str) else None
-        if nb is not None and ms < nb:
-            fail("within_bounds", "attested time before notBefore")
-        if na is not None and ms > na:
-            fail("within_bounds", "attested time after notAfter")
+    # The relying party's own bounds. One that was not given (None) does not
+    # limit; one that was given but cannot be read refuses the attestation.
+    for name in ("notBefore", "notAfter"):
+        if opts.get(name) is None:
+            continue
+        bound = _instant_ms(opts[name])
+        if bound is None:
+            fail("within_bounds", f"{name} was given but is not a readable date")
+        elif ms is not None and (ms < bound if name == "notBefore" else ms > bound):
+            fail("within_bounds", f"attested time {'before' if name == 'notBefore' else 'after'} {name}")
 
     return {"valid": all(checks.values()), "checks": checks, "errors": errors}
 
@@ -1110,16 +1113,19 @@ def _coerce_required_approvals(value: Any):
 
 
 def _within_window(t: Any, frm: Any, to: Any) -> bool:
+    """Whether ``t`` lies inside [frm, to]. A bound that is missing or None does
+    not limit the window. A bound that is there but cannot be read closes it: a
+    date nobody can read must never turn into "no limit"."""
     ms = _instant_ms(t)
     if ms is None:
         return False
-    if frm:
-        f = _instant_ms(frm)
-        if f is None or ms < f:
+    if frm is not None:
+        start = _instant_ms(frm)
+        if start is None or ms < start:
             return False
-    if to:
-        tt = _instant_ms(to)
-        if tt is None or ms > tt:
+    if to is not None:
+        end = _instant_ms(to)
+        if end is None or ms > end:
             return False
     return True
 
