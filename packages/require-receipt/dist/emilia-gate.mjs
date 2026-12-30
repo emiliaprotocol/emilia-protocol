@@ -52,7 +52,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:12283ad56d8703db
+//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:96be7e3d4cf20f5e
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -404,6 +404,7 @@ const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0
 const FIELD_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const REQUESTER_BEARER = /^Bearer (?:ep|ept)_[A-Za-z0-9._~-]{8,512}$/;
+const REFUSAL_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 // The members of `required` in the answer 428 (or 402) of this package: from the
 // middleware, `makeReceiptGate` and the edge handler, and from the guards for Gate and
 // MCP that build on them. The first line says what has to be approved, and only those
@@ -763,11 +764,9 @@ function bindChallengedAction(action, challenge) {
         action: JSON.parse(JSON.stringify(action)),
     };
 }
-async function readBoundedJson(response) {
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().includes('application/json')) {
+async function readBoundedJson(response, type = /application\/json/i) {
+    if (!type.test(response.headers.get('content-type') || ''))
         throw new Error('approval_response_not_json');
-    }
     const advertised = Number(response.headers.get('content-length'));
     if (Number.isFinite(advertised) && advertised > MAX_APPROVAL_RESPONSE_BYTES) {
         throw new Error('approval_response_too_large');
@@ -782,6 +781,22 @@ async function readBoundedJson(response) {
     if (!isPlainObject(parsed))
         throw new Error('approval_response_invalid');
     return parsed;
+}
+/**
+ * What went wrong, with the service's own word for it where it gives one:
+ * `approval_request_failed:403:approval_request_permission_required`. Only the `code` of a
+ * problem answer is taken, and only if it is a plain name. It explains a refusal and
+ * decides nothing.
+ */
+async function serviceRefusal(failure, response) {
+    let code = '';
+    try {
+        const problem = await readBoundedJson(response, /application\/(?:problem\+)?json/i);
+        if (typeof problem.code === 'string' && REFUSAL_CODE.test(problem.code))
+            code = `:${problem.code}`;
+    }
+    catch { /* The status says that it failed. */ }
+    return new Error(`${failure}:${response.status}${code}`);
 }
 function validateRequestId(value) {
     if (typeof value !== 'string' || !APPROVAL_REQUEST_ID_PATTERN.test(value)) {
@@ -822,6 +837,9 @@ function assertReceiptState(body) {
  * digest, the digest is computed from `action`. When it names one that does not fit
  * `action`, nothing is sent (`action_hash_mismatch`). A member under a name that no answer
  * has is refused (`challenge_not_closed`).
+ *
+ * When the service refuses, the error is `approval_request_failed:<status>:<code>`, with the
+ * service's own code, for example `approval_request_failed:422:second_approver_required`.
  */
 export async function beginReceiptApproval({ authorization, trustedAuthorization, challenge, action, approver_id, idempotency_key, requesterAuthorization, fetchImpl = fetch, }) {
     const auth = requirePinnedAuthorization(authorization, trustedAuthorization);
@@ -850,7 +868,7 @@ export async function beginReceiptApproval({ authorization, trustedAuthorization
         }),
     });
     if (response.status !== 201 && response.status !== 202) {
-        throw new Error(`approval_request_failed:${response.status}`);
+        throw await serviceRefusal('approval_request_failed', response);
     }
     const body = await readBoundedJson(response);
     validateRequestId(body.request_id);
@@ -899,7 +917,7 @@ export async function pollReceiptApproval({ authorization, trustedAuthorization,
         },
     });
     if (!response.ok)
-        throw new Error(`approval_poll_failed:${response.status}`);
+        throw await serviceRefusal('approval_poll_failed', response);
     const body = await readBoundedJson(response);
     validateRequestId(body.request_id);
     if (body.request_id !== request_id)

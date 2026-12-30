@@ -103,6 +103,9 @@ export declare function validateCaidSelector(input: unknown): {
  * digest, the digest is computed from `action`. When it names one that does not fit
  * `action`, nothing is sent (`action_hash_mismatch`). A member under a name that no answer
  * has is refused (`challenge_not_closed`).
+ *
+ * When the service refuses, the error is `approval_request_failed:<status>:<code>`, with the
+ * service's own code, for example `approval_request_failed:422:second_approver_required`.
  */
 export declare function beginReceiptApproval({ authorization, trustedAuthorization, challenge, action, approver_id, idempotency_key, requesterAuthorization, fetchImpl, }: {
     authorization: unknown;

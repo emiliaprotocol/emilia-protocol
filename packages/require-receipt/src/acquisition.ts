@@ -48,6 +48,7 @@ const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0
 const FIELD_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const REQUESTER_BEARER = /^Bearer (?:ep|ept)_[A-Za-z0-9._~-]{8,512}$/;
+const REFUSAL_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
 // The members of `required` in the answer 428 (or 402) of this package: from the
 // middleware, `makeReceiptGate` and the edge handler, and from the guards for Gate and
@@ -431,11 +432,8 @@ function bindChallengedAction(action: unknown, challenge: JsonObject): { challen
   };
 }
 
-async function readBoundedJson(response: Response): Promise<JsonObject> {
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.toLowerCase().includes('application/json')) {
-    throw new Error('approval_response_not_json');
-  }
+async function readBoundedJson(response: Response, type = /application\/json/i): Promise<JsonObject> {
+  if (!type.test(response.headers.get('content-type') || '')) throw new Error('approval_response_not_json');
   const advertised = Number(response.headers.get('content-length'));
   if (Number.isFinite(advertised) && advertised > MAX_APPROVAL_RESPONSE_BYTES) {
     throw new Error('approval_response_too_large');
@@ -448,6 +446,21 @@ async function readBoundedJson(response: Response): Promise<JsonObject> {
   const parsed = JSON.parse(text);
   if (!isPlainObject(parsed)) throw new Error('approval_response_invalid');
   return parsed;
+}
+
+/**
+ * What went wrong, with the service's own word for it where it gives one:
+ * `approval_request_failed:403:approval_request_permission_required`. Only the `code` of a
+ * problem answer is taken, and only if it is a plain name. It explains a refusal and
+ * decides nothing.
+ */
+async function serviceRefusal(failure: string, response: Response): Promise<Error> {
+  let code = '';
+  try {
+    const problem = await readBoundedJson(response, /application\/(?:problem\+)?json/i);
+    if (typeof problem.code === 'string' && REFUSAL_CODE.test(problem.code)) code = `:${problem.code}`;
+  } catch { /* The status says that it failed. */ }
+  return new Error(`${failure}:${response.status}${code}`);
 }
 
 function validateRequestId(value: unknown): asserts value is string {
@@ -490,6 +503,9 @@ function assertReceiptState(body: JsonObject): void {
  * digest, the digest is computed from `action`. When it names one that does not fit
  * `action`, nothing is sent (`action_hash_mismatch`). A member under a name that no answer
  * has is refused (`challenge_not_closed`).
+ *
+ * When the service refuses, the error is `approval_request_failed:<status>:<code>`, with the
+ * service's own code, for example `approval_request_failed:422:second_approver_required`.
  */
 export async function beginReceiptApproval({
   authorization,
@@ -537,7 +553,7 @@ export async function beginReceiptApproval({
     }),
   });
   if (response.status !== 201 && response.status !== 202) {
-    throw new Error(`approval_request_failed:${response.status}`);
+    throw await serviceRefusal('approval_request_failed', response);
   }
   const body = await readBoundedJson(response);
   validateRequestId(body.request_id);
@@ -595,7 +611,7 @@ export async function pollReceiptApproval({
       authorization: `EP-Approval ${poll_token}`,
     },
   });
-  if (!response.ok) throw new Error(`approval_poll_failed:${response.status}`);
+  if (!response.ok) throw await serviceRefusal('approval_poll_failed', response);
   const body = await readBoundedJson(response);
   validateRequestId(body.request_id);
   if (body.request_id !== request_id) throw new Error('approval_request_id_mismatch');

@@ -174,3 +174,29 @@ test('an answer that sends the caller to another endpoint than the pinned one is
     // An answer that names none leaves the pinned endpoint as it is.
     assert.equal((await ask({ ...CLOSED, authorization: null })).reason, undefined);
 });
+test('when the service refuses, the error has its status and its own code', async () => {
+    const source = requireReceipt;
+    const answers = [
+        ['a problem', () => Response.json({ status: 403, code: 'approval_request_permission_required' }, { status: 403 }), '403:approval_request_permission_required'],
+        ['a problem by its own content type', () => new Response('{"code":"second_approver_required"}', {
+                status: 422, headers: { 'content-type': 'application/problem+json; charset=utf-8' },
+            }), '422:second_approver_required'],
+        ['no code', () => Response.json({ detail: 'down' }, { status: 503 }), '503'],
+        ['no body', () => new Response(null, { status: 502 }), '502'],
+        ['a page', () => new Response('<html>code</html>', { status: 500, headers: { 'content-type': 'text/html' } }), '500'],
+        // Text of the service never gets further than a plain name.
+        ...['has space', 'line\nbreak', 'Upper', '', 'x'.repeat(65), 7, null, ['a']].map((code) => ([`the code ${JSON.stringify(code)}`, () => Response.json({ code }, { status: 400 }), '400'])),
+        ['two codes', () => new Response('{"code":"a","code":"b"}', { status: 400, headers: { 'content-type': 'application/json' } }), '400'],
+        ['a long answer', () => Response.json({ code: 'a', filler: 'x'.repeat(1024 * 1024) }, { status: 400 }), '400'],
+    ];
+    for (const [name, answer, said] of answers) {
+        const pinned = { authorization: AUTHORIZATION, trustedAuthorization: AUTHORIZATION, fetchImpl: async () => answer() };
+        await assert.rejects(source.beginReceiptApproval({
+            ...pinned, challenge: { action: 'payment.release', required_fields: REQUIRED_FIELDS }, action: ACTION,
+            approver_id: 'approver@example.test', idempotency_key: 'idem_0123456789abcdef', requesterAuthorization: 'Bearer ept_live_0123456789',
+        }), { message: `approval_request_failed:${said}` }, name);
+        await assert.rejects(source.pollReceiptApproval({
+            ...pinned, request_id: `apr_${'0'.repeat(32)}`, poll_token: `apt_${'0'.repeat(48)}`,
+        }), { message: `approval_poll_failed:${said}` }, name);
+    }
+});
