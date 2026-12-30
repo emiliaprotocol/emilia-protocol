@@ -146,8 +146,6 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
     // action, policy eval, audit write, AML tenant_id queries) uses the authorized org.
     body.organization_id = orgResolution.organizationId;
     const audience = accountReceiptAudience(auth);
-    const actorRefusal = claimedActorRefusal(body, actorId);
-    if (actorRefusal) return epProblem(actorRefusal.status, actorRefusal.code, actorRefusal.detail);
 
     const targetResourceId = body[spec.targetResourceField];
     if (!targetResourceId) {
@@ -160,6 +158,8 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
     if (!body.before_state || !body.after_state) {
       return epProblem(400, 'missing_state', 'before_state and after_state are required');
     }
+    const actorRefusal = claimedActorRefusal(body, actorId);
+    if (actorRefusal) return epProblem(actorRefusal.status, actorRefusal.code, actorRefusal.detail);
     // resolveGuardChangedFields() (lib/guard-action-inputs.ts, owned by a
     // different conversion pass) returns `unknown` — deliberately, since it
     // hands back whatever the caller supplied unvalidated. This call-site

@@ -44,6 +44,10 @@ Historical entries below retain the labels used when they were written.
   organization's quorum template and the amount about a supplied `quorum_policy` (`422`,
   `503`), and `actor_id` may only repeat the caller (`403 actor_id_mismatch`). The receipt
   binds the authority and records the quorum, and consume demands that quorum.
+- They also name the same reason for a request they cannot take: a key without the
+  permission gets `403 insufficient_permissions` and an outage of the key service
+  `503 auth_service_unavailable`, both `401` before, and a body that is not a JSON object
+  gets `400 invalid_body`.
 - An ordinary key needs an authority entry, even in observe mode. A guided pilot starts on a
   pilot key: a key from `/api/pilot/sandbox/provision` observes without an entry, and its
   receipts say that there is none.

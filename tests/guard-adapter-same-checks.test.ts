@@ -17,23 +17,8 @@ import { createMemoryDatabase, decideWithPasskey, enrollApprover, type MemoryDat
 const world = vi.hoisted(() => ({ db: null as any }));
 
 vi.mock('@/lib/write-guard', () => ({ getGuardedClient: () => world.db.client }));
-vi.mock('@/lib/supabase', async () => {
-  const { authorizeProtocolRequest } = await import('../lib/auth/protocol-request-authorization.js');
-  const { authEntityId } = await import('../lib/auth-projections.js');
-  return {
-    authEntityId,
-    getServiceClient: () => world.db.client,
-    // The database answers who holds the key; which routes the key may call is the real rule.
-    authenticateRequest: async (request: Request) => {
-      const key = request.headers.get('authorization')?.replace('Bearer ', '');
-      const holder = world.db.table('keys').find((row: any) => row.key === key);
-      if (!holder) return { error: 'Authentication failed', code: 'auth_failed', status: 401 };
-      const auth = { entity: holder.entity, permissions: holder.permissions };
-      const verdict = authorizeProtocolRequest(auth, request as any);
-      return verdict.allowed ? auth : verdict;
-    },
-  };
-});
+// Whose key it is comes from the database. The key check itself is the real one.
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => world.db.client }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }), getClientIP: () => '203.0.113.7' }));
 vi.mock('@/lib/logger.js', () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -74,25 +59,29 @@ const STATES = { before_state: { status: 'before' }, after_state: { status: 'aft
 
 let db: MemoryDatabase;
 
-const request = (path: string, key: string, body?: unknown, method = 'POST') => new Request(`${ORIGIN}${path}`, {
+const request = (path: string, key: string | null, body?: unknown, method = 'POST') => new Request(`${ORIGIN}${path}`, {
   method,
-  headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+  headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
   ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
 }) as any;
 const answer = async (response: Response): Promise<any> => {
   const body = await response.json();
   return { ...body, status: response.status, code: String(body.type ?? body.code ?? '').split('/').at(-1) };
 };
-const precheck = async (name: string, body: object = {}, key = 'ep_live_agent') => {
+/** Send exactly this body. */
+const toAdapter = async (name: string, body: unknown, key: string | null) => {
   const [area, adapter] = name.split('/');
   const { POST } = await import(`../app/api/v1/adapters/${area}/${adapter}/precheck/route.ts`);
-  return answer(await POST(request(`/api/v1/adapters/${name}/precheck`, key, { ...STATES, ...ADAPTERS[name][0], ...body })));
+  return answer(await POST(request(`/api/v1/adapters/${name}/precheck`, key, body)));
 };
-const main = async (name: string, body: object = {}, key = 'ep_live_agent') => {
+const toMain = async (body: unknown, key: string | null) => answer(await createReceipt(request('/api/v1/trust-receipts', key, body)));
+/** Send the adapter's action, with changes, to the adapter or to the main endpoint. */
+const precheck = (name: string, body: object = {}, key: string | null = 'ep_live_agent') => (
+  toAdapter(name, { ...STATES, ...ADAPTERS[name][0], ...body }, key)
+);
+const main = (name: string, body: object = {}, key: string | null = 'ep_live_agent') => {
   const [required, actionType] = ADAPTERS[name];
-  return answer(await createReceipt(request('/api/v1/trust-receipts', key, {
-    ...STATES, ...required, action_type: actionType, target_resource_id: Object.values(required)[0], ...body,
-  })));
+  return toMain({ ...STATES, ...required, action_type: actionType, target_resource_id: Object.values(required)[0], ...body }, key);
 };
 /** What the two addresses have to agree on. */
 const verdict = ({ status, code, detail, decision, observed_decision: observed, receipt_status: state, signoff_tier: tier, authority }: any) => (
@@ -110,6 +99,8 @@ beforeEach(() => {
   vi.stubEnv('EP_AUTHORITY_ENFORCEMENT', undefined);
   vi.stubEnv('EP_TIER_QUORUM_ENFORCE', undefined);
   vi.stubEnv('EP_QUORUM_TEMPLATE_REQUIRED', undefined);
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test');
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key-for-tests');
   db = createMemoryDatabase();
   world.db = db;
   const keys: [string, object, string[]][] = [
@@ -122,8 +113,17 @@ beforeEach(() => {
     // The same entity with every permission: what a route itself says, behind the key's limits.
     ['ep_live_pilot_admin', { entity_id: PILOT, organization_id: PILOT }, ['read', 'write', 'admin']],
     ['ep_live_approver', { entity_id: 'approver:ada', organization_id: PILOT }, ['read', 'write']],
+    ['ep_live_reader', { entity_id: AGENT, organization_id: ORG }, ['read']],
+    ['ep_live_unbound', { entity_id: 'agent_3', organization_id: null }, ['read', 'write']],
+    ['ep_live_revoked', { entity_id: AGENT, organization_id: ORG }, ['read', 'write']],
   ];
-  for (const [key, entity, permissions] of keys) db.insert('keys', { key, entity, permissions });
+  for (const [key, entity, permissions] of keys) {
+    db.insert('entities', { id: `id:${key}`, status: 'active', ...entity });
+    db.insert('api_keys', {
+      key_hash: crypto.createHash('sha256').update(key).digest('hex'), entity_id: `id:${key}`, permissions,
+      revoked_at: key === 'ep_live_revoked' ? past() : null,
+    });
+  }
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -184,18 +184,53 @@ describe('the caller needs an authority of its own', () => {
     }
   });
 
-  it('a body names no other actor, and has to be an object', async () => {
-    setRegistry(registryWithGrant(ORG, AGENT));
-    expect(await precheck('gov/benefit-bank-change', { actor_id: AGENT })).toMatchObject({ status: 201 });
-    const claimed = await precheck('gov/benefit-bank-change', { actor_id: 'agent_2' });
-    expect(claimed).toMatchObject({ status: 403, code: 'actor_id_mismatch' });
-    expect(verdict(claimed)).toEqual(verdict(await main('gov/benefit-bank-change', { actor_id: 'agent_2' })));
-    const { POST } = await import('../app/api/v1/adapters/gov/benefit-bank-change/precheck/route.js');
-    for (const body of [null, [], 'x', 7]) {
-      expect(await answer(await POST(request('/api/v1/adapters/gov/benefit-bank-change/precheck', 'ep_live_agent', body))))
-        .toMatchObject({ status: 400, code: 'invalid_body' });
-    }
+});
+
+describe('a request that is refused before the registry is asked', () => {
+  const REFUSED: [string, number, string, { key?: string | null; body?: object; outage?: string }][] = [
+    ['no key', 401, 'missing_key', { key: null }],
+    ['an unknown key', 401, 'auth_failed', { key: 'ep_live_nobody' }],
+    ['a revoked key', 401, 'auth_failed', { key: 'ep_live_revoked' }],
+    ['a key without write permission', 403, 'insufficient_permissions', { key: 'ep_live_reader' }],
+    ['an outage of the key service', 503, 'auth_service_unavailable', { outage: 'api_keys' }],
+    ['a key without an organization', 403, 'entity_not_org_bound', { key: 'ep_live_unbound' }],
+    ['the name of another organization', 403, 'organization_mismatch', { body: { organization_id: 'org_2' } }],
+    ['the name of another actor', 403, 'actor_id_mismatch', { body: { actor_id: 'agent_2' } }],
+    ['an actor that is not a name', 403, 'actor_id_mismatch', { body: { actor_id: [AGENT] } }],
+  ];
+  beforeEach(() => setRegistry(registryWithGrant(ORG, AGENT)));
+  afterEach(() => expect([...created(), ...db.events('guard.authority.denied')]).toEqual([]));
+
+  describe.each(NAMES)('%s', (name) => {
+    it.each(REFUSED)('%s: %i %s', async (_what, status, code, { key = 'ep_live_agent', body = {}, outage }) => {
+      if (outage) db.outages.add(outage);
+      for (const mode of [{}, { enforcement_mode: 'observe' }]) {
+        const asked = await precheck(name, { ...body, ...mode }, key);
+        expect(asked, JSON.stringify(asked)).toMatchObject({ status, code });
+        expect(verdict(asked)).toEqual(verdict(await main(name, { ...body, ...mode }, key)));
+      }
+    });
+
+    it('a body that is not an object: 400 invalid_body', async () => {
+      for (const body of [null, [], [{}], 'x', 7, true]) {
+        const asked = await toAdapter(name, body, 'ep_live_agent');
+        expect(asked, JSON.stringify(body)).toMatchObject({ status: 400, code: 'invalid_body' });
+        expect(verdict(asked)).toEqual(verdict(await toMain(body, 'ep_live_agent')));
+      }
+      // Whose key it is comes first, and a missing field before a wrong actor.
+      for (const ask of [(body: unknown, key: string) => toAdapter(name, body, key), toMain]) {
+        expect(await ask(null, 'ep_live_reader')).toMatchObject({ status: 403, code: 'insufficient_permissions' });
+        expect(await ask({ actor_id: 'agent_2' }, 'ep_live_agent')).toMatchObject({ status: 400, code: expect.stringMatching(/^missing_/) });
+      }
+    });
   });
+});
+
+it('a body may repeat the caller', async () => {
+  setRegistry(registryWithGrant(ORG, AGENT));
+  for (const name of NAMES) {
+    expect(await precheck(name, { actor_id: AGENT, organization_id: ORG })).toMatchObject({ status: 201, canonical_action: { actor_id: AGENT } });
+  }
 });
 
 describe('a self-serve pilot key', () => {
@@ -244,8 +279,12 @@ describe('a self-serve pilot key', () => {
       // The same organization, still without a grant: an ordinary key is refused.
       ['ep_live_pilot_admin', { enforcement_mode: 'observe', metadata: { pilot_sandbox: true, scope: 'observe' } }, 'not_admissible:authority_unresolved'],
     ] as const) {
-      expect(await precheck('fin/payment-release', body, key), `${key} ${JSON.stringify(body)}`).toMatchObject({ status: 403, code });
+      for (const name of ['fin/payment-release', 'gov/disbursement-release']) {
+        expect(await precheck(name, body, key), `${name} ${key} ${JSON.stringify(body)}`).toMatchObject({ status: 403, code });
+      }
     }
+    // The main endpoint knows no exception.
+    expect(await main('fin/payment-release', { enforcement_mode: 'observe' }, 'ep_live_pilot')).toMatchObject({ status: 403, code: 'insufficient_permissions' });
     expect(created()).toEqual([]);
   });
 
@@ -262,15 +301,18 @@ describe('an observe receipt', () => {
   const signoff = (signoffId: string) => ({ params: Promise.resolve({ signoffId }) });
 
   it.each([
-    ['of a pilot key', 'ep_live_pilot', 'ep_live_pilot_admin', PILOT],
-    ['of an ordinary key', 'ep_live_agent', 'ep_live_agent', ORG],
-  ])('%s cannot be sent for approval, approved, signed, consumed or attested', async (_whose, key, everyPermission, organization) => {
+    ['from a finance precheck, with a pilot key', precheck, 'fin/payment-release', 'ep_live_pilot', 'ep_live_pilot_admin', PILOT],
+    ['from a government precheck, with a pilot key', precheck, 'gov/disbursement-release', 'ep_live_pilot', 'ep_live_pilot_admin', PILOT],
+    ['from a finance precheck, with an ordinary key', precheck, 'fin/payment-release', 'ep_live_agent', 'ep_live_agent', ORG],
+    ['from a government precheck, with an ordinary key', precheck, 'gov/disbursement-release', 'ep_live_agent', 'ep_live_agent', ORG],
+    ['from the main endpoint', main, 'fin/payment-release', 'ep_live_agent', 'ep_live_agent', ORG],
+  ])('%s, cannot be sent for approval, approved, signed, consumed or attested', async (_from, create, name, key, everyPermission, organization) => {
     setRegistry(registryWithGrant(ORG, AGENT));
     // An approver is enrolled, so the organization has a registry. The database keeps its
     // epoch with a trigger.
     const ada = enrollApprover(db, organization, 'approver:ada');
     db.insert('authority_registry_epoch', { organization_id: organization, epoch: 1 });
-    const receipt = await precheck('fin/payment-release', { enforcement_mode: 'observe' }, key);
+    const receipt = await create(name, { enforcement_mode: 'observe' }, key);
     expect(receipt, JSON.stringify(receipt)).toMatchObject({ status: 201, signoff_required: true });
     const id = receipt.receipt_id as string;
     const action = { action_hash: receipt.action_hash, executing_system: 'bank', executed_action: receipt.canonical_action };
