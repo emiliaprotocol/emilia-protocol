@@ -6,7 +6,8 @@
 // real CTAP2 credential, sets UV, and produces a real ES256 assertion (a Touch
 // ID run without the finger). The flow proves the security boundary:
 //
-//   create a throwaway organization → enroll PO, AO, IG passkeys (3 devices)
+//   create a throwaway organization → enroll PO, AO, IG passkeys (3 devices);
+//     the first counts at once, and PO confirms each further one with their passkey
 //   → mint an $82k receipt WITH an ordered quorum_policy (PO→AO→IG)
 //   → request signoff (quorum fan-out: one signoff_id per approver)
 //   → PO signs   → consume is 403 quorum_not_satisfied
@@ -38,6 +39,15 @@ const SEATS = [
   { role: 'inspector_general',    approver: `ep:approver:e2e-ig-${RUN}`, name: 'E2E Inspector General' },
 ];
 
+const AUTHENTICATOR = {
+  protocol: 'ctap2',
+  transport: 'internal',
+  hasResidentKey: true,
+  hasUserVerification: true,
+  isUserVerified: true,           // the "biometric" succeeds
+  automaticPresenceSimulation: true,
+};
+
 // One isolated device (own context + own virtual authenticator) per approver.
 async function newDevice(browser, baseURL) {
   const context = await browser.newContext({ baseURL });
@@ -45,26 +55,45 @@ async function newDevice(browser, baseURL) {
   page.on('pageerror', (err) => console.log(`[pageerror] ${err.message}`));
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,           // the "biometric" succeeds
-      automaticPresenceSimulation: true,
-    },
-  });
-  return { context, page };
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: AUTHENTICATOR });
+  return { context, page, cdp, authenticatorId };
 }
 
-async function enrollPasskey(page, enrollerKey, seat) {
+// An approver brings their passkey to somebody else's device, as a phone that is
+// scanned in there. Only one authenticator holds it at a time, so it keeps one
+// signature counter. The answer takes it home again.
+async function bringPasskey(owner, guest) {
+  const { credentials: [credential] } = await owner.cdp.send('WebAuthn.getCredentials', { authenticatorId: owner.authenticatorId });
+  await owner.cdp.send('WebAuthn.removeCredential', { authenticatorId: owner.authenticatorId, credentialId: credential.credentialId });
+  const { authenticatorId } = await guest.cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...AUTHENTICATOR, transport: 'usb' } });
+  await guest.cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return async () => {
+    const { credentials: [used] } = await guest.cdp.send('WebAuthn.getCredentials', { authenticatorId });
+    await guest.cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+    await owner.cdp.send('WebAuthn.addCredential', { authenticatorId: owner.authenticatorId, credential: used });
+  };
+}
+
+// The first passkey of an organization counts at once. Every further approver is
+// confirmed by one who has a passkey, on the new approver's own page: `confirmedBy`.
+async function enrollPasskey(device, enrollerKey, seat, confirmedBy?) {
+  const { page } = device;
   await page.goto('/approvers/enroll');
   await page.fill('#ep-key', enrollerKey);
   await page.fill('#ep-appr', seat.approver);
   await page.fill('#ep-name', seat.name);
   await page.getByRole('button', { name: /Create passkey/ }).click();
+  if (confirmedBy) {
+    // The new passkey is made by now, on this device. Nothing is enrolled yet.
+    await expect(page.getByText('One more step')).toBeVisible({ timeout: 15_000 });
+    const takeHome = await bringPasskey(confirmedBy, device);
+    await page.getByRole('button', { name: 'Let an approver confirm' }).click();
+    await expect(page.getByText(/Enrolled/)).toBeVisible({ timeout: 15_000 });
+    await takeHome();
+  }
   await expect(page.getByText(/Enrolled/)).toBeVisible({ timeout: 15_000 });
+  // Confirmed, so it counts at once. One that waits says from when it counts.
+  await expect(page.getByText(/It counts from/)).toHaveCount(0);
 }
 
 async function signOn(page, signoffId, actionHash) {
@@ -89,11 +118,12 @@ test('EP-QUORUM-v1: ordered 3-party signoff — consume blocked until quorum sat
   // approver holds an authority for the role of their seat.
   const { organizationId, agentKey, enrollerKey } = await createTestOrganization(`e2e-quorum-${RUN}`, SEATS);
 
-  // ── Three devices, three passkeys.
+  // ── Three devices, three passkeys. The program officer's is the first of the
+  // organization, and confirms the other two.
   const devices: any[] = [];
   for (const seat of SEATS) {
     const dev = await newDevice(browser, baseURL);
-    await enrollPasskey(dev.page, enrollerKey, seat);
+    await enrollPasskey(dev, enrollerKey, seat, devices[0]);
     devices.push({ ...dev, seat });
   }
 

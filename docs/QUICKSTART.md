@@ -17,6 +17,12 @@ Your agent can now verify receipts and require human sign-off before an irrevers
 action. Public verification tools need no key; set `EP_API_KEY` for rich trust APIs
 or writes.
 
+An approver can sign off with a passkey on their own device. Someone whose API key may
+enroll approvers sets it up with them at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll). From your second
+approver on, that page says "One more step": an approver who has a passkey confirms the
+new one there, with theirs.
+
 ## 2. LangChain.js (1 wrapper)
 ```bash
 npm i @emilia-protocol/langchain

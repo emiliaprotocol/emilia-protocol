@@ -130,6 +130,8 @@ export default function SignupPage() {
             <p style={{ fontSize: 13.5, color: color.t2, lineHeight: 1.7, margin: '20px 0 0' }}>
               This key watches and reports. To let EMILIA stop a real action until the right person
               has approved it, <Link href="/pilot" style={{ color: color.gold }}>ask for a guided pilot</Link>.
+              When your approvers set up passkeys for it, the page says &ldquo;One more step&rdquo; from the
+              second one on: an approver who has a passkey confirms the new one there, with theirs.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
               <Link href="/pilot" className="ep-cta" style={cta.primary}>Ask for a pilot →</Link>
