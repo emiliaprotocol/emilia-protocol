@@ -354,9 +354,9 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(classifyToolCall('delete_repo', {}, { policy: () => ({ irreversible: true }) }))
       .toEqual({ irreversible: true, reason: 'policy_fn' });
 
-    // Bare booleans are unchanged.
-    expect(classifyToolCall('list_tables', {}, { policy: () => false }))
-      .toEqual({ irreversible: false, reason: 'policy_fn' });
+    // A bare `true` escalates. A bare `false` is not a verdict (see below).
+    expect(classifyToolCall('delete_repo', {}, { policy: () => true, defaultIrreversible: false }))
+      .toEqual({ irreversible: true, reason: 'policy_fn' });
 
     // Everything that is not an explicit boolean decision still fails closed.
     for (const policy of [
@@ -378,6 +378,51 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(classifyToolCall('delete_repo', { __ep: { irreversible: true } }, {
       policy: () => ({ irreversible: false }),
     })).toEqual({ irreversible: true, reason: 'per_call_override' });
+  });
+
+  // The shape the README showed: it recognises some dangerous names and answers
+  // `false` for all others. That `false` once beat `defaultIrreversible: true`.
+  it('REGRESSION: a policy that answers a plain false does not mark a tool harmless', async () => {
+    const policy = (name: string) => /^(release|delete|wire|transfer)_/.test(name);
+    const forgotten = ['send_payment', 'Wire_funds', 'refund_customer', 'drop_table', 'grant_admin', 'execute_sql'];
+    for (const defaults of [{}, { defaultIrreversible: true }]) {
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; }, { policy, ...defaults });
+      for (const name of forgotten) {
+        expect(classifyToolCall(name, {}, { policy, ...defaults })).toEqual({ irreversible: true, reason: 'default' });
+        expect((await guarded(name, { amount: 1 })).ep_refused).toBe(true);
+      }
+      expect(runs).toBe(0);
+    }
+    // The same classifier decides for the SDK-driven wrapper.
+    let mutated = false;
+    const viaSdk = withMcpReceiptGuard(async () => { mutated = true; }, {
+      client: { requireReceipt: async () => ({ result: 'held' }) },
+      policy,
+      annotations: { send_payment: { targetResourceId: 'pi_1' } },
+    });
+    expect(await viaSdk('send_payment', { amount: 1 })).toBe('held');
+    expect(mutated).toBe(false);
+  });
+
+  it('explicit answers still mark a tool harmless: an object, an annotation, or a lowered default', async () => {
+    const options = [
+      { policy: () => ({ irreversible: false }) },
+      { annotations: { list_tables: { irreversible: false } }, policy: () => true },
+      { policy: () => false, defaultIrreversible: false },
+    ];
+    for (const option of options) {
+      let ran = false;
+      await withMcpGuard(async () => { ran = true; }, option)('list_tables', {});
+      expect(ran).toBe(true);
+    }
+  });
+
+  it('only the literal false lowers the default', () => {
+    for (const defaultIrreversible of [null, 0, '', 'false', undefined]) {
+      expect(classifyToolCall('new_tool', {}, { defaultIrreversible })).toEqual({ irreversible: true, reason: 'default' });
+    }
+    expect(classifyToolCall('new_tool', {}, { defaultIrreversible: false })).toEqual({ irreversible: false, reason: 'default' });
   });
 
   it('retains no attacker-keyed per-action gate cache', () => {

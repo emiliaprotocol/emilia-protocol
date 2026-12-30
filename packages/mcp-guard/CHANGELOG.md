@@ -5,6 +5,21 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ## Unreleased
 
+### Security: a policy function's plain `false` no longer marks a tool harmless
+
+- `policy: (name) => /^(release|delete)_/.test(name)`, the shape the README
+  showed, answers `false` for every tool its author did not think of. That
+  `false` beat `defaultIrreversible: true`, so exactly the unknown tools ran
+  without a receipt. Now only the explicit answer `{ irreversible: false }`, or an
+  annotation, marks a tool harmless. After a plain `false` the default decides.
+- Only the literal `defaultIrreversible: false` lowers the default. `null`, `0`
+  or an empty string keep it.
+- The README example no longer contains a policy function.
+- What to change: if harmless tools are now refused, mark each of them with
+  `annotations: { tool_name: { irreversible: false } }`, or let your policy
+  return `{ irreversible: false }` for them. If your policy function knows every
+  tool your server has, set `defaultIrreversible: false` to keep the old result.
+
 ### Security: an assurance level must be spelled exactly
 
 - `withMcpGuard` throws when `verifyOpts` or a tool annotation gives an
