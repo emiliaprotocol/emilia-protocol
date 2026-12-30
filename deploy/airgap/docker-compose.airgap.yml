@@ -68,6 +68,9 @@ services:
       EP_COMMIT_SIGNING_KEYS: ${EP_COMMIT_SIGNING_KEYS:-}
       # Lets the app, and nothing else with database access, create Agent Records.
       EP_AGENT_RECORD_CREATION_CAPABILITY: ${EP_AGENT_RECORD_CREATION_CAPABILITY:?missing in .env.airgap, see README.md}
+      # Seals the secrets the app stores, such as an account's signing key. In
+      # production the app does not store one without it.
+      EP_SECRET_KEY: ${EP_SECRET_KEY:?missing in .env.airgap, see README.md}
       # The hosted service counts requests in Upstash, which needs egress.
       EP_RATE_LIMIT_BACKEND: postgres
       # Which header carries the client address, once your own proxy sets it.
@@ -75,7 +78,7 @@ services:
       EP_TRUSTED_CLIENT_IP_HEADER: ${EP_TRUSTED_CLIENT_IP_HEADER:-}
       # Off except while you create your first API key (see README.md).
       EP_ENABLE_PUBLIC_ENTITY_REGISTRATION: ${EP_ENABLE_PUBLIC_ENTITY_REGISTRATION:-false}
-      # Air-gap: no external observability, no outbound webhooks.
+      # Keeps POST /api/pilot/sandbox/provision closed together with registration.
       EP_AIRGAP: "1"
     depends_on:
       rest:

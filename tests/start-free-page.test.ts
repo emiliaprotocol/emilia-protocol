@@ -66,6 +66,23 @@ describe('the sign-up page', () => {
     expect(result.try_now.report_curl).toContain('/api/pilot/sandbox/report');
   });
 
+  it('closes together with registration in an air-gapped install, and only there', async () => {
+    const attempt = () => provision(post(START_FREE_PATH, startFreeBody({ name: 'Acme', first: FIRST_ACTIONS[0][0] })));
+    vi.stubEnv('EP_ENABLE_PUBLIC_ENTITY_REGISTRATION', 'false');
+    expect((await attempt()).status).toBe(201);
+    for (const table of Object.keys(stored)) delete stored[table];
+
+    // What deploy/airgap/docker-compose.airgap.yml sets.
+    vi.stubEnv('EP_AIRGAP', '1');
+    const refused = await attempt();
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).type).toMatch(/self_serve_registration_disabled$/);
+    expect(stored).toEqual({});
+
+    vi.stubEnv('EP_ENABLE_PUBLIC_ENTITY_REGISTRATION', 'true');
+    expect((await attempt()).status).toBe(201);
+  });
+
   it('cannot use entity registration instead: production keeps it closed', async () => {
     const res = await registerEntity(post('/api/entities/register', {
       entity_id: 'acme-agent', display_name: 'Acme', entity_type: 'agent', description: 'Pays invoices',

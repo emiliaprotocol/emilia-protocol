@@ -17,12 +17,16 @@ import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { seal } from '@/lib/crypto/secret-box';
 import { readLimitedJson } from '@/lib/http/body-limit';
+import { isPilotSandboxEnabled } from '@/lib/env';
 
 const BASE = 'https://www.emiliaprotocol.ai';
 const MAX_PROVISION_BYTES = 8 * 1024;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
+    if (!isPilotSandboxEnabled()) {
+      return epProblem(403, 'self_serve_registration_disabled', 'Self-serve entity registration is disabled. Use a verified onboarding flow.');
+    }
     const parsed = await readLimitedJson(request, MAX_PROVISION_BYTES, { invalidValue: {} });
     if (!parsed.ok) return epProblem(parsed.status, parsed.code, parsed.detail);
     const body = parsed.value;

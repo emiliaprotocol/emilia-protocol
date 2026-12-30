@@ -46,6 +46,7 @@ require SUPABASE_JWT_SECRET '^.{32,}$'
 require SUPABASE_SERVICE_ROLE_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require SUPABASE_ANON_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require EP_COMMIT_SIGNING_KEY '^[A-Za-z0-9+/]{43}=$'
+require EP_SECRET_KEY '^[0-9a-f]{64}$'
 require EP_AGENT_RECORD_CREATION_CAPABILITY '^earc1_[0-9a-f]{64}$'
 
 echo "▸ Loading images (offline)…"

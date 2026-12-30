@@ -71,13 +71,14 @@ policy. Have it pass the client address in a header and name that header in
 | `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days (see [Later](#later)) |
 | `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; keep it for as long as anyone verifies them |
+| `EP_SECRET_KEY` | seals what the app may not store in the clear, such as the signing key of an account. **Keep it:** sealed data cannot be read without it, and nobody can restore it |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
 
 They are made on the isolated host and never have to leave it. `install.sh` refuses
 to run while one of them is missing or malformed, and makes `.env.airgap` readable by
 its owner alone. (Members of the `docker` group can still read the secrets of a
-running container.) Back up `EP_COMMIT_SIGNING_KEY` in a safe place: a backup of the
-database is not enough without it.
+running container.) Back up `EP_SECRET_KEY` and `EP_COMMIT_SIGNING_KEY` in a safe
+place: a backup of the database is not enough without them.
 
 ### The first API key
 
