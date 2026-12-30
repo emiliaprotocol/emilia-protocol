@@ -238,6 +238,10 @@ func jsonInt(v any) (int, bool) {
 // verifyConsumptionProof — same accept/refuse decisions, same distinct reason
 // strings. Fail-closed: any missing/malformed/invalid sub-proof, a non-append-only
 // h1->h2, a present-at-h1, or an absent-at-h2 refuses with a DISTINCT reason.
+//
+// It does not know any receipt. A caller that uses it for one MUST require the
+// bundle's nonce to equal the receipt's consumption.nonce: a proof about another
+// number says nothing about that receipt.
 func VerifyConsumptionProof(bundle map[string]any) ConsumptionResult {
 	checks := ConsumptionChecks{}
 	fail := func(reason string) ConsumptionResult {

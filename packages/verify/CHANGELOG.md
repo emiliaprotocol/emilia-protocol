@@ -28,6 +28,28 @@ This package follows [Semantic Versioning](https://semver.org/).
   words listed there. Callers of `resolveOperatorKeys` that verify by themselves
   skip keys with `unusable`. Callers of the two verify functions change nothing.
 
+### Security: a time or single-use proof has to be about the receipt
+
+- `verifyTrustReceipt` computes the digests that a `timestampProof` may cover
+  from the receipt itself: its action hash, its EP-MERKLE-v2 leaf hash, or the
+  root of its verified checkpoint. A token about anything else fails
+  `checks.timestamp_proof`, also where current mode or `requireTimestampProof`
+  makes the proof mandatory. `expectedDigest` is now optional and picks one of
+  the three; another value is refused with `digest_not_derived_from_receipt`.
+  `timestamp_proof.bound_to` says which digest the token covers.
+- The nonce of a `consumptionProof` must be the receipt's `consumption.nonce`
+  (`nonce_not_signed_in_receipt`), and must equal the `authorization_instance`
+  wherever the approvers signed one
+  (`nonce_is_not_the_signed_authorization_instance`).
+  `consumption.nonce_signed_by_approvers` says whether the approvers signed the
+  number or only the log did.
+- What to change: stamp one of the three digests of the receipt, and issue the
+  consumption proof for the number in its `consumption.nonce`. Callers that did
+  so already change nothing. `verifyTimestampProof` and `verifyConsumptionProof`
+  on their own are unchanged: they do not know a receipt, so a caller compares
+  the digest and the nonce. The Python and Go verifiers have no such options on
+  the trust receipt check.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

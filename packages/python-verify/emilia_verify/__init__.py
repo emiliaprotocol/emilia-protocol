@@ -3009,7 +3009,11 @@ def verify_consumption_proof(bundle: Any) -> dict:
     """Verify a third-party CONSUMPTION proof bundle: a nonce transitioned ABSENT
     -> PRESENT exactly once between two witnessed, append-only-linked heads.
     Mirrors consumption-proof.js verifyConsumptionProof. FAIL-CLOSED with a
-    distinct reason; the ``present`` flag is never inferred."""
+    distinct reason; the ``present`` flag is never inferred.
+
+    It does not know any receipt. A caller that uses it for one MUST require
+    ``bundle["nonce"] == receipt["consumption"]["nonce"]``: a proof about another
+    number says nothing about that receipt."""
     checks = {"non_inclusion": False, "inclusion": False, "consistency": False}
 
     def fail(reason: str) -> dict:
@@ -3779,7 +3783,9 @@ def verify_timestamp_proof(timestamp_proof: Any, expected_digest: Any, pinned_ts
 
     :param timestamp_proof: DER TimeStampToken as base64/base64url str or bytes.
     :param expected_digest: the digest the token MUST timestamp ("sha256:<hex>",
-        bare hex, or raw digest bytes).
+        bare hex, or raw digest bytes). For a receipt, derive it from that receipt
+        (its action hash, leaf hash or checkpoint root); never take it from
+        whoever presents the token.
     :param pinned_tsa_keys: the caller-supplied trust set — a single SPKI-DER key
         (base64/base64url) or PEM, a list of such, or a dict {id: key}. The token
         REFUSES unless its signature verifies under one of these pinned keys.

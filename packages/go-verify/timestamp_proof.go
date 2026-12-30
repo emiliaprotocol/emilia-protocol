@@ -734,6 +734,8 @@ func tspBytesEqual(a, b []byte) bool {
 //
 // timestampProof: DER TimeStampToken as base64/base64url (or "" for missing).
 // expectedDigest: the digest the token MUST timestamp ("sha256:<hex>" or hex).
+// For a receipt, derive it from that receipt (its action hash, leaf hash or
+// checkpoint root); never take it from whoever presents the token.
 // pinnedTSAKeys: the caller-supplied trust set (SPKI-DER base64/base64url or PEM).
 //
 //	The token REFUSES unless its signature verifies under one of these keys.

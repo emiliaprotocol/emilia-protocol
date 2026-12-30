@@ -14,8 +14,11 @@
  * defaults to "trusted".
  *
  * WHAT THIS PROVES (and only this): a TSA that the caller chose to pin asserted,
- * with its signature, that `expectedDigest` (whatever the caller bound: a
- * checkpoint root, an action digest, a receipt leaf) existed at `gen_time`. In
+ * with its signature, that `expectedDigest` existed at `gen_time`. This function
+ * does not know what the digest stands for: a caller that uses it for a receipt
+ * derives the digest from that receipt, as verifyTrustReceipt does (its action
+ * digest, its leaf, or its checkpoint root), and never takes it from whoever
+ * presents the token. In
  * other words the bytes PREDATE gen_time. It does NOT prove the action was
  * correct, authorized, or even sensible; it does not prove the TSA's clock was
  * accurate; it does not prove no EARLIER timestamp exists; and, exactly like

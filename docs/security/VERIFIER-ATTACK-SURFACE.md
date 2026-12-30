@@ -136,7 +136,9 @@ The result deliberately separates cryptographic authenticity from admission:
 Offline verification does **not** enforce single-use by itself and never claims
 to: `decision_scope.replay_status` stays `not_evaluated`. Opt-in
 `opts.consumptionProof` (EP-SMT-CONSUME-v1) proves a nonce transitioned
-absent→present once across two append-only-linked heads, and even then the result
+absent→present once across two append-only-linked heads. The nonce must be the
+receipt's own `consumption.nonce` (and the signed `authorization_instance`, where
+there is one); a proof about another number fails the check. Even then the result
 is labelled `presented_consumption_proof_verified_not_atomic_admission`. Atomic
 replay prevention is the enforcement point's job (the Gate), not the verifier's.
 
