@@ -2,8 +2,8 @@
  * EP Webhooks — Core Library
  *
  * Manages webhook endpoint registration, signed payload delivery,
- * retry logic with exponential backoff, and automatic endpoint
- * disabling after consecutive failures.
+ * retry logic with exponential backoff, and automatic disabling of an
+ * endpoint that stays down.
  *
  * Signature scheme:
  *   Header: X-EP-Signature = HMAC-SHA256(secret, timestamp + '.' + body)
@@ -101,8 +101,14 @@ const RETRY_INTERVALS_MS = [
 /** The first attempt and one more after each interval. */
 const MAX_ATTEMPTS = RETRY_INTERVALS_MS.length + 1;
 
-/** Max consecutive failures before auto-disable. */
+/** From the first attempt to the last one, at least (ms). */
+const RETRY_PERIOD_MS = RETRY_INTERVALS_MS.reduce((sum, wait) => sum + wait, 0);
+
+/** Failed attempts in a row before an endpoint can be switched off. */
 const MAX_CONSECUTIVE_FAILURES = 10;
+
+/** For how long an event must have failed to arrive before that (ms). */
+const DISABLE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** Limit for one webhook delivery request, from connecting to the answer (ms). */
 const DELIVERY_TIMEOUT_MS = 15_000;
@@ -117,8 +123,15 @@ const CLAIM_MS = 5 * 60 * 1000;
 /** A delivery that has not arrived at this age is given up (ms). */
 const MAX_DELIVERY_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** Due deliveries that one run of the retry job looks at. */
+/** Due deliveries that the retry job reads at a time. */
 const RETRY_BATCH_SIZE = 200;
+
+/**
+ * Once a run has this many endpoints to send to, it looks for no more. This
+ * keeps the list that the next query leaves out short enough for a URL. With
+ * more endpoints than this in arrears, those that are due longest come first.
+ */
+const RETRY_ENDPOINTS = 100;
 
 /**
  * A run starts no attempt after this time (ms). The last one then still fits
@@ -492,6 +505,33 @@ async function attemptDelivery(supabase: any, endpoint: any, delivery: any): Pro
 }
 
 /**
+ * Whether an endpoint stays down, so that sending to it should end.
+ *
+ * The day counts from the first event that has not arrived since the last
+ * success, not from that success: an endpoint that seldom gets an event is not
+ * dead because the last one was long ago. And only a delivery that is out of
+ * retries decides, so that one failure long after an outage does not cut the
+ * retries of that delivery short.
+ */
+async function staysDown(supabase: any, endpoint: any, delivery: any, failures: number): Promise<boolean> {
+  // The last attempt, or the time for all of them when a backlog delays them.
+  const outOfRetries = delivery.attempts >= MAX_ATTEMPTS
+    || Date.now() - Date.parse(delivery.created_at) >= RETRY_PERIOD_MS;
+  if (failures < MAX_CONSECUTIVE_FAILURES || !outOfRetries) return false;
+
+  const { data: missed, error } = await supabase
+    .from('webhook_deliveries')
+    .select('delivery_id')
+    .eq('endpoint_id', endpoint.endpoint_id)
+    .neq('status', 'delivered')
+    .gt('created_at', endpoint.last_success_at || endpoint.created_at)
+    .lt('created_at', new Date(Date.now() - DISABLE_AFTER_MS).toISOString())
+    .limit(1);
+  if (error) logger.error('[webhooks] could not check for how long the endpoint has failed:', error);
+  return missed?.length > 0;
+}
+
+/**
  * Handle a failed delivery attempt — schedule retry or mark as failed.
  */
 async function handleFailure(supabase: any, endpoint: any, delivery: any, responseStatus: any, responseBody: string): Promise<any> {
@@ -522,18 +562,21 @@ async function handleFailure(supabase: any, endpoint: any, delivery: any, respon
     updated_at: new Date().toISOString(),
   };
 
-  // Auto-disable after too many consecutive failures
-  if (newFailureCount >= MAX_CONSECUTIVE_FAILURES) {
+  const disable = await staysDown(supabase, endpoint, delivery, newFailureCount);
+  if (disable) {
     endpointUpdate.status = 'disabled';
     logger.warn(
       `[webhooks] Auto-disabling endpoint ${endpoint.endpoint_id} after ${newFailureCount} consecutive failures`,
     );
   }
 
-  await supabase
+  let update = supabase
     .from('webhook_endpoints')
     .update(endpointUpdate)
     .eq('endpoint_id', endpoint.endpoint_id);
+  // Not when it has accepted another event during this attempt.
+  if (disable) update = update.eq('failure_count', endpoint.failure_count);
+  await update;
 
   return { delivery: updated };
 }
@@ -599,24 +642,32 @@ export async function retryFailedDeliveries(): Promise<{ processed: number, succ
     .lt('created_at', new Date(startedAt - MAX_DELIVERY_AGE_MS).toISOString());
   if (expireError) throw new Error(`webhook delivery expiry failed: ${expireError.message}`);
 
-  // 'pending' is a first attempt whose sender died, once it is due.
-  const { data: due, error: dueError } = await supabase
-    .from('webhook_deliveries')
-    .select('delivery_id, endpoint_id, attempts, next_retry_at')
-    .in('status', ['pending', 'retrying'])
-    .lte('next_retry_at', new Date(startedAt).toISOString())
-    .order('next_retry_at', { ascending: true })
-    .limit(RETRY_BATCH_SIZE);
-  if (dueError) throw new Error(`webhook delivery query failed: ${dueError.message}`);
+  // An endpoint that is down can have more due deliveries than one query
+  // returns. The next query leaves it out, so that the others get their turn.
+  const queues = new Map<string, any[]>();
+  let batch: any[];
+  do {
+    // 'pending' is a first attempt whose sender died, once it is due.
+    let query = supabase
+      .from('webhook_deliveries')
+      .select('delivery_id, endpoint_id, attempts, next_retry_at')
+      .in('status', ['pending', 'retrying'])
+      .lte('next_retry_at', new Date(startedAt).toISOString());
+    if (queues.size) query = query.not('endpoint_id', 'in', `(${[...queues.keys()].join(',')})`);
+    const { data, error } = await query
+      .order('next_retry_at', { ascending: true })
+      .limit(RETRY_BATCH_SIZE);
+    if (error) throw new Error(`webhook delivery query failed: ${error.message}`);
+    batch = data || [];
+    for (const delivery of batch) {
+      queues.set(delivery.endpoint_id, [...(queues.get(delivery.endpoint_id) || []), delivery]);
+    }
+  } while (batch.length === RETRY_BATCH_SIZE && queues.size < RETRY_ENDPOINTS);
 
   const summary = { processed: 0, succeeded: 0, failed: 0, expired: expired || 0 };
 
   // Endpoints side by side, the deliveries of one endpoint in turn: a slow
   // receiver holds up its own deliveries only, and its failures are counted.
-  const queues = new Map<string, any[]>();
-  for (const delivery of due || []) {
-    queues.set(delivery.endpoint_id, [...(queues.get(delivery.endpoint_id) || []), delivery]);
-  }
   const runs = await Promise.allSettled([...queues.values()].map(async (queue) => {
     for (const delivery of queue) {
       if (Date.now() - startedAt >= RETRY_RUN_MS) return;

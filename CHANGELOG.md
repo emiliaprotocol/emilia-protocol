@@ -305,6 +305,11 @@ Historical entries below retain the labels used when they were written.
   attempt twice, and when a run dies the delivery is sent again later.
 - A request ends after 15 seconds in all. A receiver that kept sending, broke off, or
   answered with more than 8 KB held it up without end. Once a status has arrived, it decides.
+- An endpoint was disabled after 10 failed attempts in a row. With retries, three waiting
+  deliveries would have reached that within 40 minutes and lost their remaining attempts.
+  An endpoint is now disabled only when it stays down: an event has not arrived for more
+  than 24 hours, at least 10 attempts in a row have failed, and a delivery has run out of
+  retries (`docs/api/WEBHOOKS.md`, Failure Handling).
 - What to change: run the job every five minutes, with `CRON_SECRET` set. A database whose
   webhook tables have the older column names (`attempt_count`) needs migration
   `20261230080000` first; without it, no webhook is sent at all. Deliveries that are more

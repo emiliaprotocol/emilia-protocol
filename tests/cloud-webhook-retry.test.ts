@@ -41,6 +41,7 @@ const EVENT = 'signoff.challenge.notification_requested';
 const SECRET = 'whsec_test';
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 // ── Tables ───────────────────────────────────────────────────────────────────
 
@@ -93,7 +94,13 @@ function query(table: string, sender: Sender): any {
     insert: (row: Row) => { change = row; inserts = true; return builder; },
     update: (row: Row) => { change = row; return builder; },
     eq: (column: string, value: unknown) => where((row) => row[column] === value),
+    neq: (column: string, value: unknown) => where((row) => row[column] !== value),
     in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
+    not: (column: string, _in: string, list: string) => {
+      const left = new Set(list.slice(1, -1).split(','));
+      return where((row) => !left.has(row[column]));
+    },
+    gt: (column: string, value: string) => where((row) => row[column] !== null && row[column] > value),
     lt: (column: string, value: string) => where((row) => row[column] !== null && row[column] < value),
     lte: (column: string, value: string) => where((row) => row[column] !== null && row[column] <= value),
     order: (column: string, { ascending = true } = {}) => { sortBy = { column, sign: ascending ? 1 : -1 }; return builder; },
@@ -160,6 +167,7 @@ async function until(condition: () => boolean): Promise<void> {
 function endpoint(id = 'ep-1', path = '/hook'): Row {
   const row = {
     endpoint_id: id, tenant_id: 'tenant-1', secret: SECRET, events: ['*'], status: 'active', failure_count: 0,
+    created_at: inSeconds(-30 * DAY), last_success_at: null,
     url: `https://receiver.example:${(receiver.address() as AddressInfo).port}${path}`,
   };
   tables.webhook_endpoints.push(row);
@@ -181,6 +189,14 @@ async function dueDelivery(to: Row, count = 1): Promise<Row[]> {
   if (usual) answers[path] = usual;
   else delete answers[path];
   return rows;
+}
+
+/** Time passes, with a run of the job every five minutes. */
+async function passes(seconds: number): Promise<void> {
+  for (let done = 0; done < seconds; done += 5 * MINUTE) {
+    await elapse(5 * MINUTE);
+    await retryFailedDeliveries();
+  }
 }
 
 /** Starts a run of the job in a process of its own. */
@@ -377,10 +393,7 @@ describe('retryFailedDeliveries', () => {
     answers['/hook'] = refuse;
     const start = Date.now();
     await deliverWebhook('ep-1', EVENT, { challenge_id: 'c-1' });
-    for (let run = 0; run < 24 * 12; run++) {
-      await elapse(5 * MINUTE);
-      await retryFailedDeliveries();
-    }
+    await passes(DAY);
 
     const minutes = received.map((request) => (request.at - start) / 60_000);
     // Planned 1, 5, 30, 120 and 720 minutes after the attempt before, and sent by
@@ -419,14 +432,197 @@ describe('retryFailedDeliveries', () => {
     expect(received).toHaveLength(1);
   });
 
-  it('disables an endpoint after ten failures in a row and gives up what waits for it', async () => {
+  it.each<[string, number | null]>([
+    ['whose last success was five days ago', 5],
+    ['that never had a success', null],
+  ])('makes all six attempts for each of several deliveries to an endpoint %s', async (_case, days) => {
     const to = endpoint();
-    const rows = await dueDelivery(to, 8);
+    to.last_success_at = days && inSeconds(-days * DAY);
     answers['/hook'] = refuse;
-    await retryFailedDeliveries();
-    expect(received).toHaveLength(2);
-    expect(to).toMatchObject({ failure_count: 10, status: 'disabled' });
-    expect(rows.map((row) => row.status)).toEqual(['retrying', 'retrying', ...Array(6).fill('failed')]);
+    for (let i = 0; i < 3; i++) await deliverWebhook('ep-1', EVENT, { i });
+    await passes(DAY);
+    expect(tables.webhook_deliveries.map((row) => [row.status, row.attempts])).toEqual([['failed', 6], ['failed', 6], ['failed', 6]]);
+    expect(to).toMatchObject({ status: 'active', failure_count: 18 });
+  });
+
+  it('disables an endpoint that stays down for more than a day, and gives up what waits for it', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    for (let hour = 0; hour <= 24; hour++) {
+      expect(to.status).toBe('active');
+      await deliverWebhook('ep-1', EVENT, { hour });
+      await passes(HOUR);
+    }
+    expect(to.status).toBe('disabled');
+    const sent = received.length;
+    await passes(DAY);
+    expect(received).toHaveLength(sent);
+    expect(new Set(tables.webhook_deliveries.map((row) => row.status))).toEqual(new Set(['failed']));
+  });
+
+  it('does not disable an endpoint for one failure long after an outage, but for a delivery that never arrives', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    await passes(DAY);
+    expect(to).toMatchObject({ status: 'active', failure_count: 12 });
+
+    await elapse(2 * DAY);
+    const { delivery } = await deliverWebhook('ep-1', EVENT, { n: 3 });
+    expect(to).toMatchObject({ status: 'active', failure_count: 13 });
+    await passes(DAY);
+    expect(to).toMatchObject({ status: 'disabled', failure_count: 18 });
+    expect(received.filter((request) => request.headers['x-ep-delivery'] === delivery.delivery_id)).toHaveLength(6);
+  });
+
+  it('disables at the last attempt also when the clock of the database is ahead', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    await passes(DAY);
+    await elapse(DAY);
+
+    const { delivery } = await deliverWebhook('ep-1', EVENT, { n: 3 });
+    tables.webhook_deliveries.find((row) => row.delivery_id === delivery.delivery_id)!.created_at = inSeconds(2);
+    // Each retry is sent in the minute in which it is due.
+    for (const minutes of [1, 5, 30, 120, 720]) {
+      expect(to.status).toBe('active');
+      await elapse(minutes * MINUTE);
+      await retryFailedDeliveries();
+    }
+    expect(to.status).toBe('disabled');
+  });
+
+  it('disables an endpoint whose deliveries are held up for so long that none gets a last attempt', async () => {
+    const to = endpoint();
+    to.failure_count = 9;
+    const held = (id: string, hoursAgo: number): Row => ({
+      delivery_id: id, endpoint_id: 'ep-1', event_type: EVENT, payload: {}, status: 'retrying', attempts: 2,
+      response_status: 500, response_body: 'down', next_retry_at: now(), created_at: inSeconds(-hoursAgo * HOUR), delivered_at: null,
+    });
+    tables.webhook_deliveries.push(held('too-old', 25), held('held-up', 15));
+    answers['/hook'] = refuse;
+    expect(await retryFailedDeliveries()).toMatchObject({ processed: 1, failed: 1, expired: 1 });
+    expect(received).toHaveLength(1);
+    expect(to).toMatchObject({ status: 'disabled', failure_count: 10 });
+  });
+
+  it.each<[string, (to: Row) => void]>([
+    ['an event that arrived, by a database clock that is ahead', (to) => {
+      tables.webhook_deliveries.push({ delivery_id: 'arrived', endpoint_id: 'ep-1', status: 'delivered', attempts: 1, next_retry_at: null, created_at: inSeconds(2) });
+      to.last_success_at = now();
+    }],
+    ['what another endpoint has missed', () => {
+      endpoint('ep-other', '/other');
+      tables.webhook_deliveries.push({ delivery_id: 'of-another', endpoint_id: 'ep-other', status: 'failed', attempts: 6, next_retry_at: null, created_at: now() });
+    }],
+  ])('does not count %s', async (_case, earlier) => {
+    const to = endpoint();
+    earlier(to);
+    await elapse(12 * HOUR);
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    await passes(DAY);
+    expect(tables.webhook_deliveries.filter((row) => row.attempts === 6 && row.endpoint_id === 'ep-1')).toHaveLength(2);
+    expect(to).toMatchObject({ status: 'active', failure_count: 12 });
+  });
+
+  it('does not disable an endpoint before ten failures in a row', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await passes(DAY);
+    to.failure_count = 0; // the customer has activated it again
+    await elapse(DAY);
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    await passes(DAY);
+    expect(to).toMatchObject({ status: 'active', failure_count: 6 });
+  });
+
+  it('does not count what failed before the last success', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await passes(DAY);
+    answers['/hook'] = accept;
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    expect(to).toMatchObject({ failure_count: 0, last_success_at: now() });
+
+    answers['/hook'] = refuse;
+    await elapse(DAY);
+    for (let i = 0; i < 2; i++) await deliverWebhook('ep-1', EVENT, { i });
+    await passes(DAY);
+    expect(to).toMatchObject({ status: 'active', failure_count: 12 });
+  });
+
+  it('does not disable an endpoint that accepts another event during the last attempt', async () => {
+    const to = endpoint();
+    answers['/hook'] = refuse;
+    await deliverWebhook('ep-1', EVENT, { n: 1 });
+    await deliverWebhook('ep-1', EVENT, { n: 2 });
+    await passes(DAY);
+    await deliverWebhook('ep-1', EVENT, { n: 3 });
+    await passes(160 * MINUTE);
+    await elapse(12 * HOUR);
+    received = [];
+
+    answers['/hook'] = silence;
+    const lastAttempt = startRun();
+    await until(() => received.length === 1);
+    answers['/hook'] = accept;
+    await deliverWebhook('ep-1', EVENT, { n: 4 });
+    await elapse(15);
+    expect(await lastAttempt.result).toMatchObject({ processed: 1, failed: 1 });
+    expect(to).toMatchObject({ status: 'active', failure_count: 0 });
+  });
+
+  it('serves every endpoint, also when one has more due deliveries than it reads at a time', async () => {
+    const [down, other] = [endpoint('ep-down', '/down'), endpoint('ep-other', '/other')];
+    answers['/down'] = silence;
+    const waits = (to: Row, i: number): Row => ({
+      delivery_id: `${to.endpoint_id}-${i}`, endpoint_id: to.endpoint_id, event_type: EVENT, payload: {}, status: 'retrying',
+      attempts: 1, response_status: null, response_body: null, next_retry_at: inSeconds(i), created_at: now(), delivered_at: null,
+    });
+    tables.webhook_deliveries.push(...Array.from({ length: 450 }, (_, i) => waits(down, i)), waits(other, 500));
+    vi.setSystemTime(Date.now() + 10 * MINUTE * 1000);
+
+    const run = startRun();
+    await until(() => received.length === 2);
+    expect(received.map((request) => request.path).sort()).toEqual(['/down', '/other']);
+    for (const sent of [3, 4]) {
+      await elapse(15);
+      await until(() => received.length === sent);
+    }
+    await elapse(15);
+    expect(await run.result).toMatchObject({ processed: 4, succeeded: 1, failed: 3 });
+  });
+
+  it('looks for no more endpoints once it has a hundred', async () => {
+    for (let i = 0; i <= 100; i++) {
+      endpoint(`ep-${i}`, `/e${i}`);
+      answers[`/e${i}`] = silence;
+      // Each endpoint has as many due deliveries as one query returns.
+      for (let n = 0; n < 200; n++) {
+        tables.webhook_deliveries.push({
+          delivery_id: `d-${i}-${n}`, endpoint_id: `ep-${i}`, event_type: EVENT, payload: {}, status: 'retrying', attempts: 1,
+          response_status: null, response_body: null, next_retry_at: inSeconds(i - 1000), created_at: now(), delivered_at: null,
+        });
+      }
+    }
+    const run = startRun();
+    await until(() => received.length === 100);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => { setImmediate(resolve); });
+    expect(received.map((request) => request.path)).not.toContain('/e100');
+    expect(received).toHaveLength(100);
+    for (const sent of [200, 300]) {
+      await elapse(15);
+      await until(() => received.length === sent);
+    }
+    await elapse(15);
+    expect(await run.result).toMatchObject({ processed: 300, failed: 300 });
   });
 
   it('gives up what is older than a day without sending it', async () => {
@@ -435,7 +631,7 @@ describe('retryFailedDeliveries', () => {
     // Written before attempts were claimed: a first attempt that never ended.
     const lost = { ...old, delivery_id: 'lost', status: 'pending', attempts: 0, next_retry_at: null };
     tables.webhook_deliveries.push(lost);
-    await elapse(24 * HOUR);
+    await elapse(DAY);
     const [recent] = await dueDelivery(to);
 
     expect(await retryFailedDeliveries()).toEqual({ processed: 1, succeeded: 1, failed: 0, expired: 2 });
