@@ -1,6 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `verify_receipt` treats `anchor` as absent only when the member is missing or
+  `None`. Any other value must be an object with a string `leaf_hash`, an array
+  `merkle_proof` and a string `merkle_root`. Otherwise the receipt is refused
+  with `checks["anchor"]` set to `False` and an `error` that names the expected
+  shape.
+
+### Compatibility
+
+- Until now a receipt with an incomplete or malformed `anchor`, such as `{}`,
+  could verify as if it had no anchor. It is now refused. Leave `anchor` out, or
+  set it to `None`, when there is nothing to anchor. Receipts that have no
+  anchor, or an anchor that verifies, are unaffected.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

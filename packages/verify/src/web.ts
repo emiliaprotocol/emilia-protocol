@@ -50,6 +50,16 @@ function isReceiptV1Algorithm(value: unknown): boolean {
     && value.toLowerCase() === RECEIPT_V1_SIGNATURE_ALGORITHM.toLowerCase();
 }
 
+const RECEIPT_ANCHOR_SHAPE_ERROR = 'Anchor must be an object with a string leaf_hash, '
+  + 'an array merkle_proof, and a string merkle_root';
+
+/** True for a complete anchor object. Checks member types only, not hashes. */
+function isReceiptAnchor(value: any): boolean {
+  return typeof value?.leaf_hash === 'string'
+    && Array.isArray(value.merkle_proof)
+    && typeof value.merkle_root === 'string';
+}
+
 const subtle = globalThis.crypto?.subtle;
 
 // =============================================================================
@@ -239,7 +249,14 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
     return { valid: false, checks, error: `Signature verification failed: ${errorMessage(e)}` };
   }
 
-  if (doc.anchor?.merkle_proof && doc.anchor?.leaf_hash && doc.anchor?.merkle_root) {
+  // The anchor is absent only when the member is missing or null. Any other
+  // value has to be a complete anchor object, or the receipt is refused.
+  const hasAnchor = doc.anchor !== undefined && doc.anchor !== null;
+  if (hasAnchor && !isReceiptAnchor(doc.anchor)) {
+    checks.anchor = false;
+    return { valid: false, checks, error: RECEIPT_ANCHOR_SHAPE_ERROR };
+  }
+  if (hasAnchor) {
     if (doc.anchor.alg === MERKLE_V2_ALG) {
       const expectedLeaf = await leafHashV2(canonicalize(doc.payload));
       checks.anchor = doc.anchor.leaf_hash === expectedLeaf

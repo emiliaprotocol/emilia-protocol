@@ -21,6 +21,18 @@ This package follows [Semantic Versioning](https://semver.org/).
   accepted, with the same canonical bytes; when a value breaks several rules at
   once the error may name the node count instead.
 
+### A receipt anchor is either absent or complete
+
+- `verifyReceipt`, in Node and in the browser build, treats `anchor` as absent
+  only when the member is missing or `null`. Any other value must be an object
+  with a string `leaf_hash`, an array `merkle_proof` and a string
+  `merkle_root`. Otherwise the receipt is refused with `checks.anchor: false`
+  and an `error` that names the expected shape.
+- Compatibility: until now a receipt with an incomplete or malformed `anchor`,
+  such as `{}`, could verify as if it had no anchor. It is now refused. Leave
+  `anchor` out, or set it to `null`, when there is nothing to anchor. Receipts
+  that have no anchor, or an anchor that verifies, are unaffected.
+
 ## 8.0.0 (2026-10-06)
 
 Version type: major. Current issuance, parsing, and verification use the
