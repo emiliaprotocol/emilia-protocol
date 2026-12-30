@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-30T04:52:24.993Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "7beb1323b607c7481cee98321cdb11870a99e4d02f22fa0f74bfb790f75ecce8",
+    "input_digest_sha256": "7b3ed54ce8511e21e4199715ffdc1147820b45f8083b002976a049dc6d1d93bf",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -22,7 +22,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "22372821fa1339ebc8393002456cf3ff2d707ae836c33b754ab0514aba405262",
+        "sha256": "b21160cce4c7c9788efa460defd517234eae35063997ccf5d3154085dadb435c",
         "bytes": 4299
       },
       {
@@ -42,7 +42,7 @@
       },
       {
         "path": "security/security-case.json",
-        "sha256": "f8fed43fa34a719263d3e42e34843d59552e04ec90bf0e4729c041cba01fa369",
+        "sha256": "68b3c57647b32a4d1a374000bf9948be1c61645328e9ab315589fc5d4799beb4",
         "bytes": 391520
       },
       {
@@ -401,7 +401,7 @@
         "coveredModelActions": 28,
         "actionCompleteModels": 1,
         "formalMutationOperators": 51,
-        "evidenceSha256": "cdb6e1c2997247442c047b5a5eeae37458c5588fb63c366ba4eb4b3a074f794e",
+        "evidenceSha256": "3644ba5b5bcad86ef7c9a372a45b1163aebd447433dbcffa245c7d7dd316576d",
         "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
       },
       "evidence_taxonomy": {
@@ -471,7 +471,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "9d47ca12ef8bcbb28cbf9038411e9916fbbf3d156bb8d6f9cb1f4faf77ec7dac"
+      "evidence_bundle_sha256": "8d19cc237f839a120d907c339f994389ecf1fa373824730e49fed46870e7d268"
     },
     "caid": {
       "core_vectors": 616,
