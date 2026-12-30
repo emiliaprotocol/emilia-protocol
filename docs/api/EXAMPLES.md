@@ -531,7 +531,7 @@ Response (201):
 }
 ```
 
-Without `expires_at` in the request, a delegation ends after 24 hours.
+Without `expires_at` in the request, a delegation ends after 24 hours. A delegation can also set `max_value_usd`: every request under it then has to state a value, and no higher one.
 
 ### Step 2: Trust Gate with Delegation
 

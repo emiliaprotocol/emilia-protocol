@@ -9,6 +9,7 @@ import { logger } from '../../../../lib/logger.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { isPublicEntityRegistrationEnabled } from '@/lib/env';
 import { accountReceiptAudience } from '@/lib/receipt-audience.js';
+import { ROW_ID_FORM } from '@/lib/entity-id';
 
 const MAX_REGISTER_BYTES = 64 * 1024;
 const ENTITY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{2,127}$/;
@@ -96,6 +97,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (!ENTITY_ID_PATTERN.test(entityId)) {
       return epProblem(400, 'invalid_entity_id', 'entity_id must be 3-128 chars of [A-Za-z0-9_.:-] and start with an alphanumeric');
+    }
+    if (ROW_ID_FORM.test(entityId)) {
+      return epProblem(400, 'invalid_entity_id', 'entity_id must not have the form of a UUID');
     }
 
     if (!VALID_ENTITY_TYPES.includes(body.entity_type)) {

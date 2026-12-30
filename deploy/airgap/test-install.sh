@@ -137,7 +137,7 @@ step "The quick start guide and the API reference"
 # after each.
 export EP_ENABLE_PUBLIC_ENTITY_REGISTRATION=true
 restart_app
-for check in quick-start handshake-gate api-reference commit-receipt; do
+for check in quick-start handshake-gate api-reference commit-receipt entity-ids delegation-limit; do
   EP_BASE="$APP" \
   EP_TEST_PSQL="docker compose --env-file .env.airgap -f docker-compose.airgap.yml exec -T db psql -qXAt -v ON_ERROR_STOP=1 -U ep -d emilia" \
     node "$ROOT/tests/running-service/$check.mjs" > "$WORK/$check" 2>&1 \
@@ -150,6 +150,8 @@ ok "every command of the quick start guide gets the answer that the guide shows"
 ok "an accepted handshake passes the gate once, and only for the entity that started it"
 ok "the handshake endpoints and the gate answer as openapi.yaml and the API examples say"
 ok "a commit is fulfilled only by a receipt that exists and is about its entity"
+ok "no entity ID has the form of a row ID"
+ok "the value limit of a delegation holds at the gate and at commit issuance"
 
 step "A write"
 policy="$(sql "SELECT policy_id FROM handshake_policies WHERE mode = 'mutual' AND status = 'active' LIMIT 1")"

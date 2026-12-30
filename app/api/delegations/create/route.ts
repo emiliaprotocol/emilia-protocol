@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       principalId: resolvedPrincipalId,
       agentEntityId: agent_entity_id,
       scope,
-      maxValueUsd: max_value_usd || null,
+      maxValueUsd: max_value_usd ?? null,
       expiresAt: expires_at || null,
       constraints: constraints || null,
     });

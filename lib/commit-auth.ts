@@ -14,6 +14,7 @@
  */
 
 import { verifyDelegation } from '@/lib/delegation';
+import { delegationLimitRefusal } from '@/lib/delegation-limit';
 import { authEntityId } from '@/lib/auth-projections.js';
 
 /** Result of an authorization check — see authorizeCommitAccess / authorizeCommitIssuance. */
@@ -65,12 +66,14 @@ export function authorizeCommitAccess(auth: unknown, commit: CommitAccessRecord,
  * @param targetEntityId - The entity_id the commit is being issued for
  * @param delegationId - Optional delegation_id supplied in the request
  * @param actionType - The action_type for scope checking
+ * @param valueUsd - The value of the action, against the delegation's limit
  */
 export async function authorizeCommitIssuance(
   auth: unknown,
   targetEntityId: string,
   delegationId: string | null,
   actionType: string | null,
+  valueUsd?: unknown,
 ): Promise<CommitAuthResult> {
   // Self-issuance is always allowed
   const callerEntityId = authEntityId(auth);
@@ -117,6 +120,11 @@ export async function authorizeCommitIssuance(
       authorized: false,
       reason: result.reason || `Action "${actionType}" not permitted by delegation`,
     };
+  }
+
+  const overLimit = delegationLimitRefusal(result, valueUsd);
+  if (overLimit) {
+    return { authorized: false, reason: overLimit };
   }
 
   return { authorized: true };

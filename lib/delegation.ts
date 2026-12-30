@@ -15,6 +15,7 @@
  */
 
 import crypto from 'crypto';
+import { ROW_ID_FORM } from '@/lib/entity-id';
 import { getServiceClient } from '@/lib/supabase';
 import { lookupFailed } from '@/lib/errors';
 import { logger } from './logger.js';
@@ -138,6 +139,11 @@ export async function createDelegation({
 }: CreateDelegationParams): Promise<DelegationRecord> {
   if (!principalId || !agentEntityId || !scope?.length) {
     throw new EPError('principal_id, agent_entity_id, and scope are required', 400, 'VALIDATION_ERROR');
+  }
+
+  // 0 is a limit of nothing, not the lack of a limit.
+  if (maxValueUsd !== null && !(typeof maxValueUsd === 'number' && Number.isFinite(maxValueUsd) && maxValueUsd >= 0)) {
+    throw new EPError('max_value_usd must be a number of 0 or more', 400, 'VALIDATION_ERROR');
   }
 
   const supabase = getServiceClient();
@@ -270,6 +276,12 @@ export async function verifyDelegation(
     // Auto-expire
     await supabase.from('delegations').update({ status: 'expired' }).eq('delegation_id', delegationId);
     return { ...data, status: 'expired', valid: false, reason: 'Delegation has expired' };
+  }
+
+  // Some lookups read a UUID as a row ID, so no principal ID may have that form.
+  // Registration refuses it; a delegation stored before that rule is refused here.
+  if (ROW_ID_FORM.test(data.principal_id)) {
+    return { ...data, valid: false, reason: 'The principal ID of the delegation has the form of a UUID' };
   }
 
   const result = { ...data, valid: true };

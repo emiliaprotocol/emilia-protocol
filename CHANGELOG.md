@@ -8,6 +8,27 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: the value limit of a delegation applies
+
+- A delegation's `max_value_usd` was stored and not applied. The trust gate and
+  `POST /api/commit/issue` now refuse a request under a limited delegation that states a
+  higher value, or none.
+- **What to change if you act under a limited delegation:** send `value_usd` to the gate and
+  `max_value_usd` to commit issuance, `0` for an action of no value.
+- A limit of `0` was stored as no limit, and delegations made with one before this change
+  still have none: revoke them and create them again. `POST /api/delegations/create` now
+  refuses a limit that is not a number of 0 or more.
+
+### An entity ID is not a UUID
+
+- `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
+  read that form as the row ID of another entity. A key whose entity ID is another entity's
+  row ID no longer authenticates.
+- The database refuses such an entity ID too (migration `20261230120000`).
+- A delegation whose `principal_id` has the form of a UUID is no longer valid, also one
+  stored before: its verification endpoint, the trust gate and commit issuance refuse it.
+  An account with such an entity ID needs a new registration to delegate.
+
 ### Breaking: a check answers what is true now, and a handshake needs its levels
 
 - A commit and a handshake are checked against what is stored at that moment, every time.

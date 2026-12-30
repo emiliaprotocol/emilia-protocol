@@ -28,6 +28,7 @@ import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { verifyDelegation } from '@/lib/delegation';
+import { delegationLimitRefusal } from '@/lib/delegation-limit';
 import {
   DEFAULT_SIGNING_KEY_ID,
   getCommitSigningConfig,
@@ -540,6 +541,10 @@ export async function issueCommit({
         `Action "${action_type}" not permitted by delegation: ${delegationResult.reason}`,
         403, 'DELEGATION_SCOPE_DENIED'
       );
+    }
+    const overLimit = delegationLimitRefusal(delegationResult, max_value_usd);
+    if (overLimit) {
+      throw new CommitError(overLimit, 403, 'DELEGATION_LIMIT_EXCEEDED');
     }
   }
 
@@ -1183,8 +1188,6 @@ export async function getCommitStatus(commit_id: string): Promise<CommitRecord |
   return commit;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Refuses a receipt that does not exist, or that is about somebody else: it has
  * to be about the entity of the commit, or about the agent that acted for that
@@ -1220,18 +1223,14 @@ async function assertReceiptBelongsToCommit(
     if (delegation?.principal_id === commit.entity_id) about.push(delegation.agent_entity_id);
   }
 
-  // A receipt names its entity by the row ID, a commit by the entity ID.
-  const rowIds = new Set(about.filter((value) => UUID.test(value)).map((value) => value.toLowerCase()));
-  const entityIds = about.filter((value) => !UUID.test(value));
-  if (entityIds.length > 0) {
-    const { data: entities, error: entityError } = await supabase
-      .from('entities')
-      .select('id')
-      .in('entity_id', entityIds);
-    if (entityError) throw lookupFailed('entity', entityError);
-    for (const entity of entities ?? []) rowIds.add(entity.id);
-  }
-  if (!rowIds.has(receipt.entity_id)) {
+  // A receipt names its entity by the row ID, a commit and a delegation by the
+  // entity ID. An entity ID is never read as a row ID here.
+  const { data: entities, error: entityError } = await supabase
+    .from('entities')
+    .select('id')
+    .in('entity_id', about);
+  if (entityError) throw lookupFailed('entity', entityError);
+  if (!(entities ?? []).some((entity) => entity.id === receipt.entity_id)) {
     throw new CommitError('The receipt is about another entity than this commit', 409, 'RECEIPT_ENTITY_MISMATCH');
   }
 }

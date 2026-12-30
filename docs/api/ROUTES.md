@@ -280,9 +280,9 @@ Issue a signed pre-action authorization token.
 |---|---|---|---|
 | `entity_id` | string | Yes | Issuing entity |
 | `action_type` | string | Yes | `install`, `connect`, `delegate`, `transact` |
-| `principal_id` | string | No | Principal entity (for delegated commits) |
+| `principal_id` | string | No | For whom the entity acts, as the caller states it. It is recorded in the signed commit and not checked, so it is not an authorization by that principal |
 | `counterparty_entity_id` | string | No | Counterparty entity |
-| `delegation_id` | string | No | Delegation reference |
+| `delegation_id` | string | No | Delegation reference. If it has a `max_value_usd`, this request has to state one that is not higher. Only that field is limited: amounts in `scope`, `context` or elsewhere are not compared with the limit |
 | `scope` | object | No | Additional scope constraints |
 | `max_value_usd` | number | No | Transaction value cap. A number that is not negative; anything else, also a number written as text, is refused with `400 invalid_max_value_usd` |
 | `context` | object | No | Additional context. A member `gate_ref` in it is not stored: the service writes it itself |
@@ -500,7 +500,7 @@ Pre-action trust gate. Returns `allow` with a commit, or `deny` with the reasons
 | `entity_id` | string | Yes | Entity requesting action. Must be the authenticated entity, unless `delegation_id` is given |
 | `action` | string | Yes | `install`, `connect`, `delegate`, `transact`. Any other action is denied |
 | `policy` | string | No | `strict`, `standard`, `permissive` (default: `standard`) |
-| `value_usd` | number | No | Transaction value (triggers escalation above $10,000) |
+| `value_usd` | number | No | Transaction value (triggers escalation above $10,000). Required under a delegation that has a `max_value_usd`, and not above it. Only this field is limited: amounts in `scope`, `context` or elsewhere are not compared with the limit |
 | `delegation_id` | string | No | Delegation to verify |
 | `handshake_id` | string | No | Accepted handshake that `entity_id` initiated for this action |
 | `counterparty_entity_id` | string | No | Other side of the action. With `handshake_id`, must be the responder of the handshake |
@@ -574,7 +574,7 @@ Create a principal-agent delegation.
 | `principal_id` | string | No | Defaults to authenticated entity |
 | `agent_entity_id` | string | Yes | Agent to authorize |
 | `scope` | string[] | Yes | Permitted action types |
-| `max_value_usd` | number | No | Transaction value cap |
+| `max_value_usd` | number | No | Highest value of one action, 0 or more. A request under a limited delegation has to state its value. The limit applies to `value_usd` at the trust gate and `max_value_usd` at commit issuance, and to no other amount |
 | `expires_at` | ISO8601 | No | Delegation expiry (default: 24h) |
 | `constraints` | object | No | Additional constraints |
 

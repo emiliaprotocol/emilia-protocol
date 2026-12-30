@@ -440,6 +440,27 @@ describe('issueCommit', () => {
     expect(commit.delegation_id).toBe('del_abc');
   });
 
+  it.each([
+    ['above the limit of the delegation', 1500, /exceeds the delegation limit of 1000 USD/],
+    ['without a value under a limited delegation', undefined, /states no value/],
+  ])('refuses a commit %s', async (_, max_value_usd, reason) => {
+    mockVerifyDelegation.mockResolvedValue({ valid: true, action_permitted: true, max_value_usd: 1000 });
+
+    const refused = issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd });
+
+    await expect(refused).rejects.toMatchObject({ code: 'DELEGATION_LIMIT_EXCEEDED', status: 403 });
+    await expect(issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd }))
+      .rejects.toThrow(reason);
+  });
+
+  it('issues a commit within the limit of the delegation', async () => {
+    mockVerifyDelegation.mockResolvedValue({ valid: true, action_permitted: true, max_value_usd: 1000 });
+
+    const commit = await issueCommit({ entity_id: 'entity-123', action_type: 'install', delegation_id: 'del_abc', max_value_usd: 900 });
+
+    expect(commit.max_value_usd).toBe(900);
+  });
+
   it('throws when delegation is invalid', async () => {
     mockVerifyDelegation.mockResolvedValue({ valid: false, reason: 'expired delegation' });
 
@@ -1003,13 +1024,20 @@ describe('bindReceiptToCommit', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('takes a commit that names its entity by the row ID', async () => {
-    const rowId = '0B8F3C8E-5D1F-4E0A-9F5E-6A1F1C1F2D3E';
-    const { db, chains } = buildBindMockDb('active', { commitEntity: rowId, receipt: { entity_id: rowId.toLowerCase() } });
+  // An entity could be named like the row of another one. Its commit must not
+  // then pass for a commit of that other one.
+  it('never reads the entity ID of a commit as a row ID', async () => {
+    const rowOfSomebodyElse = '0b8f3c8e-5d1f-4e0a-9f5e-6a1f1c1f2d3e';
+    const { db, updateSpy, chains } = buildBindMockDb('active', {
+      commitEntity: rowOfSomebodyElse, entities: [{ id: 'row-of-the-namesake' }], receipt: { entity_id: rowOfSomebodyElse },
+    });
     mockGetServiceClient.mockReturnValue(db);
 
-    await expect(bindReceiptToCommit('epc_bind', 'receipt_xyz')).resolves.toMatchObject({ success: true });
-    expect(chains.entities.in).not.toHaveBeenCalled();
+    await expect(
+      bindReceiptToCommit('epc_bind', 'receipt_of_somebody_else')
+    ).rejects.toMatchObject({ code: 'RECEIPT_ENTITY_MISMATCH' });
+    expect(chains.entities.in).toHaveBeenCalledWith('entity_id', [rowOfSomebodyElse]);
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   // A lookup that fails says nothing about the receipt.
