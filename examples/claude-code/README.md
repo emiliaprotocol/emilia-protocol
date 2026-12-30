@@ -44,6 +44,11 @@ tampered — all block. Consumption is committed to `.emilia/consumed.json`
 *before* the command is allowed, so a crash can never leave an unrecorded
 (replayable) execution.
 
+The hook can only refuse while it runs. `"onFailure": "block"` in
+`settings.snippet.json` covers the rest: if Node.js or the file is missing, or the
+hook crashes, Claude Code blocks the command instead of running it. Keep that line,
+and try it once: rename the hook file for a moment, and a command must be refused.
+
 ## What this is not
 
 A POC signing surface — `mint-poc-receipt.mjs` holds a local key for

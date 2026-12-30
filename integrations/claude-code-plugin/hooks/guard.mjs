@@ -21,6 +21,8 @@
  * This heuristic layer never emits `allow`. On a matched call, error, timeout,
  * or ambiguity it emits `ask` or `deny`. Unmatched calls return to Claude
  * Code's normal permission flow and are not evidence that the call is safe.
+ * If this script cannot run at all, `"onFailure": "block"` in hooks.json stops
+ * the call.
  *
  * Reads a PreToolUse event on stdin; writes a permissionDecision on stdout.
  * https://code.claude.com/docs/en/hooks
@@ -68,14 +70,15 @@ async function ep(path, { method = 'GET', body } = {}) {
 let raw = '';
 for await (const chunk of process.stdin)
     raw += chunk;
-let evt;
+let evt = null;
 try {
-    evt = JSON.parse(raw || '{}');
+    evt = JSON.parse(raw);
 }
-catch {
-    passThrough();
+catch { /* held below */ }
+if (typeof evt?.tool_name !== 'string' || evt.tool_name === '') {
+    emit('ask', 'EMILIA — the guard could not read this tool call, so nothing was checked. Confirm a human intends it.');
 }
-const tool = evt.tool_name || '';
+const tool = evt.tool_name;
 const ti = evt.tool_input || {};
 // ── risk classifier (conservative; extend via EP_GUARD_PATTERNS, one regex/line)
 const DESTRUCTIVE_SHELL = [

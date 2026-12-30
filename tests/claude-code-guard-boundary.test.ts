@@ -9,10 +9,10 @@ const sourcePath = path.join(root, 'integrations/claude-code-plugin/hooks/guard.
 const runtimePath = path.join(root, 'integrations/claude-code-plugin/hooks/guard.mjs');
 const readmePath = path.join(root, 'integrations/claude-code-plugin/README.md');
 
-function runHook(event: object): string {
+function runHook(event: object | string): string {
   const result = spawnSync(process.execPath, [runtimePath], {
     cwd: root,
-    input: JSON.stringify(event),
+    input: typeof event === 'string' ? event : JSON.stringify(event),
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -42,6 +42,15 @@ describe('Claude Code heuristic guard boundary', () => {
       tool_input: { command: "printf 'cm0gLXJmIC4vYnVpbGQtb3V0cHV0' | base64 -d | sh" },
     });
     expect(encoded).toBe('');
+  });
+
+  it('REGRESSION: holds a call that it cannot read instead of letting it pass', () => {
+    for (const event of ['{"tool_name":"Bash","tool_input":', '', '[]', 'null', '{}', { tool_name: 7 }, { tool_input: { command: 'rm -rf /' } }]) {
+      const { hookSpecificOutput } = JSON.parse(runHook(event));
+      expect(hookSpecificOutput.permissionDecision).toBe('ask');
+      expect(hookSpecificOutput.permissionDecisionReason).toContain('could not read this tool call');
+    }
+    expect(runHook({ tool_name: 'Bash', tool_input: { command: 'ls' } })).toBe('');
   });
 
   it('documents exact enforcement at the credential-owning boundary', () => {

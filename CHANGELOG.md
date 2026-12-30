@@ -8,6 +8,19 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Agent hooks stop the call when their check cannot run
+
+- The Claude Code plugin, the hook in `examples/claude-code` and the one in
+  `docs/AGENT-GATE.md` set `"onFailure": "block"`. Without it Claude Code ran the
+  tool call when the check could not start: Node.js or the file missing, or a crash.
+- The Claude Agent SDK example sets `on_failure="block"` and a `timeout` longer than
+  its wait for a person, because a hook that ran out of time let the call go ahead.
+- The plugin's guard asks a human about a tool call it cannot read. It let such a
+  call pass before.
+- What to change: update the plugin, or add the setting to a hook you copied. It
+  needs a Claude Code or SDK version that knows it, so test it once by renaming the
+  script: the next command must be refused.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

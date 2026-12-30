@@ -42,17 +42,27 @@ Add to `.claude/settings.json` in your repo:
   "hooks": {
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [
-        { "type": "command", "command": "node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/emilia-gate.mjs\" --hook" }
+        {
+          "type": "command",
+          "command": "node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/emilia-gate.mjs\" --hook",
+          "onFailure": "block"
+        }
       ] }
     ]
   }
 }
 ```
-Now the agent **cannot run** a live-payment command, a force-delete of a
-protected path, a force-push, or destructive SQL without EMILIA holding it for a
-human signed-yes. The agent literally has no path around the gate.
+Now a live-payment command, a force-delete of a protected path, a force-push,
+destructive SQL, or any other command that is not on the read-only list is held
+for a human signed-yes.
 
-> **Kill switch:** `EMILIA_GATE=off` (env) → always allow. Or remove the hook.
+`"onFailure": "block"` matters. Without it, Claude Code runs the command when the
+check itself cannot run: Node.js is not installed, the file is missing, or the
+script crashes. A Claude Code version that does not know the setting ignores it, so
+try it once: rename the script for a moment, and a command must be refused.
+
+> **Switching it off:** remove the hook. `EMILIA_GATE=off` does not open the gate;
+> it holds every command.
 
 ---
 
@@ -63,7 +73,8 @@ human signed-yes. The agent literally has no path around the gate.
 | Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real, formally-modeled one) |
 | `--action` with a hard-deny risk flag (impossible travel, compromised device) | `deny` | **guard-policies engine** |
 | `rm -rf` of `/`, `~`, `*`, `.git`; force-push; `DROP TABLE`; destructive Supabase | `allow_with_signoff` | agent-gate high-risk rule |
-| Everything else | `allow` | agent-gate (no match) |
+| A command on the read-only list (`ls`, `cat`, `git status`, …) | `allow` | agent-gate |
+| Any other command | `allow_with_signoff` | agent-gate (not recognized) |
 
 **Honesty note:** money/benefit decisions come from the formally-modeled engine
 (`evaluateGuardPolicy`). Irreversible-infrastructure decisions come from the
