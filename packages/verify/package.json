@@ -1,6 +1,6 @@
 {
   "name": "@emilia-protocol/verify",
-  "version": "8.0.0",
+  "version": "8.0.1",
   "description": "Offline verification for native evidence joins, AEB lifecycle records, and action-bound EMILIA receipts.",
   "license": "Apache-2.0",
   "type": "module",
@@ -38,10 +38,6 @@
     "./consent-grant": {
       "import": "./consent-grant.js",
       "types": "./dist/consent-grant.d.ts"
-    },
-    "./resolution-bme04": {
-      "types": "./dist/resolution-bme04.d.ts",
-      "import": "./resolution-bme04.js"
     },
     "./resolution": {
       "types": "./dist/resolution.d.ts",
@@ -272,6 +268,8 @@
     "index.js",
     "dist",
     "src",
+    "!dist/resolution-bme04.*",
+    "!src/resolution-bme04.ts",
     "vendor",
     "strict-json.js",
     "web.js",
@@ -291,7 +289,6 @@
     "surface-binding.js",
     "consent-grant.js",
     "resolution.js",
-    "resolution-bme04.js",
     "document-action-binding.js",
     "document-action-binding.d.ts",
     "pq-hybrid.js",

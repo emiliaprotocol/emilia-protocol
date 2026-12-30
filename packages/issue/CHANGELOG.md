@@ -3,7 +3,7 @@
 
 All notable changes to `@emilia-protocol/issue` are documented here.
 
-## Unreleased
+## 0.7.2 (2026-12-30)
 
 ### Security
 

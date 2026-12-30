@@ -5,16 +5,39 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- The experimental `EP-RESOLUTION-BME04-v1` verifier is in the source tree but
+  not in the package. Releasing it means adding its `./resolution-bme04` export
+  and files back to `package.json`.
+
+## 8.0.1 (2026-12-30)
+
+Version type: patch.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`
   and the quorum key check in `evaluateReliance` refuse a key, payload or
   signature that is not a string without decoding it. Verdicts are unchanged.
+- `verifyProvenanceOffline` checks scope containment in time that follows the
+  size of the scopes, not their product, and reports the first five tokens that
+  do not fit with a shortened quote of the parent scope. Containment itself is
+  unchanged; a child `scope` that is not a list is now a violation instead of an
+  exception.
 - `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
   charge a container's members to `maxNodes` before enumerating them, so an
   oversized or deeply nested value is refused early. The same values are
   accepted, with the same canonical bytes; when a value breaks several rules at
   once the error may name the node count instead.
+
+### Fixed
+
+- `timestamp-proof`: DER lengths, tag numbers and OID arcs are no longer
+  computed in signed 32-bit arithmetic, and malformed signed attributes are
+  refused as `unparseable_token` instead of throwing. Valid tokens verify as
+  before.
+- `aeb-mcgraw-delegation-adapter`: a CBOR array or map whose claimed length
+  cannot fit in the remaining bytes is refused when its header is read. The
+  refusal reasons are unchanged.
 
 ## 8.0.0 (2026-10-06)
 

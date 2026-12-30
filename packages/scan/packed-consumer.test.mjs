@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 
 const MCP_GUARD_VERSION = '0.7.1';
-const REQUIRE_RECEIPT_VERSION = '0.9.1';
+const REQUIRE_RECEIPT_VERSION = '0.9.2';
 const VERIFY_VERSION = '3.21.0';
 const VERIFY_TARBALL_SHA256 = 'bd9adc23c7d859994ca6532e4104d2d3eb608348a53e81d6b8ebeba6aceb3af4';
 const REGISTRY_CUTOFF = '2026-08-16T23:59:59.000Z';
