@@ -22,6 +22,18 @@ This package follows [Semantic Versioning](https://semver.org/).
   refused as `unparseable_token`. It used to verify when it stayed inside the
   token.
 
+### A receipt anchor is either absent or complete
+
+- `verifyReceipt`, in Node and in the browser build, treats `anchor` as absent
+  only when the member is missing or `null`. Any other value must be an object
+  with a string `leaf_hash`, an array `merkle_proof` and a string
+  `merkle_root`. Otherwise the receipt is refused with `checks.anchor: false`
+  and an `error` that names the expected shape.
+- Compatibility: until now a receipt with an incomplete or malformed `anchor`,
+  such as `{}`, could verify as if it had no anchor. It is now refused. Leave
+  `anchor` out, or set it to `null`, when there is nothing to anchor. Receipts
+  that have no anchor, or an anchor that verifies, are unaffected.
+
 ## 8.0.1 (2026-12-30)
 
 Version type: patch.

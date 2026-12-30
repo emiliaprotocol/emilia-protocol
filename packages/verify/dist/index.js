@@ -97,6 +97,14 @@ function isReceiptV1Algorithm(value) {
         && value.toLowerCase() === RECEIPT_V1_SIGNATURE_ALGORITHM.toLowerCase();
 }
 const SUPPORTED_PROOF_VERSIONS = ['EP-PROOF-v1'];
+const RECEIPT_ANCHOR_SHAPE_ERROR = 'Anchor must be an object with a string leaf_hash, '
+    + 'an array merkle_proof, and a string merkle_root';
+/** True for a complete anchor object. Checks member types only, not hashes. */
+function isReceiptAnchor(value) {
+    return typeof value?.leaf_hash === 'string'
+        && Array.isArray(value.merkle_proof)
+        && typeof value.merkle_root === 'string';
+}
 // =============================================================================
 // PRIMITIVES
 // =============================================================================
@@ -305,7 +313,14 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
     catch (e) {
         return { valid: false, checks, error: `Signature verification failed: ${e instanceof Error ? e.message : String(e)}` };
     }
-    if (doc.anchor?.merkle_proof && doc.anchor?.leaf_hash && doc.anchor?.merkle_root) {
+    // The anchor is absent only when the member is missing or null. Any other
+    // value has to be a complete anchor object, or the receipt is refused.
+    const hasAnchor = doc.anchor !== undefined && doc.anchor !== null;
+    if (hasAnchor && !isReceiptAnchor(doc.anchor)) {
+        checks.anchor = false;
+        return { valid: false, checks, error: RECEIPT_ANCHOR_SHAPE_ERROR };
+    }
+    if (hasAnchor) {
         const isV2 = doc.anchor.alg === MERKLE_V2_ALG;
         if (isV2) {
             // v2 REQUIRES the anchor leaf to be bound to THIS receipt's payload — the

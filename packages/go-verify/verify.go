@@ -40,6 +40,9 @@ var SupportedVersions = []string{"EP-RECEIPT-v1"}
 // shows "ed25519". Any value that is not this one name is refused.
 const ReceiptV1SignatureAlgorithm = "Ed25519"
 
+const receiptAnchorShapeError = "Anchor must be an object with a string leaf_hash, " +
+	"an array merkle_proof, and a string merkle_root"
+
 const maxSafeInteger = 9007199254740991
 
 // Checks reports the outcome of each independent verification step. Anchor is
@@ -137,25 +140,29 @@ func VerifyReceipt(doc map[string]any, publicKeyBase64URL string, opts ...Option
 	}
 	checks.Signature = ed25519.Verify(pub, []byte(Canonicalize(payload)), sigBytes)
 
-	if anchor, ok := doc["anchor"].(map[string]any); ok {
-		proof, hasProof := anchor["merkle_proof"]
-		leaf, _ := anchor["leaf_hash"].(string)
-		root, _ := anchor["merkle_root"].(string)
-		if hasProof && proof != nil && leaf != "" && root != "" {
-			var v bool
-			if alg, _ := anchor["alg"].(string); alg == MerkleV2Alg {
-				// v2: bind the leaf to THIS receipt's payload, then verify the
-				// domain-separated proof.
-				expectedLeaf := leafHashV2(Canonicalize(payload))
-				v = leaf == expectedLeaf && verifyMerkleAnchorMode(leaf, proof, root, true)
-			} else if cfg.allowLegacyMerkle {
-				// Dormant legacy path: pre-v2 anchors only on explicit opt-in.
-				v = verifyMerkleAnchorMode(leaf, proof, root, false)
-			} else {
-				// Default (and every production gate): require EP-MERKLE-v2.
-				v = false
-			}
-			checks.Anchor = &v
+	// The anchor is absent only when the member is missing or null. Any other
+	// value has to be a complete anchor object, or the receipt is refused.
+	if value := doc["anchor"]; value != nil {
+		anchor, _ := value.(map[string]any) // nil, so without members, for any other type
+		leaf, hasLeaf := anchor["leaf_hash"].(string)
+		proof, hasProof := anchor["merkle_proof"].([]any)
+		root, hasRoot := anchor["merkle_root"].(string)
+		v := false // stays false unless the proof below verifies
+		checks.Anchor = &v
+		if !hasLeaf || !hasProof || !hasRoot {
+			return Result{Checks: checks, Error: receiptAnchorShapeError}
+		}
+		if alg, _ := anchor["alg"].(string); alg == MerkleV2Alg {
+			// v2: bind the leaf to THIS receipt's payload, then verify the
+			// domain-separated proof.
+			expectedLeaf := leafHashV2(Canonicalize(payload))
+			v = leaf == expectedLeaf && verifyMerkleAnchorMode(leaf, proof, root, true)
+		} else if cfg.allowLegacyMerkle {
+			// Dormant legacy path: pre-v2 anchors only on explicit opt-in.
+			v = verifyMerkleAnchorMode(leaf, proof, root, false)
+		} else {
+			// Default (and every production gate): require EP-MERKLE-v2.
+			v = false
 		}
 	}
 

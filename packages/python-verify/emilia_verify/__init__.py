@@ -54,6 +54,10 @@ SUPPORTED_VERSIONS = ("EP-RECEIPT-v1",)
 #: (docs/trust-receipt-spec.md) shows "ed25519". Any value that is not this one
 #: name is refused.
 RECEIPT_V1_SIGNATURE_ALGORITHM = "Ed25519"
+_RECEIPT_ANCHOR_SHAPE_ERROR = (
+    "Anchor must be an object with a string leaf_hash, "
+    "an array merkle_proof, and a string merkle_root"
+)
 _SAFE_INT = 2 ** 53 - 1
 
 
@@ -186,6 +190,19 @@ def verify_merkle_anchor(leaf_hash: Any, proof: Any, expected_root: Any, v2: boo
     return current == expected_root
 
 
+def _is_receipt_anchor(value: Any) -> bool:
+    """True for a complete anchor object. Checks member types only, not hashes.
+
+    An empty merkle_proof is complete: it is the proof for a one-leaf tree.
+    """
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("leaf_hash"), str)
+        and isinstance(value.get("merkle_proof"), list)
+        and isinstance(value.get("merkle_root"), str)
+    )
+
+
 @dataclass
 class VerifyResult:
     valid: bool
@@ -258,21 +275,13 @@ def verify_receipt(
     except Exception as e:  # noqa: BLE001 - report any decode/key error as a failed check
         return VerifyResult(False, checks, f"Signature verification failed: {e}")
 
+    # The anchor is absent only when the member is missing or None. Any other
+    # value has to be a complete anchor object, or the receipt is refused.
     anchor = doc.get("anchor")
-    if anchor is None:
-        anchor = {}
-    if not isinstance(anchor, dict):
+    if anchor is not None and not _is_receipt_anchor(anchor):
         checks["anchor"] = False
-        return VerifyResult(False, checks, "Anchor must be an object")
-    # Empty proof arrays are valid for a one-leaf Merkle tree. Do not use
-    # truthiness here: JavaScript treats [] as truthy, Python as false, and that
-    # split would silently skip anchor verification for single-leaf receipts.
-    has_anchor = (
-        isinstance(anchor.get("merkle_proof"), list)
-        and isinstance(anchor.get("leaf_hash"), str)
-        and isinstance(anchor.get("merkle_root"), str)
-    )
-    if has_anchor:
+        return VerifyResult(False, checks, _RECEIPT_ANCHOR_SHAPE_ERROR)
+    if anchor is not None:
         if anchor.get("alg") == MERKLE_V2_ALG:
             expected_leaf = _leaf_hash_v2(canonicalize(doc["payload"]))
             checks["anchor"] = (anchor["leaf_hash"] == expected_leaf) and verify_merkle_anchor(

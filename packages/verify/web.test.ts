@@ -198,6 +198,102 @@ test('receipt: bad version — both reject with same error path', async () => {
   assert.deepEqual(b.checks, a.checks);
 });
 
+// ─── receipt anchor shape ───────────────────────────────────────────────────
+// The Python and Go suites run the same table: test_receipt_shapes.py and
+// verify_test.go.
+
+function makeAnchoredReceipt(): any {
+  const { doc, spki } = makeReceipt({ receipt_id: 'tr_anchor_shape', issuer: 'demo' });
+  const sha = (...parts: Array<string | Buffer>) => {
+    const hash = crypto.createHash('sha256');
+    for (const part of parts) hash.update(part);
+    return hash.digest('hex');
+  };
+  const leaf_hash = sha(Buffer.from([0x00]), canon(doc.payload));
+  const sibling = sha('sibling');
+  const anchor = {
+    alg: 'EP-MERKLE-v2',
+    leaf_hash,
+    merkle_proof: [{ hash: sibling, position: 'right' }],
+    merkle_root: sha(Buffer.from([0x01]), leaf_hash, sibling),
+  };
+  return { doc, spki, anchor };
+}
+
+function without(anchor: any, member: string): any {
+  const copy = { ...anchor };
+  delete copy[member];
+  return copy;
+}
+
+// Both verifiers return exactly this result, by default with and without the
+// legacy opt-in.
+async function assertAnchorResult(
+  doc: any,
+  spki: any,
+  anchor: boolean | null,
+  error?: string,
+  modes: any[] = [{}, { allowLegacyMerkle: true }],
+): Promise<void> {
+  const expected = {
+    valid: anchor !== false,
+    checks: { version: true, signature: true, anchor },
+    ...(error === undefined ? {} : { error }),
+  };
+  const label = `anchor: ${JSON.stringify(doc.anchor)}`;
+  for (const opts of modes) {
+    assert.deepEqual(nodeV.verifyReceipt(doc, spki, opts), expected, `node, ${label}`);
+    assert.deepEqual(await webV.verifyReceipt(doc, spki, opts), expected, `web, ${label}`);
+  }
+}
+
+test('receipt anchor: a missing or null member is no anchor', async () => {
+  const { doc, spki } = makeAnchoredReceipt();
+  await assertAnchorResult(doc, spki, null);
+  await assertAnchorResult({ ...doc, anchor: null }, spki, null);
+});
+
+test('receipt anchor: a complete anchor is checked, including an empty proof', async () => {
+  const { doc, spki, anchor } = makeAnchoredReceipt();
+  await assertAnchorResult({ ...doc, anchor }, spki, true);
+  const oneLeaf = { ...anchor, merkle_proof: [], merkle_root: anchor.leaf_hash };
+  await assertAnchorResult({ ...doc, anchor: oneLeaf }, spki, true);
+  for (const member of ['leaf_hash', 'merkle_root']) {
+    await assertAnchorResult({ ...doc, anchor: { ...anchor, [member]: '' } }, spki, false);
+  }
+});
+
+test('receipt anchor: a complete legacy anchor verifies only under the opt-in', async () => {
+  const { doc, spki, anchor } = makeAnchoredReceipt();
+  const pair = [anchor.leaf_hash, anchor.merkle_proof[0].hash].sort();
+  const legacy = {
+    ...without(anchor, 'alg'),
+    merkle_root: crypto.createHash('sha256').update(pair.join('')).digest('hex'),
+  };
+  await assertAnchorResult({ ...doc, anchor: legacy }, spki, false, undefined, [{}]);
+  await assertAnchorResult({ ...doc, anchor: legacy }, spki, true, undefined, [{ allowLegacyMerkle: true }]);
+});
+
+test('receipt anchor: any other value is refused with a reason', async () => {
+  const { doc, spki, anchor } = makeAnchoredReceipt();
+  const refused = [
+    'x', '', [1], [], 1, 0, true, false,
+    {}, { alg: 'EP-MERKLE-v2' },
+    ...['leaf_hash', 'merkle_proof', 'merkle_root'].map((member) => without(anchor, member)),
+    ...[null, 5, 0, false, [], {}].map((leaf_hash) => ({ ...anchor, leaf_hash })),
+    ...[null, 'x', '', 5, 0, false, {}].map((merkle_proof) => ({ ...anchor, merkle_proof })),
+    ...[null, 5, 0, false, [], {}].map((merkle_root) => ({ ...anchor, merkle_root })),
+  ];
+  for (const value of refused) {
+    await assertAnchorResult(
+      { ...doc, anchor: value },
+      spki,
+      false,
+      'Anchor must be an object with a string leaf_hash, an array merkle_proof, and a string merkle_root',
+    );
+  }
+});
+
 // ─── Merkle anchor ────────────────────────────────────────────────────────────
 
 test('merkle anchor: valid inclusion proof — both reconstruct the root', async () => {
