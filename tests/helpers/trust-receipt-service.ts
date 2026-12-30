@@ -27,7 +27,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
 
 export const tables: Record<string, Row[]> = {
   api_keys: [], approver_credentials: [], audit_events: [], authorities: [], authority_registry_epoch: [],
-  org_quorum_policies: [], scim_provisioning_tokens: [], signoff_metrics: [], webauthn_challenges: [],
+  org_quorum_policies: [], revoked_commit_keys: [], scim_provisioning_tokens: [], signoff_metrics: [], webauthn_challenges: [],
 };
 const now = () => new Date().toISOString();
 const refuse = (message: string, code = '28000'): Answer => ({ data: null, error: { message, code } });
