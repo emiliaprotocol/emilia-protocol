@@ -45,16 +45,16 @@ node conformance/run.mjs
 ```
 
 ```
-EP-RECEIPT-v1                   — 21 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-RECEIPT-v1                   — 22 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-SIGNOFF-v1                   — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-RESOLUTION-v1                — 33 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-QUORUM-v1                    — 39 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-REVOCATION-v1               — 19 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-OUTCOME-BINDING-v1 semantic — 35 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-OUTCOME-BINDING-v1 semantic — 36 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 real-crypto — 10 vectors JavaScript ✓   Python ✓   Go ✓
 EP-AUTHORITY-DOC-PROOF-JOIN-v1 — 26 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIME-ATTESTATION-v1         —  6 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-TRUST-RECEIPT-v1 (§6.2)     — 48 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-TRUST-RECEIPT-v1 (§6.2)     — 49 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TRUST-RECEIPT-v1 ts-profile —  7 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-PROVENANCE-CHAIN-v1         — 14 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-EVIDENCE-RECORD-v1          —  5 vectors   JavaScript ✓   Python ✓   Go ✓
@@ -67,7 +67,7 @@ EP-SMT-CONSUME-v1              —  6 vectors   JavaScript ✓   Python ✓   Go
 EP-WITNESS-v1                  —  6 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIMESTAMP-PROOF-v1          — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 
-✅ 394 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
+✅ 397 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
    (One team's three-language ports in one repository: a consistency check,
     not independent reimplementations.)
 ```
@@ -131,10 +131,10 @@ digest, fail-closed on any refusal). Publishing a public, cross-language
 conformance suite of this breadth, re-proven on every push (CI job
 `conformance`), is itself uncommon.
 
-**Scope note on Outcome Binding: 24 of its 35 vectors are library-to-library
+**Scope note on Outcome Binding: 25 of its 36 vectors are library-to-library
 agreement; 11 are not.** Python and Go both ship an outcome-binding
 implementation (`emilia_verify/outcome_binding.py`, `outcome_binding.go`), and
-the 24 `kind: predicate` vectors exercise those libraries in all three
+the 25 `kind: predicate` vectors exercise those libraries in all three
 languages. The 11 `kind: graph` vectors do not: neither package ships an
 evidence-graph evaluator, so JavaScript calls the shipped
 `evaluateEvidenceGraph` while the Python and Go paths are evaluated by logic
@@ -152,6 +152,16 @@ acceptance — but a relying party that branches on the reason code gets a
 different answer from Go. Promoting the evaluator into the Python and Go
 packages (or marking the graph vectors JavaScript-only, as WYSIWYS,
 execution-integrity and the JWS profile already are) is the durable fix.
+
+**What `in_bounds` says, and what it does not.** `in_bounds` means that every
+prediction held. A prediction constrains only the effect type and the target it
+names. An observed effect that no prediction names, of another type or on another
+target, is compared with nothing and changes nothing, so `in_bounds` never says
+that nothing else happened. This is intended, and the vectors `absent_pass` and
+`effects_that_no_prediction_names_do_not_change_the_outcome` pin it. Whoever needs
+an effect ruled out has to name it, with its target and the predicate `absent`.
+Targets are literal and wildcards are refused, so "everything else" cannot be
+ruled out by a prediction; compare the observed effects with a list of your own.
 
 **timestamp-proof (RFC 3161) is now cross-language.** It began as a JavaScript-only
 reference verifier (a purpose-built minimal DER/CMS reader in pure `node:crypto`)
@@ -243,7 +253,7 @@ refuse unless the caller opts in.
 Conformance is self-certified against the published vectors. An implementation
 that passes all of them may state, with its own values:
 
-> **EP-RECEIPT-v1 conformant: 21 of 21 vectors, `receipts.v1.json` with SHA-256 `<digest of the file>`.**
+> **EP-RECEIPT-v1 conformant: 22 of 22 vectors, `receipts.v1.json` with SHA-256 `<digest of the file>`.**
 
 Name the number and the digest. Vectors are added without a new
 `vectors_version`, so "vectors v1.0.0" alone does not say which ones were run,

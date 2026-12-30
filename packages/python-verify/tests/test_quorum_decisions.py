@@ -142,3 +142,16 @@ def test_a_provenance_root_counts_only_signed_approvals():
         assert emilia_verify._receipt_approvers(root(answer)) == {"service", "key:service"}
         assert emilia_verify._has_human_signoff(root(answer), ["A"]) is False
         assert emilia_verify._latest_approval_expiry(root(answer)) == "2026-06-13T14:00:00Z"
+
+
+def test_a_role_and_a_name_cannot_be_split_at_another_blank():
+    """Smith signs as "cfo John". The seat belongs to John Smith, the cfo."""
+    quorum = _quorum({**APPROVED, "approver": "Smith"}, APPROVED)
+    quorum["members"][0]["role"] = "cfo John"
+    quorum["policy"]["approvers"][0] = {"role": "cfo", "approver": "John Smith"}
+    result = verify_quorum(quorum, OPTS)
+    assert (result["valid"], result["checks"]["roles_admitted"], result["checks"]["threshold_met"]) == (False, False, False)
+
+    named = _quorum({**APPROVED, "approver": "John Smith"}, APPROVED)
+    named["members"][0]["role"] = named["policy"]["approvers"][0]["role"] = "cfo of the group"
+    assert verify_quorum(named, OPTS)["valid"] is True

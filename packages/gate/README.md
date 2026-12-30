@@ -1233,6 +1233,10 @@ const gate = createTrustedActionFirewall({
 });
 ```
 
+Such an entry opens only a call that names it: by its tool, by its method and
+path, by its id or by its action type. `{ protocol: 'http', method: 'GET' }`
+alone is refused, even if the list has just one harmless GET route.
+
 Sometimes one gate sees every call an agent makes, and you do not want to list
 the harmless ones. Say so when you create it:
 
@@ -1246,7 +1250,8 @@ each of them as `not_guarded`. The default is `'refuse'`; any other value throws
 
 Even such a gate refuses an unlisted call that:
 
-- names no action: an empty or missing selector, or a tool without a value;
+- names no action: an empty or missing selector, or a tool whose name is missing
+  or not text;
 - names a listed action only in part, such as its tool with another protocol;
 - goes through a [system-of-record adapter](#system-of-record-adapters) or
   `runRegistered()`, or spends a [capability](#capability-receipts);

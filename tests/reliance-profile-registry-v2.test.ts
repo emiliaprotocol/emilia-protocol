@@ -84,6 +84,13 @@ describe('valid v2 roundtrip', () => {
     expect(entry.proof.required_algorithms).toEqual([...PROFILE_REGISTRY_V2_REQUIRED_ALGORITHMS]);
     expect(entry.proof.signatures.map((s: { alg: string }) => s.alg)).toEqual([...PROFILE_REGISTRY_V2_REQUIRED_ALGORITHMS]);
 
+    // Given, a pin on the profile or epoch has to be met, whatever its kind.
+    const accepted = async (extra: any) => (await verifyRelianceProfileEntryV2(entry, { ...PINNED(), ...extra })).accepted;
+    for (const wrong of ['3', NaN, {}]) expect(await accepted({ expectMinEpoch: wrong })).toBe(false);
+    for (const wrong of [{}, ['ncpdp.specialty-pa.v1'], 0]) expect(await accepted({ expectProfileId: wrong })).toBe(false);
+    expect(await accepted({ expectMinEpoch: 3, expectProfileId: 'ncpdp.specialty-pa.v1' })).toBe(true);
+    expect(await accepted({ expectMinEpoch: null, expectProfileId: null })).toBe(true);
+
     const res = await verifyRelianceProfileEntryV2(entry, PINNED());
     expect(res.verified).toBe(true);
     expect(res.accepted).toBe(true);

@@ -82,6 +82,12 @@ exactly that value. A receipt for somebody else is refused as `audience_mismatch
 without the option every receipt that names an audience is refused as
 `audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
+A receipt whose outcome is `allow_with_signoff` counts only with its approval: recorded
+by the issuer in `authorization.status`, or carried as a Class-A signoff that verifies
+against `approverKeys`. See the
+[`@emilia-protocol/require-receipt` README](https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/require-receipt#readme)
+for the states that count and for `allowUnrecordedApproval`.
+
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.
 

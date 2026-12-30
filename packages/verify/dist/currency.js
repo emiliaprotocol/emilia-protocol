@@ -44,16 +44,18 @@ import { parseInstant } from './instant.js';
 // Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
 // fail closed (never match a real digest) and stay cross-language consistent.
 const hexOf = (h) => {
-    const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
+    const s = (typeof h === 'string' ? h : '').replace(/^sha256:/, '').toLowerCase();
     return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
+/** The furthest instant a Date can hold, in milliseconds. A clock beyond it is not usable. */
+const MAX_INSTANT_MS = 8.64e15;
 function referenceTimeMs(value) {
     if (value === undefined)
         return Date.now();
     if (value instanceof Date)
         return value.getTime();
     if (typeof value === 'number')
-        return Number.isFinite(value) ? value : NaN;
+        return Math.abs(value) <= MAX_INSTANT_MS ? value : NaN;
     return parseInstant(value);
 }
 /** The two-valued currency status. 'fresh' is the ONLY value that asserts

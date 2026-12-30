@@ -473,7 +473,8 @@ const NO_RECEIPT_OPENS: Record<string, { title: string; how: string }> = {
   action_not_in_manifest: {
     title: 'action not listed',
     how: 'No receipt can open this call: the gate manifest has no entry for it. The operator must list the '
-      + 'action, with receipt_required: false if it is harmless.',
+      + 'action, with receipt_required: false if it is harmless, and the selector must name it: by its tool, by '
+      + 'its method and path, by its id or by its action type.',
   },
   action_not_named: {
     title: 'action not named',
@@ -493,13 +494,44 @@ function selectorFields(selector: unknown): Obj {
 }
 
 /**
+ * The level a selector asks for on a gate without a manifest. Both spellings of
+ * the setting count, as they do in `@emilia-protocol/require-receipt`. Two that
+ * differ come back as one name that no level has, so the call is refused.
+ */
+function selectorAssuranceClass(selector: Obj): unknown {
+  const given = [...new Set([selector.assurance_class, selector.assuranceClass].filter((value) => value !== undefined))];
+  return given.length > 1 ? `conflict: ${given.map(String).join(', ')}` : given.length === 1 ? given[0] : 'software';
+}
+
+/** The selector fields that name an action or its address. */
+const NAMING_FIELDS = ['id', 'action_type', 'action', 'protocol', 'tool', 'method', 'path'];
+/** Selector fields that carry a setting or evidence and say nothing about the action. */
+const SELECTOR_SETTINGS = ['assurance_class', 'assuranceClass', 'manifestUrl', 'admissibilityProfile', 'admissibility', 'reliancePacket'];
+
+/**
  * Does the selector say which action is called? `protocol` and `method` alone do
  * not, and neither does a field without a value: `{ protocol: 'mcp', tool: undefined }`
- * comes from a dispatcher that does not know what it is about to run.
+ * comes from a dispatcher that does not know what it is about to run. A name is
+ * text: `{ tool: ['wire'] }` matches no entry, while `handlers[tool]` still finds
+ * the listed tool.
  */
 function selectorNamesAction(selector: Obj): boolean {
+  if (NAMING_FIELDS.some((field) => typeof (selector[field] ?? '') !== 'string')) return false;
   return Object.entries(selector).some(([field, value]) => field !== 'protocol' && field !== 'method'
-    && (typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null));
+    && !SELECTOR_SETTINGS.includes(field) && typeof value === 'string' && value.trim() !== '');
+}
+
+/**
+ * Does the selector name the entry it was resolved to, and not only share a
+ * protocol or a method with it? Every field it carries fits the entry already.
+ * An entry is named by its id, its action type or its tool, or by everything its
+ * `match` asks for apart from the protocol. A path without its method is not
+ * enough: under another method it is another action.
+ */
+function selectorNamesEntry(entry: Obj, selector: Obj): boolean {
+  const given = (field: string) => Object.hasOwn(selector, field) && typeof selector[field] === 'string';
+  return ['id', 'action_type', 'action', 'tool'].some(given)
+    || Object.keys(selectorFields(entry.match)).every((field) => field === 'protocol' || given(field));
 }
 
 /**
@@ -1052,7 +1084,13 @@ function findPinnedApproverKey(approverKeys: Obj | undefined | null, presentedKe
     && entry && typeof entry === 'object'
     && entry.approver_id === approver
     && spkiFingerprint(entry.public_key) === presentedFingerprint);
-  return matches.length === 1 ? matches[0][1] : null;
+  if (matches.length !== 1) return null;
+  // The relying party's own entry says what kind of key this is. Whoever holds a
+  // software key can write "user verified" into a signature shaped like a
+  // passkey's, so a key pinned as anything but `key_class: 'A'` never stands for
+  // a person at a device. An entry that states no class keeps counting.
+  const entry = matches[0][1];
+  return entry.key_class === undefined || entry.key_class === null || entry.key_class === 'A' ? entry : null;
 }
 
 /** A quorum evidence doc must carry members with per-signer signoffs to be verifiable. */
@@ -1576,6 +1614,10 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
                   ambiguous_action_ids: legacyResolution.action_ids,
                 }
               : null));
+    // An entry that asks no receipt opens the call, so the selector must name it.
+    // `{ protocol: 'mcp' }` from a dispatcher that lost the tool is not the one
+    // harmless tool on the list.
+    if (raw?.receipt_required === false && !selectorNamesEntry(raw, selector)) return null;
     if (!raw || !usesActionControlManifest) return raw;
     // Action Control v0.2 keeps enforcement details under `control`; the Gate's
     // existing execution/business checks consume the normalized flat view.
@@ -1636,7 +1678,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     // checks (no manifest requirement) use the documented 'software' default.
     const declaredRequiredTier = requirement
       ? requirement.assurance_class
-      : (selector.assurance_class === undefined ? 'software' : selector.assurance_class);
+      : selectorAssuranceClass(selector);
     const requiredTier = runtimeMonitor?.minimumAssuranceTier(declaredRequiredTier) ?? declaredRequiredTier;
     const pinnedQuorumPolicy = requirement?.quorum_policy
       || (quorumPolicies && typeof quorumPolicies === 'object' ? quorumPolicies[action] : null)

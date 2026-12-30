@@ -144,7 +144,9 @@ sufficient — nested keys must be ordered too.)
   verifiers refuse unless the caller opts in.
 - `leaf_hash`: hex `SHA-256(0x00 || canonicalize(payload))`. It binds the anchor to this receipt.
 - Each proof step folds the running hash with a sibling: hex `SHA-256(0x01 || left || right)`, where `left` and `right`
-  are the hex strings themselves, not decoded bytes. `position: "left"` means the sibling is on the left.
+  are the hex strings themselves, 64 lowercase characters each as UTF-8, not decoded bytes. (RFC 6962 and RFC 9162 write
+  the same formula for the 32 raw bytes, which gives another root.) `position: "left"` means the sibling is on the left;
+  the pair is never sorted. The vector `accept_v2_anchor_with_two_steps_in_position_order` shows both rules.
 - The reconstructed value MUST equal `merkle_root`. Proof length is bounded (≤ 20); an empty proof is a tree of one leaf.
 
 ## 6. Verification algorithm

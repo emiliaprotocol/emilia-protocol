@@ -80,7 +80,7 @@ export const SMT_DEPTH = 32;
 const HASH_PREFIX = /^sha256:/i;
 const HEX_ONLY = /^[0-9a-f]+$/;
 function hexOf(h) {
-    return String(h == null ? '' : h).replace(HASH_PREFIX, '').toLowerCase();
+    return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 function isHex64(h) {
     return typeof h === 'string' && h.length === 64 && HEX_ONLY.test(h);

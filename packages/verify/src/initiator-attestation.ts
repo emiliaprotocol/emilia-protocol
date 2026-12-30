@@ -96,7 +96,7 @@ const sha256hex = (s: string): string => crypto.createHash('sha256').update(s, '
  * @returns {string} 64-char lowercase hex, or '' if not a well-formed SHA-256.
  */
 export function normalizeDigest(h: unknown): string {
-  const s = String(h ?? '').replace(/^sha256:/i, '').toLowerCase();
+  const s = (typeof h === 'string' ? h : '').replace(/^sha256:/i, '').toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 }
 

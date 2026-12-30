@@ -25,9 +25,11 @@ A checkpoint is `{ log_key_id, root_hash, tree_size, log_signature }`
 `packages/verify/trust-receipt.test.js:129`). Verification is a single Ed25519
 check against **one** pinned log key:
 
-The signature input is byte-pinned: remove `log_signature`, serialize exactly
-`{log_key_id, root_hash, tree_size}` as UTF-8 JCS, compute SHA-256 over those
-bytes, and verify Ed25519 over the resulting raw 32-byte digest. Verifiers MUST
+The signature input is byte-pinned: remove `log_signature`, serialize every
+other member as UTF-8 JCS, compute SHA-256 over those bytes, and verify Ed25519
+over the resulting raw 32-byte digest. Checkpoints issued today have
+`{log_key_id, merkle_alg, root_hash, tree_size}`; those from before EP-MERKLE-v2
+have no `merkle_alg`. Verifiers MUST
 NOT sign or verify the JSON text directly, include `log_signature` in the
 preimage, substitute a hex/base64 rendering of the digest, or infer a different
 field order. The executable implementation below is the reference construction.
@@ -117,8 +119,12 @@ nothing already committed was removed or rewritten (RFC 6962 §2.1.2, RFC 9162
 - **Verifier:** `verifyCheckpointConsistency(oldRoot, oldSize, newRoot, newSize,
   proof)` — shipped as an experimental standalone module in this PR
   (`packages/verify/consistency.js`), using the same EP-MERKLE-v2
-  domain-separated branch hash (`0x01 || left || right`) as `hashPairV2` in
-  `index.js` so proofs compose with the existing v2 inclusion proofs.
+  domain-separated branch hash as `hashPairV2` in `index.js` so proofs compose
+  with the existing v2 inclusion proofs. That hash is
+  `SHA-256(0x01 || left || right)`, where `left` and `right` are the hashes of
+  the two children as 64 lowercase hex characters each, as UTF-8, and not their
+  32 raw bytes. RFC 6962 and RFC 9162 write the same formula for raw bytes,
+  which gives another root.
 - **What it buys:** if a relying party pins *any* prior honest checkpoint (or
   obtains one from a witness / gossip peer), it can demand that every later
   checkpoint be consistent with it. A forked history cannot produce a valid
@@ -285,7 +291,8 @@ the same mechanisms CT uses to constrain CAs.
 `verifyTrustReceipt`):
 
 - `verifyCheckpointConsistency(oldRoot, oldSize, newRoot, newSize, proof)` —
-  RFC 6962 §2.1.2 verifier over EP-MERKLE-v2 branch hashing; fail-closed on
+  RFC 6962 §2.1.2 verifier over EP-MERKLE-v2 branch hashing (hex text, see
+  §2.1); fail-closed on
   malformed input; accepts `sha256:`-prefixed hashes.
 - `buildConsistencyProof(m, n, leaves)` / `merkleRoot(leaves)` — reference
   prover + root for tests, tooling, and witnesses.

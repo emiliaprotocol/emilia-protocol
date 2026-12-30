@@ -9,6 +9,16 @@ This package follows [Semantic Versioning](https://semver.org/).
   not in the package. Releasing it means adding its `./resolution-bme04` export
   and files back to `package.json`.
 
+### Documentation
+
+- The README says that `in_bounds` means that every prediction held, not that
+  nothing else happened: an observed effect that no prediction names changes
+  nothing. The behavior is unchanged. If you read it as "nothing else happened",
+  name every effect you rule out with the predicate `absent`.
+- The README says how a Merkle branch is hashed, for an anchor and for the log of a
+  Trust Receipt: over the 64 lowercase hex characters of both children, not over
+  their raw bytes. The rule is unchanged.
+
 ### Fixed
 
 - `timestamp-proof`: an ECDSA token whose `signatureAlgorithm` and
@@ -181,13 +191,41 @@ What to change: write times as `Date.prototype.toISOString()` does.
   expect text. They now return a refusal. Values from the document go into
   messages as they are when they are text and as JSON otherwise, each cut at
   200 characters.
+- The other verifiers in this package return their refusal for such a value as
+  well, in the browser build too, and `evaluateCurrency` answers `unknown` for a
+  clock beyond every date.
 - In `verifyTrustReceipt`, contexts and signoffs must be objects, and their ids,
-  digests and signatures must be text. A list holding one text is no longer read
-  as that text.
+  digests and signatures must be text. There, and wherever else a digest is
+  expected, a list holding one text is no longer read as that text.
 - A `delegation_chain` that is present but is not a list of objects in numeric
   `sequence` is refused; it used to count as no chain at all, or to throw.
   Constraints that are not an object of named limits must be repeated unchanged by
   the next delegation.
+
+### Security: an expectation that you give has to be met
+
+- `verifyTimeAttestation` and `verifyTimeAttestationV2` compare `expectedHash` with
+  the attested hash for SHA-384 and SHA-512 too, algorithm and digest. They read only
+  SHA-256 before, and any other digest was not compared.
+- An expectation of the wrong kind refuses. It used to be ignored, for example the
+  bytes from `digest()` where `digest('hex')` belongs, or an epoch that an environment
+  variable gives as text. This covers `expectedHash`, `protectedHash` of
+  `verifyEvidenceRecord`, `expectRegistryHead` and `expectMinEpoch` of the authority
+  proofs, `expectProfileId` and `expectMinEpoch` of the reliance profile registry, and
+  `expectedKid`, `expectedIss` and `expectedSub` of the COSE and SCITT statements.
+  `undefined` and `null` still mean that nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256, and an epoch as a number.
+
+### Security: an origin pin of the wrong kind refuses
+
+- `verifyWebAuthnSignoff` (Node and browser), `verifyTrustReceipt` and everything
+  built on them checked the origin only when `allowedOrigins` was a list. One
+  origin as text, `allowedOrigins: 'https://app.example'`, switched the check off
+  without a word. Any value other than a list now refuses the signoff, as in the
+  Python verifier. Leaving the option out, or setting it to `null`, still means
+  that no origin is pinned.
+- What to change: pass a list, `allowedOrigins: ['https://app.example']`.
 
 ### Security: a delegation's cap and recipient must be readable
 

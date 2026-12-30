@@ -243,6 +243,15 @@ describe('EP-AUTHORITY-PROOF-v2 hybrid', () => {
     expect(res.checks.registry_head).toBe(false);
   });
 
+  it('REGRESSION: a pin on the registry head or epoch that is given has to be met, whatever its kind', async () => {
+    const proof = await buildV2();
+    const accepted = async (extra: any) => (await verifyAuthorityProofV2(proof, { ...pins(proof), ...extra })).accepted;
+    for (const wrong of [String(proof.registry_epoch), NaN, {}]) expect(await accepted({ expectMinEpoch: wrong })).toBe(false);
+    for (const wrong of [[proof.registry_head], {}, 0]) expect(await accepted({ expectRegistryHead: wrong })).toBe(false);
+    expect(await accepted({ expectMinEpoch: proof.registry_epoch, expectRegistryHead: proof.registry_head })).toBe(true);
+    expect(await accepted({ expectMinEpoch: null, expectRegistryHead: null })).toBe(true);
+  });
+
   // --- fail-closed backend ----------------------------------------------------
 
   it('NO ML-DSA BACKEND is a refusal, never a pass on the classical leg', async () => {

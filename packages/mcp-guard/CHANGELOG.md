@@ -7,7 +7,8 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ### Breaking: `allow_with_signoff` needs its approval below Class A
 
-Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
+This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first, then
+raise the peer dependency (`^0.9.1` does not reach it).
 
 - `demandReceipt`, and a tool that sets its tier to `software`, refuse a receipt
   that says `allow_with_signoff` and records no approval

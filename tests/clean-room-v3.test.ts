@@ -453,7 +453,7 @@ describe('clean-room evaluator v3 oracle separation', () => {
     }
   });
 
-  it('passes an honest evaluator over 394 pinned vectors and fresh challenges', () => {
+  it('passes an honest evaluator over 397 pinned vectors and fresh challenges', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ep-clean-room-v3-valid-'));
     try {
       const runner = path.join(dir, 'runner');
@@ -474,7 +474,7 @@ describe('clean-room evaluator v3 oracle separation', () => {
       expect(report.conformance).toMatchObject({
         status: 'pass',
         suites: 21,
-        vectors: 394,
+        vectors: 397,
       });
       expect(report.post_build_challenge).toMatchObject({
         status: 'pass',

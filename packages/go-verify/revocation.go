@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -31,6 +32,26 @@ var revocationProofKeys = map[string]bool{
 type CheckResult struct {
 	Valid  bool            `json:"valid"`
 	Checks map[string]bool `json:"checks"`
+}
+
+var digestText = regexp.MustCompile(`^(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)$`)
+
+// readDigest reads a digest as "<algorithm>:<hex>"; bare hex means SHA-256. Anything
+// else is "".
+func readDigest(value any) string {
+	text, _ := value.(string)
+	read := digestText.FindStringSubmatch(text)
+	if read == nil {
+		return ""
+	}
+	algorithm := read[1]
+	if algorithm == "" {
+		algorithm = "sha256"
+	}
+	if len(read[2]) != map[string]int{"sha256": 64, "sha384": 96, "sha512": 128}[algorithm] {
+		return ""
+	}
+	return algorithm + ":" + strings.ToLower(read[2])
 }
 
 func hexStrip(h any) string {
@@ -327,8 +348,10 @@ func VerifyTimeAttestation(att, opts map[string]any) CheckResult {
 	if !(pinned != "" && ed25519VerifyBytes(timeSignedPayload(att), pinned, getStr(proof, "signature_b64u"))) {
 		fail("signature_valid")
 	}
-	if eh, ok := opts["expectedHash"].(string); ok {
-		if hexStrip(att["hashed"]) != hexStrip(eh) {
+	// The artifact the relying party holds. Not given (nil) it asks for nothing.
+	// Given, it has to be met, so one that cannot be read refuses the attestation.
+	if given := opts["expectedHash"]; given != nil {
+		if expected := readDigest(given); expected == "" || readDigest(att["hashed"]) != expected {
 			fail("hash_bound")
 		}
 	}

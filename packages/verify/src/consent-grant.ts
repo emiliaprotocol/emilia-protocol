@@ -90,7 +90,7 @@ function sha256Hex(input: string): string {
 // '' if malformed. '' can never equal a real digest, so comparisons fail closed.
 // Mirrors revocation.js hexOf() exactly (cross-language consistent).
 function hexOf(h: unknown): string {
-  const s = String(h ?? '').replace(HASH_PREFIX, '').toLowerCase();
+  const s = (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 }
 

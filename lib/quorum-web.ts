@@ -184,13 +184,15 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
       && countedInitiators.every((v) => v === initiator)
       && !countedApprovers.includes(initiator);
 
-    const eligibleSet = new Set(eligible.map((e) => `${e.role} ${e.approver}`));
+    // A seat is a role and a person. Mirrors rosterSlotKey in packages/verify/quorum.js.
+    const seat = (role, approver) => JSON.stringify([role, approver]);
+    const eligibleSet = new Set(eligible.map((e) => seat(e.role, e.approver)));
     checks.roles_admitted = counted.length > 0 && counted.every((x) =>
-      eligibleSet.has(`${x.m?.role} ${x.m?.signoff?.context?.approver}`));
+      eligibleSet.has(seat(x.m?.role, x.m?.signoff?.context?.approver)));
 
     const distinctEligible = new Set(
       counted
-        .filter((x) => eligibleSet.has(`${x.m?.role} ${x.m?.signoff?.context?.approver}`))
+        .filter((x) => eligibleSet.has(seat(x.m?.role, x.m?.signoff?.context?.approver)))
         .map((x) => x.m?.signoff?.context?.approver),
     );
     checks.threshold_met = distinctEligible.size >= required;

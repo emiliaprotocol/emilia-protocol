@@ -464,7 +464,7 @@ Verify an EP-RECEIPT-v1 document. Performs three independent checks:
 
 1. **Version** — Document format is EP-RECEIPT-v1
 2. **Signature** — Ed25519 signature over canonical payload
-3. **Anchor** (if present) — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)` over the hex strings themselves; `position` says which side the sibling is on. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `{ allowLegacyMerkle: true }` as the third argument.
+3. **Anchor** (if present) — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)`, where `left` and `right` are the two children as 64 lowercase hex characters each, as UTF-8, not as 32 raw bytes; `position` says which side the sibling is on, and the pair is never sorted. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `{ allowLegacyMerkle: true }` as the third argument.
 
 Returns `{ valid, checks, error? }`.
 
@@ -560,10 +560,16 @@ Trust Receipt — all six steps, no network:
 3. Verify each signoff signature (Class-A WebAuthn or Class-B Ed25519) against the pinned approver key, checking the key's validity window and refusing any key directory entry carrying `compromised_at`
 4. Separation of duties — initiator in no approver slot, approvers pairwise distinct, approval count ≥ `required_approvals`
 5. Merkle inclusion of the receipt leaf against the checkpoint root, and the
-   checkpoint signature against the trusted log key. The signature is Ed25519
+   checkpoint signature against the trusted log key. The leaf is hex
+   `SHA-256(0x00 || canonicalize(receipt))`, taken without `log_proof` and
+   `approver_key_proofs`. Each step of `inclusion_path` is hashed as in an
+   anchor: hex `SHA-256(0x01 || left || right)` over the 64 lowercase hex
+   characters of both children, not over raw bytes. A sibling is hashed as it is
+   written, so its `hash` has no `sha256:` prefix. The signature is Ed25519
    over the raw 32-byte SHA-256 digest of the UTF-8 JCS serialization of the
-   checkpoint after removing `log_signature` (exact current-profile object:
-   `{log_key_id, root_hash, tree_size}`). It is not a signature over the JSON
+   checkpoint after removing `log_signature`, with every other member it has:
+   `{log_key_id, merkle_alg, root_hash, tree_size}`. A checkpoint from before
+   EP-MERKLE-v2 has no `merkle_alg`. It is not a signature over the JSON
    text or an encoded digest string.
 6. `signed_at` / `committed_at` within `[issued_at, expires_at]`
 
@@ -746,6 +752,23 @@ predictions, supplied policy predictions, checks, reasons, and typed outcome;
 two different signed inputs do not share a digest merely because they reach the
 same reduced verdict.
 
+**`in_bounds` does not say that nothing else happened.** A prediction constrains
+only the effect type and the target it names. An observed effect that no
+prediction names, of another type or on another target, changes nothing: the
+outcome stays `in_bounds` and `valid` stays `true`. If an effect must not happen,
+name it, in the signed predictions or in your own policy:
+
+```js
+policyPredictedEffects: [
+  { effect_type: 'account_close', target: 'acct:vendor-9', predicate: { op: 'absent' } },
+],
+```
+
+Targets are literal and a wildcard is refused, so this covers what you list and
+nothing more. To refuse everything else, compare the type and target of each entry
+in `attestation.observed_effects` with your own list. Neither way finds an effect
+that the executor did not report.
+
 ### `verifyOutcomeObservationSet(predictions, observations, opts)` — experimental
 
 Reconcile executor, system-of-record, and independent-observer claims without
@@ -787,7 +810,9 @@ even under alternate text encodings. Different keys in one declared control
 domain also do not establish independence. A declared control domain is a
 relying-party input, not proof of organizational separation or physical truth.
 Missing, non-current, non-distinct, stale, or window-mismatched evidence returns
-`lifecycle_state: 'indeterminate'`; it never authorizes blind replay.
+`lifecycle_state: 'indeterminate'`; it never authorizes blind replay. As in
+`verifyOutcomeBinding`, an observed effect that no prediction names does not
+change the outcome.
 
 #### Advisory: the PIP-007 initiator escalation attestation — *requires 1.4.0*
 

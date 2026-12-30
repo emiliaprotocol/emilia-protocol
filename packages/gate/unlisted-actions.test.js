@@ -185,6 +185,12 @@ test('REGRESSION: the MCP wrappers refuse a tool that the manifest does not list
     assert.equal(calls, 0);
     assert.equal((await tools.read_balance({})).done, true);
 });
+test('the MCP wrapper words a 403 of a provider-entry guard without a gap', async () => {
+    const gate = gateFor({ providerEntryGuard: async () => ({ ok: false, reason: 'account_frozen', status: 403, reservation: 'release' }) });
+    const out = await gateMcpTool(gate, { tool: 'wire' }, async () => assert.fail('the tool must not run'))({ ...WIRE, _emilia_receipt: receipt() });
+    assert.equal(out._emilia.status, 403);
+    assert.match(out.content[0].text, /account_frozen\. This is a high-risk action/);
+});
 test('REGRESSION: runRegistered() refuses an unlisted action by name, also when unlisted actions may pass', async () => {
     for (const unlistedActions of ['refuse', 'pass']) {
         let effects = 0;
@@ -243,6 +249,64 @@ test('unlistedActions pass covers no call that is unnamed or names a listed acti
     const gate = gateFor({ manifest: manifest(VERSIONS[1]), unlistedActions: 'pass' });
     for (const selector of [{ action_type: 'payment.release' }, { action: 'payment.release' }, { id: 'wire' }, { tool: 'wire' }, { path: '/payments' }]) {
         assert.equal((await gate.check({ selector })).reason, REASON, JSON.stringify(selector));
+    }
+});
+test('REGRESSION: a harmless entry opens only a call that names it', async () => {
+    // One harmless tool and one harmless page, so a shared protocol or method finds exactly one entry.
+    const harmless = {
+        '@version': VERSIONS[0],
+        actions: [
+            ...manifest().actions,
+            { id: 'health', receipt_required: false, match: { protocol: 'http', method: 'GET', path: '/health' } },
+        ].filter((entry) => entry.id !== 'wire'),
+    };
+    const nameless = [
+        ['a dispatcher that lost the tool', { protocol: 'mcp' }],
+        ['a route that forgot its path', { protocol: 'http', method: 'GET' }],
+        ['a method alone', { method: 'GET' }],
+        ['a path without its method, which may be DELETE', { protocol: 'http', path: '/health' }],
+        ['an action type without a value beside an entry that has none', { action_type: undefined }],
+    ];
+    const named = [READ, { tool: 'read_balance' }, { id: 'health' }, { action_type: 'balance.read' },
+        { protocol: 'http', method: 'GET', path: '/health' }, { method: 'GET', path: '/health' }];
+    for (const unlistedActions of ['refuse', 'pass']) {
+        const gate = gateFor({ manifest: harmless, unlistedActions });
+        for (const [label, selector] of nameless) {
+            let effects = 0;
+            const out = await gate.run({ selector }, async () => { effects += 1; });
+            assert.equal(out.ok, false, `${unlistedActions}: ${label}`);
+            assert.equal(out.authorization.reason, REASON, `${unlistedActions}: ${label}`);
+            assert.equal(effects, 0, `${unlistedActions}: ${label}`);
+        }
+        for (const selector of named) {
+            const out = await gate.run({ selector }, async () => 'read');
+            assert.equal(out.result, 'read', JSON.stringify(selector));
+        }
+    }
+    // An entry may cover a whole method; then the method is its name.
+    const everyGet = gateFor({ manifest: {
+            '@version': VERSIONS[0],
+            actions: [...manifest().actions, { id: 'reads', receipt_required: false, match: { protocol: 'http', method: 'GET' } }],
+        } });
+    assert.equal((await everyGet.check({ selector: { protocol: 'http', method: 'GET' } })).allow, true);
+    assert.equal((await everyGet.check({ selector: { protocol: 'http' } })).allow, false);
+});
+test('REGRESSION: unlistedActions pass takes only text for a name, and no setting', async () => {
+    const handlers = { wire: 'paid' };
+    assert.equal(handlers[['wire']], 'paid', 'a dispatcher finds the listed tool under a list with its name');
+    for (const version of VERSIONS) {
+        const gate = gateFor({ manifest: manifest(version), unlistedActions: 'pass' });
+        for (const selector of [
+            { protocol: 'mcp', tool: ['wire'] }, { tool: ['wire'] }, { tool: ['wire'], note: 'search' }, { tool: 7 }, { tool: true },
+            { protocol: 'http', method: ['POST'], path: '/payments' }, { action_type: ['payment.release'] },
+            { protocol: 'mcp', assurance_class: 'software' }, { protocol: 'a2a', manifestUrl: 'https://example.com/m.json' },
+        ]) {
+            assert.equal((await gate.check({ selector })).allow, false, `${version} ${JSON.stringify(selector)}`);
+        }
+        // A name in a field of the operator's own, and fields left at null, are fine.
+        for (const selector of [{ protocol: 'a2a', operation: 'search' }, { protocol: 'mcp', tool: 'search', id: null }]) {
+            assert.equal((await gate.check({ selector })).allow, true, `${version} ${JSON.stringify(selector)}`);
+        }
     }
 });
 test('a caller that says requireListed is refused by a gate that lets unlisted actions pass', async () => {

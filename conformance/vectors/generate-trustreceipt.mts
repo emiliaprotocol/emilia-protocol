@@ -233,6 +233,7 @@ interface RuleOptions {
   carriedOut?: Record<string, unknown>;  // action parameters in the receipt, when they are not the approved ones
   signedAt?: string;
   committedAt?: string;
+  earlierEntries?: string[];             // leaf hashes (hex) that were in the log before this receipt
   ceremony?: Ceremony;
   contexts?: (contexts: any[]) => void;  // a change made before anybody signs
   signoffs?: (signoffs: any[], contexts: any[], signers: any[]) => void | Promise<void>;  // before the receipt is logged
@@ -244,7 +245,7 @@ interface RuleOptions {
 
 async function mintForRule({
   asked = [DIR], keysOf = asked, required = asked.length, initiator = 'ep:agent:1', carriedOut = APPROVED,
-  signedAt = SIGNED_AT, committedAt = COMMITTED_AT, ceremony, contexts: changeContexts, signoffs: changeSignoffs,
+  signedAt = SIGNED_AT, committedAt = COMMITTED_AT, earlierEntries, ceremony, contexts: changeContexts, signoffs: changeSignoffs,
   receipt: changeReceipt, logged: changeLogged, pins: changePins, verifyOpts,
 }: RuleOptions = {}) {
   const approved = { action_type: 'payment.release', policy_id: 'pol:test', initiator, params: APPROVED };
@@ -264,7 +265,7 @@ async function mintForRule({
   await changeSignoffs?.(signoffs, contexts, signers);
 
   const logKp = generateEd25519KeyPair();
-  const receipt: any = assembleAuthorizationReceipt({ receiptId: `ep:receipt:${crypto.randomBytes(8).toString('base64url')}`, action: { ...approved, params: carriedOut }, contexts, signoffs, committedAt, log: { privateKey: logKp.privateKey, logKeyId: 'ep:log:test#1' } });
+  const receipt: any = assembleAuthorizationReceipt({ receiptId: `ep:receipt:${crypto.randomBytes(8).toString('base64url')}`, action: { ...approved, params: carriedOut }, contexts, signoffs, committedAt, log: { privateKey: logKp.privateKey, logKeyId: 'ep:log:test#1', priorLeaves: earlierEntries } });
   if (changeReceipt) {
     changeReceipt(receipt);
     const { log_proof: { checkpoint: { log_signature: _replaced, ...checkpoint } }, ...entry } = receipt;
@@ -289,6 +290,30 @@ const addReject = async (id: string, failure_class: string, description: string,
 
 await addAccept('accept_two_of_two_approvals', 'Two approvals are required and two different people gave them. The vectors with two approvers below differ from this one in a single point.', { asked: [DIR, CFO] });
 await addAccept('accept_two_of_three_approvals', 'Three people were asked, two approvals are required and two were given. The third context stays unsigned, and that is allowed.', { asked: [DIR, CFO, CRO], keysOf: [DIR, CFO], required: 2 });
+
+// Every receipt above is alone in its log, so its inclusion_path is empty. Here
+// other entries came first. The keys are random, so mint until both siblings, which
+// are on the left, also sort last: only then does sorting a pair change the root.
+{
+  const sha256hex = (data: string | Buffer): string => crypto.createHash('sha256').update(data).digest('hex');
+  const branch = (left: string, right: string): string => sha256hex(Buffer.concat([Buffer.from([0x01]), Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8')]));
+  const earlierEntries = ['first', 'second', 'third'].map((entry) => sha256hex(`ep-log-entry-${entry}`));
+  let minted: any;
+  let steps: any[];
+  let leaf: string;
+  do {
+    minted = await mintForRule({ earlierEntries });
+    steps = minted.trust_receipt.log_proof.inclusion_path;
+    leaf = minted.trust_receipt.log_proof.leaf_hash.replace('sha256:', '');
+    if (steps.length !== 2 || steps.some(({ position }) => position !== 'left')) throw new Error('expected two steps with the sibling on the left');
+  } while (steps[0].hash < leaf || steps[1].hash < branch(steps[0].hash, leaf));
+  V.push({
+    id: 'accept_receipt_in_a_log_with_earlier_entries',
+    description: 'Three entries were logged before this receipt, so its inclusion_path has two steps. Both siblings are on the left although they sort after the node they join. Each branch is SHA-256(0x01 || left || right), where left and right are the 64 lowercase hex characters of the two children as UTF-8, without a sha256: prefix. Sorting each pair leads to another root, and so does hashing the 32 raw bytes of each child.',
+    expect: { valid: true },
+    ...minted,
+  });
+}
 
 // Step 1: the action hash belongs to the action.
 await addReject('reject_action_hash_of_another_action', 'action_hash', 'The receipt states the hash of another action than the one it carries.', {

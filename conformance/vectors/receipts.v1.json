@@ -7,7 +7,7 @@
     "canonicalization": "recursive key-sorted JSON (RFC 8785-style)",
     "anchor": "EP-MERKLE-v2 (domain-separated SHA-256, leaf bound to the payload)"
   },
-  "count": 21,
+  "count": 22,
   "vectors": [
     {
       "id": "accept_minimal",
@@ -599,6 +599,40 @@
             }
           ],
           "merkle_root": "37e9953e669cd12c6b854eabd690b24fbcee48810ff41760fd4a8ba50c30b1bb"
+        }
+      }
+    },
+    {
+      "id": "accept_v2_anchor_with_two_steps_in_position_order",
+      "description": "A v2 anchor with two proof steps. The first sibling is on the left although it sorts after the leaf, the second on the right although it sorts before the node it joins. Each branch is SHA-256(0x01 || left || right), where left and right are the 64 lowercase hex characters of the two children as UTF-8. Sorting each pair, as a legacy anchor does, leads to another root, and so does hashing the 32 raw bytes of each child",
+      "expect": {
+        "valid": true
+      },
+      "public_key": "MCowBQYDK2VwAyEAvHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
+      "document": {
+        "@version": "EP-RECEIPT-v1",
+        "payload": {
+          "receipt_id": "tr_v2_two_steps",
+          "issuer": "ep:demo"
+        },
+        "signature": {
+          "algorithm": "Ed25519",
+          "value": "u6lqMm2oq3QPliXDj0sqsylisNro_r8JcvQanENquAXzWG645174Velq5XD9eBB3FV9OFWkvGxZm0PbJhFAwCw"
+        },
+        "anchor": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "213da0b1b97d7583195d3bfa99e22e2906a03d052ccced22cc9044ca71bdeb02",
+          "merkle_proof": [
+            {
+              "hash": "f94a2b86482239741079a184762fc56ba732a01181edbf4e824017bd5dc5093b",
+              "position": "left"
+            },
+            {
+              "hash": "262f4d3a775fc2b07a0b2d183dcd24370d755d8b2074940ef1851bfc02d646a3",
+              "position": "right"
+            }
+          ],
+          "merkle_root": "0114e345cba79c3663e35a966f037321728d0dcba413ce585ef29b8d0587e960"
         }
       }
     },

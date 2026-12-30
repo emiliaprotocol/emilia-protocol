@@ -370,7 +370,7 @@ export function evaluateReliance(input = {}, opts = {}) {
     // "sha256:"-prefixed form would miss a bare-hex or upper-case context_hash that
     // the base verifier accepts, silently emptying verifiedApprovals and denying
     // reliance on a receipt that actually verified.
-    const hexOf = (h) => String(h || '').replace(/^sha256:/i, '').toLowerCase();
+    const hexOf = (h) => (typeof h === 'string' ? h : '').replace(/^sha256:/i, '').toLowerCase();
     const ctxByHash = new Map();
     for (const c of contexts) {
         try {

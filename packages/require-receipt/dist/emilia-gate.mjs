@@ -52,7 +52,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:8cab758b682a9fe1
+//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:bd0996d5f45f1cd8
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -1645,7 +1645,7 @@ const verifiesApproval = (tier) => tier === 'class_a' || tier === 'quorum';
  *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
- * @param {number} [opts.maxAgeSec=900] reject receipts older than this
+ * @param {number} [opts.maxAgeSec=900] reject receipts older than this many seconds; 0 switches the limit off
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
  * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
  *   claim.outcome values
@@ -1717,10 +1717,16 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     // EXPIRED (not skipped) so an undated receipt can never slip past the age
     // gate — matching what /api/v1/guarded enforces on the demand side.
     const nowMs = typeof now === 'function' ? now() : Number.NaN;
-    if (maxAgeSec) {
+    // 0, null and false switch the age limit off. Every other value is a limit, and
+    // one that cannot be compared, such as NaN from an unset variable, admits nothing.
+    const ageLimit = maxAgeSec;
+    if (ageLimit !== 0 && ageLimit !== null && ageLimit !== false) {
         const ageSec = (nowMs - parseInstant(payload.created_at)) / 1000;
-        if (!Number.isFinite(ageSec) || ageSec > maxAgeSec)
+        if (!Number.isFinite(ageSec) || !(ageSec <= ageLimit)) {
+            if (Number.isNaN(Number(ageLimit)))
+                return { ok: false, reason: 'receipt_expired', detail: 'maxAgeSec is not a number of seconds' };
             return { ok: false, reason: 'receipt_expired' };
+        }
         if (!Number.isFinite(maxFutureSkewSec) || maxFutureSkewSec < 0 || ageSec < -maxFutureSkewSec) {
             return { ok: false, reason: 'receipt_not_yet_valid' };
         }

@@ -124,7 +124,7 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
- * @param {number} [opts.maxAgeSec=900] reject receipts older than this
+ * @param {number} [opts.maxAgeSec=900] reject receipts older than this many seconds; 0 switches the limit off
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
  * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
  *   claim.outcome values

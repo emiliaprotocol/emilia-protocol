@@ -213,6 +213,24 @@ test('REGRESSION: a quorum for an unrelated or expired action earns no quorum', 
   }
 });
 
+test('REGRESSION: a key pinned as a software key stands for no person at a device', async () => {
+  const { doc, options } = single(hash(WIRE));
+  const { key_class: _stated, ...unclassified } = options.approverKeys.k1;
+  for (const key_class of ['B', 'C', 'a', '']) {
+    const out = await run(doc, { approverKeys: { k1: { ...unclassified, key_class } } });
+    assert.deepEqual([out.ok, out.effects, out.authorization.reason], [false, 0, 'assurance_too_low'], JSON.stringify(key_class));
+  }
+  const kept = await run(doc, { approverKeys: { k1: unclassified } });
+  assert.equal(kept.ok, true, 'an entry that states no class keeps counting');
+
+  const asked = quorum(hash(WIRE));
+  const approverKeys: Record<string, any> = structuredClone(asked.options.approverKeys);
+  approverKeys.m0.key_class = 'B';
+  const out = await run(asked.doc, { ...asked.options, approverKeys }, 'quorum');
+  assert.deepEqual([out.ok, out.effects], [false, 0]);
+  assert.equal(out.authorization.evidence.tier_evidence.quorum.refusal, 'quorum_member_key_unpinned');
+});
+
 test('a quorum refused by the quorum verifier is refused by its reason', async () => {
   const { doc, options } = quorum(hash(WIRE));
   const evidence = structuredClone((doc.payload as any).quorum);

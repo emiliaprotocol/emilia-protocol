@@ -46,6 +46,8 @@
   `authorization_instance_shared` and `audience_shared`; the reasons are
   `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
 - The `ep-quorum` leg of `VerifyAuthorizationChain` follows.
+- A seat is found by its role and its person separately, as in the JavaScript
+  package. This matters only for roles or names that contain a blank.
 - `VerifyProvenanceOffline` takes the human signoff, the approvers a delegation
   may hang on, and the root's time limit only from contexts that somebody signed
   and that approve.
@@ -85,6 +87,23 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   allows. All three languages used to call such a statement malformed, and so
   ignored a genuine revocation. The time is read to the millisecond. The spec, the
   JSON Schema and the vectors say the same.
+
+### Security: an expectation that you give has to be met
+
+- `VerifyTimeAttestation` compares `opts["expectedHash"]` with the attested hash for
+  SHA-384 and SHA-512 too, algorithm and digest. It read only SHA-256 before, and any
+  other digest was not compared.
+- An `expectedHash`, or a `protectedHash` of `VerifyEvidenceRecord`, that is not a
+  string refuses, for example a `[]byte`. It used to be ignored. `nil` still means that
+  nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256.
+
+### Security: a leaf hash that cannot be read is not an absent one
+
+- `VerifyTrustReceipt` refuses a `log_proof.leaf_hash` that is there but is not a
+  digest, as the JavaScript and Python verifiers do. The leaf itself was and is
+  always recomputed.
 
 ### Security: a misplaced value in a delegation chain is refused
 

@@ -227,6 +227,16 @@ describe('lib/quorum-web.js — EP-QUORUM-v1 (Web Crypto)', () => {
     expect(r.valid).toBe(false); expect(r.checks.threshold_met).toBe(false);
   });
 
+  it('rejects: a role and a name split at another blank', async () => {
+    // Smith signs as "cfo John". The seat belongs to John Smith, the cfo.
+    const pol = { mode: 'threshold', required: 2, approvers: [{ role: 'cfo', approver: 'John Smith' }, ROSTER[1]], distinct_humans: true, window_sec: 900 };
+    const smith = { ...await member(0, {}, 'Smith'), role: 'cfo John' };
+    const r = await verifyQuorum(quorum([smith, await member(1)], pol), { rpId: HOST });
+    expect(r.valid).toBe(false); expect(r.checks.roles_admitted).toBe(false); expect(r.checks.threshold_met).toBe(false);
+    const john = { ...await member(0, {}, 'John Smith'), role: 'cfo' };
+    expect((await verifyQuorum(quorum([john, await member(1)], pol), { rpId: HOST })).valid).toBe(true);
+  });
+
   it('rejects: same human in two slots (separation of duties)', async () => {
     const m = [await member(0), await member(1), await member(2, {}, 'ep:po')];
     const r = await verifyQuorum(quorum(m), { rpId: HOST });

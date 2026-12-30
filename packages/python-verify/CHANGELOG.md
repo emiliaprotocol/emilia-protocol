@@ -43,6 +43,8 @@
   `authorization_instance_shared` and `audience_shared`; the reasons are
   `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
 - The `ep-quorum` leg of `verify_authorization_chain` follows.
+- A seat is found by its role and its person separately, as in the JavaScript
+  package. This matters only for roles or names that contain a blank.
 - `verify_provenance_offline` takes the human signoff, the approvers a
   delegation may hang on, and the root's time limit only from contexts that
   somebody signed and that approve.
@@ -85,10 +87,25 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
   ignored a genuine revocation. The time is read to the millisecond. The spec, the
   JSON Schema and the vectors say the same.
 
+### Security: an expectation that you give has to be met
+
+- `verify_time_attestation` compares `expectedHash` with the attested hash for SHA-384
+  and SHA-512 too, algorithm and digest. It read only SHA-256 before, and any other
+  digest was not compared.
+- An `expectedHash`, or a `protectedHash` of `verify_evidence_record`, that is not text
+  refuses, for example the bytes from `digest()` where `hexdigest()` belongs. It used
+  to be ignored. `None` still means that nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256.
+
 ### Security: a misplaced value is refused, never raised
 
-- `verify_provenance_offline` and `verify_trust_receipt` return a refusal for a
-  value of the wrong kind anywhere in the document. They used to raise.
+- `verify_provenance_offline`, `verify_trust_receipt` and
+  `verify_time_attestation` return a refusal for a value of the wrong kind
+  anywhere in the document. They used to raise. `evaluate_currency` answers
+  `unknown` for a clock beyond every date instead of raising.
+- `verify_trust_receipt` refuses a `log_proof.leaf_hash` that is there but is not a
+  digest. An empty list, `0` or `false` used to count as none.
 - A `delegation_chain` that is present but is not a list of objects in numeric
   `sequence`, and a `scope` that is not a list, are refused by name. Constraints
   that are not an object of named limits must be repeated unchanged by the next

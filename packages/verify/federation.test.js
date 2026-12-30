@@ -431,6 +431,11 @@ test('a relying party can require a trusted timestamp for a historical key', asy
         if (supplied)
             assert.equal(verify(supplied, false).verified, false, name);
     }
+    // A setting that arrives as text or a number still asks for the proof.
+    for (const required of ['true', 'yes', 1])
+        assert.equal(verify(undefined, required).verified, false, String(required));
+    for (const required of [false, null])
+        assert.equal(verify(undefined, required).verified, true, String(required));
     // The rule is about historical keys only, and the online path honours it.
     const fresh = makeOperator('ep_operator_a');
     assert.equal(verifyFederatedReceiptOffline(issueReceipt(fresh, samplePayload('ep_receipt_current')), discoveryDoc(fresh), {

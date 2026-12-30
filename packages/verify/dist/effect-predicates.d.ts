@@ -32,6 +32,9 @@ export declare function validatePredictedEffects(predicted: any): {
  * observed effects. Pure and deterministic: same inputs -> same outcome,
  * same reasons, in the same order (replayable by any third party).
  *
+ * `in_bounds` means that every prediction held. An observed effect that no
+ * prediction names (by effect_type and target) does not change the outcome.
+ *
  * @param {Array} predicted  [{effect_type, target, predicate}] — the array
  *                           the human signed (validated strictly here).
  * @param {Array} observed   [{effect_type, target, value?|values?}] —

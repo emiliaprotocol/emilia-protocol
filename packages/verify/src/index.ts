@@ -22,6 +22,7 @@ import {
   type AgilityOptions,
 } from './pq-signature-agility.js';
 import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 
@@ -441,7 +442,7 @@ export function verifyReceipt(doc: any, publicKeyBase64url: string, opts: any = 
   }
 
   if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-    return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+    return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
   }
   checks.version = true;
 
@@ -457,7 +458,7 @@ export function verifyReceipt(doc: any, publicKeyBase64url: string, opts: any = 
     return {
       valid: false,
       checks,
-      error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+      error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
     };
   }
   if (!isCanonicalizable(doc.payload)) {
@@ -750,8 +751,9 @@ export function verifyWebAuthnSignoff(signoff: any, approverPublicKeySpkiB64u: s
     // 2. Ceremony type must be an assertion, not a registration.
     checks.client_data_type = clientData.type === 'webauthn.get';
 
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    // Pins of the wrong kind, such as one origin as text, are pins that nothing meets.
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
           || !opts.allowedOrigins.includes(clientData.origin)
           || clientData.crossOrigin === true) {
         return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };
@@ -891,7 +893,7 @@ export function verifyCommitmentProof(
     return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
   }
   if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-    return refuse(`Unsupported version: ${proof?.['@version']}`);
+    return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
   }
 
   const hasPublicKey = !!publicKeyBase64url;
@@ -901,7 +903,7 @@ export function verifyCommitmentProof(
   if (signed) {
     try {
       if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
-        return refuse(`Unsupported signature algorithm '${proof.signature.algorithm}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+        return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
       }
       const keyObject = crypto.createPublicKey({ key: decodeBase64url(publicKeyBase64url), format: 'der', type: 'spki' });
       if (keyObject.asymmetricKeyType !== 'ed25519') return refuse('EP-PROOF-v1 requires an Ed25519 key');
@@ -991,7 +993,7 @@ export function verifyReceiptBundle(bundle: any, publicKeyBase64url: string): Ob
 const HASH_PREFIX = /^sha256:/;
 
 function hexOf(h: any): string {
-  return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+  return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 
 function sha256Bytes(input: string): Buffer {
@@ -1143,8 +1145,8 @@ function verifyClassAOverDigest(webauthn: any, digestBytes: Buffer, publicKeySpk
       const expectedRpIdHash = crypto.createHash('sha256').update(opts.rpId, 'utf8').digest();
       if (!expectedRpIdHash.equals(authData.subarray(0, 32))) return { valid: false, authenticator };
     }
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
         || !opts.allowedOrigins.includes(clientData.origin)
         || clientData.crossOrigin === true) return { valid: false, authenticator };
     }

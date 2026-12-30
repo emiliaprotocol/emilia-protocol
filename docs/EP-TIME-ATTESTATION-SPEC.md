@@ -55,7 +55,9 @@ any gap yields `valid: false`:
 4. **signature_valid** — the Ed25519 proof verifies, under the pinned key, over
    the verifier-recomputed SIGNED_FIELDS.
 5. **hash_bound** *(when `opts.expectedHash` is supplied)* — the attested
-   `hashed` equals the expected artifact hash.
+   `hashed` equals the expected artifact hash, in algorithm and digest (bare hex
+   means SHA-256). An expectation that was supplied but cannot be read refuses the
+   attestation.
 6. **within_bounds** *(when `opts.notBefore` / `opts.notAfter` are supplied)* —
    the attested time falls within the window. A bound that was supplied but cannot
    be read refuses the attestation; it is never treated as no bound.

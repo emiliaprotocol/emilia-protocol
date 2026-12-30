@@ -736,9 +736,8 @@ export function verifyReceiptCoseSign1(coseBytes: Uint8Array, opts: VerifyCoseOp
   // byte-for-byte.
   const headerKid = headers.get(COSE_HEADER_KID);
   if (!(headerKid instanceof Uint8Array) || headerKid.length === 0) return fail('kid_missing');
-  if (typeof opts?.expectedKid === 'string') {
-    const pinned = UTF8.encode(opts.expectedKid);
-    if (compareBytes(headerKid, pinned) !== 0) return fail('kid_mismatch');
+  if (opts?.expectedKid !== undefined && opts.expectedKid !== null) {
+    if (typeof opts.expectedKid !== 'string' || compareBytes(headerKid, UTF8.encode(opts.expectedKid)) !== 0) return fail('kid_mismatch');
   }
 
   const headerCaid = headers.get(COSE_HEADER_EP_CAID);

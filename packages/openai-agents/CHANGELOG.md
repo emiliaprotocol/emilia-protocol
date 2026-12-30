@@ -20,6 +20,24 @@ change.
 - An `audience` that names nobody, such as an empty string, throws before a call can arrive
   (`audience_option_invalid`).
 
+### Breaking: `allow_with_signoff` needs its approval
+
+This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
+then raise the dependency (`^0.9.1` does not reach it).
+
+- `allow_with_signoff` says that a person has to sign off, not that they did. A
+  receipt that says so approves the call only when it records that the approval was given
+  (`authorization.status` is `approved` or `approved_pending_consume`, or an
+  embedded signoff's decision is `approved`), or carries a Class-A approval that
+  verifies against your `approverKeys`. Otherwise it is refused as
+  `approval_not_recorded`.
+- At every level a receipt that records its approval as open or refused
+  (`approval_not_granted`), or as already used (`approval_already_consumed`), is
+  refused.
+- What to change: have your issuer record the approval once it was given, as the
+  hosted EMILIA issuer does. `allowUnrecordedApproval: true` keeps accepting
+  receipts that record none.
+
 ### Security
 
 - An assurance level must be spelled exactly. `requireReceiptForOpenAIAgent` throws when

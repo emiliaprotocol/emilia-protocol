@@ -749,12 +749,14 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                                         and isinstance(initiator, str) and len(initiator) > 0
                                         and all(v == initiator for v in counted_initiators)
                                         and initiator not in counted_apprs)
-        eligible_set = {f"{e.get('role')} {e.get('approver')}" for e in eligible}
-        checks["roles_admitted"] = len(counted) > 0 and all(
-            f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set for _, m in counted)
-        distinct_elig = {((m.get('signoff') or {}).get('context') or {}).get('approver')
-                         for _, m in counted
-                         if f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set}
+        # A seat is a role and a person. Written with only a blank between them,
+        # "Smith" as "cfo John" would sit in the seat of "John Smith", the cfo.
+        def seat(role: Any, approver: Any) -> str:
+            return json.dumps([role, approver])
+        eligible_set = {seat(e.get("role"), e.get("approver")) for e in eligible}
+        seated = [seat(m.get("role"), approver) in eligible_set for (_, m), approver in zip(counted, counted_apprs)]
+        checks["roles_admitted"] = len(counted) > 0 and all(seated)
+        distinct_elig = {approver for approver, admitted in zip(counted_apprs, seated) if admitted}
         checks["threshold_met"] = len(distinct_elig) >= required
         if mode == "ordered":
             seq_ok = (len(members) <= len(eligible)
@@ -844,6 +846,20 @@ _REVOCATION_KEYS = {"@version", "target_type", "target_id", "action_hash",
 _REVOCATION_PROOF_KEYS = {"algorithm", "revoker_key_id", "signature_b64u", "public_key"}
 import re as _re
 _SHA256_HEX = _re.compile(r"^[0-9a-f]{64}$")
+
+
+_DIGEST_TEXT = _re.compile(r"(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)")
+_DIGEST_HEX_LENGTH = {"sha256": 64, "sha384": 96, "sha512": 128}
+
+
+def _digest_of(value: Any) -> str:
+    """A digest as ``<algorithm>:<hex>``; bare hex means SHA-256. Anything else is ''."""
+    read = _DIGEST_TEXT.fullmatch(value) if isinstance(value, str) else None
+    if read is None:
+        return ""
+    algorithm = read.group(1) or "sha256"
+    digest = read.group(2).lower()
+    return f"{algorithm}:{digest}" if len(digest) == _DIGEST_HEX_LENGTH[algorithm] else ""
 
 
 def _hex_of(h: Any) -> str:
@@ -1041,7 +1057,7 @@ def _time_signed_payload(att: dict) -> bytes:
 def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     """Mirror of packages/verify/time-attestation.js verifyTimeAttestation."""
     opts = opts or {}
-    tsa_keys = opts.get("tsaKeys") or {}
+    tsa_keys = opts.get("tsaKeys") if isinstance(opts.get("tsaKeys"), dict) else {}
     checks = {"version": True, "tsa_key_pinned": True, "time_present": True,
               "signature_valid": True, "hash_bound": True, "within_bounds": True}
     errors = []
@@ -1056,11 +1072,13 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if att.get("@version") != TIME_ATTESTATION_VERSION:
         fail("version", f"unsupported version: {att.get('@version')}")
 
-    proof = att.get("proof") or None
-    pinned = (tsa_keys.get(att.get("ts_authority_id")) or {}).get("public_key")
-    presented = (proof or {}).get("public_key")
+    proof = att.get("proof") if isinstance(att.get("proof"), dict) else {}
+    authority_id = att.get("ts_authority_id") if isinstance(att.get("ts_authority_id"), str) else ""
+    entry = tsa_keys.get(authority_id)
+    pinned = entry.get("public_key") if isinstance(entry, dict) else None
+    presented = proof.get("public_key")
     if not pinned:
-        fail("tsa_key_pinned", f"no pinned key for ts_authority {att.get('ts_authority_id')}")
+        fail("tsa_key_pinned", f"no pinned key for ts_authority {authority_id}")
     elif presented and pinned != presented:
         fail("tsa_key_pinned", "presented TSA key != pinned key")
 
@@ -1068,11 +1086,18 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if ms is None:
         fail("time_present", "time absent or malformed")
 
-    if not (pinned and _ed25519_verify(_time_signed_payload(att), pinned, (proof or {}).get("signature_b64u"))):
+    try:
+        signed = bool(pinned) and _ed25519_verify(_time_signed_payload(att), pinned, proof.get("signature_b64u"))
+    except Exception:  # a value without a canonical form, so nobody signed it
+        signed = False
+    if not signed:
         fail("signature_valid", "TSA signature does not verify under the pinned key")
 
-    if isinstance(opts.get("expectedHash"), str):
-        if _hex_of(att.get("hashed")) != _hex_of(opts.get("expectedHash")):
+    # The artifact the relying party holds. Not given (None) it asks for nothing.
+    # Given, it has to be met, so one that cannot be read refuses the attestation.
+    if opts.get("expectedHash") is not None:
+        expected = _digest_of(opts["expectedHash"])
+        if not expected or _digest_of(att.get("hashed")) != expected:
             fail("hash_bound", "attestation hashed != expected")
 
     # The relying party's own bounds. One that was not given (None) does not
@@ -1360,7 +1385,9 @@ def _verify_trust_receipt(receipt: Any, opts: dict, checks: dict) -> dict:
             errors.append(empty_path_refusal)
         elif merkle_alg == MERKLE_V2_ALG:
             leaf_hash = _leaf_hash_v2(canonical_leaf)
-            presented_leaf = _hex_of(lp.get("leaf_hash")) if lp.get("leaf_hash") else leaf_hash
+            # A leaf hash that is there but cannot be read binds nothing. It is not
+            # the same as none.
+            presented_leaf = leaf_hash if lp.get("leaf_hash") in (None, "") else _hex_of(lp["leaf_hash"])
             checks["inclusion"] = (presented_leaf == leaf_hash) and verify_merkle_anchor(
                 leaf_hash, lp["inclusion_path"], _hex_of(lp["checkpoint"].get("root_hash")), v2=True)
         elif opts.get("allowLegacyMerkle") is True or opts.get("allow_legacy_merkle") is True or opts.get("allowLegacyTrustReceiptMerkle") is True:
@@ -1780,8 +1807,11 @@ def verify_evidence_record(record, opts=None):
         if not checks["chain_nonempty"]:
             return {"valid": False, "checks": checks, "errors": ["no archive timestamps"]}
 
-        if isinstance(opts.get("protectedHash"), str):
-            if _alg_of(record.get("protected_hash"))[1] != _alg_of(opts["protectedHash"])[1]:
+        # Given, it has to be met: an artifact hash that is not text matches no record.
+        artifact = opts.get("protectedHash")
+        if artifact is not None:
+            expected = _alg_of(artifact)[1] if isinstance(artifact, str) else ""
+            if not expected or _alg_of(record.get("protected_hash"))[1] != expected:
                 fail("protected_bound", "record protected_hash does not match the supplied artifact hash")
 
         prev_time = None
@@ -2501,6 +2531,10 @@ CURRENCY_REASON = {
 _CURRENCY_HEX64 = _re.compile(r"^[0-9a-f]{64}$")
 
 
+# The furthest instant JavaScript's Date can hold. A clock beyond it is not usable.
+_MAX_INSTANT_MS = 8.64e15
+
+
 def _currency_hex_of(h: Any) -> str:
     s = str(h if h is not None else "")
     if s.startswith("sha256:"):
@@ -2554,7 +2588,7 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
         import time as _t
         now_ms: Optional[float] = _t.time() * 1000
     elif isinstance(now, (int, float)) and not isinstance(now, bool):
-        now_ms = float(now)
+        now_ms = float(now) if abs(now) <= _MAX_INSTANT_MS else None
     else:
         now_ms = _instant_ms(now)
     now_finite = now_ms is not None and math.isfinite(now_ms)

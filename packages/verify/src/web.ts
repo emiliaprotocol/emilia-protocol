@@ -46,6 +46,12 @@ const RECEIPT_V1_SIGNATURE_ALGORITHM = 'Ed25519';
 const SUPPORTED_PROOF_VERSIONS = ['EP-PROOF-v1'];
 const PROOF_SIGNATURE_TOO_NARROW = 'signature_covers_commitment_only: the signature leaves out the claim and the end date; sign the whole proof without its signature member';
 
+/** A presented value as text for a message, without calling its own toString. Mirrors presented-text.ts. */
+function shown(value: unknown): string {
+  if (Array.isArray(value)) return 'a list';
+  return value !== null && typeof value === 'object' ? 'an object' : String(value);
+}
+
 function isReceiptV1Algorithm(value: unknown): boolean {
   return typeof value === 'string'
     && value.toLowerCase() === RECEIPT_V1_SIGNATURE_ALGORITHM.toLowerCase();
@@ -211,7 +217,7 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
   }
 
   if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-    return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+    return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
   }
   checks.version = true;
 
@@ -226,7 +232,7 @@ export async function verifyReceipt(doc: JsonObject, publicKeyBase64url: string,
     return {
       valid: false,
       checks,
-      error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+      error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
     };
   }
   if (!isStrictCanonicalJson(doc.payload)) {
@@ -439,8 +445,8 @@ export async function verifyWebAuthnSignoff(signoff: JsonObject, approverPublicK
     // 2. Ceremony type must be an assertion.
     checks.client_data_type = clientData.type === 'webauthn.get';
 
-    if (Array.isArray(opts.allowedOrigins)) {
-      if (opts.allowedOrigins.length === 0
+    if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+      if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
           || !opts.allowedOrigins.includes(clientData.origin)
           || clientData.crossOrigin === true) {
         return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };
@@ -545,7 +551,7 @@ export async function verifyCommitmentProof(proof: JsonObject, publicKeyBase64ur
     return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
   }
   if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-    return refuse(`Unsupported version: ${proof?.['@version']}`);
+    return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
   }
 
   const hasPublicKey = !!publicKeyBase64url;
@@ -555,7 +561,7 @@ export async function verifyCommitmentProof(proof: JsonObject, publicKeyBase64ur
   if (signed) {
     try {
       if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
-        return refuse(`Unsupported signature algorithm '${proof.signature.algorithm}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+        return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
       }
       const key = await subtle.importKey(
         'spki', bufferSource(b64uToBytes(publicKeyBase64url)), { name: 'Ed25519' }, false, ['verify'],

@@ -64,16 +64,31 @@ function cloneJson(value: any): any {
 /**
  * Read one graded setting of an action. Leaving it out keeps the default. A
  * value that is given must be spelled exactly: `Class-A` or `Critical` throws
- * instead of quietly becoming a weaker level or losing the critical floor.
+ * instead of quietly becoming a weaker level or losing the critical floor. The
+ * same holds for a value under the other spelling of the field, `alias`.
  */
-function exactSetting(action: Obj, field: 'risk' | 'assurance_class', allowed: Set<string>, fallback: string): string {
-  const value = action[field];
+function exactSetting(action: Obj, field: 'risk' | 'assurance_class', allowed: Set<string>, fallback: string, alias = field as string): string {
+  const value = action[field] === undefined ? action[alias] : action[field];
+  if (action[alias] !== undefined && action[alias] !== value) {
+    throw new TypeError(`Action control ${JSON.stringify(action.id)}: ${field}_conflict: ${field} and ${alias} differ`);
+  }
   if (value === undefined) return fallback;
   if (!allowed.has(value)) {
     const reason = field === 'risk' ? 'risk_unknown' : 'assurance_class_unknown';
     throw new TypeError(`Action control ${JSON.stringify(action.id)}: ${reason}: ${field} must be exactly ${[...allowed].join(', ')}, not ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+/**
+ * Whether an action needs a receipt is never guessed. An entry that leaves it out,
+ * or misspells the field, would be listed as harmless and run without a receipt.
+ */
+function statedReceiptRequirement(action: Obj): boolean {
+  if (typeof action.receipt_required !== 'boolean') {
+    throw new TypeError(`Action control ${JSON.stringify(action.id)}: receipt_required_unknown: receipt_required must be true or false, not ${JSON.stringify(action.receipt_required)}`);
+  }
+  return action.receipt_required;
 }
 
 function supportsReferenceAcquisition(actionType: unknown): boolean {
@@ -136,8 +151,8 @@ export function toActionControl(action: Obj): Obj {
     label: action.label || action.description || action.id,
     action_type: action.action_type,
     risk: exactSetting(action, 'risk', RISK_LEVELS, action.receipt_required ? 'high' : 'low'),
-    receipt_required: !!action.receipt_required,
-    assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software'),
+    receipt_required: statedReceiptRequirement(action),
+    assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software', 'assuranceClass'),
     max_age_sec: action.max_age_sec || 900,
     match: cloneJson(action.match || {}),
     why: action.why || action.description || null,

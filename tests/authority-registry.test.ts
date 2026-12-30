@@ -106,6 +106,24 @@ describe('EP-AUTHORITY-REGISTRY-v1 conformance suite', () => {
     });
   }
 
+  it('REGRESSION: a pin on the registry head or epoch that is given has to be met, whatever its kind', () => {
+    const v = SUITE.vectors.find((x) => x.kind === 'proof' && x.expect.valid);
+    const priv = keyFromSeedHex(v.seed_hex);
+    const proof = signAuthorityProof(v.proof_args, priv);
+    const verdict = (pins: any) => {
+      const { accepted, reason } = verifyAuthorityProof(proof, {
+        pinnedRegistryKeys: [{ issuer_id: proof.authority_id, public_key: pubB64u(priv) }], ...pins,
+      });
+      return accepted ? 'accepted' : reason;
+    };
+    const { registry_epoch: epoch, registry_head: head } = proof;
+    // An environment variable gives the epoch as text.
+    for (const wrong of [String(epoch), NaN, 1.5, {}, '']) expect(verdict({ expectMinEpoch: wrong })).toBe('stale_registry');
+    for (const wrong of [[head], {}, 0, '']) expect(verdict({ expectRegistryHead: wrong })).toBe('registry_head_mismatch');
+    expect(verdict({ expectMinEpoch: epoch, expectRegistryHead: head })).toBe('accepted');
+    expect(verdict({ expectMinEpoch: null, expectRegistryHead: undefined })).toBe('accepted');
+  });
+
   it('every declared verdict is reachable by at least one vector or is authorized', () => {
     const seen = new Set(SUITE.vectors.filter((x) => x.kind === 'resolve').map((x) => x.expect.verdict));
     // The closed set minus the two verdicts that require a role/currency path

@@ -196,7 +196,7 @@ function decodeGeneralizedTime(node) {
 function hexOf(h) {
     if (Buffer.isBuffer(h))
         return h.toString('hex').toLowerCase();
-    const s = String(h ?? '').replace(/^sha256:/i, '').replace(/^sha384:/i, '').replace(/^sha512:/i, '').toLowerCase();
+    const s = (typeof h === 'string' ? h : '').replace(/^sha256:/i, '').replace(/^sha384:/i, '').replace(/^sha512:/i, '').toLowerCase();
     return /^[0-9a-f]+$/.test(s) && s.length % 2 === 0 && s.length >= 40 ? s : '';
 }
 // A stable identifier for the pinned key that verified the token, so the caller
