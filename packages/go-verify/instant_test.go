@@ -165,3 +165,53 @@ func TestTimeAttestationReadsItsTimeAndItsBounds(t *testing.T) {
 		t.Error("a time outside its bounds was accepted")
 	}
 }
+
+// The same cases run in packages/verify/time-attestation.test.ts and in
+// test_receipt_shapes.py.
+func TestExpectedHashIsComparedWithItsAlgorithm(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := map[string]any{"tsa:one": map[string]any{"public_key": base64.RawURLEncoding.EncodeToString(spki)}}
+	verdict := func(hashed string, expected any) bool {
+		attestation := map[string]any{
+			"@version": TimeAttestationVersion, "hashed": hashed, "time": "2026-06-13T11:00:00Z", "ts_authority_id": "tsa:one",
+		}
+		signature := ed25519.Sign(private, timeSignedPayload(attestation))
+		attestation["proof"] = map[string]any{"algorithm": "Ed25519", "signature_b64u": base64.RawURLEncoding.EncodeToString(signature)}
+		return VerifyTimeAttestation(attestation, map[string]any{"tsaKeys": pins, "expectedHash": expected}).Valid
+	}
+	for algorithm, length := range map[string]int{"sha384": 96, "sha512": 128} {
+		covered, other := algorithm+":"+strings.Repeat("a", length), algorithm+":"+strings.Repeat("b", length)
+		if !verdict(covered, covered) || verdict(covered, other) {
+			t.Errorf("%s: only the covered digest may be accepted", algorithm)
+		}
+	}
+	covered := "sha256:" + strings.Repeat("c", 64)
+	if !verdict(covered, strings.Repeat("C", 64)) || !verdict(covered, nil) {
+		t.Error("bare hex means SHA-256, and nil asks for nothing")
+	}
+	unreadable := []any{[]byte(strings.Repeat("\xcc", 32)), "", "sha256:", "cc", map[string]any{}, []any{covered}, float64(0), false}
+	for _, expected := range unreadable {
+		if verdict(covered, expected) {
+			t.Errorf("%#v was taken as no expectation", expected)
+		}
+	}
+
+	record := map[string]any{"@version": "EP-EVIDENCE-RECORD-v1", "protected_hash": covered, "archive_timestamps": []any{map[string]any{}}}
+	for _, expected := range unreadable {
+		if VerifyEvidenceRecord(record, map[string]any{"protectedHash": expected}).Checks["protected_bound"] {
+			t.Errorf("%#v matched an evidence record", expected)
+		}
+	}
+	for _, expected := range []any{covered, strings.Repeat("c", 64), nil} {
+		if !VerifyEvidenceRecord(record, map[string]any{"protectedHash": expected}).Checks["protected_bound"] {
+			t.Errorf("%#v is the protected hash, or no expectation", expected)
+		}
+	}
+}

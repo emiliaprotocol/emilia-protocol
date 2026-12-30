@@ -69,12 +69,35 @@ export interface TimeAttestationResult {
   errors: string[];
 }
 
-// Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
-// fail closed (never match a real digest) and stay cross-language consistent. (HI-2)
-const hexOf = (h: unknown): string => {
-  const s = (typeof h === 'string' ? h : '').replace(/^sha256:/, '').toLowerCase();
-  return /^[0-9a-f]{64}$/.test(s) ? s : '';
-};
+const DIGEST_HEX_LENGTH: Record<string, number> = { sha256: 64, sha384: 96, sha512: 128 };
+
+/**
+ * A digest as `<algorithm>:<hex>`; bare hex means SHA-256. Evidence records renew
+ * with SHA-384 and SHA-512, so those are read as well. Anything else is ''.
+ */
+function digestOf(value: unknown): string {
+  const read = typeof value === 'string' ? /^(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)$/.exec(value) : null;
+  if (!read) return '';
+  const [, algorithm = 'sha256', hex] = read;
+  return hex.length === DIGEST_HEX_LENGTH[algorithm] ? `${algorithm}:${hex.toLowerCase()}` : '';
+}
+
+/**
+ * The artifact the relying party holds. An expectation that was not given
+ * (undefined or null) asks for nothing. One that was given has to be met, so one
+ * that cannot be read, such as the bytes of a digest, refuses the attestation.
+ */
+function checkExpectedHash(
+  hashed: unknown, opts: { expectedHash?: unknown }, fail: (check: string, reason: string) => void,
+): void {
+  if (opts.expectedHash === undefined || opts.expectedHash === null) return;
+  const expected = digestOf(opts.expectedHash);
+  if (expected === '') {
+    fail('hash_bound', 'expectedHash was given but is not a digest written as hex text');
+  } else if (digestOf(hashed) !== expected) {
+    fail('hash_bound', `attestation hashed ${digestOf(hashed)} != expected ${expected}`);
+  }
+}
 
 function instantMs(s: unknown): number | null {
   const t = parseInstant(s);
@@ -186,11 +209,7 @@ export function verifyTimeAttestation(att: TimeAttestation | null | undefined, o
   const sigOk = pinned && verifyEd25519(att, pinned, proof?.signature_b64u);
   if (!sigOk) fail('signature_valid', 'TSA signature does not verify under the pinned key over the recomputed bytes');
 
-  if (typeof opts.expectedHash === 'string') {
-    if (hexOf(att.hashed) !== hexOf(opts.expectedHash)) {
-      fail('hash_bound', `attestation hashed ${hexOf(att.hashed)} != expected ${hexOf(opts.expectedHash)}`);
-    }
-  }
+  checkExpectedHash(att.hashed, opts, fail);
 
   checkBounds(ms, opts, fail);
 
@@ -488,11 +507,7 @@ export async function verifyTimeAttestationV2(
     }
   }
 
-  if (typeof opts.expectedHash === 'string') {
-    if (hexOf(att.hashed) !== hexOf(opts.expectedHash)) {
-      fail('hash_bound', `attestation hashed ${hexOf(att.hashed)} != expected ${hexOf(opts.expectedHash)}`);
-    }
-  }
+  checkExpectedHash(att.hashed, opts, fail);
 
   checkBounds(ms, opts, fail);
 
@@ -593,7 +608,7 @@ export async function buildTimeAttestationV2({
   if (typeof tsAuthorityId !== 'string' || tsAuthorityId.length === 0) {
     throw new Error('buildTimeAttestationV2 requires ts_authority_id');
   }
-  if (typeof hashed !== 'string' || hexOf(hashed) === '') {
+  if (typeof hashed !== 'string' || !digestOf(hashed).startsWith('sha256:')) {
     throw new Error('buildTimeAttestationV2 requires hashed as sha256:<hex> (fail-closed honesty gate)');
   }
   if (typeof time !== 'string' || instantMs(time) === null) {

@@ -87,6 +87,17 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
   ignored a genuine revocation. The time is read to the millisecond. The spec, the
   JSON Schema and the vectors say the same.
 
+### Security: an expectation that you give has to be met
+
+- `verify_time_attestation` compares `expectedHash` with the attested hash for SHA-384
+  and SHA-512 too, algorithm and digest. It read only SHA-256 before, and any other
+  digest was not compared.
+- An `expectedHash`, or a `protectedHash` of `verify_evidence_record`, that is not text
+  refuses, for example the bytes from `digest()` where `hexdigest()` belongs. It used
+  to be ignored. `None` still means that nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256.
+
 ### Security: a misplaced value is refused, never raised
 
 - `verify_provenance_offline`, `verify_trust_receipt` and

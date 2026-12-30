@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Malformed nested receipt values return VerifyResult, never exceptions."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
 
 import emilia_verify
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from emilia_verify import canonicalize, verify_merkle_anchor, verify_receipt
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -231,3 +234,46 @@ def test_a_leaf_hash_that_cannot_be_read_is_not_an_absent_one(leaf_hash, valid):
 def test_a_clock_beyond_every_date_is_unknown(now):
     args = {**_vector("currency.v1", "stale_status_list_revokes_this")["currency"]["args"], "now": now}
     assert emilia_verify.evaluate_currency(args)["currency_at_T"]["status"] == "unknown"
+
+
+def _b64u(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+# TestExpectedHashIsComparedWithItsAlgorithm in instant_test.go and
+# packages/verify/time-attestation.test.ts run the same cases.
+def test_an_expected_hash_is_compared_with_its_algorithm_and_has_to_be_readable():
+    key = Ed25519PrivateKey.generate()
+    public = _b64u(key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
+    seed = _vector("time-attestation.v1", "accept_pinned_hash_bounds")["time_attestation"]
+
+    def verdict(hashed, expected):
+        attestation = {**seed, "hashed": hashed, "proof": {**seed["proof"], "public_key": public}}
+        attestation["proof"]["signature_b64u"] = _b64u(key.sign(emilia_verify._time_signed_payload(attestation)))
+        return emilia_verify.verify_time_attestation(attestation, {
+            "tsaKeys": {seed["ts_authority_id"]: {"public_key": public}}, "expectedHash": expected})["valid"]
+
+    for algorithm, length in (("sha384", 96), ("sha512", 128)):
+        covered, other = (f"{algorithm}:{digit * length}" for digit in "ab")
+        assert verdict(covered, covered) is True
+        assert verdict(covered, other) is False
+    covered = "sha256:" + "c" * 64
+    assert verdict(covered, "C" * 64) is True, "bare hex means SHA-256"
+    # digest() instead of hexdigest() gives bytes, not text.
+    for unreadable in (b"\xcc" * 32, "", "sha256:", "cc", {}, [covered], 0, False):
+        assert verdict(covered, unreadable) is False, unreadable
+    assert verdict(covered, None) is True
+
+
+def test_an_artifact_hash_of_the_wrong_kind_matches_no_evidence_record():
+    v = _vector("evidence-record.v1", "accept_two_link_sha256_then_sha384")
+
+    def verdict(protected_hash):
+        opts = {"tsaKeys": v["tsa_keys"], "protectedHash": protected_hash}
+        return emilia_verify.verify_evidence_record(v["evidence_record"], opts)["valid"]
+
+    hexadecimal = v["protected_hash"].removeprefix("sha256:")
+    for wrong in (bytes.fromhex(hexadecimal), [v["protected_hash"]], {}, 0, "", "sha256:"):
+        assert verdict(wrong) is False, wrong
+    for right in (v["protected_hash"], hexadecimal, None):
+        assert verdict(right) is True, right

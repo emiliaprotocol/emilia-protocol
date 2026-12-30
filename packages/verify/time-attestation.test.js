@@ -31,6 +31,22 @@ test('accepts authentic, pinned, hash- and bounds-matching attestation', () => {
     const r = verifyTimeAttestation(build({ signer: s }), { ...pin(s), expectedHash: HASH, notBefore: '2026-06-01T00:00:00Z', notAfter: '2026-07-01T00:00:00Z' });
     assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
 });
+test('REGRESSION: an expected hash is compared with its algorithm, and one that cannot be read is not met', () => {
+    const s = newSigner();
+    const verdict = (hashed, expectedHash) => verifyTimeAttestation(build({ hashed, signer: s }), { ...pin(s), expectedHash });
+    for (const [algorithm, length] of [['sha384', 96], ['sha512', 128]]) {
+        const [covered, other] = ['a', 'b'].map((digit) => `${algorithm}:${digit.repeat(length)}`);
+        assert.strictEqual(verdict(covered, covered).valid, true, algorithm);
+        assert.deepStrictEqual([verdict(covered, other).valid, verdict(covered, other).checks.hash_bound], [false, false], algorithm);
+    }
+    assert.strictEqual(verdict(HASH, 'C'.repeat(64)).valid, true, 'bare hex means SHA-256');
+    // digest() without 'hex' gives bytes, not text.
+    for (const unreadable of [Buffer.alloc(32, 0xcc), '', 'sha256:', 'cc', {}, [HASH], 0, false]) {
+        assert.strictEqual(verdict(HASH, unreadable).valid, false, JSON.stringify(unreadable));
+    }
+    for (const notGiven of [undefined, null])
+        assert.strictEqual(verdict(HASH, notGiven).valid, true);
+});
 test('rejects an unpinned TSA', () => {
     const s = newSigner();
     const r = verifyTimeAttestation(build({ signer: s }), {});

@@ -129,14 +129,15 @@ export function verifyAuthorityProof(proof: AuthorityProof | null | undefined, o
     return fail('key_id_mismatch', { proof_digest: digest });
   }
 
-  if (typeof opts.expectRegistryHead === 'string' && proof.registry_head !== opts.expectRegistryHead) {
+  if (opts.expectRegistryHead !== undefined && opts.expectRegistryHead !== null
+      && proof.registry_head !== opts.expectRegistryHead) {
     checks.registry_head = false;
     return { verified: false, accepted: false, checks, reason: 'registry_head_mismatch', proof_digest: digest };
   }
   const registryEpoch = typeof proof.registry_epoch === 'number' ? proof.registry_epoch : NaN;
   const minimumEpoch = opts.expectMinEpoch;
-  if (typeof minimumEpoch === 'number' && Number.isSafeInteger(minimumEpoch)
-      && !(Number.isSafeInteger(registryEpoch) && registryEpoch >= minimumEpoch)) {
+  if (minimumEpoch !== undefined && minimumEpoch !== null && !(Number.isSafeInteger(minimumEpoch)
+      && Number.isSafeInteger(registryEpoch) && registryEpoch >= minimumEpoch)) {
     checks.epoch_fresh = false;
     return { verified: false, accepted: false, checks, reason: 'stale_registry', proof_digest: digest };
   }
@@ -457,11 +458,12 @@ export async function verifyAuthorityProofV2(
   }
 
   // 6. Registry-head equivocation and staleness pins (optional, relying-party set).
-  if (typeof opts.expectRegistryHead === 'string' && proof.registry_head !== opts.expectRegistryHead) {
+  if (opts.expectRegistryHead !== undefined && opts.expectRegistryHead !== null
+      && proof.registry_head !== opts.expectRegistryHead) {
     fail('registry_head', 'registry_head_mismatch');
   }
-  if (Number.isSafeInteger(opts.expectMinEpoch)
-    && !(Number.isSafeInteger(proof.registry_epoch) && (proof.registry_epoch as number) >= (opts.expectMinEpoch as number))) {
+  if (opts.expectMinEpoch !== undefined && opts.expectMinEpoch !== null && !(Number.isSafeInteger(opts.expectMinEpoch)
+    && Number.isSafeInteger(proof.registry_epoch) && (proof.registry_epoch as number) >= opts.expectMinEpoch)) {
     fail('epoch_fresh', 'stale_registry');
   }
 

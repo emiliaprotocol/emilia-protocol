@@ -97,6 +97,14 @@ test('REGRESSION: an origin pin of the wrong kind refuses, it is not dropped', a
   }
 });
 
+test('REGRESSION: an artifact hash of the wrong kind matches no evidence record', () => {
+  const v = seedOf('evidence-record.v1', 'accept_two_link_sha256_then_sha384');
+  const verdict = (protectedHash) => verify.verifyEvidenceRecord(v.evidence_record, { tsaKeys: v.tsa_keys, protectedHash }).valid;
+  const hex = v.protected_hash.replace('sha256:', '');
+  for (const wrong of [Buffer.from(hex, 'hex'), [v.protected_hash], {}, 0, '', 'sha256:']) assert.equal(verdict(wrong), false, JSON.stringify(wrong));
+  for (const right of [v.protected_hash, hex, undefined, null]) assert.equal(verdict(right), true, String(right));
+});
+
 test('a clock beyond every date is unknown', () => {
   const { currency } = seedOf('currency.v1', 'stale_status_list_revokes_this');
   for (const now of [8.64e15 + 1, 1e21, Infinity, NaN]) {

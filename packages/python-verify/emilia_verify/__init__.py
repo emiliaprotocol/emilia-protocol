@@ -848,6 +848,20 @@ import re as _re
 _SHA256_HEX = _re.compile(r"^[0-9a-f]{64}$")
 
 
+_DIGEST_TEXT = _re.compile(r"(?:(sha256|sha384|sha512):)?([0-9a-fA-F]+)")
+_DIGEST_HEX_LENGTH = {"sha256": 64, "sha384": 96, "sha512": 128}
+
+
+def _digest_of(value: Any) -> str:
+    """A digest as ``<algorithm>:<hex>``; bare hex means SHA-256. Anything else is ''."""
+    read = _DIGEST_TEXT.fullmatch(value) if isinstance(value, str) else None
+    if read is None:
+        return ""
+    algorithm = read.group(1) or "sha256"
+    digest = read.group(2).lower()
+    return f"{algorithm}:{digest}" if len(digest) == _DIGEST_HEX_LENGTH[algorithm] else ""
+
+
 def _hex_of(h: Any) -> str:
     if not isinstance(h, str):
         return ""
@@ -1079,8 +1093,11 @@ def verify_time_attestation(att: Any, opts: Optional[dict] = None) -> dict:
     if not signed:
         fail("signature_valid", "TSA signature does not verify under the pinned key")
 
-    if isinstance(opts.get("expectedHash"), str):
-        if _hex_of(att.get("hashed")) != _hex_of(opts.get("expectedHash")):
+    # The artifact the relying party holds. Not given (None) it asks for nothing.
+    # Given, it has to be met, so one that cannot be read refuses the attestation.
+    if opts.get("expectedHash") is not None:
+        expected = _digest_of(opts["expectedHash"])
+        if not expected or _digest_of(att.get("hashed")) != expected:
             fail("hash_bound", "attestation hashed != expected")
 
     # The relying party's own bounds. One that was not given (None) does not
@@ -1790,8 +1807,11 @@ def verify_evidence_record(record, opts=None):
         if not checks["chain_nonempty"]:
             return {"valid": False, "checks": checks, "errors": ["no archive timestamps"]}
 
-        if isinstance(opts.get("protectedHash"), str):
-            if _alg_of(record.get("protected_hash"))[1] != _alg_of(opts["protectedHash"])[1]:
+        # Given, it has to be met: an artifact hash that is not text matches no record.
+        artifact = opts.get("protectedHash")
+        if artifact is not None:
+            expected = _alg_of(artifact)[1] if isinstance(artifact, str) else ""
+            if not expected or _alg_of(record.get("protected_hash"))[1] != expected:
                 fail("protected_bound", "record protected_hash does not match the supplied artifact hash")
 
         prev_time = None

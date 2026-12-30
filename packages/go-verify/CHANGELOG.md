@@ -88,6 +88,17 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   ignored a genuine revocation. The time is read to the millisecond. The spec, the
   JSON Schema and the vectors say the same.
 
+### Security: an expectation that you give has to be met
+
+- `VerifyTimeAttestation` compares `opts["expectedHash"]` with the attested hash for
+  SHA-384 and SHA-512 too, algorithm and digest. It read only SHA-256 before, and any
+  other digest was not compared.
+- An `expectedHash`, or a `protectedHash` of `VerifyEvidenceRecord`, that is not a
+  string refuses, for example a `[]byte`. It used to be ignored. `nil` still means that
+  nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256.
+
 ### Security: a leaf hash that cannot be read is not an absent one
 
 - `VerifyTrustReceipt` refuses a `log_proof.leaf_hash` that is there but is not a

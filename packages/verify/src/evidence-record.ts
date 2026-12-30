@@ -123,8 +123,10 @@ function walkEvidenceRecord(
       return { valid: false, checks, errors };
     }
 
-    if (typeof opts.protectedHash === 'string') {
-      if (algOf(record.protected_hash).hex !== algOf(opts.protectedHash).hex) {
+    // Given, it has to be met: an artifact hash that is not text matches no record.
+    if (opts.protectedHash !== undefined && opts.protectedHash !== null) {
+      const { hex: expected } = algOf(opts.protectedHash);
+      if (expected === '' || algOf(record.protected_hash).hex !== expected) {
         fail('protected_bound', 'record protected_hash does not match the supplied artifact hash');
       }
     }
