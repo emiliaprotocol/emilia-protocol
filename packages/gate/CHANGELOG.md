@@ -106,6 +106,11 @@ and keep them as separate evidence.
   the documented values (`assurance_class_unknown`, `risk_unknown`). Until now an
   unknown level was written into the manifest as `software` and an unknown risk
   as `high`, which also removed the rule that a critical action needs a person.
+- `assuranceClass`, the spelling of the option in the other packages, is now read
+  as well: in such an action, and in the selector of a gate without a manifest.
+  It was ignored in both places, which left the level at `software`. Two
+  different levels are refused (`assurance_class_conflict`, or
+  `unknown_required_tier` for a selector).
 - They also throw when an action does not say whether it needs a receipt:
   `receipt_required` must be `true` or `false` (`receipt_required_unknown`). An
   action that left it out was built as harmless, whatever its risk.

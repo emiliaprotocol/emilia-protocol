@@ -64,10 +64,14 @@ function cloneJson(value: any): any {
 /**
  * Read one graded setting of an action. Leaving it out keeps the default. A
  * value that is given must be spelled exactly: `Class-A` or `Critical` throws
- * instead of quietly becoming a weaker level or losing the critical floor.
+ * instead of quietly becoming a weaker level or losing the critical floor. The
+ * same holds for a value under the other spelling of the field, `alias`.
  */
-function exactSetting(action: Obj, field: 'risk' | 'assurance_class', allowed: Set<string>, fallback: string): string {
-  const value = action[field];
+function exactSetting(action: Obj, field: 'risk' | 'assurance_class', allowed: Set<string>, fallback: string, alias = field as string): string {
+  const value = action[field] === undefined ? action[alias] : action[field];
+  if (action[alias] !== undefined && action[alias] !== value) {
+    throw new TypeError(`Action control ${JSON.stringify(action.id)}: ${field}_conflict: ${field} and ${alias} differ`);
+  }
   if (value === undefined) return fallback;
   if (!allowed.has(value)) {
     const reason = field === 'risk' ? 'risk_unknown' : 'assurance_class_unknown';
@@ -148,7 +152,7 @@ export function toActionControl(action: Obj): Obj {
     action_type: action.action_type,
     risk: exactSetting(action, 'risk', RISK_LEVELS, action.receipt_required ? 'high' : 'low'),
     receipt_required: statedReceiptRequirement(action),
-    assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software'),
+    assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software', 'assuranceClass'),
     max_age_sec: action.max_age_sec || 900,
     match: cloneJson(action.match || {}),
     why: action.why || action.description || null,

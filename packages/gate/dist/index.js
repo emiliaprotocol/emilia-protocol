@@ -159,10 +159,19 @@ const NO_RECEIPT_OPENS = {
 function selectorFields(selector) {
     return selector !== null && typeof selector === 'object' && !Array.isArray(selector) ? selector : {};
 }
+/**
+ * The level a selector asks for on a gate without a manifest. Both spellings of
+ * the setting count, as they do in `@emilia-protocol/require-receipt`. Two that
+ * differ come back as one name that no level has, so the call is refused.
+ */
+function selectorAssuranceClass(selector) {
+    const given = [...new Set([selector.assurance_class, selector.assuranceClass].filter((value) => value !== undefined))];
+    return given.length > 1 ? `conflict: ${given.map(String).join(', ')}` : given.length === 1 ? given[0] : 'software';
+}
 /** The selector fields that name an action or its address. */
 const NAMING_FIELDS = ['id', 'action_type', 'action', 'protocol', 'tool', 'method', 'path'];
 /** Selector fields that carry a setting or evidence and say nothing about the action. */
-const SELECTOR_SETTINGS = ['assurance_class', 'manifestUrl', 'admissibilityProfile', 'admissibility', 'reliancePacket'];
+const SELECTOR_SETTINGS = ['assurance_class', 'assuranceClass', 'manifestUrl', 'admissibilityProfile', 'admissibility', 'reliancePacket'];
 /**
  * Does the selector say which action is called? `protocol` and `method` alone do
  * not, and neither does a field without a value: `{ protocol: 'mcp', tool: undefined }`
@@ -1117,7 +1126,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         // checks (no manifest requirement) use the documented 'software' default.
         const declaredRequiredTier = requirement
             ? requirement.assurance_class
-            : (selector.assurance_class === undefined ? 'software' : selector.assurance_class);
+            : selectorAssuranceClass(selector);
         const requiredTier = runtimeMonitor?.minimumAssuranceTier(declaredRequiredTier) ?? declaredRequiredTier;
         const pinnedQuorumPolicy = requirement?.quorum_policy
             || (quorumPolicies && typeof quorumPolicies === 'object' ? quorumPolicies[action] : null)

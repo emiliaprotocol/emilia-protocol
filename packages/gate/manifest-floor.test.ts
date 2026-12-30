@@ -83,6 +83,15 @@ test('REGRESSION: an entry that does not say whether it needs a receipt is not b
   assert.equal(harmless.receipt_required, false);
 });
 
+test('REGRESSION: a level under its other spelling is read, not dropped', () => {
+  const [entry] = custom({ risk: 'high', assuranceClass: 'class_a' }).actions.filter((action) => action.id === 'wire');
+  assert.equal(entry.assurance_class, 'class_a');
+  assert.throws(() => custom({ risk: 'high', assuranceClass: 'Class-A' }), /"wire": assurance_class_unknown/);
+  for (const [assuranceClass, assurance_class] of [['class_a', 'software'], ['software', 'class_a'], ['Class-A', 'class_a']]) {
+    assert.throws(() => custom({ risk: 'high', assuranceClass, assurance_class }), /"wire": assurance_class_conflict/);
+  }
+});
+
 test('settings that are left out keep their defaults, and exact ones are kept', () => {
   const [byDefault] = custom({}).actions.filter((action) => action.id === 'wire');
   assert.equal(byDefault.risk, 'high');
