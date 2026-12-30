@@ -56,11 +56,11 @@ describe('hooks that are meant to stop a tool call', () => {
 
   it('names scripts that exist, from the root of the project or plugin', () => {
     const roots: Record<string, string> = {
-      $CLAUDE_PROJECT_DIR: '.', '${CLAUDE_PLUGIN_ROOT}': 'integrations/claude-code-plugin',
+      $CLAUDE_PROJECT_DIR: '.', '${CLAUDE_PROJECT_DIR}': '.', '${CLAUDE_PLUGIN_ROOT}': 'integrations/claude-code-plugin',
     };
     for (const { file, hooks } of FILES) {
       for (const hook of hooks) {
-        const [, base, script] = String(hook.command).match(/"(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})\/([^"]+)"/) ?? [];
+        const [, base, script] = String(hook.command).match(/"(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\}|\$\{CLAUDE_PLUGIN_ROOT\})\/([^"]+)"/) ?? [];
         expect(base, `${file}: ${hook.command}`).toBeDefined();
         expect(fs.existsSync(path.join(root, roots[base], script)), `${file}: ${script}`).toBe(true);
       }

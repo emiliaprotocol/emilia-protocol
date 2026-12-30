@@ -120,7 +120,9 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
         time.sleep(3)
         rec = _ep(f"/api/v1/trust-receipts/{mint['receipt_id']}")
         st = rec.get("receipt_status") or rec.get("status", "pending")
-        if st in ("approved_pending_consume", "approved", "consumed", "fulfilled"):
+        if st in ("consumed", "fulfilled"):
+            return _decision("deny", f"EMILIA — the approval was already used for another run. receipt {mint['receipt_id']}. Ask for a new one.")
+        if st in ("approved_pending_consume", "approved"):
             return _decision("allow", f"EMILIA — APPROVED by a named human on their device. receipt {mint['receipt_id']}")
         if st in ("denied", "rejected", "revoked"):
             return _decision("deny", f"EMILIA — a named human REJECTED this action. receipt {mint['receipt_id']}")

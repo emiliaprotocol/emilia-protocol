@@ -184,7 +184,10 @@ try {
     await sleep(POLL_MS);
     const r = await ep(`/api/v1/trust-receipts/${encodeURIComponent(mint.receipt_id)}`);
     const st = r.receipt_status || r.status || 'pending';
-    if (['approved_pending_consume', 'approved', 'consumed', 'fulfilled'].includes(st)) {
+    if (st === 'consumed' || st === 'fulfilled') {
+      emit('deny', `EMILIA — the approval was already used for another run. receipt ${mint.receipt_id}. Do not proceed; ask for a new approval.`);
+    }
+    if (['approved_pending_consume', 'approved'].includes(st)) {
       emit('ask', `EMILIA received a named-human approval for the heuristic projection. receipt ${mint.receipt_id}. Review the exact command and arguments before proceeding; exact authorization must be enforced at the credential-owning boundary.`);
     }
     if (['denied', 'rejected', 'revoked'].includes(st)) {
