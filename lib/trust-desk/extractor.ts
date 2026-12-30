@@ -563,6 +563,21 @@ function readInParserProcess(format: string, kind: string, buf: Buffer, deadline
       stopped ??= detail;
       child.kill('SIGKILL');
     };
+    // Listen before anything else. A server without a free file descriptor gets
+    // a child that has no pipes and reports it later, as an 'error' event that
+    // ends the whole server when nobody listens.
+    child.on('error', (error) => { stopped ??= `the parser could not start: ${error.message}`; });
+    child.on('close', (code, signal) => {
+      clearTimeout(deadline);
+      clearInterval(memory);
+      let answer: { value?: unknown; refused?: string } = {};
+      try { answer = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* no complete answer */ }
+      if (stopped === null && answer.value !== undefined) {
+        resolve(answer.value);
+        return;
+      }
+      reject(forReviewer(format, stopped ?? answer.refused ?? `the parser ended without an answer (${signal ?? code})`));
+    });
     const deadline = setTimeout(
       () => stop(`the document takes longer than ${deadlineMs / 1000} seconds to read`),
       deadlineMs,
@@ -579,26 +594,16 @@ function readInParserProcess(format: string, kind: string, buf: Buffer, deadline
 
     const chunks: Buffer[] = [];
     let received = 0;
-    (child.stdio[3] as Readable).on('data', (chunk: Buffer) => {
+    const output = child.stdio?.[3] as Readable | undefined;
+    output?.on('data', (chunk: Buffer) => {
       received += chunk.length;
       // Six bytes are the most JSON needs for one character of allowed text.
       if (received > MAX_DOCUMENT_TEXT * 6) stop('the parser answered with too much text');
       else chunks.push(chunk);
     });
-    // The process may end before it has read everything; its end says why.
+    // A pipe may break when the process ends early; its end says why.
+    output?.on('error', () => {});
     child.stdin?.on('error', () => {});
-    child.on('error', (error) => { stopped ??= `the parser could not start: ${error.message}`; });
-    child.on('close', (code, signal) => {
-      clearTimeout(deadline);
-      clearInterval(memory);
-      let answer: { value?: unknown; refused?: string } = {};
-      try { answer = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* no complete answer */ }
-      if (stopped === null && answer.value !== undefined) {
-        resolve(answer.value);
-        return;
-      }
-      reject(forReviewer(format, stopped ?? answer.refused ?? `the parser ended without an answer (${signal ?? code})`));
-    });
     child.stdin?.end(buf);
   });
 }

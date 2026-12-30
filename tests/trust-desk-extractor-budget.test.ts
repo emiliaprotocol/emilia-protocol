@@ -11,6 +11,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
@@ -489,6 +490,27 @@ describe('Trust Desk parsers: a small file cannot take the server with it', () =
       expect(await refusal(workbook(), 'q.xlsx')).toMatch(/could not start/);
     } finally {
       process.execPath = node;
+    }
+    expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
+  });
+
+  it('goes on when the server has no file descriptor left for a process', async () => {
+    // What Node returns then: a child without pipes, which reports the error a
+    // moment later. An error that nobody listens to would end the server.
+    vi.mocked(spawn).mockImplementationOnce((() => {
+      const child = Object.assign(new EventEmitter(), { kill: () => false });
+      setImmediate(() => {
+        child.emit('error', new Error('spawn node EMFILE'));
+        child.emit('close', -24, null);
+      });
+      return child;
+    }) as unknown as typeof spawn);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      expect(await refusal(workbook(), 'q.xlsx')).toMatch(/could not start: spawn node EMFILE/);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
     expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
   });
