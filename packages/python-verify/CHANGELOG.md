@@ -43,6 +43,8 @@
   `authorization_instance_shared` and `audience_shared`; the reasons are
   `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
 - The `ep-quorum` leg of `verify_authorization_chain` follows.
+- A seat is found by its role and its person separately, as in the JavaScript
+  package. This matters only for roles or names that contain a blank.
 - `verify_provenance_offline` takes the human signoff, the approvers a
   delegation may hang on, and the root's time limit only from contexts that
   somebody signed and that approve.

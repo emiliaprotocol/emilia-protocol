@@ -228,3 +228,28 @@ func TestProvenanceRootCountsOnlySignedApprovals(t *testing.T) {
 		}
 	}
 }
+
+// Smith signs as "cfo John". The seat belongs to John Smith, the cfo.
+func TestQuorumSeatIsNotSplitAtAnotherBlank(t *testing.T) {
+	verdict := func(quorum map[string]any) QuorumResult {
+		return VerifyQuorumWithOrigins(quorum, decisionRPID, []string{decisionOrigin})
+	}
+	approved := map[string]any{"decision": "approved"}
+	seats := func(quorum map[string]any) (member, listed map[string]any) {
+		return getMap(quorum["members"].([]any)[0]), getMap(getMap(quorum["policy"])["approvers"].([]any)[0])
+	}
+
+	quorum := signedQuorum(t, map[string]any{"decision": "approved", "approver": "Smith"}, approved)
+	member, listed := seats(quorum)
+	member["role"], listed["role"], listed["approver"] = "cfo John", "cfo", "John Smith"
+	if got := verdict(quorum); got.Valid || got.Checks["roles_admitted"] || got.Checks["threshold_met"] {
+		t.Errorf("Smith took the seat of John Smith: %+v", got)
+	}
+
+	quorum = signedQuorum(t, map[string]any{"decision": "approved", "approver": "John Smith"}, approved)
+	member, listed = seats(quorum)
+	member["role"], listed["role"] = "cfo of the group", "cfo of the group"
+	if got := verdict(quorum); !got.Valid {
+		t.Errorf("names with blanks are ordinary names: %+v", got)
+	}
+}

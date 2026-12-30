@@ -749,12 +749,14 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                                         and isinstance(initiator, str) and len(initiator) > 0
                                         and all(v == initiator for v in counted_initiators)
                                         and initiator not in counted_apprs)
-        eligible_set = {f"{e.get('role')} {e.get('approver')}" for e in eligible}
-        checks["roles_admitted"] = len(counted) > 0 and all(
-            f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set for _, m in counted)
-        distinct_elig = {((m.get('signoff') or {}).get('context') or {}).get('approver')
-                         for _, m in counted
-                         if f"{m.get('role')} {((m.get('signoff') or {}).get('context') or {}).get('approver')}" in eligible_set}
+        # A seat is a role and a person. Written with only a blank between them,
+        # "Smith" as "cfo John" would sit in the seat of "John Smith", the cfo.
+        def seat(role: Any, approver: Any) -> str:
+            return json.dumps([role, approver])
+        eligible_set = {seat(e.get("role"), e.get("approver")) for e in eligible}
+        seated = [seat(m.get("role"), approver) in eligible_set for (_, m), approver in zip(counted, counted_apprs)]
+        checks["roles_admitted"] = len(counted) > 0 and all(seated)
+        distinct_elig = {approver for approver, admitted in zip(counted_apprs, seated) if admitted}
         checks["threshold_met"] = len(distinct_elig) >= required
         if mode == "ordered":
             seq_ok = (len(members) <= len(eligible)

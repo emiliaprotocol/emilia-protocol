@@ -349,13 +349,16 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 	}
 	checks["initiator_excluded"] = initiatorExcluded
 
+	// A seat is a role and a person. Written with only a blank between them,
+	// "Smith" as "cfo John" would sit in the seat of "John Smith", the cfo.
+	seat := func(role, approver any) string { return Canonicalize([]any{role, approver}) }
 	eligibleSet := map[string]bool{}
 	for _, e := range eligible {
-		eligibleSet[getStr(e, "role")+" "+getStr(e, "approver")] = true
+		eligibleSet[seat(e["role"], e["approver"])] = true
 	}
 	rolesOK := len(counted) > 0
 	for _, c := range counted {
-		if !eligibleSet[getStr(c.m, "role")+" "+getStr(ctxOf(c.m), "approver")] {
+		if !eligibleSet[seat(c.m["role"], ctxOf(c.m)["approver"])] {
 			rolesOK = false
 		}
 	}
@@ -363,7 +366,7 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 
 	distinctElig := map[string]bool{}
 	for _, c := range counted {
-		if eligibleSet[getStr(c.m, "role")+" "+getStr(ctxOf(c.m), "approver")] {
+		if eligibleSet[seat(c.m["role"], ctxOf(c.m)["approver"])] {
 			distinctElig[getStr(ctxOf(c.m), "approver")] = true
 		}
 	}
