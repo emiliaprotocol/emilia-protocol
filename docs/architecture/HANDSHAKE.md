@@ -151,6 +151,7 @@ Verification is triggered via `verifyHandshake()` -> `protocolWrite(VERIFY_HANDS
 On `accepted` outcome:
 - Binding is consumed: `consumed_at` set, `consumed_by` set to actor, `consumed_for` set to `handshake_verified:{handshake_id}`.
 - Update filter `consumed_at IS NULL` ensures exactly-once consumption.
+- This records the verdict. The handshake can then be used once, for example at the trust gate, and that use is its one row in `handshake_consumptions`.
 
 ## Revocation
 

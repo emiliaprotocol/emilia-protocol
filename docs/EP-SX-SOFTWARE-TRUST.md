@@ -289,8 +289,8 @@ Extended for EP-SX:
 {
   "ep_extension": "software_trust_v1",
   "supported_hosts": ["github", "npm", "chrome", "mcp", "shopify"],
-  "install_preflight_url": "https://emiliaprotocol.ai/api/trust/evaluate",
-  "software_report_url": "https://emiliaprotocol.ai/api/disputes/report"
+  "install_preflight_url": "https://www.emiliaprotocol.ai/api/trust/evaluate",
+  "software_report_url": "https://www.emiliaprotocol.ai/api/disputes/report"
 }
 ```
 

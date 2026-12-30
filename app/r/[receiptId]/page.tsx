@@ -380,7 +380,7 @@ import { verifyReceipt } from '@emilia-protocol/verify';
 
 // Public unauthenticated endpoint — only serves the demo receipt:
 const { document, public_key } = await fetch(
-  'https://emiliaprotocol.ai/api/demo/trust-receipts/${r.receipt_id}/evidence'
+  'https://www.emiliaprotocol.ai/api/demo/trust-receipts/${r.receipt_id}/evidence'
 ).then(r => r.json());
 
 const result = verifyReceipt(document, public_key);
@@ -394,7 +394,7 @@ const result = verifyReceipt(document, public_key);
 import { verifyReceipt } from '@emilia-protocol/verify';
 
 const { document, public_key } = await fetch(
-  'https://emiliaprotocol.ai/api/v1/trust-receipts/${r.receipt_id}/evidence',
+  'https://www.emiliaprotocol.ai/api/v1/trust-receipts/${r.receipt_id}/evidence',
   { headers: { Authorization: 'Bearer <YOUR_API_TOKEN>' } }
 ).then(r => r.json());
 
