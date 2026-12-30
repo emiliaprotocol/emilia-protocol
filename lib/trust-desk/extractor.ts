@@ -8,14 +8,28 @@
  *
  * Native (zero-dependency) parsers cover the formats security questionnaires
  * actually arrive in for a fast lane: .csv .tsv .md .markdown .txt .json.
- * Binary formats (.xlsx .pdf .docx) are handled via OPTIONAL dynamic imports —
- * if the parsing library isn't installed, extraction throws
+ * Binary formats (.xlsx .xls .pdf .docx) are handled via OPTIONAL dynamic
+ * imports — if the parsing library isn't installed, extraction throws
  * ExtractionUnsupportedError and the pipeline escalates to a human reviewer
  * with a precise reason instead of silently dropping the file.
+ *
+ * The file comes from anybody, so its size says nothing about what it costs to
+ * read. Two rules bound that cost for every binary format:
+ *   1. A ZIP container (.xlsx, .docx) is unpacked here first, under hard
+ *      limits, before its parser sees it. A file must really be what its name
+ *      says.
+ *   2. The parser runs in a short-lived process of its own with a time and
+ *      memory ceiling. These libraries can multiply a few kilobytes without any
+ *      compression (one hyperlink over a million cells, PDF forms that draw
+ *      each other), so no check in front of them can be complete.
+ * Whatever goes over a limit, and whatever the parser cannot read, ends as an
+ * ExtractionUnsupportedError: a reviewer looks at it.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { inflateRawSync } from 'node:zlib';
 import { sha256 } from '../crypto.js';
 
@@ -38,26 +52,39 @@ const NATIVE_FORMATS = new Set(['csv', 'tsv', 'md', 'markdown', 'txt', 'text', '
 // edge limit. Every code path that extracts is bounded here.
 const MAX_EXTRACT_BYTES = 20 * 1024 * 1024; // 20 MB
 
-// XLSX parser budget (defense-in-depth against decompression / cell-count
-// amplification). MAX_EXTRACT_BYTES only bounds the COMPRESSED input: a ~20 MB
-// zip-bomb .xlsx can inflate to a workbook with billions of cells and exhaust
-// memory inside xlsx.read + sheet_to_csv. Bound the workbook SHAPE explicitly
-// and refuse (fail-closed, escalate to a reviewer) before materializing the
-// whole book as CSV. Limits are generous for real security questionnaires
-// (hundreds of rows, a handful of columns, a few sheets).
+// Text a binary document may hold, in characters. One long string that many
+// cells share counts every time. 40,000 rows of questions hold about 5 million.
+const MAX_DOCUMENT_TEXT = 8 * 1024 * 1024;
+
+// XLSX parser budget (defense-in-depth against cell-count amplification).
+// MAX_EXTRACT_BYTES only bounds the COMPRESSED input. Bound the workbook SHAPE
+// explicitly and refuse (fail-closed, escalate to a reviewer) before
+// materializing the whole book as CSV. Limits are generous for real security
+// questionnaires (hundreds of rows, a handful of columns, a few sheets).
 const MAX_XLSX_SHEETS = 64;
 const MAX_XLSX_ROWS_PER_SHEET = 100_000;
 const MAX_XLSX_COLS_PER_SHEET = 4_096;
 const MAX_XLSX_TOTAL_CELLS = 2_000_000;
 
-// DOCX is a ZIP container. Mammoth safely extracts normal documents, but it
-// must not be the first code to inflate an attacker-controlled archive. Parse
-// both central and local records, then independently inflate every deflate
+// DOCX and XLSX are ZIP containers. Their parsers safely read normal documents,
+// but must not be the first code to inflate an attacker-controlled archive.
+// Parse both central and local records, then independently inflate every deflate
 // stream under hard output limits before handing the buffer to the parser.
-const MAX_DOCX_ENTRIES = 2_048;
-const MAX_DOCX_ENTRY_BYTES = 16 * 1024 * 1024;
-const MAX_DOCX_TOTAL_UNCOMPRESSED = 64 * 1024 * 1024;
-const MAX_DOCX_COMPRESSION_RATIO = 200;
+const MAX_ZIP_ENTRIES = 2_048;
+const MAX_ZIP_ENTRY_BYTES = 16 * 1024 * 1024;
+const MAX_ZIP_TOTAL_UNCOMPRESSED = 64 * 1024 * 1024;
+const MAX_ZIP_COMPRESSION_RATIO = 200;
+
+// Ceiling for one parser process. A questionnaire of several sheets and a few
+// thousand rows needs about a second and 100 MB; 40,000 rows need 210 MB.
+const PARSER_DEADLINE_MS = 10_000;
+const PARSER_MEMORY_MB = 384;
+const PARSER_MEMORY_CHECK_MS = 50;
+// Documents read at the same time. Further ones wait, at most one deadline.
+const MAX_PARSER_PROCESSES = 2;
+// What a parser process may see of the server's environment: where the runtime
+// finds its libraries and which time zone dates are written in. No secrets.
+const PARSER_ENVIRONMENT = ['LD_LIBRARY_PATH', 'SystemRoot', 'TZ'];
 
 // A raw question as produced by any of the format-specific parsers, before
 // normalization (id assignment, whitespace collapsing, freeform/confidence
@@ -82,15 +109,19 @@ type NormalizedQuestion = {
  * @param opts.filePath path to the questionnaire on disk
  * @param opts.content raw content (alternative to filePath)
  * @param opts.filename original filename (drives format detection)
+ * @param opts.parserDeadlineMs time a binary parser may take, for a caller that
+ *   has less of it; it can only shorten the built-in deadline
  */
 export async function extractQuestions({
   filePath,
   content,
   filename,
+  parserDeadlineMs = PARSER_DEADLINE_MS,
 }: {
   filePath?: string;
   content?: Buffer | string;
   filename?: string;
+  parserDeadlineMs?: number;
 } = {}): Promise<{
   source_format: string;
   total_questions: number;
@@ -118,16 +149,17 @@ export async function extractQuestions({
   }
   const source_sha256 = sha256(buf.toString('utf8'));
   const warnings = [];
+  const deadlineMs = Math.min(parserDeadlineMs, PARSER_DEADLINE_MS);
 
   let questions;
   if (NATIVE_FORMATS.has(format)) {
     questions = extractNative(format, buf.toString('utf8'), warnings);
   } else if (format === 'xlsx' || format === 'xls') {
-    questions = await extractXlsx(buf, warnings);
+    questions = await extractWorkbook(format, buf, warnings, deadlineMs);
   } else if (format === 'pdf') {
-    questions = await extractPdf(buf, warnings);
+    questions = await extractPdf(buf, warnings, deadlineMs);
   } else if (format === 'docx') {
-    questions = await extractDocx(buf, warnings);
+    questions = await extractDocx(buf, warnings, deadlineMs);
   } else {
     throw new ExtractionUnsupportedError(format, 'unknown file format');
   }
@@ -202,11 +234,22 @@ function extractText(text: string, warnings: string[]): RawQuestion[] {
       );
 
     if (looksLikeQuestion && candidate.length >= 8) {
-      out.push({ text: candidate.replace(/\?+$/, '?'), section, locator: `line` });
+      out.push({ text: oneQuestionMark(candidate), section, locator: `line` });
     }
   }
   if (out.length === 0) warnings.push('no questions detected in text/markdown body');
   return out;
+}
+
+/**
+ * "Really???" -> "Really?". A loop, because the pattern /\?+$/ retries from every
+ * question mark of a long run that something else follows, and one pasted line
+ * then takes minutes.
+ */
+function oneQuestionMark(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '?') end--;
+  return end < text.length ? `${text.slice(0, end)}?` : text;
 }
 
 /**
@@ -250,9 +293,9 @@ function extractJson(text: string, warnings: string[]): RawQuestion[] {
     return [];
   }
   // Accept: [{question}], [{text}], {questions:[...]}, ["string", ...]
-  // `parsed` is genuinely unknown-shaped attacker/customer JSON — the property
-  // accesses below are cast, not guarded, to preserve the exact original
-  // runtime behavior (including throwing if `parsed` is e.g. null).
+  // `parsed` is genuinely unknown-shaped attacker/customer JSON. A null, here or
+  // as an item below, reads as an object without members.
+  parsed ??= {};
   let arr: unknown[] = [];
   if (Array.isArray(parsed)) arr = parsed;
   else if (Array.isArray((parsed as { questions?: unknown }).questions))
@@ -265,7 +308,7 @@ function extractJson(text: string, warnings: string[]): RawQuestion[] {
   }
   return arr.map((item, i): RawQuestion => {
     if (typeof item === 'string') return { text: item.trim(), section: '', locator: `[${i}]` };
-    const obj = item as { question?: unknown; text?: unknown; q?: unknown; section?: unknown; category?: unknown };
+    const obj = (item ?? {}) as { question?: unknown; text?: unknown; q?: unknown; section?: unknown; category?: unknown };
     return {
       text: String(obj.question || obj.text || obj.q || '').trim(),
       section: String(obj.section || obj.category || '').trim(),
@@ -276,126 +319,331 @@ function extractJson(text: string, warnings: string[]): RawQuestion[] {
 
 // ── Optional binary parsers (dynamic import, escalate if missing) ───────────
 
-async function extractXlsx(buf: Buffer, warnings: string[]): Promise<RawQuestion[]> {
-  let xlsx;
+/** The refusal that sends a document to a reviewer. */
+function forReviewer(format: string, detail: string): ExtractionUnsupportedError {
+  return new ExtractionUnsupportedError(format, `${detail} — escalate to a human reviewer`);
+}
+
+async function extractWorkbook(
+  format: 'xlsx' | 'xls', buf: Buffer, warnings: string[], deadlineMs: number,
+): Promise<RawQuestion[]> {
+  checkWorkbookContainer(format, buf);
   try {
     // Externalized via next.config serverExternalPackages — traced, not bundled.
-    xlsx = await import('xlsx');
+    await import('xlsx');
   } catch {
     throw new ExtractionUnsupportedError(
-      'xlsx',
+      format,
       'the "xlsx" package is not installed — escalate to a human reviewer or `npm i xlsx`',
     );
   }
-  // Limited read: `dense` avoids a giant sparse allocation, and `sheetRows`
-  // caps the rows materialized per sheet DURING the parse (one past the budget
-  // so a sheet that overflows is detected, not silently truncated).
-  const wb = xlsx.read(buf, {
-    type: 'buffer',
-    dense: true,
-    sheetRows: MAX_XLSX_ROWS_PER_SHEET + 1,
-  });
-
-  const sheetNames = wb.SheetNames || [];
-  if (sheetNames.length > MAX_XLSX_SHEETS) {
-    throw new ExtractionUnsupportedError(
-      'xlsx',
-      `workbook has ${sheetNames.length} sheets, over the ${MAX_XLSX_SHEETS}-sheet parser budget — escalate to a human reviewer`,
-    );
-  }
-
-  // Bound rows*cols per sheet AND the aggregate cell count BEFORE running
-  // sheet_to_csv on the whole book (each sheet_to_csv builds an O(cells) string
-  // that extractDelimited then walks char-by-char — the amplification step).
-  let totalCells = 0;
-  for (const sheetName of sheetNames) {
-    const sheet = wb.Sheets[sheetName];
-    const ref = sheet && sheet['!ref'];
-    if (!ref) continue;
-    const range = xlsx.utils.decode_range(ref);
-    const rows = range.e.r - range.s.r + 1;
-    const cols = range.e.c - range.s.c + 1;
-    if (rows > MAX_XLSX_ROWS_PER_SHEET || cols > MAX_XLSX_COLS_PER_SHEET) {
-      throw new ExtractionUnsupportedError(
-        'xlsx',
-        `sheet "${sheetName}" is ${rows}x${cols}, over the ${MAX_XLSX_ROWS_PER_SHEET}x${MAX_XLSX_COLS_PER_SHEET} parser budget — escalate to a human reviewer`,
-      );
-    }
-    totalCells += rows * cols;
-    if (totalCells > MAX_XLSX_TOTAL_CELLS) {
-      throw new ExtractionUnsupportedError(
-        'xlsx',
-        `workbook exceeds the ${MAX_XLSX_TOTAL_CELLS}-cell parser budget — escalate to a human reviewer`,
-      );
-    }
-  }
-
+  const sheets: Array<{ name: string; csv: string }> = await runParser(format, 'workbook', buf, deadlineMs);
   const out: RawQuestion[] = [];
-  for (const sheetName of sheetNames) {
-    const rows = xlsx.utils.sheet_to_csv(wb.Sheets[sheetName]);
-    const qs = extractDelimited(rows, ',', warnings);
-    qs.forEach((q) => out.push({ ...q, section: q.section || sheetName }));
+  for (const { name, csv } of sheets) {
+    const qs = extractDelimited(csv, ',', warnings);
+    qs.forEach((q) => out.push({ ...q, section: q.section || name }));
   }
   return out;
 }
 
-async function extractPdf(buf: Buffer, warnings: string[]): Promise<RawQuestion[]> {
-  let PDFParse;
+async function extractPdf(buf: Buffer, warnings: string[], deadlineMs: number): Promise<RawQuestion[]> {
   try {
-    // pdf-parse v2: named export `PDFParse`, instance API `new PDFParse({data}).getText()`.
-    ({ PDFParse } = await import('pdf-parse'));
+    await import('pdf-parse');
   } catch {
     throw new ExtractionUnsupportedError(
       'pdf',
       'the "pdf-parse" package is not installed — escalate to a human reviewer or `npm i pdf-parse`',
     );
   }
-  const parser = new PDFParse({ data: buf });
-  try {
-    const result = await parser.getText();
-    return extractText(result?.text || '', warnings);
-  } finally {
-    await parser.destroy?.();
-  }
+  return extractText(await runParser('pdf', 'pdf', buf, deadlineMs), warnings);
 }
 
-async function extractDocx(buf: Buffer, warnings: string[]): Promise<RawQuestion[]> {
-  preflightDocxZip(buf);
-  let mammoth;
+async function extractDocx(buf: Buffer, warnings: string[], deadlineMs: number): Promise<RawQuestion[]> {
+  checkZipContainer(buf, 'docx', { dataDescriptors: false });
   try {
-    mammoth = await import('mammoth');
+    await import('mammoth');
   } catch {
     throw new ExtractionUnsupportedError(
       'docx',
       'the "mammoth" package is not installed — escalate to a human reviewer or `npm i mammoth`',
     );
   }
-  const { value } = await mammoth.extractRawText({ buffer: buf });
-  return extractText(value, warnings);
+  return extractText(await runParser('docx', 'docx', buf, deadlineMs), warnings);
 }
 
-type DocxZipEntry = {
+// ── What a workbook must be ─────────────────────────────────────────────────
+
+/** Every Excel 97-2003 file is an OLE compound file and starts with this. */
+const OLE_SIGNATURE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+/**
+ * The directory of a compound file names its streams in UTF-16. Excel keeps the
+ * cells in "Workbook", Excel 5 and 95 in "Book"; Word, Outlook, and encrypted
+ * files have neither.
+ */
+const XLS_STREAM_NAMES = ['Workbook', 'Book'].map((name) => Buffer.from(name, 'utf16le'));
+/** Parts that make the library read a ZIP as OpenDocument, UOF, or Numbers. */
+const OTHER_ZIP_FORMATS = ['meta-inf/manifest.xml', 'objectdata.xml', 'index/document.iwa'];
+
+/**
+ * The spreadsheet library decides by content what it parses, whatever the file
+ * is called: web pages, databases, text, other office formats. Only the format
+ * the name promises gets as far as the library.
+ */
+function checkWorkbookContainer(format: 'xlsx' | 'xls', buf: Buffer): void {
+  if (format === 'xls') {
+    if (!buf.subarray(0, OLE_SIGNATURE.length).equals(OLE_SIGNATURE)
+        || !XLS_STREAM_NAMES.some((name) => buf.includes(name))) {
+      throw forReviewer('xls', 'the file is not an Excel 97-2003 workbook');
+    }
+    return;
+  }
+  const names = new Set(checkZipContainer(buf, 'xlsx', { dataDescriptors: true })
+    .map((name) => name.replaceAll('\\', '/').replace(/^\//, '').toLowerCase()));
+  if (!names.has('[content_types].xml') || !names.has('xl/workbook.xml')
+      || OTHER_ZIP_FORMATS.some((name) => names.has(name))) {
+    throw forReviewer('xlsx', 'the ZIP container is not an Excel workbook');
+  }
+}
+
+// ── The parser process ──────────────────────────────────────────────────────
+
+/**
+ * What the parser process runs: the document on standard input, one JSON answer
+ * on descriptor 3. Standard output and error go nowhere, so a hostile file can
+ * neither forge an answer through a library's messages nor fill the log.
+ *
+ * Plain JavaScript in a string on purpose: a bundler cannot rewrite it, and it
+ * adds no file to the deployment. The process finds the packages from the
+ * working directory, which is the application root in every supported
+ * deployment; the import() calls above are what puts them into the deployment.
+ */
+const PARSER_PROGRAM = String.raw`
+'use strict';
+const { readFileSync, writeFileSync } = require('node:fs');
+const { Worker } = require('node:worker_threads');
+const { kind, limits, lifetimeMs } = JSON.parse(process.argv[1]);
+// Ends this process even when the server that started it is gone. It takes a
+// thread, because a parser that never returns would hold up a timer here.
+new Worker('setTimeout(() => process.kill(process.pid, "SIGKILL"), ' + lifetimeMs + ')', { eval: true }).unref();
+const data = readFileSync(0);
+const refuse = (detail) => { throw Object.assign(new Error(detail), { refusal: true }); };
+const checkText = (characters) => {
+  if (characters > limits.text) refuse('document holds more than ' + limits.text + ' characters of text');
+};
+
+const read = {
+  async workbook() {
+    const xlsx = await import('xlsx');
+    // Limited read: dense avoids a giant sparse allocation, and sheetRows caps
+    // the rows materialized per sheet DURING the parse (one past the budget so a
+    // sheet that overflows is detected, not silently truncated).
+    const book = xlsx.read(data, { type: 'buffer', dense: true, sheetRows: limits.rows + 1 });
+    const names = book.SheetNames || [];
+    if (names.length > limits.sheets) {
+      refuse('workbook has ' + names.length + ' sheets, over the ' + limits.sheets + '-sheet parser budget');
+    }
+    // Bound rows*cols per sheet, the aggregate cell count, and the text of all
+    // cells BEFORE sheet_to_csv writes every one of them out.
+    let cells = 0;
+    let characters = 0;
+    for (const name of names) {
+      const sheet = book.Sheets[name];
+      if (!sheet || !sheet['!ref']) continue;
+      const range = xlsx.utils.decode_range(sheet['!ref']);
+      const rows = range.e.r - range.s.r + 1;
+      const cols = range.e.c - range.s.c + 1;
+      if (rows > limits.rows || cols > limits.cols) {
+        refuse('sheet "' + String(name).slice(0, 60) + '" is ' + rows + 'x' + cols
+          + ', over the ' + limits.rows + 'x' + limits.cols + ' parser budget');
+      }
+      cells += rows * cols;
+      if (cells > limits.cells) refuse('workbook exceeds the ' + limits.cells + '-cell parser budget');
+      for (const row of sheet['!data'] || []) {
+        for (const cell of row || []) if (cell) characters += String(cell.w ?? cell.v ?? '').length;
+        checkText(characters);
+      }
+    }
+    return names.map((name) => ({ name, csv: xlsx.utils.sheet_to_csv(book.Sheets[name]) }));
+  },
+  async pdf() {
+    // pdf-parse v2: named export PDFParse, instance API new PDFParse({ data }).getText().
+    const { PDFParse } = await import('pdf-parse');
+    const { text = '' } = await new PDFParse({ data }).getText();
+    checkText(text.length);
+    return text;
+  },
+  async docx() {
+    const mammoth = await import('mammoth');
+    const { value } = await mammoth.extractRawText({ buffer: data });
+    checkText(value.length);
+    return value;
+  },
+};
+
+const answer = (message) => { writeFileSync(3, JSON.stringify(message)); process.exit(0); };
+read[kind]().then(
+  (value) => answer({ value }),
+  (error) => answer({
+    refused: error?.refusal ? error.message : 'the parser could not read it: ' + String(error?.message).slice(0, 200),
+  }),
+);
+`;
+
+let runningParsers = 0;
+const waitingForParser: Array<() => void> = [];
+
+/** Take one of the parser places; false when none comes free within a deadline. */
+function takeParserPlace(): Promise<boolean> {
+  if (runningParsers < MAX_PARSER_PROCESSES) {
+    runningParsers += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const start = () => { clearTimeout(timer); resolve(true); };
+    const timer = setTimeout(() => {
+      waitingForParser.splice(waitingForParser.indexOf(start), 1);
+      resolve(false);
+    }, PARSER_DEADLINE_MS);
+    waitingForParser.push(start);
+  });
+}
+
+/** Hand the place to the document that has waited longest, or give it up. */
+function leaveParserPlace(): void {
+  const next = waitingForParser.shift();
+  if (next) next();
+  else runningParsers -= 1;
+}
+
+/**
+ * Read one document in a process of its own and stop that process at the
+ * deadline or the memory ceiling. Whatever happens in there, the server goes on
+ * and the caller gets the text or a refusal for a reviewer.
+ */
+async function runParser(
+  format: string, kind: 'workbook' | 'pdf' | 'docx', buf: Buffer, deadlineMs: number,
+): Promise<any> {
+  if (!await takeParserPlace()) throw forReviewer(format, 'the parser is busy with other documents');
+  try {
+    return await readInParserProcess(format, kind, buf, deadlineMs);
+  } catch (error) {
+    if (error instanceof ExtractionUnsupportedError) throw error;
+    // The host refused to start a process at all.
+    throw forReviewer(format, `the parser could not start: ${(error as Error).message}`);
+  } finally {
+    leaveParserPlace();
+  }
+}
+
+function readInParserProcess(format: string, kind: string, buf: Buffer, deadlineMs: number): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const limits = {
+      sheets: MAX_XLSX_SHEETS,
+      rows: MAX_XLSX_ROWS_PER_SHEET,
+      cols: MAX_XLSX_COLS_PER_SHEET,
+      cells: MAX_XLSX_TOTAL_CELLS,
+      text: MAX_DOCUMENT_TEXT,
+    };
+    const environment = PARSER_ENVIRONMENT.filter((name) => process.env[name] !== undefined);
+    const child = spawn(
+      process.execPath,
+      [
+        `--max-old-space-size=${PARSER_MEMORY_MB}`, '-e', PARSER_PROGRAM,
+        // A second more than the deadline below, which can say what happened.
+        JSON.stringify({ kind, limits, lifetimeMs: deadlineMs + 1_000 }),
+      ],
+      {
+        env: Object.fromEntries(environment.map((name) => [name, process.env[name]])) as NodeJS.ProcessEnv,
+        stdio: ['pipe', 'ignore', 'ignore', 'pipe'],
+      },
+    );
+    let stopped: string | null = null;
+    const stop = (detail: string) => {
+      stopped ??= detail;
+      child.kill('SIGKILL');
+    };
+    const deadline = setTimeout(
+      () => stop(`the document takes longer than ${deadlineMs / 1000} seconds to read`),
+      deadlineMs,
+    );
+    // The heap flag above does not count buffers, so watch the whole process.
+    // Where /proc does not exist, the flag and the deadline remain.
+    const memory = setInterval(() => {
+      let status = '';
+      try { status = fs.readFileSync(`/proc/${child.pid}/status`, 'utf8'); } catch { return; }
+      if (Number(/VmRSS:\s+(\d+)/.exec(status)?.[1]) > PARSER_MEMORY_MB * 1024) {
+        stop(`the document needs more than ${PARSER_MEMORY_MB} MB of memory to read`);
+      }
+    }, PARSER_MEMORY_CHECK_MS);
+
+    const chunks: Buffer[] = [];
+    let received = 0;
+    (child.stdio[3] as Readable).on('data', (chunk: Buffer) => {
+      received += chunk.length;
+      // Six bytes are the most JSON needs for one character of allowed text.
+      if (received > MAX_DOCUMENT_TEXT * 6) stop('the parser answered with too much text');
+      else chunks.push(chunk);
+    });
+    // The process may end before it has read everything; its end says why.
+    child.stdin?.on('error', () => {});
+    child.on('error', (error) => { stopped ??= `the parser could not start: ${error.message}`; });
+    child.on('close', (code, signal) => {
+      clearTimeout(deadline);
+      clearInterval(memory);
+      let answer: { value?: unknown; refused?: string } = {};
+      try { answer = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* no complete answer */ }
+      if (stopped === null && answer.value !== undefined) {
+        resolve(answer.value);
+        return;
+      }
+      reject(forReviewer(format, stopped ?? answer.refused ?? `the parser ended without an answer (${signal ?? code})`));
+    });
+    child.stdin?.end(buf);
+  });
+}
+
+// ── The ZIP container check shared by .docx and .xlsx ───────────────────────
+
+type ZipEntry = {
   compressionMethod: 0 | 8;
   compressedBytes: number;
   uncompressedBytes: number;
   localHeaderOffset: number;
   dataOffset: number;
   dataEnd: number;
+  /** End of everything that belongs to the entry, its data descriptor included. */
+  entryEnd: number;
 };
 
-function preflightDocxZip(buf: Buffer): void {
+/**
+ * Unpack a ZIP container once under hard limits, before the parser it is meant
+ * for sees it, and return the names of its entries. Throws unless every record
+ * is unambiguous and every entry expands to exactly the size it claims, within
+ * the per-entry, total, and ratio limits.
+ *
+ * @param options.dataDescriptors accept entries that carry their sizes behind
+ *   the data (flag bit 3). LibreOffice and most Java programs write .xlsx files
+ *   that way, so the workbook path needs them; they are accepted only when the
+ *   descriptor repeats the central directory exactly. The .docx path refuses
+ *   them, as it always has.
+ */
+function checkZipContainer(
+  buf: Buffer, format: 'docx' | 'xlsx', options: { dataDescriptors: boolean },
+): string[] {
   const EOCD_SIG = 0x06054b50;
   const CENTRAL_SIG = 0x02014b50;
   const LOCAL_SIG = 0x04034b50;
+  const DESCRIPTOR_SIG = 0x08074b50;
   const EOCD_BYTES = 22;
   const CENTRAL_BYTES = 46;
   const LOCAL_BYTES = 30;
-  // We support only the classic DOCX ZIP features Mammoth needs: stored or
-  // deflated, optionally with deflate tuning bits and UTF-8 names. In
-  // particular, data descriptors leave the local sizes ambiguous until after
-  // inflation, so reject them instead of trying to reproduce JSZip's fallback
-  // logic at this security boundary.
-  const ALLOWED_FLAGS = 0x0806;
+  const DESCRIPTOR_FLAG = 0x0008;
+  // We support only the classic ZIP features office documents need: stored or
+  // deflated, optionally with deflate tuning bits and UTF-8 names. A data
+  // descriptor leaves the local sizes open until after inflation, so it is
+  // allowed only where it is itself compared with the directory below, never
+  // resolved the way some parser would fall back.
+  const ALLOWED_FLAGS = 0x0806 | (options.dataDescriptors ? DESCRIPTOR_FLAG : 0);
 
   const maxSearch = Math.max(0, buf.length - (EOCD_BYTES + 0xffff));
   let eocd = -1;
@@ -406,9 +654,7 @@ function preflightDocxZip(buf: Buffer): void {
       break;
     }
   }
-  if (eocd < 0) {
-    throw new ExtractionUnsupportedError('docx', 'invalid ZIP container — escalate to a human reviewer');
-  }
+  if (eocd < 0) throw forReviewer(format, 'invalid ZIP container');
 
   const diskNumber = buf.readUInt16LE(eocd + 4);
   const centralDisk = buf.readUInt16LE(eocd + 6);
@@ -419,17 +665,18 @@ function preflightDocxZip(buf: Buffer): void {
   const centralEnd = centralOffset + centralSize;
   if (diskNumber !== 0 || centralDisk !== 0 || entriesOnDisk !== entries
       || entries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff
-      || entries > MAX_DOCX_ENTRIES || centralSize < entries * CENTRAL_BYTES
+      || entries > MAX_ZIP_ENTRIES || centralSize < entries * CENTRAL_BYTES
       || centralEnd !== eocd) {
-    throw new ExtractionUnsupportedError('docx', 'ZIP directory exceeds parser budget — escalate to a human reviewer');
+    throw forReviewer(format, 'ZIP directory exceeds parser budget');
   }
 
   let offset = centralOffset;
   let claimedTotalUncompressed = 0;
-  const parsedEntries: DocxZipEntry[] = [];
+  const names: string[] = [];
+  const parsedEntries: ZipEntry[] = [];
   for (let i = 0; i < entries; i++) {
     if (offset + CENTRAL_BYTES > centralEnd || buf.readUInt32LE(offset) !== CENTRAL_SIG) {
-      throw new ExtractionUnsupportedError('docx', 'invalid ZIP central directory — escalate to a human reviewer');
+      throw forReviewer(format, 'invalid ZIP central directory');
     }
     const versionNeeded = buf.readUInt16LE(offset + 6);
     const flags = buf.readUInt16LE(offset + 8);
@@ -442,23 +689,27 @@ function preflightDocxZip(buf: Buffer): void {
     const commentBytes = buf.readUInt16LE(offset + 32);
     const diskStart = buf.readUInt16LE(offset + 34);
     const localHeaderOffset = buf.readUInt32LE(offset + 42);
-    const next = offset + CENTRAL_BYTES + nameBytes + extraBytes + commentBytes;
+    const extraOffset = offset + CENTRAL_BYTES + nameBytes;
+    const next = extraOffset + extraBytes + commentBytes;
+    const sizesFollowData = (flags & DESCRIPTOR_FLAG) !== 0;
     if (next > centralEnd || nameBytes === 0 || versionNeeded > 20
         || (flags & ~ALLOWED_FLAGS) !== 0
         || (compressionMethod !== 0 && compressionMethod !== 8)
-        || (compressionMethod === 0 && (flags & 0x0006) !== 0)
+        // Tuning bits describe deflate, and nothing marks where a stored entry
+        // of unknown length ends.
+        || (compressionMethod === 0 && (flags & (0x0006 | DESCRIPTOR_FLAG)) !== 0)
         || diskStart !== 0 || compressed === 0xffffffff || uncompressed === 0xffffffff
         || localHeaderOffset === 0xffffffff
-        || uncompressed > MAX_DOCX_ENTRY_BYTES
-        || claimedTotalUncompressed + uncompressed > MAX_DOCX_TOTAL_UNCOMPRESSED
-        || (compressed > 0 && uncompressed / compressed > MAX_DOCX_COMPRESSION_RATIO)
+        || uncompressed > MAX_ZIP_ENTRY_BYTES
+        || claimedTotalUncompressed + uncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED
+        || (compressed > 0 && uncompressed / compressed > MAX_ZIP_COMPRESSION_RATIO)
         || (compressed === 0 && uncompressed > 0)) {
-      throw new ExtractionUnsupportedError('docx', 'ZIP expansion exceeds parser budget — escalate to a human reviewer');
+      throw forReviewer(format, 'ZIP expansion exceeds parser budget');
     }
 
     if (localHeaderOffset + LOCAL_BYTES > centralOffset
         || buf.readUInt32LE(localHeaderOffset) !== LOCAL_SIG) {
-      throw new ExtractionUnsupportedError('docx', 'invalid ZIP local entry — escalate to a human reviewer');
+      throw forReviewer(format, 'invalid ZIP local entry');
     }
     const localVersionNeeded = buf.readUInt16LE(localHeaderOffset + 4);
     const localFlags = buf.readUInt16LE(localHeaderOffset + 6);
@@ -468,20 +719,38 @@ function preflightDocxZip(buf: Buffer): void {
     const localUncompressed = buf.readUInt32LE(localHeaderOffset + 22);
     const localNameBytes = buf.readUInt16LE(localHeaderOffset + 26);
     const localExtraBytes = buf.readUInt16LE(localHeaderOffset + 28);
-    const dataOffset = localHeaderOffset + LOCAL_BYTES + localNameBytes + localExtraBytes;
+    const localExtraOffset = localHeaderOffset + LOCAL_BYTES + localNameBytes;
+    const dataOffset = localExtraOffset + localExtraBytes;
     const dataEnd = dataOffset + compressed;
-    const centralName = buf.subarray(offset + CENTRAL_BYTES, offset + CENTRAL_BYTES + nameBytes);
-    const localName = buf.subarray(localHeaderOffset + LOCAL_BYTES, localHeaderOffset + LOCAL_BYTES + localNameBytes);
+    const centralName = buf.subarray(offset + CENTRAL_BYTES, extraOffset);
+    const localName = buf.subarray(localHeaderOffset + LOCAL_BYTES, localExtraOffset);
 
+    const localSizesAgree = localCrc32 === crc32 && localCompressed === compressed && localUncompressed === uncompressed;
+    const localSizesLeftOpen = sizesFollowData && localCrc32 === 0 && localCompressed === 0 && localUncompressed === 0;
     if (dataOffset > centralOffset || dataEnd > centralOffset
         || localVersionNeeded !== versionNeeded || localFlags !== flags
-        || localCompressionMethod !== compressionMethod || localCrc32 !== crc32
-        || localCompressed !== compressed || localUncompressed !== uncompressed
-        || !centralName.equals(localName)) {
-      throw new ExtractionUnsupportedError('docx', 'ambiguous ZIP entry metadata — escalate to a human reviewer');
+        || localCompressionMethod !== compressionMethod
+        || (!localSizesAgree && !localSizesLeftOpen)
+        || !centralName.equals(localName)
+        // ZIP64 sizes would override the ones checked here in some parsers.
+        || hasZip64Field(buf.subarray(extraOffset, extraOffset + extraBytes))
+        || hasZip64Field(buf.subarray(localExtraOffset, dataOffset))) {
+      throw forReviewer(format, 'ambiguous ZIP entry metadata');
+    }
+
+    let entryEnd = dataEnd;
+    if (sizesFollowData) {
+      // The signature in front of a descriptor is optional.
+      const values = dataEnd + 4 <= centralOffset && buf.readUInt32LE(dataEnd) === DESCRIPTOR_SIG ? dataEnd + 4 : dataEnd;
+      entryEnd = values + 12;
+      if (entryEnd > centralOffset || buf.readUInt32LE(values) !== crc32
+          || buf.readUInt32LE(values + 4) !== compressed || buf.readUInt32LE(values + 8) !== uncompressed) {
+        throw forReviewer(format, 'ZIP data descriptor does not match its directory entry');
+      }
     }
 
     claimedTotalUncompressed += uncompressed;
+    names.push(centralName.toString('utf8'));
     parsedEntries.push({
       compressionMethod,
       compressedBytes: compressed,
@@ -489,20 +758,19 @@ function preflightDocxZip(buf: Buffer): void {
       localHeaderOffset,
       dataOffset,
       dataEnd,
+      entryEnd,
     });
     offset = next;
   }
-  if (offset !== centralEnd) {
-    throw new ExtractionUnsupportedError('docx', 'invalid ZIP central directory — escalate to a human reviewer');
-  }
+  if (offset !== centralEnd) throw forReviewer(format, 'invalid ZIP central directory');
 
   // Two central records must not alias or overlap the same local bytes. JSZip
   // follows offsets supplied by the central directory; accepting overlaps here
   // would make the bytes being verified ambiguous.
   const localOrder = [...parsedEntries].sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
   for (let i = 1; i < localOrder.length; i++) {
-    if (localOrder[i].localHeaderOffset < localOrder[i - 1].dataEnd) {
-      throw new ExtractionUnsupportedError('docx', 'overlapping ZIP entries — escalate to a human reviewer');
+    if (localOrder[i].localHeaderOffset < localOrder[i - 1].entryEnd) {
+      throw forReviewer(format, 'overlapping ZIP entries');
     }
   }
 
@@ -514,46 +782,46 @@ function preflightDocxZip(buf: Buffer): void {
     if (entry.compressionMethod === 0) {
       actualUncompressed = compressedData.length;
     } else {
-      const aggregateRemaining = MAX_DOCX_TOTAL_UNCOMPRESSED - actualTotalUncompressed;
-      const outputLimit = Math.max(1, Math.min(MAX_DOCX_ENTRY_BYTES, aggregateRemaining));
+      const aggregateRemaining = MAX_ZIP_TOTAL_UNCOMPRESSED - actualTotalUncompressed;
+      const outputLimit = Math.max(1, Math.min(MAX_ZIP_ENTRY_BYTES, aggregateRemaining));
+      let result: { buffer: Buffer; engine: { bytesWritten: number } };
       try {
         // `maxOutputLength` is enforced inside zlib, so a forged central-size
         // claim cannot make this verification allocate an unbounded result.
-        // `bytesWritten` is the number of compressed bytes actually consumed;
-        // checking it rejects a valid stream followed by hidden trailing bytes.
-        const result = inflateRawSync(compressedData, {
+        result = inflateRawSync(compressedData, {
           info: true,
           maxOutputLength: outputLimit,
-        }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
-        if (result.engine.bytesWritten !== entry.compressedBytes) {
-          throw new ExtractionUnsupportedError(
-            'docx',
-            'deflate stream length does not match its ZIP claim — escalate to a human reviewer',
-          );
-        }
-        actualUncompressed = result.buffer.length;
-      } catch (error) {
-        if (error instanceof ExtractionUnsupportedError) throw error;
-        throw new ExtractionUnsupportedError(
-          'docx',
-          'deflate stream is invalid or exceeds the parser budget — escalate to a human reviewer',
-        );
+        }) as unknown as typeof result;
+      } catch {
+        throw forReviewer(format, 'deflate stream is invalid or exceeds the parser budget');
       }
+      // `bytesWritten` is the number of compressed bytes actually consumed;
+      // checking it rejects a valid stream followed by hidden trailing bytes.
+      if (result.engine.bytesWritten !== entry.compressedBytes) {
+        throw forReviewer(format, 'deflate stream length does not match its ZIP claim');
+      }
+      actualUncompressed = result.buffer.length;
     }
 
     if (actualUncompressed !== entry.uncompressedBytes
-        || actualUncompressed > MAX_DOCX_ENTRY_BYTES
-        || actualTotalUncompressed + actualUncompressed > MAX_DOCX_TOTAL_UNCOMPRESSED
+        || actualUncompressed > MAX_ZIP_ENTRY_BYTES
+        || actualTotalUncompressed + actualUncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED
         || (entry.compressedBytes > 0
-          && actualUncompressed / entry.compressedBytes > MAX_DOCX_COMPRESSION_RATIO)
+          && actualUncompressed / entry.compressedBytes > MAX_ZIP_COMPRESSION_RATIO)
         || (entry.compressedBytes === 0 && actualUncompressed > 0)) {
-      throw new ExtractionUnsupportedError(
-        'docx',
-        'actual ZIP expansion does not match its size claim or parser budget — escalate to a human reviewer',
-      );
+      throw forReviewer(format, 'actual ZIP expansion does not match its size claim or parser budget');
     }
     actualTotalUncompressed += actualUncompressed;
   }
+  return names;
+}
+
+/** Whether a ZIP extra area holds a ZIP64 field (tag 1), which carries sizes. */
+function hasZip64Field(extra: Buffer): boolean {
+  for (let at = 0; at + 4 <= extra.length; at += 4 + extra.readUInt16LE(at + 2)) {
+    if (extra.readUInt16LE(at) === 0x0001) return true;
+  }
+  return false;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

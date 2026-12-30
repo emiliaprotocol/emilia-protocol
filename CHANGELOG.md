@@ -55,6 +55,30 @@ Historical entries below retain the labels used when they were written.
   pages. Names in any script are fine without them; the zero-width joiners some
   scripts use inside a word count as hidden characters here.
 
+### Trust Desk: one questionnaire file cannot hold up the service
+
+- An `.xlsx` file is unpacked under hard limits before the spreadsheet library
+  sees it: at most 2,048 entries, 16 MB for one entry, 64 MB in total, and 200
+  times the compressed size. This is the check `.docx` files already had, now
+  one shared function. In `.xlsx` files it also accepts sizes stored behind the
+  data, which LibreOffice and Java programs write, when they repeat the
+  directory exactly.
+- A file must be what its name says: `.xlsx` a workbook in a ZIP container,
+  `.xls` an Excel 97-2003 file or older compound file. Web pages, text,
+  OpenDocument, and other files under these names are no longer parsed.
+- `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
+  of their own, at most two at a time. It may take 10 seconds and 384 MB of
+  memory and return 8 million characters, and it receives no secrets.
+- One pasted line with a long run of question marks no longer takes minutes.
+- Whatever goes over a limit or cannot be read gets the existing answer: a
+  reviewer looks at it (`extraction_unsupported:<format>`), and
+  `POST /api/trust-desk/triage` returns 415. A file that a parser rejected used
+  to end as a failed engagement.
+- What to change: save an export that is really a web page or text, but carries
+  the name `.xls`, as a real workbook or as `.csv`. If you host the service
+  yourself, it must be allowed to start a Node process from the application
+  root; without that, these four formats go to a reviewer.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Regression: the Trust Desk questionnaire extractor is reachable from an
-// UNAUTHENTICATED intake route. extractXlsx previously ran xlsx.read + sheet_to_csv
-// with only a compressed-byte cap, so a small zip-bomb / oversized .xlsx could
-// inflate to a workbook with billions of cells and exhaust memory. The parser
-// budget must refuse (fail-closed → ExtractionUnsupportedError) BEFORE the whole
-// book is materialized as CSV, while normal small questionnaires still parse.
+// UNAUTHENTICATED intake route, so one small file must never be able to stop the
+// server. Two rules are pinned here. A ZIP container is unpacked under hard
+// limits before its parser sees it, and a file must be what its name says. And
+// the parser runs in a process of its own with a time and memory ceiling,
+// because these libraries can multiply a few kilobytes without compression.
+// Every refusal is an ExtractionUnsupportedError (a reviewer looks at it), and
+// ordinary questionnaires still read.
 
 import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
-import { deflateRawSync } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import { crc32, createDeflate, deflateRawSync, deflateSync } from 'node:zlib';
 import * as xlsx from 'xlsx';
 import { extractQuestions, ExtractionUnsupportedError } from '../lib/trust-desk/extractor.js';
 
@@ -37,6 +41,10 @@ function zipWithDeflatedEntries(entries: Array<{
   claimedUncompressedBytes: number;
   flags?: number;
   trailingCompressedBytes?: Buffer;
+  /** Leave the local sizes open and put these bytes behind the data instead. */
+  descriptor?: (values: { crc: number; compressed: number; uncompressed: number }) => Buffer;
+  /** Extra field for both headers. */
+  extra?: Buffer;
 }>): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -48,33 +56,45 @@ function zipWithDeflatedEntries(entries: Array<{
       deflateRawSync(entry.content),
       entry.trailingCompressedBytes || Buffer.alloc(0),
     ]);
-    const flags = entry.flags || 0;
+    const flags = entry.flags || (entry.descriptor ? 0x0808 : 0);
+    const extra = entry.extra || Buffer.alloc(0);
+    const crc = entry.descriptor ? crc32(entry.content) : 0;
+    const descriptor = entry.descriptor?.({
+      crc, compressed: compressed.length, uncompressed: entry.claimedUncompressedBytes,
+    }) || Buffer.alloc(0);
 
-    const local = Buffer.alloc(30 + nameBytes.length);
+    const local = Buffer.alloc(30 + nameBytes.length + extra.length);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(compressed.length, 18);
-    local.writeUInt32LE(entry.claimedUncompressedBytes, 22);
+    if (!entry.descriptor) {
+      local.writeUInt32LE(compressed.length, 18);
+      local.writeUInt32LE(entry.claimedUncompressedBytes, 22);
+    }
     local.writeUInt16LE(nameBytes.length, 26);
+    local.writeUInt16LE(extra.length, 28);
     nameBytes.copy(local, 30);
+    extra.copy(local, 30 + nameBytes.length);
 
-    const central = Buffer.alloc(46 + nameBytes.length);
+    const central = Buffer.alloc(46 + nameBytes.length + extra.length);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(compressed.length, 20);
     central.writeUInt32LE(entry.claimedUncompressedBytes, 24);
     central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt16LE(extra.length, 30);
     central.writeUInt32LE(localOffset, 42);
     nameBytes.copy(central, 46);
+    extra.copy(central, 46 + nameBytes.length);
 
-    localParts.push(local, compressed);
+    localParts.push(local, compressed, descriptor);
     centralParts.push(central);
-    localOffset += local.length + compressed.length;
+    localOffset += local.length + compressed.length + descriptor.length;
   }
 
   const centralOffset = localOffset;
@@ -133,6 +153,299 @@ describe('Trust Desk XLSX extractor parser budget', () => {
     await expect(extractQuestions({ content: toBuffer(wb), filename: 'wide.xlsx' })).rejects.toThrow(
       ExtractionUnsupportedError,
     );
+  });
+});
+
+// ── Workbooks built part by part, so a test can change exactly one thing ────
+
+const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const OFFICE_RELS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const SHEET_DATA = '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Question</t></is></c></row>'
+  + '<row r="2"><c r="A2" t="inlineStr"><is><t>Do you encrypt customer data at rest?</t></is></c></row></sheetData>';
+
+type ZipOptions = Partial<Parameters<typeof zipWithDeflatedEntries>[0][number]>;
+
+/** The parts of a minimal workbook with one sheet; `parts` replaces or adds. */
+function workbookParts(parts: Record<string, string> = {}): Array<[string, string]> {
+  const type = (name: string, kind: string) => (name in parts || kind === 'sheet.main' || kind === 'worksheet'
+    ? `<Override PartName="/${name}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${kind}+xml"/>` : '');
+  return Object.entries({
+    '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>${type('xl/workbook.xml', 'sheet.main')}${type('xl/worksheets/sheet1.xml', 'worksheet')}${type('xl/sharedStrings.xml', 'sharedStrings')}</Types>`,
+    'xl/workbook.xml': `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_RELS}"><sheets><sheet name="Security" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OFFICE_RELS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${MAIN_NS}">${SHEET_DATA}</worksheet>`,
+    ...parts,
+  });
+}
+
+function workbook(parts: Record<string, string> = {}, options: ZipOptions = {}): Buffer {
+  return zipWithDeflatedEntries(workbookParts(parts).map(([name, text]) => ({
+    name, content: Buffer.from(text), claimedUncompressedBytes: Buffer.byteLength(text), ...options,
+  })));
+}
+
+const signedDescriptor: ZipOptions['descriptor'] = ({ crc, compressed, uncompressed }) => {
+  const bytes = Buffer.alloc(16);
+  bytes.writeUInt32LE(0x08074b50, 0);
+  bytes.writeUInt32LE(crc, 4);
+  bytes.writeUInt32LE(compressed, 8);
+  bytes.writeUInt32LE(uncompressed, 12);
+  return bytes;
+};
+
+/** Rows of cells that all hold what `cell` returns. */
+function grid(rows: number, columns: string[], cell: (address: string) => string): string {
+  return `<sheetData>${Array.from({ length: rows }, (_, row) => (
+    `<row r="${row + 1}">${columns.map((column) => cell(`${column}${row + 1}`)).join('')}</row>`
+  )).join('')}</sheetData>`;
+}
+
+const extract = (content: Buffer, filename: string, parserDeadlineMs?: number) => (
+  extractQuestions({ content, filename, ...(parserDeadlineMs ? { parserDeadlineMs } : {}) })
+);
+
+async function refusal(content: Buffer, filename: string, parserDeadlineMs?: number): Promise<string> {
+  const result = await extract(content, filename, parserDeadlineMs).then(
+    (read) => `READ ${read.total_questions} questions`,
+    (error) => error,
+  );
+  expect(result, String(result)).toBeInstanceOf(ExtractionUnsupportedError);
+  expect((result as Error).message).toContain('escalate to a human reviewer');
+  return (result as Error).message;
+}
+
+describe('Trust Desk workbooks: ordinary questionnaires still read', () => {
+  it('reads several sheets with a few thousand rows, and every question of them', async () => {
+    const book = xlsx.utils.book_new();
+    const topics = ['Access Control', 'Encryption', 'Incident Response', 'AI Governance', 'Vendor Risk', 'Privacy'];
+    for (const topic of topics) {
+      xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([
+        ['Ref', 'Question', 'Response', 'Weight'],
+        ...Array.from({ length: 800 }, (_, i) => [`${i + 1}`, `How do you review control ${topic} number ${i + 1}?`, i % 3 ? 'Yes' : '', i * 1.1]),
+      ]), topic);
+    }
+    for (const [bookType, filename] of [['xlsx', 'questionnaire.xlsx'], ['biff8', 'questionnaire.xls']] as const) {
+      const content = xlsx.write(book, { type: 'buffer', bookType, compression: true });
+      const result = await extract(content, filename);
+      expect(result.total_questions).toBe(topics.length * 800);
+      expect(result.warnings).toEqual([]);
+      for (const topic of topics) expect(result.questions.filter((q) => q.section === topic)).toHaveLength(800);
+    }
+  }, 30_000);
+
+  it('reads entries that carry their sizes behind the data, as LibreOffice and Java write them', async () => {
+    const unsigned: ZipOptions['descriptor'] = (values) => signedDescriptor(values).subarray(4);
+    for (const descriptor of [signedDescriptor, unsigned]) {
+      const result = await extract(workbook({}, { descriptor }), 'questionnaire.xlsx');
+      expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt customer data at rest?']);
+      expect(result.questions[0].section).toBe('Security');
+    }
+  });
+});
+
+describe('Trust Desk workbooks: the container is checked before the library sees it', () => {
+  const strings = (text: string) => ({ 'xl/sharedStrings.xml': `<sst xmlns="${MAIN_NS}">${text}</sst>` });
+
+  it('refuses a small file whose shared strings expand far beyond it, without parsing it', async () => {
+    const bomb = workbook(strings('<si><t>q</t></si>'.repeat(2_000_000)));
+    expect(bomb.length).toBeLessThan(100_000);
+    const started = performance.now();
+    expect(await refusal(bomb, 'questionnaire.xlsx')).toMatch(/ZIP expansion exceeds parser budget/);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('refuses the same expansion in any other part, and under a forged size', async () => {
+    const wide = `<worksheet xmlns="${MAIN_NS}">${'<row><c><v>1</v></c></row>'.repeat(700_000)}</worksheet>`;
+    expect(await refusal(workbook({ 'xl/worksheets/sheet1.xml': wide }), 'q.xlsx')).toMatch(/parser budget/);
+    expect(await refusal(workbook({ 'xl/media/note.txt': wide }), 'q.xlsx')).toMatch(/parser budget/);
+    const parts = workbookParts(strings('<si><t>q</t></si>'.repeat(2_000_000)));
+    const forged = zipWithDeflatedEntries(parts.map(([name, text]) => ({
+      name, content: Buffer.from(text), claimedUncompressedBytes: Math.min(Buffer.byteLength(text), 5_000),
+    })));
+    expect(await refusal(forged, 'q.xlsx')).toMatch(/deflate stream is invalid or exceeds the parser budget/);
+  });
+
+  it('refuses many entries that only exceed the limit together', async () => {
+    // Repeats just inside the compression window, so each part stays well below
+    // the ratio limit and just below the limit for one entry.
+    const filler = crypto.randomBytes(12_000).toString('base64').repeat(900);
+    const parts = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`xl/media/part${i}.txt`, filler]));
+    const four = workbook(Object.fromEntries(Object.entries(parts).slice(0, 4)));
+    expect((await extract(four, 'q.xlsx')).total_questions).toBe(1);
+    expect(await refusal(workbook(parts), 'q.xlsx')).toMatch(/ZIP expansion exceeds parser budget/);
+  });
+
+  it('refuses sizes behind the data that contradict the directory', async () => {
+    for (const change of [4, 8, 12]) {
+      const descriptor: ZipOptions['descriptor'] = (values) => {
+        const bytes = signedDescriptor(values);
+        bytes.writeUInt32LE(bytes.readUInt32LE(change) + 1, change);
+        return bytes;
+      };
+      expect(await refusal(workbook({}, { descriptor }), 'q.xlsx')).toMatch(/data descriptor does not match/);
+    }
+    expect(await refusal(workbook({}, { flags: 0x0808 }), 'q.xlsx')).toMatch(/data descriptor does not match/);
+  });
+
+  it('refuses ZIP64 sizes, which the library would believe over the checked ones', async () => {
+    const extra = Buffer.alloc(20);
+    extra.writeUInt16LE(0x0001, 0);
+    extra.writeUInt16LE(16, 2);
+    extra.writeUInt32LE(5_000_000, 4);
+    expect(await refusal(workbook({}, { extra }), 'q.xlsx')).toMatch(/ambiguous ZIP entry metadata/);
+    // Other extra fields are ordinary: archive tools write time stamps there.
+    const stamp = Buffer.from([0x55, 0x54, 5, 0, 1, 0, 0, 0, 0]);
+    expect((await extract(workbook({}, { extra: stamp }), 'q.xlsx')).total_questions).toBe(1);
+  });
+});
+
+describe('Trust Desk workbooks: a file must be what its name says', () => {
+  const page = Buffer.from('<html><table><tr><td>Do you encrypt customer data at rest?</td></tr></table></html>');
+  const csv = Buffer.from('Question\nDo you encrypt customer data at rest?\n');
+  const oldExcel = () => {
+    const book = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([['Question'], ['Do you encrypt customer data at rest?']]), 'S');
+    return xlsx.write(book, { type: 'buffer', bookType: 'biff8' });
+  };
+  const oldWord = () => {
+    const file = xlsx.CFB.utils.cfb_new();
+    xlsx.CFB.utils.cfb_add(file, '/WordDocument', Buffer.from('Do you encrypt customer data at rest?'));
+    return Buffer.from(xlsx.CFB.write(file, { type: 'buffer' }) as Uint8Array);
+  };
+
+  it.each([
+    ['a web page', 'xlsx', () => page],
+    ['plain text', 'xlsx', () => csv],
+    ['an old Excel file', 'xlsx', oldExcel],
+    ['an OpenDocument package', 'xlsx', () => workbook({ 'META-INF/manifest.xml': '<manifest/>' })],
+    ['a Numbers package', 'xlsx', () => workbook({ 'Index/Document.iwa': 'x' })],
+    ['a Word document', 'xlsx', () => zipWithDeflatedEntry({ name: 'word/document.xml', content: page, claimedUncompressedBytes: page.length })],
+    ['a web page', 'xls', () => page],
+    ['plain text', 'xls', () => csv],
+    ['a new Excel file', 'xls', () => workbook()],
+    ['an old Word file', 'xls', oldWord],
+  ])('refuses %s named .%s before parsing', async (_label, extension, content) => {
+    expect(await refusal(content(), `questionnaire.${extension}`)).toMatch(/invalid ZIP container|not an Excel/);
+  });
+});
+
+describe('Trust Desk parsers: a small file cannot take the server with it', () => {
+  // Small PDF files built part by part.
+  const pdfStream = (dictionary: string, data: Buffer, filter = '/FlateDecode') => Buffer.concat([
+    Buffer.from(`<< ${dictionary} /Filter ${filter} /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream'),
+  ]);
+  const pdf = (contents: Buffer, resources = '', more: Buffer[] = []) => {
+    const objects = [
+      Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+      Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+      Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> ${resources} >> >>`),
+      contents,
+      Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+      ...more,
+    ];
+    let file = Buffer.from('%PDF-1.7\n');
+    const offsets = objects.map((object, i) => {
+      const offset = file.length;
+      file = Buffer.concat([file, Buffer.from(`${i + 1} 0 obj\n`), object, Buffer.from('\nendobj\n')]);
+      return `${String(offset).padStart(10, '0')} 00000 n \n`;
+    });
+    return Buffer.concat([file, Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF`)]);
+  };
+  const QUESTION = 'BT /F1 12 Tf 72 700 Td (Do you encrypt customer data at rest?) Tj ET\n';
+
+  it('reads an ordinary PDF', async () => {
+    const result = await extract(pdf(pdfStream('', deflateSync(Buffer.from(QUESTION)))), 'questionnaire.pdf');
+    expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt customer data at rest?']);
+  });
+
+  it('stops a workbook of 2 KB whose one link covers millions of cells, and reads the next file', async () => {
+    const wide = workbook({
+      'xl/worksheets/sheet1.xml': `<worksheet xmlns="${MAIN_NS}">${SHEET_DATA}<hyperlinks><hyperlink ref="A1:XFD1048576" location="x"/></hyperlinks></worksheet>`,
+    });
+    expect(wide.length).toBeLessThan(2_500);
+    const before = process.memoryUsage.rss();
+    expect(await refusal(wide, 'q.xlsx')).toMatch(/memory to read|seconds to read|ended without an answer/);
+    expect(process.memoryUsage.rss() - before).toBeLessThan(150 * 1024 * 1024);
+    expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
+  }, 30_000);
+
+  it('refuses one long text that very many cells repeat', async () => {
+    const text = crypto.randomBytes(3_000).toString('base64');
+    const sheet = grid(4_000, ['A', 'B', 'C'], (address) => `<c r="${address}" t="s"><v>0</v></c>`);
+    expect(await refusal(workbook({
+      'xl/sharedStrings.xml': `<sst xmlns="${MAIN_NS}"><si><t>${text}</t></si></sst>`,
+      'xl/worksheets/sheet1.xml': `<worksheet xmlns="${MAIN_NS}">${sheet}</worksheet>`,
+    }), 'q.xlsx')).toMatch(/characters of text/);
+  }, 30_000);
+
+  it('stops a PDF that expands through two filters', async () => {
+    // Compressed as a stream, so that only the parser would have to hold it.
+    const blank = Buffer.alloc(1024 * 1024, 0x20);
+    const once = await buffer(Readable.from((function* () {
+      yield Buffer.from(QUESTION);
+      for (let megabyte = 0; megabyte < 900; megabyte++) yield blank;
+    })()).pipe(createDeflate({ level: 9 })));
+    const file = pdf(pdfStream('', deflateSync(once, { level: 9 }), '[/FlateDecode /FlateDecode]'));
+    expect(file.length).toBeLessThan(5_000);
+    expect(await refusal(file, 'q.pdf')).toMatch(/memory to read|seconds to read|ended without an answer/);
+  }, 60_000);
+
+  it('stops a PDF whose forms draw each other over and over', async () => {
+    const depth = 9;
+    const forms = Array.from({ length: depth }, (_, i) => pdfStream(
+      `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /Font << /F1 5 0 R >> /XObject << /X${i + 1} ${7 + i} 0 R >> >>`,
+      deflateSync(Buffer.from(i === depth - 1 ? QUESTION : `/X${i + 1} Do `.repeat(10))),
+    ));
+    const file = pdf(pdfStream('', deflateSync(Buffer.from('/X0 Do'))), '/XObject << /X0 6 0 R >>', forms);
+    expect(file.length).toBeLessThan(5_000);
+    const started = performance.now();
+    expect(await refusal(file, 'q.pdf', 1_500)).toMatch(/seconds to read|memory to read/);
+    expect(performance.now() - started).toBeLessThan(6_000);
+  }, 30_000);
+
+  it('sends what a parser cannot read to the reviewer', async () => {
+    expect(await refusal(Buffer.from('not a pdf at all'), 'q.pdf')).toMatch(/could not read it/);
+    expect(await refusal(zipWithDeflatedEntry({
+      name: 'word/other.xml', content: Buffer.from('<x/>'), claimedUncompressedBytes: 4,
+    }), 'q.docx')).toMatch(/could not read it/);
+  });
+
+  it('sends the document to the reviewer when no process can be started, and recovers', async () => {
+    const node = process.execPath;
+    try {
+      process.execPath = '/nonexistent/node';
+      expect(await refusal(workbook(), 'q.xlsx')).toMatch(/could not start/);
+    } finally {
+      process.execPath = node;
+    }
+    expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
+  });
+
+  it('gives the parser none of the server secrets', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('../lib/trust-desk/extractor.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(/const PARSER_ENVIRONMENT = \['LD_LIBRARY_PATH', 'SystemRoot', 'TZ'\];/);
+    expect(source).not.toMatch(/env: process\.env/);
+  });
+});
+
+describe('Trust Desk plain text', () => {
+  it('reads a pasted line with a long run of question marks at once', async () => {
+    const started = performance.now();
+    const result = await extractQuestions({ content: `what ${'?'.repeat(400_000)}x`, filename: 'pasted.txt' });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(result.total_questions).toBe(1);
+  }, 120_000);
+
+  it('still folds repeated question marks at the end into one', async () => {
+    const result = await extractQuestions({ content: 'Do you encrypt it???\nIs it on? yes', filename: 'pasted.txt' });
+    expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt it?', 'Is it on? yes']);
+  });
+
+  it('reads null in a JSON file as nothing, not as a failure', async () => {
+    expect((await extractQuestions({ content: 'null', filename: 'q.json' })).total_questions).toBe(0);
+    const result = await extractQuestions({ content: '[null, {"question": "Do you encrypt it?"}]', filename: 'q.json' });
+    expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt it?']);
   });
 });
 

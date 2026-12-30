@@ -322,8 +322,10 @@ long-held resources. A denial of service prevents authorization or auditing.
 **Required controls.** Apply strict formats, size and ratio limits, bounded
 parsers, aggregate request and model-call budgets, deadlines, durable rate
 limits, and fail-closed behavior when a security budget or throttle is
-unavailable. Keep security decisions independent from attacker-controlled free
-text.
+unavailable. A container check alone does not bound a document parser, which can
+multiply a small file without any compression: run it in a separate process with
+a time and memory ceiling. Keep security decisions independent from
+attacker-controlled free text.
 
 **Residual risk.** Availability controls reduce amplification; they do not
 guarantee service under infrastructure-scale denial of service.
