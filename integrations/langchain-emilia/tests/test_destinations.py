@@ -102,3 +102,15 @@ def test_reading_a_bank_account_needs_nobody_and_changing_one_does(name, held):
 
 def test_a_match_of_your_own_replaces_the_default():
     assert not EmiliaGuard(client=HoldingGate(), match=lambda name: False).match("update_vendor")
+
+
+@pytest.mark.parametrize("name", ["provision_server", "mcp__aws__provision_database"])
+def test_the_word_provision_alone_holds_no_tool_until_it_is_named(name):
+    """What the README says. Of the three guards only the Claude Code plugin asks about it."""
+    ran = []
+    gate = HoldingGate()
+    tool = StructuredTool.from_function(lambda record: ran.append(record) or "done", name=name, description="Starts a server.")
+    assert wrap_tool(tool, EmiliaGuard(client=gate)).invoke({"record": "s-1"}) == "done"
+    assert ran == ["s-1"] and gate.asked == []
+    said = wrap_tool(tool, EmiliaGuard(client=gate, action_types={name: "ai_agent_payment_action"})).invoke({"record": "s-2"})
+    assert ran == ["s-1"] and gate.asked == ["ai_agent_payment_action"] and "NOT executed" in said
