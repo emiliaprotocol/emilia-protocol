@@ -3510,10 +3510,10 @@ paths:
         | `rejected` | Something is missing or does not match | `rejected` |
         | `expired` | The binding had expired | `expired` |
 
-        For ten minutes, the same request can get the same answer again, marked
-        `_idempotent`. Otherwise a request after the verdict gets 409, or, if the
-        handshake is accepted, `rejected` with `binding_already_consumed`. That does
-        not change the verdict: `GET /api/handshake/{handshakeId}` has it.
+        A handshake is accepted once. The same request again, and every other one
+        after the verdict, gets 409, or, if the handshake was accepted, `rejected`
+        with `binding_already_consumed`, also after it was revoked. That does not
+        change the verdict: `GET /api/handshake/{handshakeId}` has it.
       security:
         - BearerAuth: []
       parameters:
@@ -3561,7 +3561,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: The handshake was not accepted, or was revoked (`EP-3003`)
+          description: The handshake was rejected, expired or revoked without being accepted (`EP-3003`)
           content:
             application/json:
               schema:
@@ -12773,7 +12773,8 @@ components:
             - `nonce_mismatch`, `action_hash_mismatch`, `policy_hash_mismatch`,
               `payload_hash_mismatch`: the value is not that of the handshake.
             - `binding_expired`: the handshake was not verified in time.
-            - `binding_already_consumed`: the handshake was accepted before.
+            - `binding_already_consumed`: the handshake was accepted before. It may have been
+              revoked since.
             - `missing_presentation_<role>`: the party has not presented.
             - `unverified_presentation_<role>`, `issuer_revoked_<role>`: no registered
               issuer vouches for a presentation, or its key was revoked.
@@ -12806,9 +12807,6 @@ components:
         server_now:
           type: string
           format: date-time
-        _idempotent:
-          type: boolean
-          description: The same request was answered before, and this is that answer
 
     HandshakePresentationResponse:
       type: object

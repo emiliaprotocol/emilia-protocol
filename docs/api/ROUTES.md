@@ -242,9 +242,9 @@ Evaluate presentations against the policy. Every verdict is final and closes the
 
 A request that lacks one of them is answered, with `outcome: "rejected"`.
 
-**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`.
+**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`. A handshake that was accepted before gets `rejected` with `binding_already_consumed`, also after it was revoked.
 
-**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was not accepted, or was revoked)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was rejected, expired or revoked without being accepted)
 
 ---
 

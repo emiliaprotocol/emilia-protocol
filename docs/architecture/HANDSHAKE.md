@@ -128,8 +128,8 @@ Verification is triggered via `verifyHandshake()` -> `protocolWrite(VERIFY_HANDS
 
 ### Verification Pipeline
 
-1. **Consumption gate**: Reject if binding already consumed (`consumed_at IS NOT NULL`).
-2. **State gate**: Reject if handshake is not `initiated` or `pending_verification`.
+1. **Consumption gate**: Reject if binding already consumed (`consumed_at IS NOT NULL`). So a handshake that was accepted is answered with `rejected` and `binding_already_consumed` from then on, also after it was revoked.
+2. **State gate**: Refuse with 409 if handshake is not `initiated` or `pending_verification`: it was rejected, expired or revoked without being accepted.
 3. **Issuer lookup**: Ask the registry again whether the issuer of each presentation is still valid. If the registry cannot be read, the check fails and can be repeated.
 4. **Action hash check**: If handshake has `action_hash`, provided hash must match.
 5. **Policy hash check**: If handshake has `policy_hash`, provided hash must match.

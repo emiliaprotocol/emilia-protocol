@@ -597,6 +597,16 @@ suite('the refusal of a repeat has a status of its own', () => {
     onAnotherServer();
     expect(await end()).toMatchObject({ http: 409, type: expect.stringContaining('/errors/invalid_state') });
   });
+
+  it('when a revoked handshake is checked, unless it was accepted before', async () => {
+    const [open, accepted] = [await handshake(), await handshake()];
+    await accepted.present();
+    expect(await accepted.check()).toMatchObject({ outcome: 'accepted' });
+    for (const { id, by } of [open, accepted]) await post(revokeHandshake, { reason: 'changed plans' }, by, { handshakeId: id });
+
+    expect(await open.check()).toMatchObject({ http: 409, error: { code: 'EP-3003' } });
+    expect(await accepted.check()).toMatchObject({ http: 200, outcome: 'rejected', reason_codes: ['binding_already_consumed'] });
+  });
 });
 
 // ── Lost events ─────────────────────────────────────────────────────────────
