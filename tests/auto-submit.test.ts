@@ -661,7 +661,7 @@ describe('POST /api/receipts/auto-submit', () => {
     });
 
     const res = await POST(makeRequest({
-      headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+      headers: BEARER,
       body: { receipts: [receipt('txn_1', 2 ** 53), receipt('txn_2', 7)] },
     }));
     const data = await parseResponse(res);

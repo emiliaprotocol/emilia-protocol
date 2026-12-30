@@ -2169,7 +2169,10 @@ components:
           $ref: '#/components/schemas/OutcomeReport'
         document:
           type: object
-          description: The signed EP-RECEIPT-v1 document — verifiable offline.
+          nullable: true
+          description: |
+            The signed EP-RECEIPT-v1 document, verifiable offline. Null while
+            nothing can be signed, for example because the signing key is revoked.
 
     OutcomeReport:
       type: object
