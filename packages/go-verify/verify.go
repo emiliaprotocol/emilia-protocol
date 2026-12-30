@@ -2,7 +2,7 @@
 
 // Package emiliaverify provides zero-dependency, offline verification of
 // EMILIA Protocol trust receipts (EP-RECEIPT-v1): recursive canonical JSON +
-// Ed25519 (SPKI-DER public key) + sorted-pair Merkle anchors.
+// Ed25519 (SPKI-DER public key) + EP-MERKLE-v2 anchors.
 //
 // It is a faithful port of @emilia-protocol/verify (JavaScript) and
 // emilia-verify (Python) and is byte-compatible with both — a receipt signed

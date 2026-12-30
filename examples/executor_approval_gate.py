@@ -128,7 +128,7 @@ logger = logging.getLogger("emilia.executor_approval_gate")
 # ── Offline verifier (the headline feature) ──────────────────────────────────
 # emilia_verify is the repo's pure-Python port of @emilia-protocol/verify. It is
 # byte-compatible with the JS verifier: Ed25519 over recursive-canonical JSON +
-# sorted-pair Merkle anchor. No EP account, no API key — just math.
+# EP-MERKLE-v2 anchor. No EP account, no API key — just math.
 #   from-repo:  PYTHONPATH=packages/python-verify
 #   installed:  pip install emilia-verify
 # If it is not importable we degrade HONESTLY (see _verify_evidence_offline);

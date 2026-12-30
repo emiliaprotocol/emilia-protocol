@@ -2,7 +2,7 @@
 """emilia_verify — zero-infrastructure verification of EMILIA Protocol receipts.
 
 A pure-Python port of @emilia-protocol/verify. Verifies EP-RECEIPT-v1 documents:
-recursive canonical JSON + Ed25519 (SPKI-DER public key) + sorted-pair Merkle
+recursive canonical JSON + Ed25519 (SPKI-DER public key) + EP-MERKLE-v2
 anchors. Byte-compatible with the JavaScript verifier — a receipt signed on the
 Node side verifies here, and vice versa. No EP account, no API key. Just math.
 
