@@ -185,6 +185,9 @@ describe('a payment that needs two people', () => {
     expect(signed).toMatchObject({ signed: true, signoff: { recorded_decision: 'approved', approver_id: ada.approverId } });
     const { authorization } = signed.document.payload;
     const [adaEvent, benEvent] = db.events('guard.signoff.approved');
+    // What each device signed says so as well: this is one of two signatures.
+    expect(adaEvent.after_state.context).toMatchObject({ approver_index: 1, required_approvals: 2 });
+    expect(benEvent.after_state.context).toMatchObject({ approver_index: 2, required_approvals: 2 });
     expect(authorization).toMatchObject({
       status: 'approved_pending_consume',
       // The members that existed before describe the first approval.
@@ -351,6 +354,8 @@ describe('EP_TIER_QUORUM_ENFORCE=false', () => {
     const asked = await ask(id, { approver_id: ada.approverId });
     expect(asked).toMatchObject({ status: 'pending', approver_id: ada.approverId });
     await sign(ada, asked.signoff_id);
+    // The only person asked is still one of two, and that is what is signed.
+    expect(db.events('guard.signoff.approved')[0].after_state.context).toMatchObject({ approver_index: 1, required_approvals: 2 });
     expect(await status(id)).toMatchObject({ receipt_status: 'pending_signoff', approvals_required: 2, approvals_counted: 1 });
     expect(await evidence(id)).toMatchObject({ signed: false, signoff: { approvals_required: 2, approvals_counted: 1 } });
 
@@ -397,6 +402,9 @@ describe('a quorum', () => {
       expect((await sign(person, signoffs[index].signoff_id)).status).toBe(200);
     }
     expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_counted: 3 });
+    expect(db.events('guard.signoff.approved').map(({ after_state: { context } }) => context)).toMatchObject(
+      [1, 2, 3].map((place) => ({ approver_index: place, required_approvals: 3 })),
+    );
     const signed = await evidence(id);
     expect(signed.document.payload.authorization).toMatchObject({
       approver_id: ada.approverId,
@@ -485,6 +493,7 @@ describe('a receipt that needs one person', () => {
     expect(await reviewPage(asked.signoff_id)).toContain('A named human must sign this exact action before it can proceed.');
 
     await sign(ada, asked.signoff_id);
+    expect(db.events('guard.signoff.approved')[0].after_state.context).toMatchObject({ approver_index: 1, required_approvals: 1 });
     expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_required: 1, approvals_counted: 1, signoff_key_class: 'A' });
     const signed = await evidence(id);
     expect(signed.signoff).toMatchObject({ recorded_decision: 'approved', decision: 'approved', approver_id: ada.approverId });

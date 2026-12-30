@@ -21,6 +21,7 @@ import {
   CHALLENGE_TTL_MS,
 } from '@/lib/webauthn';
 import { loadSignoffForSigning, loadApproverCredentials } from '@/lib/webauthn-signoff';
+import { approvalsRequiredBy } from '@/lib/guard-approvals.js';
 import { renderAction } from '@/lib/wysiwys/render.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import {
@@ -182,6 +183,8 @@ export async function POST(
       decision: signedDecision as any,
       displayHash: displayHash as any,
       ceremony,
+      approverIndex: loaded.requestEvent.after_state.approver_index ?? 1,
+      requiredApprovals: Math.max(1, approvalsRequiredBy(loaded.createdState)),
     });
     const challenge = contextHashBytes(context).toString('base64url');
 

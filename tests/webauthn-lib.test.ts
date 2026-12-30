@@ -259,6 +259,18 @@ describe('lib/webauthn — WYSIWYS display_hash binding', () => {
     expect(buildAuthorizationContext(baseArgs).display_hash).toBeUndefined();
   });
 
+  it('states how many people must approve, and leaves the text of a one-person approval as it was', () => {
+    const alone = buildAuthorizationContext(baseArgs);
+    expect(alone).toMatchObject({ approver_index: 1, required_approvals: 1 });
+    expect(contextHashHex(alone)).toBe('2eeb15147c95f939a4a2db13d356900d94c5acd873586890a6006a387ab1f76a');
+    expect(buildAuthorizationContext({ ...baseArgs, approverIndex: 2, requiredApprovals: 3 }))
+      .toEqual({ ...alone, approver_index: 2, required_approvals: 3 });
+    for (const count of [0, -1, 1.5, NaN, '2', null]) {
+      expect(() => buildAuthorizationContext({ ...baseArgs, requiredApprovals: count as any })).toThrow(/positive integers/);
+      expect(() => buildAuthorizationContext({ ...baseArgs, approverIndex: count as any })).toThrow(/positive integers/);
+    }
+  });
+
   it('binds display_hash into the signed context and changes the challenge', () => {
     const withoutHash = contextHashHex(buildAuthorizationContext(baseArgs));
     const withDisplay = buildAuthorizationContext({ ...baseArgs, displayHash: 'sha256:display' });

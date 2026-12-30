@@ -20,6 +20,8 @@ meet what a receipt requires: one person, two people (`signoff_tier: 'dual'`) or
   requests are recorded together. Naming one person is refused with
   `422 two_approvers_required`. `POST /api/cloud/approvals` takes the second person
   as `second_approver_id` and refuses the amount without one.
+- **Sign.** The text each device signs says `required_approvals: 2` and the signer's
+  place, `approver_index` 1 or 2, so one signature never reads as the only one needed.
 - **Count.** Two different people, each with a Class-A signature from a live key and
   an authority that is valid at that moment.
 - **Before both approved**, consume refuses, the status is `pending_signoff` with

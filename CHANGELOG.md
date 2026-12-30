@@ -215,6 +215,9 @@ Historical entries below retain the labels used when they were written.
   counted approval in `approvals` (who, when, key class) and the
   `quorum_policy` if there is one. `approver_id`, `approved_at` and
   `approver_key_class` still describe the first approval.
+- The text each approver's device signs states how many people the receipt
+  requires (`required_approvals`) and which of those asked the signer is
+  (`approver_index`). For a receipt that needs one person it is unchanged.
 - A `dual` receipt can get its second approval: `POST /api/v1/signoffs/request`
   takes both people in `approver_ids` and records both requests together.
   `POST /api/cloud/approvals` takes the second person in `second_approver_id`
