@@ -218,6 +218,7 @@ describe('generateZKProof', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
           };
         }
 
@@ -232,6 +233,7 @@ describe('generateZKProof', () => {
             order: vi.fn().mockReturnThis(),
             limit: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: anchorData, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: anchorData, error: null }),
           };
         }
 
@@ -394,6 +396,7 @@ describe('verifyZKProof', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: proofData, error: proofError }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: proofData, error: proofError }),
             update: vi.fn().mockReturnThis(),
           };
         }
@@ -403,6 +406,7 @@ describe('verifyZKProof', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
           };
         }
 
@@ -471,7 +475,7 @@ describe('verifyZKProof', () => {
   });
 
   it('returns valid=false when proof is not found', async () => {
-    const mockSupabase = makeVerifySupabase({ proofData: null, proofError: { message: 'not found' } });
+    const mockSupabase = makeVerifySupabase({ proofData: null });
     const result = await verifyZKProof('ep_zkp_nonexistent', mockSupabase);
 
     expect(result.valid).toBe(false);

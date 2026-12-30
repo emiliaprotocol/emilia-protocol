@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getGuardedClient } from '@/lib/write-guard';
 import { MERKLE_V2_ALG, verifyMerkleProof } from '@/lib/blockchain';
 import { computeReceiptHash } from '@/lib/scoring';
-import { epProblem } from '@/lib/errors';
+import { epDbError, lookupFailed, epProblem } from '@/lib/errors';
 import { logger } from '../../../../lib/logger.js';
 
 type AnchorInfo = {
@@ -57,9 +57,10 @@ export async function GET(
         created_at
       `)
       .eq('receipt_id', receiptId)
-      .single();
+      .maybeSingle();
 
-    if (error || !receipt) {
+    if (lookupFailed(error)) return epDbError(503, 'receipt_lookup_failed', error, 'verify');
+    if (!receipt) {
       return epProblem(404, 'receipt_not_found', 'Receipt not found');
     }
 
@@ -128,12 +129,13 @@ export async function GET(
 
     // Add anchor verification if this receipt has been anchored
     if (receipt.anchor_batch_id && receipt.merkle_proof) {
-      const { data: batch } = await supabase
+      const { data: batch, error: batchError } = await supabase
         .from('anchor_batches')
         .select('batch_id, merkle_root, merkle_alg, transaction_hash, chain_id, block_number, explorer_url, created_at')
         .eq('batch_id', receipt.anchor_batch_id)
-        .single();
+        .maybeSingle();
 
+      if (batchError) return epDbError(503, 'anchor_lookup_failed', batchError, 'verify');
       if (batch) {
         // Production verification is strict-v2. Legacy v1 anchors are dormant
         // compatibility artifacts only; do not verify them from the public API.

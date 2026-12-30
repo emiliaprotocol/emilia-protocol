@@ -15,9 +15,9 @@ vi.mock('@/lib/write-guard', () => ({
       const chain = {
         select() { return chain; },
         eq() { return chain; },
-        async single() {
-          if (table === 'receipts') return { data: state.receipt, error: state.receipt ? null : { message: 'not found' } };
-          if (table === 'anchor_batches') return { data: state.batch, error: state.batch ? null : { message: 'not found' } };
+        async maybeSingle() {
+          if (table === 'receipts') return { data: state.receipt ?? null, error: null };
+          if (table === 'anchor_batches') return { data: state.batch ?? null, error: null };
           return { data: null, error: null };
         },
       };

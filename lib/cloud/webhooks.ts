@@ -319,9 +319,13 @@ export async function deliverWebhook(endpointId: string, eventType: string, payl
     .from('webhook_endpoints')
     .select('*')
     .eq('endpoint_id', endpointId)
-    .single();
+    .maybeSingle();
 
-  if (epErr || !endpoint) {
+  if (epErr) {
+    logger.error('[webhooks] deliverWebhook endpoint lookup error:', epErr);
+    return { error: 'Webhook endpoint could not be loaded', status: 503 };
+  }
+  if (!endpoint) {
     return { error: 'Webhook endpoint not found', status: 404 };
   }
 

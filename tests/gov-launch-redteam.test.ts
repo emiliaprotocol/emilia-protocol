@@ -33,6 +33,7 @@ function makeInsertClient(calls) {
       }),
       select: vi.fn(() => b),
       single: vi.fn(async () => ({ data: { id: `uuid-${table}` }, error: null })),
+      maybeSingle: vi.fn(async () => ({ data: { id: `uuid-${table}` }, error: null })),
     };
     return b;
   }
@@ -72,6 +73,7 @@ describe('government-launch red-team regressions', () => {
       select: vi.fn(() => chain),
       eq: vi.fn(() => chain),
       single: vi.fn(async () => ({ data: dispute, error: null })),
+      maybeSingle: vi.fn(async () => ({ data: dispute, error: null })),
     };
     mockGetGuardedClient.mockReturnValue({ from: () => chain });
 

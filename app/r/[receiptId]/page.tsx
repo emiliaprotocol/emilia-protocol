@@ -58,13 +58,14 @@ async function loadReceipt(receiptId) {
 
   try {
     const supabase = getServiceClient();
-    const { data: events } = await supabase
+    const { data: events, error } = await supabase
       .from('audit_events')
       .select('event_type, actor_id, action, after_state, created_at')
       .eq('target_type', 'trust_receipt')
       .eq('target_id', receiptId)
       .order('created_at', { ascending: true });
 
+    if (error) throw error;
     if (!events || events.length === 0) return null;
     const created = events.find((e) => e.event_type === 'guard.trust_receipt.created');
     if (!created) return null;
@@ -113,8 +114,9 @@ async function loadReceipt(receiptId) {
       is_demo: false,
     };
   } catch (err) {
-    logger.warn('[/r/{id}] DB load failed:', err?.message);
-    return null;
+    // Not null: nobody knows whether this receipt exists.
+    logger.error('[/r/{id}] DB load failed:', err);
+    return 'unavailable' as const;
   }
 }
 
@@ -167,11 +169,30 @@ function RiskChip({ code }: { code: string }) {
   );
 }
 
+function ReceiptUnavailable() {
+  return (
+    <div style={styles.page}>
+      <SiteNav activePage="" />
+      <main style={{ maxWidth: 920, margin: '0 auto', padding: '64px 24px 96px' }}>
+        <h1 style={{ fontSize: 32, fontWeight: 700, letterSpacing: -1, marginBottom: 12, color: color.t1 }}>
+          This receipt cannot be checked right now
+        </h1>
+        <p style={{ fontSize: 16, lineHeight: 1.6, color: color.t2 }}>
+          We cannot read our records at the moment, so this says nothing about whether the receipt is genuine.
+          Please try again in a few minutes.
+        </p>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+
 type PageParams = { params: Promise<{ receiptId: string }> };
 
 export default async function ReceiptPage({ params }: PageParams) {
   const { receiptId } = await params;
   const r = await loadReceipt(receiptId);
+  if (r === 'unavailable') return <ReceiptUnavailable />;
   if (!r) notFound();
 
   const approvers = r.signoff?.approvers && r.signoff.approvers.length > 0

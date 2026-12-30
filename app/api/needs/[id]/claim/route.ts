@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityScore } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { EP_ERRORS, epDbError, epProblem, TrustEvaluationError } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 /**
@@ -36,7 +36,7 @@ export async function POST(
       .eq('need_id', id)
       .maybeSingle();
 
-    if (fetchError) return epDbError(503, 'need_lookup_failed', fetchError, 'needs/claim');
+    if (lookupFailed(fetchError)) return epDbError(503, 'need_lookup_failed', fetchError, 'needs/claim');
     if (!need) {
       return epProblem(404, 'need_not_found', 'Need not found');
     }

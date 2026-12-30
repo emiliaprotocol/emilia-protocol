@@ -16,6 +16,8 @@
 
 import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed } from '@/lib/errors';
+import { logger } from './logger.js';
 
 // Delegation ID prefix
 const PREFIX = 'ep_dlg_';
@@ -141,12 +143,16 @@ export async function createDelegation({
   const supabase = getServiceClient();
 
   // Verify agent entity exists
-  const { data: agent } = await supabase
+  const { data: agent, error: agentErr } = await supabase
     .from('entities')
     .select('id, entity_id, display_name')
     .eq('entity_id', agentEntityId)
     .maybeSingle();
 
+  if (lookupFailed(agentErr)) {
+    logger.error('[delegation] agent lookup failed:', agentErr);
+    throw new EPError('Could not look up the agent entity', 503, 'ENTITY_LOOKUP_FAILED');
+  }
   if (!agent) {
     throw new EPError(`Agent entity not found: ${agentEntityId}`, 404, 'ENTITY_NOT_FOUND');
   }
@@ -242,6 +248,11 @@ export async function verifyDelegation(
 
   if (error?.code === '42P01') {
     return { delegation_id: delegationId, valid: false, status: 'not_found', reason: 'delegations table not yet created' };
+  }
+  if (lookupFailed(error)) {
+    // Nobody knows whether this delegation exists or was revoked.
+    logger.error('[delegation] lookup failed:', error);
+    throw new EPError('Could not look up the delegation', 503, 'DELEGATION_LOOKUP_FAILED');
   }
 
   if (!data) {

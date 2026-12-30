@@ -70,6 +70,15 @@ export function epDbError(
   return epProblem(status, code, 'The request could not be completed due to a server-side error.');
 }
 
+/**
+ * True when a lookup by a caller's value failed. Postgres refusing the value
+ * itself (SQLSTATE class 22, such as text where the column holds UUIDs) is not
+ * a failure: no row can match that value, so the caller is told "not found".
+ */
+export function lookupFailed(error: unknown): boolean {
+  return Boolean(error) && !String((error as { code?: unknown }).code ?? '').startsWith('22');
+}
+
 // Common errors — now backed by epProblem
 export const EP_ERRORS = {
   NOT_FOUND: (what = 'Entity'): NextResponse => epProblem(404, 'not_found', `${what} not found`),

@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityReceiptSubmitter } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { createReceipt, CreateReceiptSubmitter } from '@/lib/create-receipt';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -37,9 +37,10 @@ export async function POST(
       .from('needs')
       .select('*')
       .eq('need_id', id)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !need) {
+    if (lookupFailed(fetchError)) return epDbError(503, 'need_lookup_failed', fetchError, 'needs/rate');
+    if (!need) {
       return epProblem(404, 'need_not_found', 'Need not found');
     }
 
@@ -52,12 +53,14 @@ export async function POST(
     }
 
     // Check if already rated
-    const { data: existingReceipt } = await supabase
+    const { data: existingReceipt, error: ratingError } = await supabase
       .from('receipts')
       .select('id')
       .eq('transaction_ref', `need:${need.need_id}`)
-      .single();
+      .limit(1)
+      .maybeSingle();
 
+    if (ratingError) return epDbError(503, 'rating_lookup_failed', ratingError, 'needs/rate');
     if (existingReceipt) {
       return epProblem(409, 'already_rated', 'This need has already been rated');
     }

@@ -45,14 +45,13 @@ describe('getDomainScores', () => {
 
   // === Empty / error cases ================================================
 
-  it('returns empty domains when supabase returns an error', async () => {
+  it('does not report an empty history when the receipts cannot be read', async () => {
     const mock = makeSupabaseMock(null, { message: 'db down' });
     getServiceClient.mockReturnValue(mock);
 
-    const result = await getDomainScores('entity-1');
-
-    expect(result.entity_id).toBe('entity-1');
-    expect(result.domains).toEqual({});
+    await expect(getDomainScores('entity-1')).rejects.toMatchObject({
+      name: 'TrustEvaluationError', status: 503, code: 'RECEIPTS_LOOKUP_FAILED',
+    });
   });
 
   it('returns empty domains when there are no receipts', async () => {

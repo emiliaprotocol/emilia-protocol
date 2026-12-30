@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem } from '@/lib/errors';
+import { epDbError, lookupFailed, epProblem } from '@/lib/errors';
 import { logger } from '../../../../lib/logger.js';
 
 /**
@@ -35,9 +35,10 @@ export async function GET(
         filer:entities!disputes_filed_by_fkey(entity_id, display_name)
       `)
       .eq('dispute_id', disputeId)
-      .single();
+      .maybeSingle();
 
-    if (error || !dispute) {
+    if (lookupFailed(error)) return epDbError(503, 'dispute_lookup_failed', error, 'disputes');
+    if (!dispute) {
       return epProblem(404, 'dispute_not_found', 'Dispute not found');
     }
 

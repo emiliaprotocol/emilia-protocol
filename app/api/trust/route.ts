@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getGuardedClient } from '@/lib/write-guard';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem } from '@/lib/errors';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 
@@ -34,9 +34,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .from('entities')
       .select('entity_id, display_name, emilia_score, total_receipts, successful_receipts, dispute_count, created_at')
       .eq('entity_id', entityId)
-      .single();
+      .maybeSingle();
 
-    if (error || !entity) {
+    if (lookupFailed(error)) return epDbError(503, 'entity_lookup_failed', error, 'trust');
+    if (!entity) {
       return epProblem(404, 'entity_not_found', 'Entity not found');
     }
 

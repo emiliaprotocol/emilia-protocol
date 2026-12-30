@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { revokeHandshake } from '@/lib/handshake';
-import { EP_ERRORS, epProblem, epDbError, protocolWriteProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, epDbError, lookupFailed, protocolWriteProblem } from '@/lib/errors';
 import { validateRevokeBody } from '@/lib/handshake/schema';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
@@ -50,6 +50,7 @@ export async function POST(
     if (partyError?.code === '22P02') {
       return EP_ERRORS.BAD_REQUEST('The handshake ID must be a UUID');
     }
+    if (lookupFailed(partyError)) return epDbError(503, 'handshake_party_lookup_failed', partyError, 'handshake:revoke');
     if (!party) {
       return epProblem(403, 'not_party', 'Only parties to the handshake may revoke it');
     }

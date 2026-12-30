@@ -5,7 +5,7 @@ import { getGuardedClient } from '@/lib/write-guard';
 import { authorizeCommitAccess } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { CommitError } from '@/lib/commit';
-import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -41,9 +41,10 @@ export async function POST(
       .from('commits')
       .select('*')
       .eq('commit_id', commitId)
-      .single();
+      .maybeSingle();
 
-    if (commitError || !commit) {
+    if (lookupFailed(commitError)) return epDbError(503, 'commit_lookup_failed', commitError, 'commit/dispute');
+    if (!commit) {
       return epProblem(404, 'commit_not_found', 'Commit not found');
     }
 

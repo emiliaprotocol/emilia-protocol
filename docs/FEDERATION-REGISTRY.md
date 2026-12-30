@@ -62,6 +62,10 @@ receipt.
   rotation propagates within this window.
 - **`verify_url_template`** — where to confirm revocation for a given receipt.
 
+When the operator cannot read its keys, the endpoint answers `503` with
+`Cache-Control: no-store`, never a document without keys. A relying party keeps
+the copy it has until that copy expires.
+
 The reference server implementation is `app/api/discovery/keys/route.js`, backed
 by `entity_signing_key_history` (migration 094) for the historical set.
 

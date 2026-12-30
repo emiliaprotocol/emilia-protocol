@@ -4,6 +4,7 @@ import { authEntityActor } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { CommitError } from '@/lib/commit';
 import { authorizeCommitIssuance } from '@/lib/commit-auth';
+import { EPError } from '@/lib/delegation';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
 import { EP_ERRORS, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
@@ -220,6 +221,7 @@ export async function POST(request: NextRequest) {
     if (err instanceof CommitError) {
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
+    if (err instanceof EPError) return epProblem(err.status, err.code.toLowerCase(), err.message);
     logger.error('Commit issue error:', err);
     if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return epProblem(500, 'internal_error', 'Internal server error');

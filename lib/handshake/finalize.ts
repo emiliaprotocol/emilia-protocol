@@ -66,13 +66,16 @@ export async function _handleRevokeHandshake(command) {
     : command.actor;
 
   if (authenticatedEntity !== 'system') {
-    const { data: memberCheck } = await supabase
+    const { data: memberCheck, error: memberError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshake_id)
       .eq('entity_ref', authenticatedEntity)
       .limit(1);
 
+    if (memberError) {
+      throw new HandshakeError(`Failed to fetch handshake parties: ${memberError.message}`, 500, 'DB_ERROR');
+    }
     if (!memberCheck || memberCheck.length === 0) {
       throw new HandshakeError(
         'Only handshake parties may revoke',

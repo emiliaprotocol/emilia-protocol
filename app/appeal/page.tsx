@@ -34,7 +34,7 @@ export default function AppealPage() {
     try {
       const res = await fetch(`/api/badge/${encodeURIComponent(entityId)}?format=json`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Not found');
+      if (!res.ok) throw new Error(data.detail || data.error || 'Not found');
       setResult({ type: 'capability', data });
     } catch (e) { setError(e.message); }
     setLoading(false);
@@ -46,7 +46,7 @@ export default function AppealPage() {
     try {
       const res = await fetch(`/api/disputes/${encodeURIComponent(disputeId)}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Not found');
+      if (!res.ok) throw new Error(data.detail || data.error || 'Not found');
       setResult({ type: 'dispute', data });
     } catch (e) { setError(e.message); }
     setLoading(false);

@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { getHandshake } from '@/lib/handshake';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, lookupFailed } from '@/lib/errors';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
 import { epError } from '@/lib/errors/response';
 import { logger } from '../../../../lib/logger.js';
@@ -39,6 +39,10 @@ export async function GET(
 
     if (partyError?.code === '22P02') {
       return epError(EP_ERROR_CODES.INVALID_INPUT, 'The handshake ID must be a UUID');
+    }
+    if (lookupFailed(partyError)) {
+      logger.error('Handshake party lookup failed:', partyError);
+      return epError(EP_ERROR_CODES.DB_ERROR);
     }
     if (!party) {
       return epError(EP_ERROR_CODES.FORBIDDEN, 'Only parties to the handshake may view it');

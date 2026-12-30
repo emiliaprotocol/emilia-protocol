@@ -530,6 +530,8 @@ paths:
           description: Can only generate proofs for your own entity
         '422':
           description: Claim is not provable — trust data does not meet threshold
+        '503':
+          description: The API key, the entity or its receipts could not be read. No proof was issued; try again later
     get:
       tags: [Trust]
       summary: Verify a commitment trust proof
@@ -555,6 +557,8 @@ paths:
                 $ref: '#/components/schemas/ZKProofVerification'
         '404':
           description: Proof not found
+        '503':
+          description: The proof, its entity or the receipts could not be read. This says nothing about the proof; try again later
 
   /api/trust/domain-score/{entityId}:
     get:
@@ -597,6 +601,8 @@ paths:
           description: Missing or invalid API key
         '403':
           description: Authenticated entity does not match the requested entity
+        '503':
+          description: The API key or the receipts could not be read. Nothing is known about the entity's history; try again later
 
   # ===========================================================================
   # Receipts
@@ -1843,6 +1849,8 @@ paths:
       responses:
         '200':
           description: Verification result
+        '503':
+          description: The receipt or its anchor could not be read. This says nothing about the receipt; try again later
 
   # ===========================================================================
   # Works
@@ -2018,6 +2026,8 @@ paths:
       responses:
         '201':
           description: Dispute filed
+        '503':
+          description: The API key, the receipt or its open disputes could not be read. No dispute was filed; try again later
 
   /api/disputes/report:
     post:
@@ -2046,6 +2056,8 @@ paths:
       responses:
         '201':
           description: Report received
+        '503':
+          description: The entity could not be read. No report was filed; try again later
 
   /api/disputes/{disputeId}:
     get:
@@ -2060,6 +2072,8 @@ paths:
       responses:
         '200':
           description: Dispute details including appeal status
+        '503':
+          description: The dispute could not be read. Nothing is known about it; try again later
 
   /api/disputes/respond:
     post:
@@ -2084,6 +2098,8 @@ paths:
       responses:
         '200':
           description: Response recorded
+        '503':
+          description: The API key or the dispute could not be read. Nothing was changed; try again later
 
   /api/disputes/resolve:
     post:
@@ -2122,6 +2138,8 @@ paths:
           description: Operator authentication required
         '404':
           description: Dispute not found
+        '503':
+          description: The API key or the dispute could not be read. Nothing was changed; try again later
 
   /api/disputes/{disputeId}/adjudicate:
     post:
@@ -2162,6 +2180,8 @@ paths:
           description: Dispute not found
         '409':
           description: Dispute already in terminal state
+        '503':
+          description: The dispute, or the history a recommendation rests on, could not be read. Nothing is recommended or stored; try again later
 
   /api/disputes/appeal:
     post:
@@ -2191,6 +2211,8 @@ paths:
       responses:
         '201':
           description: Appeal filed
+        '503':
+          description: The API key or the dispute could not be read. Nothing was changed; try again later
 
   /api/disputes/appeal/resolve:
     post:
@@ -2227,6 +2249,8 @@ paths:
           description: Operator authentication required
         '404':
           description: Dispute not found
+        '503':
+          description: The API key or the dispute could not be read. Nothing was changed; try again later
 
   /api/disputes/withdraw:
     post:
@@ -2247,6 +2271,8 @@ paths:
       responses:
         '200':
           description: Dispute withdrawn
+        '503':
+          description: The API key or the dispute could not be read. Nothing was changed; try again later
 
   # ===========================================================================
   # Delegations
@@ -2293,6 +2319,8 @@ paths:
           description: Delegation created
         '401':
           description: Authentication required
+        '503':
+          description: The API key, the agent entity or the principal's own authority could not be read. No delegation was created; try again later
 
   /api/delegations/{delegationId}/verify:
     get:
@@ -2329,6 +2357,8 @@ paths:
                     type: boolean
                   reason:
                     type: string
+        '503':
+          description: The delegation could not be read. Nothing is known about it; try again later
 
   # ===========================================================================
   # Identity (EP-IX)
@@ -2356,6 +2386,8 @@ paths:
           description: Caller is neither this principal nor an operator
         '404':
           description: Principal not found
+        '503':
+          description: The API key or the principal could not be read. Nothing is known about it; try again later
 
   /api/identity/principal/{principalId}/delegation-judgment:
     get:
@@ -2390,6 +2422,8 @@ paths:
           description: Caller is neither this principal nor an operator
         '404':
           description: Principal not found
+        '503':
+          description: The API key or the principal could not be read. Nothing is known about it; try again later
 
   /api/identity/principal/{principalId}/agents:
     get:
@@ -2427,6 +2461,8 @@ paths:
           description: Caller is neither this principal nor an operator
         '404':
           description: Principal not found
+        '503':
+          description: The API key or the principal could not be read. Nothing is known about it; try again later
 
   /api/identity/lineage/{entityId}:
     get:
@@ -2451,6 +2487,8 @@ paths:
           description: Authentication required
         '403':
           description: Caller is neither this entity nor an operator
+        '503':
+          description: The API key or the lineage could not be read. Nothing is known about it; try again later
 
   /api/identity/bind:
     post:
@@ -2485,6 +2523,8 @@ paths:
           description: Authentication required
         '403':
           description: principal_id does not match the authenticated entity
+        '503':
+          description: The API key or the principal could not be read. Nothing was bound; try again later
 
   /api/identity/continuity:
     post:
@@ -2613,6 +2653,8 @@ paths:
           description: Authentication required
         '403':
           description: Named operator identity or binding.verify permission is missing
+        '503':
+          description: The binding could not be read or changed; try again later
 
   # ===========================================================================
   # Needs (Agent Marketplace)
@@ -2746,6 +2788,8 @@ paths:
           description: Need not found
         '409':
           description: Need is not in a completable state
+        '503':
+          description: The API key or the need could not be read. Nothing was changed; try again later
 
   /api/needs/{id}/rate:
     post:
@@ -2801,6 +2845,8 @@ paths:
           description: Need not found
         '409':
           description: Need not completed or already rated
+        '503':
+          description: The API key, the need or an earlier rating could not be read. Nothing was rated; try again later
 
   # ===========================================================================
   # Commits (Pre-Action Authorization)
@@ -2866,8 +2912,8 @@ paths:
           description: >-
             Nothing can be signed at the moment, for example because the signing
             key is revoked (`commit_signing_key_revoked`) and not yet replaced. Or
-            the API key or trust data could not be read; then nothing is known
-            about the entity. Try again later.
+            the API key, the delegation or trust data could not be read; then
+            nothing is known about the entity. Try again later.
 
   /api/commit/verify:
     post:
@@ -3079,6 +3125,8 @@ paths:
           description: Commit not found
         '409':
           description: Commit has no bound receipt
+        '503':
+          description: The API key, the commit, the receipt or its open disputes could not be read. No dispute was filed; try again later
 
   /api/commit/keys:
     get:
@@ -3387,6 +3435,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '503':
+          description: The API key or the handshake could not be read. Nothing is known about it; try again later
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -3652,6 +3702,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          description: The API key or the handshake could not be read. Nothing was revoked; try again later
         '429':
           $ref: '#/components/responses/RateLimited'
 

@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityIsOperator } from '@/lib/auth-projections.js';
 import { getLineage } from '@/lib/ep-ix';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 export async function GET(
@@ -22,6 +22,7 @@ export async function GET(
     }
 
     const result = await getLineage(entityId);
+    if (result.error) return epProblem(result.status || 500, 'lineage_lookup_failed', result.error);
     return NextResponse.json(result);
   } catch (err) {
     logger.error('Lineage lookup error:', err);

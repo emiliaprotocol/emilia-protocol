@@ -44,6 +44,12 @@
 import { createHmac, randomBytes } from 'crypto';
 import { buildMerkleTree } from '@/lib/blockchain';
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed, TrustEvaluationError } from '@/lib/errors';
+
+/** A lookup failed. That says nothing about the proof: it may well be genuine. */
+function unavailable(what: string, error: any): TrustEvaluationError {
+  return new TrustEvaluationError(`ZK proof: ${what} lookup failed: ${error.message}`, { status: 503, code: 'PROOF_LOOKUP_FAILED', cause: error });
+}
 
 // =============================================================================
 // COMMITMENT PRIMITIVES
@@ -106,7 +112,8 @@ export function buildCommitmentTree(commitments) {
  * Score thresholds are expressed on [0, 1] (normalized from EP's 0-100 scale)
  * to match the language in the protocol specification.
  */
-async function evaluateClaim(entityId, claim, supabase) {
+async function evaluateClaim(entityDbId, claim, supabase) {
+  // receipts.entity_id holds the entity's database id (entities.id), not its name.
   const { type, threshold, domain } = claim;
 
   // The minimum data we touch: IDs, timestamps, and the fields needed to
@@ -117,12 +124,12 @@ async function evaluateClaim(entityId, claim, supabase) {
   const { data: receipts, error } = await supabase
     .from('receipts')
     .select(baseSelect)
-    .eq('entity_id', entityId)
+    .eq('entity_id', entityDbId)
     .gte('created_at', ninetyDaysAgo)
     .order('created_at', { ascending: false })
     .limit(500);
 
-  if (error) throw new Error(`ZK proof: failed to fetch receipts: ${error.message}`);
+  if (error) throw unavailable('receipt', error);
 
   const allReceipts = receipts || [];
 
@@ -235,13 +242,14 @@ export async function generateCommitmentProof(entityId, claim, supabase) {
     .from('entities')
     .select('id, entity_id, status')
     .eq('entity_id', entityId)
-    .single();
+    .maybeSingle();
 
-  if (entityError || !entity) throw new Error(`Entity not found: ${entityId}`);
+  if (lookupFailed(entityError)) throw unavailable('entity', entityError);
+  if (!entity) throw new Error(`Entity not found: ${entityId}`);
   if (entity.status !== 'active') throw new Error(`Entity is not active: ${entityId}`);
 
   // 2. Evaluate the claim — does this entity actually meet the threshold?
-  const evaluation = await evaluateClaim(entityId, claim, db);
+  const evaluation = await evaluateClaim(entity.id, claim, db);
 
   if (!evaluation.provable) {
     const err = new Error(
@@ -283,14 +291,15 @@ export async function generateCommitmentProof(entityId, claim, supabase) {
 
   // 6. Look up the most recent blockchain anchor for this entity
   //    (used to tie the commitment root to an on-chain event)
-  const { data: anchorBatch } = await db
+  const { data: anchorBatch, error: anchorError } = await db
     .from('anchor_batches')
     .select('batch_id, transaction_hash, created_at')
     .not('transaction_hash', 'is', null)
     .order('created_at', { ascending: false })
     .limit(1)
-    .single();
+    .maybeSingle();
 
+  if (anchorError) throw unavailable('anchor', anchorError);
   const anchorBlock = anchorBatch?.transaction_hash || null;
 
   // 7. Construct the proof record
@@ -378,9 +387,10 @@ export async function verifyCommitmentProof(proofId, supabase) {
     .from('zk_proofs')
     .select('*')
     .eq('proof_id', proofId)
-    .single();
+    .maybeSingle();
 
-  if (fetchError || !proof) {
+  if (lookupFailed(fetchError)) throw unavailable('proof', fetchError);
+  if (!proof) {
     return {
       valid: false,
       claim: null,
@@ -410,12 +420,13 @@ export async function verifyCommitmentProof(proofId, supabase) {
   }
 
   // 3. Check entity still exists and is active
-  const { data: entity } = await db
+  const { data: entity, error: entityError } = await db
     .from('entities')
-    .select('entity_id, status')
+    .select('id, entity_id, status')
     .eq('entity_id', proof.entity_id)
-    .single();
+    .maybeSingle();
 
+  if (entityError) throw unavailable('entity', entityError);
   if (!entity || entity.status !== 'active') {
     return {
       valid: false,
@@ -437,9 +448,10 @@ export async function verifyCommitmentProof(proofId, supabase) {
       threshold: Number(proof.claim_threshold),
       domain: proof.claim_domain || undefined,
     };
-    const evaluation = await evaluateClaim(proof.entity_id, claim, db);
+    const evaluation = await evaluateClaim(entity.id, claim, db);
     currentlyProvable = evaluation.provable;
   } catch (err) {
+    if (err instanceof TrustEvaluationError) throw err;
     evaluationError = err.message;
     currentlyProvable = false;
   }
