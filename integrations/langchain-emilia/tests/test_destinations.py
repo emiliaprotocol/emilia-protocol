@@ -15,7 +15,9 @@ from langchain_emilia.guard import DEFAULT_MATCH, _changes_destination
 
 TABLE = json.loads((Path(__file__).parent / "destination_tools.json").read_text(encoding="utf-8"))
 # LangChain tools are plain functions, so most have no server in front of their name.
-BARE = ["update_vendor", "create_supplier", "set_vendor_iban", "change_routing_number", "update_remittance_details"]
+# A phone number counts too: a call to check new bank details goes to the number on file.
+BARE = ["update_vendor", "create_supplier", "set_vendor_iban", "change_routing_number", "update_remittance_details",
+        "update_vendor_phone"]
 
 
 class HoldingGate(EmiliaGateClient):
