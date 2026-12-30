@@ -348,7 +348,7 @@ describe('Cloudflare Worker reference verifier', () => {
   };
 
   /** Send one genuinely signed receipt through the Worker to a stub upstream. */
-  async function send(receiptId: string, members: Record<string, unknown>) {
+  async function send(receiptId: string, members: Record<string, unknown>, settings: Record<string, string> = {}) {
     const upstream = vi.fn(async (_request: Request) => new Response('released', { status: 200 }));
     vi.stubGlobal('fetch', upstream);
     // The Workers runtime streams a request body without the `duplex` member
@@ -393,6 +393,7 @@ describe('Cloudflare Worker reference verifier', () => {
       EP_AUTHORIZATION_ENDPOINT: authorization.authorization_endpoint,
       EP_REQUIRED_FIELDS: JSON.stringify(Object.keys(action)),
       EP_TRUSTED_KEYS: JSON.stringify([issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')]),
+      ...settings,
       RECEIPT_CONSUMPTION: {
         idFromName: (name: string) => name,
         get: () => ({ fetch: (url: string, init: RequestInit) => durable.fetch(new Request(url, init)) }),
@@ -408,6 +409,23 @@ describe('Cloudflare Worker reference verifier', () => {
     expect(response.status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(1);
     expect(consumed.size).toBe(1);
+  });
+
+  it('forwards only a receipt that is for this gateway', async () => {
+    const approved = { authorization: { status: 'approved', signoff_required: true } };
+    const OURS = 'ep:org:acme:production';
+    for (const [members, setting, reason] of [
+      [{ audience: OURS }, { EP_RECEIPT_AUDIENCE: JSON.stringify([OURS]) }, null],
+      [{ audience: 'ep:org:mallory:production' }, { EP_RECEIPT_AUDIENCE: JSON.stringify([OURS]) }, 'audience_mismatch'],
+      [{ audience: OURS }, {}, 'audience_unpinned'],
+      [{}, { EP_RECEIPT_AUDIENCE: JSON.stringify([OURS]) }, 'audience_missing'],
+    ] as const) {
+      const { response, upstream, consumed } = await send('rct_audience', { ...approved, ...members }, setting as Record<string, string>);
+      expect(response.status).toBe(reason ? 428 : 200);
+      if (reason) expect((await response.json()).rejected.reason).toBe(reason);
+      expect(upstream).toHaveBeenCalledTimes(reason ? 0 : 1);
+      expect(consumed.size).toBe(reason ? 0 : 1);
+    }
   });
 
   it('refuses a receipt that records its approval as open or refused, or not at all', async () => {

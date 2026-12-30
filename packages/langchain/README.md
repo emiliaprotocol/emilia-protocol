@@ -35,6 +35,7 @@ import { requireReceiptForLangChainTool } from '@emilia-protocol/langchain';
 const guarded = requireReceiptForLangChainTool(wireTransferTool, {
   action: 'payment.release',           // semantic base action
   trustedKeys: [ISSUER_SPKI_B64URL],   // pin the issuer keys you trust
+  audience: MY_AUDIENCE,               // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS,
   rpId: 'approvals.example.com',
@@ -53,6 +54,12 @@ await guarded.invoke(
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
 is an accepted alias.
+
+`audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: the tool runs only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 Per-call binding is automatic: the wrapper hashes the tool name and complete actual
 input into the final action, so a receipt minted for one call cannot drive a different

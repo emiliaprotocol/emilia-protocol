@@ -164,6 +164,7 @@ const guardedHandleTool = withMcpGuard(handleTool, {
   // 2) Demand hook config (offline verify; pin the issuers you trust).
   verifyOpts: {
     trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],   // base64url SPKI
+    audience: process.env.EMILIA_AUDIENCE,             // names you, e.g. 'ep:org:acme:production'
     maxAgeSec: 900,
     allowedOutcomes: ['allow', 'allow_with_signoff'],
     assuranceClass: 'class_a',
@@ -198,6 +199,12 @@ const result = await guardedHandleTool(name, args, { _meta: request.params._meta
 `verifyOpts` and on a single annotation, where it replaces the shared level for
 that tool. Any other spelling, such as `Class-A`, throws when the guard is
 built. Without a level `withMcpGuard` requires `class_a`.
+
+`verifyOpts.audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: a tool runs only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 Both presented receipts and receipts minted by Path B are reserved before the
 tool is invoked and committed after any invocation attempt. A replay, concurrent
@@ -275,7 +282,7 @@ const d = demandReceipt({
   action: 'payment.release',
   args,                                  // carries __ep.receipt / __ep.receipt_b64 / emilia_receipt
   meta: request.params._meta,            // or x-emilia-receipt header passthrough
-  verifyOpts: { trustedKeys: [issuerPubKey], maxAgeSec: 900 },
+  verifyOpts: { trustedKeys: [issuerPubKey], audience: 'ep:org:acme:production', maxAgeSec: 900 },
 });
 
 if (!d.ok) return d.refusal;             // FAIL CLOSED — hand this back to the agent
@@ -377,7 +384,7 @@ and are intentionally adapter-shaped (no-op defaults **fail closed**):
 | Real consent UX | a user-facing consent surface | `requestConsent` |
 | Class-A signoff | a WebAuthn / hardware authenticator + a named approver | `requestClassASignoff` |
 | Mint EP-RECEIPT-v1 | an EP host **or** `@emilia-protocol/issue` + signing keys | `issueReceipt` |
-| Offline verify | pinned issuer public keys | `verifyOpts.trustedKeys` |
+| Offline verify | pinned issuer public keys, and the audience that names you | `verifyOpts.trustedKeys`, `verifyOpts.audience` |
 
 Without adapters you can still exercise: classification, the **demand hook**
 against a pre-issued receipt, the **402 refusal** path, and the **provenance

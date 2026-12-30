@@ -67,6 +67,8 @@ const CANONICAL_ACTION = Object.freeze({
 });
 
 const BASE = Object.freeze({
+  organization_id: 'org_1',
+  audience: 'ep:org:org_1:production',
   action_type: 'vendor_bank_account_change',
   decision: 'allow_with_signoff',
   enforcement_mode: 'enforce',
@@ -165,10 +167,11 @@ describe('EP-RECEIPT-v1 evidence issuance is byte-identical', () => {
     expect(document.payload.authorization.approver_key_class).toBe('A');
   });
 
-  it('keeps every honesty gate: a pending, denied, or action-less receipt is never signed', () => {
+  it('keeps every honesty gate: a pending, denied, action-less or unaddressed receipt is never signed', () => {
     expect(signEvidenceReceipt({ ...ARGS, approved: null })).toBeNull();
     expect(signEvidenceReceipt({ ...ARGS, rejected: { actor_id: 'x' } })).toBeNull();
     expect(signEvidenceReceipt({ ...ARGS, base: { ...BASE, canonical_action: undefined } })).toBeNull();
+    expect(signEvidenceReceipt({ ...ARGS, base: { ...BASE, audience: undefined } })).toBeNull();
     expect(signEvidenceReceipt({ ...ARGS, base: null as any })).toBeNull();
   });
 

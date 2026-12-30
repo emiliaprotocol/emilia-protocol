@@ -53,11 +53,12 @@ function canonicalize(value) {
 const keyPair = crypto.generateKeyPairSync('ed25519');
 const trustedKey = keyPair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 
-function receipt(action) {
+function receipt(action, members = {}) {
   const payload = {
     receipt_id: `rcpt_${crypto.randomUUID()}`,
     subject: 'ep:approver:alice',
     created_at: new Date().toISOString(),
+    ...members,
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'ep:approver:alice' },
     authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:alice' },
   };
@@ -331,4 +332,52 @@ test('hosted receipt client names the approver and the action that is decided', 
   ]);
   assert.throws(() => hostedApproveSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
   assert.throws(() => hostedRejectSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
+});
+
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool runs only on a receipt that is for its own audience', async () => {
+  const args = { to: 'acct_1', amount: 5 };
+  const bound = bindToolAction('wire', args, 'payment.release');
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'sent'],
+    [{ audience: [ours, theirs] }, theirs, 'sent'],
+    [{}, undefined, 'sent'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    let ran = 0;
+    const wire = async () => { ran += 1; return 'sent'; };
+    const present = () => receipt(bound, audience === undefined ? {} : { audience });
+    const guarded = requireReceiptForOpenAITool(wire, {
+      action: 'payment.release', toolName: 'wire', trustedKeys: [trustedKey], ...options,
+    });
+    const direct = await guarded({ ...args, __ep: { receipt: present() } }).catch((error) => error.emilia.reason);
+    assert.equal(direct, expected);
+    const [looped] = await runToolCalls(
+      [{ id: 'c1', function: { name: 'wire', arguments: JSON.stringify(args) } }],
+      { wire: { fn: wire, action: 'payment.release' } },
+      { trustedKeys: [trustedKey], receipts: { c1: present() }, ...options },
+    );
+    assert.ok(looped.content.includes(expected), looped.content);
+    assert.equal(ran, expected === 'sent' ? 2 : 0);
+  }
+});
+
+test('an audience that names nobody cannot build a guarded tool', async () => {
+  let ran = 0;
+  const wire = async () => { ran += 1; };
+  for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+    assert.throws(() => requireReceiptForOpenAITool(wire, { action: 'payment.release', trustedKeys: [trustedKey], audience }),
+      /requireReceiptForOpenAITool: audience_option_invalid/);
+    await assert.rejects(runToolCalls(
+      [{ id: 'c1', function: { name: 'wire', arguments: '{}' } }],
+      { wire: { fn: wire, readOnly: true } },
+      { trustedKeys: [trustedKey], audience },
+    ), /runToolCalls: audience_option_invalid/);
+  }
+  assert.equal(ran, 0);
 });

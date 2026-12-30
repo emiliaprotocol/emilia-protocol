@@ -8,6 +8,76 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: a hosted receipt says for whom it is, and is accepted only there
+
+- The hosted service signs for all its customers with one operator key. Every receipt it
+  signs with that key names the customer in the signed member `audience`:
+  `ep:org:<organization id>:<environment>` (`docs/trust-receipt-spec.md`, section 2.1). The
+  value comes from the authenticated account, never from the request. When the account is
+  not known, nothing is signed. The public demos name `ep:org:<demo organization>:demo`.
+- Everything that accepts a receipt takes your own value, or a list of values, as
+  `audience`: `@emilia-protocol/require-receipt`, `@emilia-protocol/gate`, the tool,
+  gateway, gRPC and pull request guards, `emilia-crewai`, `emilia-smolagents`,
+  `examples/executor_approval_gate.py` and `POST /api/v1/guarded`. A receipt that names
+  somebody is accepted only where exactly that value is set. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when none is set. Once a value is set, a
+  receipt that names nobody is `audience_missing`.
+- New members in answers: `audience` when a receipt is created and with its evidence,
+  `receipt_audience` when an API key is issued. The signup page shows it next to the key.
+- The GitHub and consequence-control Gate services take `audience` in their trust settings
+  (`EMILIA_GATE_TRUST_JSON`, `EMILIA_CONSEQUENCE_GATE_TRUST_JSON`). The `verify-receipt`
+  GitHub Action has an optional input `audience`: with it only a receipt for that value
+  passes, without it the log says whom the receipt is for.
+- **What to change if you accept receipts of the hosted service: set `audience` to your own
+  value where you pin the key.** In the packages this is the option `audience`; for
+  `/api/v1/guarded` and `examples/executor_approval_gate.py` it is the variable
+  `EP_RECEIPT_AUDIENCE`. Until you do, every hosted receipt is refused there.
+- If you check EP-APPROVAL-v1 receipts against the closed schema in `openapi.yaml`, take
+  the new schema: `audience` is a required member now.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+
+### Breaking: the finance and government prechecks ask what the main endpoint asks
+
+- `/api/v1/adapters/fin/*/precheck` and `/api/v1/adapters/gov/*/precheck` run the checks of
+  `POST /api/v1/trust-receipts` through the same function and give the same answers: the
+  authority registry decides about the caller (`403 not_admissible:authority_*`), the
+  organization's quorum template and the amount about a supplied `quorum_policy` (`422`,
+  `503`), and `actor_id` may only repeat the caller (`403 actor_id_mismatch`). The receipt
+  binds the authority and records the quorum, and consume demands that quorum.
+- They also name the same reason for a request they cannot take: a key without the
+  permission gets `403 insufficient_permissions` and an outage of the key service
+  `503 auth_service_unavailable`, both `401` before, and a body that is not a JSON object
+  gets `400 invalid_body`.
+- An ordinary key needs an authority entry, even in observe mode. A guided pilot starts on a
+  pilot key: a key from `/api/pilot/sandbox/provision` observes without an entry, and its
+  receipts say that there is none.
+- A `quorum_policy` that nobody could ever meet is refused with `422 invalid_quorum_policy`,
+  at the prechecks and at the main endpoint.
+- An observe receipt can be neither sent for approval nor approved
+  (`409 observe_receipt_not_authority`), as it can be neither consumed, attested nor signed.
+- **What to change if you call a precheck with an ordinary key:** have the operator add an
+  entry for the entity id of that key to the authority registry
+  (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`), for the action types and amounts it starts.
+
+### An approval asked for through `POST /api/v1/approvals` reaches its approver
+
+- The route that asks the approver compared the tenant of the request with the id of the
+  Cloud key instead of the tenant of that key. No request passed, so every EP-APPROVAL-v1
+  request ended as `indeterminate`. It compares tenant with tenant now. The key's
+  environment, the receipt and the request have to match as before.
+- What to change: nothing.
+
+### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
+
+- What an action demands there follows from its exact name. The action types of the
+  guard policy (`vendor_bank_account_change`, `large_payment_release`, the `gov.*` types
+  and the others in `lib/guard-policies.ts`) need the approver's own proof (Class A), as
+  `payment.release` does. A signed "allow" alone gets `428`.
+- A name that is not in the table, for example a misspelled one, is refused with
+  `400 action_not_listed`, with or without a receipt.
+- What to change: if you run this endpoint for an action of your own, pin a quorum policy
+  for exactly that name in `EP_QUORUM_POLICIES`.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`

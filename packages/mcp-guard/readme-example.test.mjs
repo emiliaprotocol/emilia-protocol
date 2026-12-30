@@ -25,7 +25,7 @@ test('the README example guards every tool it does not mark as harmless', async 
   assert.ok(example, 'README must contain the withMcpGuard example');
   const ran = [];
   const stand_ins = {
-    process: { env: { EMILIA_ISSUER_PUBKEY: 'issuer-key' } },
+    process: { env: { EMILIA_ISSUER_PUBKEY: 'issuer-key', EMILIA_AUDIENCE: 'ep:org:acme:production' } },
     pgPool: {
       query: async () => ({ rowCount: 1, rows: [{ result: { ok: true, entries: [], head_sequence: -1, head_hash: '' } }] }),
     },

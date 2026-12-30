@@ -106,7 +106,7 @@ function fixSnippet(f) {
     return `\n      ──────────────────────────────────────────────\n`
       + `      import { createGate } from '@emilia-protocol/gate';\n`
       + `      import { gateMcpTool } from '@emilia-protocol/gate/mcp';\n`
-      + `      const gate = createGate({ manifest, trustedKeys: [ISSUER] });\n`
+      + `      const gate = createGate({ manifest, trustedKeys: [ISSUER], audience: MY_AUDIENCE });\n`
       + `      server.tool('${f.operation}', gateMcpTool(gate, { tool: '${f.operation}' }, handler));\n`
       + `      ──────────────────────────────────────────────`;
   }

@@ -425,6 +425,9 @@ class TrustReceipt:
     execution_binding: Optional[JsonObject] = None
     authority: Optional[JsonObject] = None
     signoff_tier: Optional[str] = None
+    # For whom the receipt is: ep:org:<organization id>:<environment>, from your account.
+    # Set the same value as `audience` in the verifier or gate that accepts it.
+    audience: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TrustReceipt":
@@ -451,6 +454,7 @@ class TrustReceipt:
             execution_binding=_copy_object(value.get("execution_binding")),
             authority=_copy_object(value.get("authority")),
             signoff_tier=value.get("signoff_tier"),
+            audience=value.get("audience"),
         )
 
 

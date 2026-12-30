@@ -19,6 +19,8 @@ type Env = {
   EP_MAX_AGE_SEC?: string;
   EP_MAX_BODY_BYTES?: string;
   EP_TRUSTED_KEYS: string;
+  /** Who you are in receipts, as a JSON array. Needed when a trusted key signs for others too. */
+  EP_RECEIPT_AUDIENCE?: string;
   RECEIPT_CONSUMPTION: DurableObjectNamespace;
 };
 
@@ -148,6 +150,8 @@ export default {
         flow: 'EP-APPROVAL-v1',
       },
       requiredFields,
+      // The handler itself asks for whom a verified receipt is.
+      audience: env.EP_RECEIPT_AUDIENCE ? parseJsonArray(env.EP_RECEIPT_AUDIENCE, 'EP_RECEIPT_AUDIENCE') : undefined,
       ...(env.EP_CAID_SELECTOR_FIELD ? { caidSelector: { field: env.EP_CAID_SELECTOR_FIELD } } : {}),
       maxAgeSec,
       maxBodyBytes: positiveInteger(env.EP_MAX_BODY_BYTES, 1024 * 1024),

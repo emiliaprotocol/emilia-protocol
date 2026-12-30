@@ -26,6 +26,7 @@ function environment() {
     EMILIA_GATE_ALLOWED_REPOSITORIES: 'acme/prod,other/safe',
     EMILIA_GATE_TRUST_JSON: JSON.stringify({
       trustedKeys: [harness.publicKey],
+      audience: 'ep:org:acme:production',
       approverKeys: harness.approverKeys,
       rpId: harness.rpId,
       allowedOrigins: harness.allowedOrigins,
@@ -84,6 +85,7 @@ test('built-in production config wires pinned Postgres adapters and scoped autho
   assert.equal(FakePool.instances.length, 1);
   assert.equal(config.tenantId, 'tenant:production');
   assert.equal(config.gateId, 'gate:production');
+  assert.deepEqual(config.audience, ['ep:org:acme:production']);
   assert.equal(await config.authorizeAction(
     { id: 'operator:production' },
     'github.repo.delete',

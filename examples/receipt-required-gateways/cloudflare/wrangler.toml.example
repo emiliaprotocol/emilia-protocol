@@ -6,6 +6,8 @@ compatibility_date = "2026-07-21"
 [vars]
 UPSTREAM_ORIGIN = "https://api.merchant.example"
 EP_ACTION = "payment.release"
+# Who you are in receipts. Needed when a key in EP_TRUSTED_KEYS signs for others too.
+# EP_RECEIPT_AUDIENCE = "[\"ep:org:<organization id>:production\"]"
 EP_ACTION_HASH = ""
 EP_AUTHORIZATION_ENDPOINT = "https://authorize.example.test/v1/approvals"
 EP_REQUIRED_FIELDS = "[\"action_type\",\"amount\",\"currency\",\"beneficiary_account_hash\"]"

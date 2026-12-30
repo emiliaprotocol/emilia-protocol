@@ -19,8 +19,9 @@
  * Honest boundary: VERIFIED means the Ed25519 signature over the canonical
  * payload verifies against a pinned key, and — if an anchor is present — the
  * EP-MERKLE-v2 inclusion proof reconstructs the claimed root. It says nothing
- * about whether the authorized action was appropriate, lawful, or wise, and it
- * is not a revocation or freshness check.
+ * about whether the authorized action was appropriate, lawful, or wise, or
+ * whether the receipt is for you (the signed member `audience` says for whom),
+ * and it is not a revocation or freshness check.
  */
 import { readFileSync, statSync } from 'node:fs';
 

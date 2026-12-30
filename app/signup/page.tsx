@@ -66,6 +66,7 @@ interface RegisteredEntity {
 interface RegisterResult {
   entity: RegisteredEntity;
   api_key: string;
+  receipt_audience: string | null;
   owner_id: string;
   message: string;
   _note: string;
@@ -169,9 +170,15 @@ export default function SignupPage() {
             <div style={{ ...styles.card, marginTop: 24, borderColor: color.gold }}>
               <CopyRow label="API key (shown once)" value={result.api_key} />
               <CopyRow label="Owner ID" value={result.owner_id} />
+              {result.receipt_audience && <CopyRow label="Your audience in receipts" value={result.receipt_audience} />}
               <p style={{ fontSize: 12.5, color: color.t2, lineHeight: 1.6, margin: '4px 0 0' }}>
                 These won&rsquo;t be shown again. Treat the API key like a password. Establish durable
                 ownership with <code style={{ fontFamily: font.mono, fontSize: 12 }}>POST /api/identity/bind</code>.
+              </p>
+              <p style={{ fontSize: 12.5, color: color.t2, lineHeight: 1.6, margin: '10px 0 0' }}>
+                Every receipt made with this key names your audience. Set the same value as{' '}
+                <code style={{ fontFamily: font.mono, fontSize: 12 }}>audience</code> where you check receipts, next to
+                the pinned issuer key. It is not a secret.
               </p>
             </div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>

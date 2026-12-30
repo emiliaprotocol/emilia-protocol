@@ -4,9 +4,12 @@
 //
 // Core verification stays in packages/verify and packages/require-receipt. This
 // file is the deployment posture wrapper: production pins issuer keys, disables
-// inline/self-asserted keys, and runs Trust Receipt verification in strict mode.
+// inline/self-asserted keys, accepts a receipt that says for whom it is only when
+// EP_RECEIPT_AUDIENCE names exactly that, and runs Trust Receipt verification in
+// strict mode.
 
 import { getGovVerifierConfig, getPinnedApproverKeys, getPinnedQuorumPolicies } from './env.js';
+import { GUARD_POLICY_CONTENT } from './guard-policies.js';
 import { verifyEmiliaReceipt, evaluateReceiptAssurance } from '../packages/require-receipt/index.js';
 import { verifyTrustReceipt } from '../packages/verify/index.js';
 import { createDefaultActionControlManifest } from '../packages/gate/action-control-manifest.js';
@@ -35,6 +38,9 @@ export function productionReceiptVerifierOptions({
 } = {}) {
   return {
     trustedKeys: config.trustedIssuerKeys,
+    // One issuer key can sign for many customers. A receipt for somebody else
+    // authorizes nothing here.
+    audience: config.audience,
     // Production/reference endpoints never accept self-asserted issuer keys.
     // Integrity-only demos live under /api/demo/* and opt into allowInlineKey
     // locally so the trust boundary is impossible to confuse.
@@ -50,23 +56,45 @@ export function verifyReceiptForProduction(doc, opts = {}) {
   return verifyEmiliaReceipt(doc, productionReceiptVerifierOptions(opts));
 }
 
-// The default EMILIA action-control manifest is the source of truth for which
-// assurance tier a guarded action_type demands (payment.release=class_a,
-// deploy.production=quorum, …). Built once — it is deterministic and frozen.
-const DEFAULT_ACTION_CONTROL_MANIFEST = createDefaultActionControlManifest();
+// Which assurance tier an action_type demands. Built once, from two lists:
+//   - the default EMILIA action-control manifest (payment.release=class_a,
+//     deploy.production=quorum, read.status=software, …);
+//   - the action types of the guard policy (vendor_bank_account_change,
+//     gov.disbursement_release, policy_rollout, …). Whenever that policy asks for
+//     approval of one of them, it asks a named human with an approver-held key.
+// The tier follows from the name of the action. That a large amount needs a
+// second person is decided where the receipt is consumed.
+const DEFAULT_ACTION_CONTROLS: object = Object.freeze({
+  actions: Object.freeze([
+    ...createDefaultActionControlManifest().actions,
+    ...GUARD_POLICY_CONTENT.class_a_actions.map((action_type) => ({ action_type, assurance_class: 'class_a' })),
+  ]),
+});
+
+function controlsFor(action, manifest): any[] {
+  if (!action || !Array.isArray(manifest?.actions)) return [];
+  return manifest.actions.filter((entry) => entry?.action_type === action);
+}
+
+/** True when the table says what this exact action_type demands. */
+export function isListedAction(action, { manifest = DEFAULT_ACTION_CONTROLS } = {}): boolean {
+  return controlsFor(action, manifest).length > 0;
+}
 
 /**
- * Resolve the assurance tier the action-control manifest requires for an
- * action. Unknown/pass-through actions default to 'software' (no proof needed).
+ * Resolve the assurance tier an action demands. Only an action that is listed as
+ * a pass-through needs no proof. One that is not listed, or none at all, demands
+ * the strongest tier: nobody has said that less is enough for it, and a
+ * misspelled name must not lead to a weaker one.
  *
- * @param {string} [action] canonical action_type (absent/unknown actions fall through to 'software')
+ * @param {string} [action] canonical action_type
  * @param {object} [opts]
  * @param {object} [opts.manifest] override manifest (defaults to the built-in)
  * @returns {'software'|'class_a'|'quorum'}
  */
-export function requiredAssuranceForAction(action, { manifest = DEFAULT_ACTION_CONTROL_MANIFEST } = {}) {
-  if (!action || !Array.isArray(manifest?.actions)) return 'software';
-  const controls = manifest.actions.filter((entry) => entry?.action_type === action);
+export function requiredAssuranceForAction(action, { manifest = DEFAULT_ACTION_CONTROLS } = {}) {
+  const controls = controlsFor(action, manifest);
+  if (controls.length === 0) return 'quorum';
   const guarded = controls.filter((entry) => entry?.receipt_required !== false);
   if (guarded.length === 0) return 'software';
   const rank = { software: 0, class_a: 1, quorum: 2 };
@@ -115,13 +143,17 @@ export function enforceReceiptAssuranceForProduction(doc, opts: {
 } = {}) {
   const need = opts.requiredTier || requiredAssuranceForAction(opts.action, { manifest: opts.manifest });
   const config = opts.config || getGovVerifierConfig();
-  const quorumPolicies = opts.quorumPolicies || getPinnedQuorumPolicies();
   return (evaluateReceiptAssurance(doc, need, {
     approverKeys: opts.approverKeys || getPinnedApproverKeys(),
     rpId: opts.rpId || config.rpId,
     allowedOrigins: opts.allowedOrigins || config.allowedOrigins,
-    quorumPolicy: opts.quorumPolicy || quorumPolicies[opts.action as string] || null,
+    quorumPolicy: opts.quorumPolicy || pinnedQuorumPolicy(opts.action, opts.quorumPolicies),
   }) as any);
+}
+
+/** The quorum policy this deployment pinned for exactly this action, or null. */
+export function pinnedQuorumPolicy(action, quorumPolicies: object = getPinnedQuorumPolicies()): object | null {
+  return action && Object.hasOwn(quorumPolicies, action) ? quorumPolicies[action] || null : null;
 }
 
 export function assertGovVerifierReady(config = getGovVerifierConfig(), {
@@ -139,7 +171,7 @@ export function assertGovVerifierReady(config = getGovVerifierConfig(), {
     if (!config.rpId) errors.push('EP_WEBAUTHN_RP_ID must pin the relying-party id');
     if (!Array.isArray(config.allowedOrigins) || config.allowedOrigins.length === 0) errors.push('EP_WEBAUTHN_ALLOWED_ORIGINS must pin at least one exact origin');
   }
-  if (requiredTier === 'quorum' && (!action || !quorumPolicies[action])) {
+  if (requiredTier === 'quorum' && !pinnedQuorumPolicy(action, quorumPolicies)) {
     errors.push(`EP_QUORUM_POLICIES must pin a policy for ${action || 'the guarded action'}`);
   }
   return { ok: errors.length === 0, errors };

@@ -51,6 +51,7 @@ def mint(
     expires_at=None,
     outcome="allow_with_signoff",
     approval="approved",
+    **members,
 ):
     payload = {
         "receipt_id": f"receipt_{uuid.uuid4().hex}",
@@ -62,6 +63,7 @@ def mint(
         payload["authorization"] = {"status": approval, "signoff_required": True}
     if expires_at is not None:
         payload["expires_at"] = expires_at
+    payload.update(members)
     return {
         "@version": "EP-RECEIPT-v1",
         "payload": payload,
@@ -777,6 +779,45 @@ def test_class_a_is_not_satisfied_by_software_signature_or_diagnostic_string():
 def test_a_misspelled_assurance_level_stops_the_program_at_construction(level):
     with pytest.raises(ValueError, match="assurance_class must be"):
         wrap(assurance_class=level)
+
+
+@pytest.mark.parametrize(
+    ("setting", "named", "expected"),
+    [
+        ("ep:org:acme:production", "ep:org:acme:production", "ran"),
+        (
+            ["ep:org:acme:production", "ep:org:acme:staging"],
+            "ep:org:acme:staging",
+            "ran",
+        ),
+        (None, None, "ran"),
+        ("ep:org:acme:production", "ep:org:mallory:production", "audience_mismatch"),
+        (None, "ep:org:acme:production", "audience_unpinned"),
+        ("ep:org:acme:production", None, "audience_missing"),
+    ],
+)
+def test_a_tool_runs_only_on_a_receipt_for_its_own_audience(setting, named, expected):
+    raw = RefundTool()
+    guarded = wrap(raw, audience=setting)
+    arguments = {"order_id": "order-1", "amount_cents": 500}
+    receipt = mint(
+        guarded.bound_action_for(**arguments),
+        **({} if named is None else {"audience": named}),
+    )
+    if expected == "ran":
+        with using_receipt(receipt):
+            assert guarded(**arguments) == {"recorded": True}
+        assert len(raw.calls) == 1
+    else:
+        assert_refused(guarded, expected, receipt=receipt, arguments=arguments)
+        assert raw.calls == []
+        assert raw.setup_calls == 0
+
+
+@pytest.mark.parametrize("audience", ["", [], ["ep:org:acme:production", None], 7])
+def test_an_audience_that_names_nobody_stops_the_program_at_construction(audience):
+    with pytest.raises(ValueError, match="audience_option_invalid"):
+        wrap(audience=audience)
 
 
 def test_shared_store_covers_multiple_wrappers_and_commit_failure_is_closed():

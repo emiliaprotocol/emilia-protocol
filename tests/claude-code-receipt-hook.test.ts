@@ -424,6 +424,27 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       expect(fs.existsSync(ledgerPath())).toBe(false);
     });
 
+    // A pinned key can sign for many people. The receipt names the one it means.
+    it.each([
+      ['for somebody else', 'ep:org:mallory:production', 'ep:org:acme:production', 'audience_mismatch'],
+      ['for somebody, while the hook does not know who it is', 'ep:org:acme:production', '', 'audience_unpinned'],
+      ['for nobody, while the hook says who it is', undefined, 'ep:org:acme:production', 'audience_missing'],
+      ['under a setting that names nobody', 'ep:org:acme:production', ',', 'audience_option_invalid'],
+    ])('blocks a signed receipt %s', (_what, audience, setting, reason) => {
+      mint();
+      reissue((payload) => { if (audience) payload.audience = audience; });
+
+      expectBlocked(runHook(COMMAND, { EMILIA_AUDIENCE: setting }), `receipt rejected (${reason}`);
+      expect(fs.existsSync(ledgerPath())).toBe(false);
+    });
+
+    it('allows a signed receipt that names one of the values in EMILIA_AUDIENCE', () => {
+      mint();
+      reissue((payload) => { payload.audience = 'ep:org:acme:production'; });
+
+      expectAllowed(runHook(COMMAND, { EMILIA_AUDIENCE: 'ep:org:acme:staging, ep:org:acme:production' }));
+    });
+
     it('blocks a receipt signed by a key that is not pinned', () => {
       mint();
       const { publicKey } = crypto.generateKeyPairSync('ed25519');

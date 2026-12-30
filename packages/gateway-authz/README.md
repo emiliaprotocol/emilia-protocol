@@ -15,6 +15,7 @@ const authorizer = createExternalAuthorizer({
   baseAction: 'payments.release',
   target: 'payments.internal.example',
   trustedKeys: [process.env.EP_ISSUER_SPKI],   // pinned by you, never inline
+  audience: process.env.EP_RECEIPT_AUDIENCE,   // names you in receipts, e.g. 'ep:org:acme:production'
   materialHeaders: ['idempotency-key'],
   assuranceClass: 'class_a',
   store: postgresConsumptionStore,             // atomic reserve/commit/release
@@ -25,6 +26,11 @@ createServer(createEnvoyHttpHandler(authorizer)).listen(8788);
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the authorizer is built.
+
+`audience` is needed when the issuer serves others with the same key, as the EMILIA hosted
+service does. A receipt for somebody else is refused as `audience_mismatch`, and without
+the option every receipt that names an audience is refused as `audience_unpinned`. See
+[your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 ---
 

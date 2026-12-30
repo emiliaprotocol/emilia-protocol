@@ -15,6 +15,9 @@
 - Correct what the README and the method comment say about `health()`. It
   resolves with status `ready`, not `ok`, and throws an `EPError` with HTTP
   status 503 when the API is not ready. The code is unchanged.
+- Type `audience` in the answer that creates a receipt and in its evidence: for
+  whom the receipt is, `ep:org:<organization id>:<environment>`. Set the same value
+  as `audience` in the verifier or gate that accepts your receipts.
 
 ## 0.11.2
 

@@ -303,6 +303,13 @@ export declare function verifyBusinessAuthorization({ requirement, receipt, assu
  *   refused in both modes, and an entry with `receipt_required: false` passes in
  *   both.
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer keys you trust
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. A key says who issued a receipt, not for whom. An issuer that serves
+ *   several relying parties with one key, such as the EMILIA hosted service, names the
+ *   one it means in every receipt. Such a receipt runs an action here only when it names
+ *   a value given here (`receipt_rejected:audience_mismatch`, `..:audience_unpinned`).
+ *   Once this is set, a receipt that names nobody is refused (`..:audience_missing`).
+ *   An empty value throws when the gate is built (`audience_option_invalid`).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {object} [opts.store]         durable, ownership-fenced, permanent consumption store
  * @param {object} [opts.capabilityStore] Marvel capability budget store. A
@@ -352,6 +359,7 @@ interface CreateGateOptions {
     manifest?: Obj | null;
     unlistedActions?: 'refuse' | 'pass';
     trustedKeys?: readonly string[];
+    audience?: string | readonly string[] | null;
     maxAgeSec?: number;
     store?: any;
     log?: any;
@@ -384,7 +392,7 @@ interface CreateGateOptions {
     runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
     providerEntryGuard?: ProviderEntryGuard | null;
 }
-export declare function createGate({ manifest, unlistedActions, trustedKeys, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
+export declare function createGate({ manifest, unlistedActions, trustedKeys, audience, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
     check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
         selector?: any;
         receipt?: any;

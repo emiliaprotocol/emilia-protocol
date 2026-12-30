@@ -37,7 +37,7 @@
  * assumptions. The demand hook fails CLOSED.
  */
 import crypto from 'node:crypto';
-import { verifyEmiliaReceipt, receiptChallenge, evaluateReceiptAssurance, canonicalizeStrictJson, bindToolAction as bindExecutorToolAction, snapshotToolArguments, makeReceiptGate, parseReceiptCarrier, requiredAssuranceClass,
+import { verifyEmiliaReceipt, receiptChallenge, evaluateReceiptAssurance, canonicalizeStrictJson, bindToolAction as bindExecutorToolAction, snapshotToolArguments, makeReceiptGate, parseReceiptCarrier, pinnedAudience, requiredAssuranceClass,
 // Package specifier, not a relative path. '../../require-receipt/index.js'
 // escapes this package's own root: it resolved only by accident of npm's flat
 // node_modules layout and pointed at whatever require-receipt happened to be
@@ -411,8 +411,9 @@ function receiptPolicy(verifyOpts, action, requiredTier) {
  * @param {object} p.args              tool arguments (carrier for the receipt)
  * @param {object} [p.meta]            MCP _meta (header-style carrier)
  * @param {object} p.verifyOpts        require-receipt options including pinned
- *   issuer keys and, for Class-A/quorum, rpId, allowedOrigins, quorumPolicy,
- *   and the relying party's approver keys.
+ *   issuer keys, the audience that names you when the issuer serves others too, and,
+ *   for Class-A/quorum, rpId, allowedOrigins, quorumPolicy, and the relying party's
+ *   approver keys.
  * @returns {{ok:true, verified:object} | {ok:false, refusal:object}}
  */
 export function demandReceipt({ action, args = {}, meta = {}, verifyOpts = {} }) {
@@ -696,7 +697,10 @@ export class ProvenanceLedger {
  * @property {object} [verifyOpts]
  *   Offline verifier policy. Class-A requires pinned rpId + allowedOrigins;
  *   quorum requires a relying-party-pinned quorumPolicy and approver keys.
- *   Passed to require-receipt: { trustedKeys, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   Passed to require-receipt: { trustedKeys, audience, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   `audience` is the value, or a list of the values, that name you in receipts. With an
+ *   issuer that serves others too, such as the EMILIA hosted service, no receipt runs a
+ *   tool without it. A value that names nobody throws when the guard is built.
  *   For a tool below Class A, `allow_with_signoff` also needs an approval that
  *   the issuer recorded, unless allowUnrecordedApproval is true.
  * @property {(ctx:object)=>Promise<{approved:boolean, reason?:string, by?:string}>} [requestConsent]
@@ -749,6 +753,7 @@ export function withMcpGuard(handler, options = {}) {
     // A misspelled level stops the server at start-up, for the shared options and
     // for every annotated tool. It never becomes a weaker level at call time.
     const defaultTier = requiredAssuranceClass(verifyOpts, 'withMcpGuard verifyOpts') ?? 'class_a';
+    pinnedAudience(verifyOpts, 'withMcpGuard verifyOpts');
     for (const [tool, annotation] of Object.entries(annotations)) {
         requiredAssuranceClass(annotation, `withMcpGuard annotations[${JSON.stringify(tool)}]`);
     }

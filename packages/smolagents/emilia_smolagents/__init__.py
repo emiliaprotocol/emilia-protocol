@@ -91,6 +91,11 @@ class GuardedTool(Tool):
     approval merely because the model requested a call. Without a resolver,
     receipts come from ``using_receipt`` in the current execution context.
 
+    ``audience`` is the value, or a list of the values, that name you in receipts. Set it
+    when your issuer serves others with the same key, as the EMILIA hosted service does:
+    a receipt for somebody else is refused, and so is every receipt that names an
+    audience while none is set here.
+
     Only synchronous, explicitly named, JSON-valued inputs are supported.
     Shared/remote execution needs an appropriate atomic consumption store and
     credential-owning enforcement outside an untrusted agent process.
@@ -115,6 +120,7 @@ class GuardedTool(Tool):
         assurance_class: str = "software",
         verify_assurance: Callable[[Any, str], Any] | None = None,
         max_future_skew_sec: float = 60,
+        audience: str | Iterable[str] | None = None,
     ):
         if not isinstance(tool, Tool) or isinstance(tool, GuardedTool):
             raise TypeError("Expected an unwrapped smolagents.Tool")
@@ -183,6 +189,7 @@ class GuardedTool(Tool):
             assurance_class=assurance_class,
             verify_assurance=verify_assurance,
             max_future_skew_sec=max_future_skew_sec,
+            audience=audience,
         )
         # Reuse the non-reserving verifier after waiting/setup, then check the
         # clock again after any blocking assurance callback. The dependency is

@@ -67,7 +67,15 @@ Required environment variables:
 | `EMILIA_GATE_TENANT_ID` | Fixed tenant scope for actions and evidence |
 | `EMILIA_GATE_ID` | Fixed gate scope for actions and evidence |
 | `EMILIA_GATE_ALLOWED_REPOSITORIES` | Comma-separated, explicit `owner/repo` allowlist |
-| `EMILIA_GATE_TRUST_JSON` | Strict JSON with `trustedKeys`, `approverKeys`, `rpId`, and `allowedOrigins` |
+| `EMILIA_GATE_TRUST_JSON` | Strict JSON with `trustedKeys`, `audience`, `approverKeys`, `rpId`, and `allowedOrigins` |
+
+`audience` is your own value, or a list of values, in receipts:
+`ep:org:<organization id>:<environment>`. Set it when an issuer in `trustedKeys` signs for
+others too, like the EMILIA hosted service. A receipt for somebody else is then refused
+(`audience_mismatch`); while it is not set, every receipt that names an audience is
+(`audience_unpinned`). [Where to find your
+value](../../packages/require-receipt/README.md#only-receipts-that-are-for-you). If your
+issuer signs only for you and names no audience, leave it out.
 
 Useful optional variables include `EMILIA_GATE_EVIDENCE_STREAM_ID`,
 `GITHUB_API_VERSION`, `EMILIA_GATE_CONNECTOR_TIMEOUT_MS`,

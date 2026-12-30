@@ -42,6 +42,10 @@ inclusion proof reconstructs the claimed root.
   lawful, or wise.
 - **Not authority.** Whether a signing key *should* be trusted is your pinning
   decision; ep-verify checks against exactly the keys you supply.
+- **Not a receipt for you.** One issuer can sign for many customers with one key, as
+  the hosted EMILIA service does. The signed member `audience` says for whom a receipt
+  is; [`@emilia-protocol/require-receipt`](../require-receipt/README.md#only-receipts-that-are-for-you)
+  compares it with your own value.
 - **Not revocation or freshness.** This is a point check of one document;
   replay defense and freshness windows belong to an enforcement point such as
   [`@emilia-protocol/gate`](../gate).

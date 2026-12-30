@@ -122,11 +122,38 @@ export function createMemoryDatabase() {
     return error ? { data: null, error } : { data: { consumed_at: consumedAt }, error: null };
   }
 
+  /** The functions of lib/approval-acquisition/store.ts, as far as a new request that succeeds needs them. */
+  function acquisition(name: string, args: Row) {
+    const requests = table('approval_acquisition_requests');
+    const values = Object.fromEntries(Object.entries(args).map(([key, value]) => [key.replace(/^p_/, ''), value]));
+    if (name === 'reserve_approval_acquisition_request') {
+      insertInto('approval_acquisition_requests', { ...values, status: 'initializing', reconciliation_state: 'not_required' });
+      return { data: { outcome: 'created', request: structuredClone(requests.at(-1)) }, error: null };
+    }
+    const row = requests.find((entry) => entry.request_id === values.request_id && entry.request_digest === values.request_digest);
+    if (row) Object.assign(row, values, { status: name.startsWith('enter_') ? 'invoking' : 'pending' });
+    return { data: Boolean(row), error: null };
+  }
+
+  /** resolve_authenticated_actor: whose key this is, and what it may do. */
+  function authenticatedActor(keyHash: string) {
+    if (outages.has('api_keys')) return { data: null, error: { message: 'api_keys is unavailable' } };
+    const key = table('api_keys').find((row) => row.key_hash === keyHash);
+    if (!key || key.revoked_at) return { data: { error: 'auth_failed', reason: key ? 'key_revoked' : 'key_not_found' }, error: null };
+    const entity = table('entities').find((row) => row.id === key.entity_id);
+    if (entity?.status !== 'active') return { data: { error: 'auth_failed', reason: 'entity_inactive' }, error: null };
+    return { data: structuredClone({ entity, permissions: key.permissions ?? [], auth_strength: key.auth_strength ?? 'password' }), error: null };
+  }
+
   const client = {
     from,
     rpc: async (name: string, args: Row) => {
+      if (name === 'resolve_authenticated_actor') return authenticatedActor(args.p_key_hash);
       if (name === 'consume_signoff_approval_velocity') return { data: { ok: true }, error: null };
       if (name === 'consume_trust_receipt_authorized') return consume(args);
+      if (/^(?:reserve|complete)_approval_acquisition_request$|^enter_approval_acquisition_boundary$/.test(name)) {
+        return acquisition(name, args);
+      }
       return { data: null, error: { message: `no function ${name}` } };
     },
   };

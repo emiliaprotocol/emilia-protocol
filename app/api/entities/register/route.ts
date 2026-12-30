@@ -8,6 +8,7 @@ import { generateEmbedding } from '@/lib/providers/embeddings';
 import { logger } from '../../../../lib/logger.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { isPublicEntityRegistrationEnabled } from '@/lib/env';
+import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 
 const MAX_REGISTER_BYTES = 64 * 1024;
 const ENTITY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{2,127}$/;
@@ -230,6 +231,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         created_at: entity.created_at,
       },
       api_key: apiKey,
+      // What every receipt made with this key says in `audience`, and what a checker of
+      // those receipts has to be set to.
+      receipt_audience: accountReceiptAudience({ entity: { organization_id: organizationId } }),
       owner_id: ownerId,
       message: 'Store this API key and owner_id securely. They will not be shown again. Use POST /api/identity/bind to establish durable principal binding.',
       _note: 'Query /api/trust/profile/:entityId for the full trust profile (confidence + verifiable evidence). New entities start at confidence: pending.',

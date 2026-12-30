@@ -2024,6 +2024,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
         actor_type: 'principal',
         after_state: {
           organization_id: 'org_treasury',
+          audience: 'ep:org:org_treasury:production',
           action_type: 'vendor_bank_account_change',
           decision: 'allow_with_signoff',
           enforcement_mode: 'enforce',
@@ -2054,6 +2055,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     expect(body.signed).toBe(true);
     expect(body.document['@version']).toBe('EP-RECEIPT-v1');
     expect(typeof body.public_key).toBe('string');
+    expect(body.document.payload.audience).toBe('ep:org:org_treasury:production');
     expect(body.document.payload.claim.canonical_action).toEqual(canonicalAction);
     expect(body.document.payload.authorization.approver_id).toBe('ap_controller_jane');
     expect(body.document.payload.authorization.status).toBe('consumed');
@@ -2151,6 +2153,43 @@ describe('POST /api/v1/signoffs/request', () => {
       approver_id: 'approver_1',
       status: 'pending',
     });
+  });
+
+  it('binds an approval acquisition to the tenant and the environment of the key that asks', async () => {
+    const TENANT = '33333333-3333-4333-8333-333333333333';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const binding = {
+      acquisition_request_id: `apr_${'a'.repeat(32)}`,
+      acquisition_request_digest: `sha256:${'4'.repeat(64)}`,
+      acquisition_tenant_id: TENANT,
+      acquisition_environment: 'production',
+    };
+    const ask = async ({ key = {}, stored = {}, sent = {} } = {}) => {
+      mockAuthenticateCloudRequest.mockResolvedValue({
+        tenantId: TENANT, environment: 'production', permissions: ['approval_request'], keyId: 'key-approval', ...key,
+      });
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: [{
+          event_type: 'guard.trust_receipt.created',
+          actor_id: 'ep:cloud-key:key-approval',
+          after_state: {
+            organization_id: TENANT, action_type: 'large_payment_release', signoff_required: true, required_assurance: 'A',
+            action_hash: 'a', expires_at: '2999-01-01T00:00:00.000Z', ...binding, ...stored,
+          },
+          created_at: '2026-07-19T20:00:00.000Z',
+        }], error: null } },
+      }));
+      return (await requestSignoff(req({
+        receipt_id: VALID_RECEIPT_ID, approver_id: 'approver_1', return_existing: true, ...binding, ...sent,
+      }, 'ept_live_approval'))).status;
+    };
+    expect(await ask()).toBe(201);
+    // The record and the request agree with each other, and the key belongs to somebody else.
+    expect(await ask({ key: { tenantId: OTHER } })).toBe(409);
+    expect(await ask({ key: { environment: 'staging' } })).toBe(409);
+    expect(await ask({ sent: { acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ stored: { organization_id: OTHER, acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ sent: { acquisition_environment: 'staging' } })).toBe(409);
   });
 
   it('selects actor_id so creator-bound signoff receives the creator identity', async () => {

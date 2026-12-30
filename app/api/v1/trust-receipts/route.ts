@@ -22,11 +22,10 @@ import { authenticateGuardRequest, isCloudGuardPrincipal } from '@/lib/guard-aut
 import { authEntityId } from '@/lib/auth-projections.js';
 import { resolveVerifiedAuthStrength } from '@/lib/auth-strength.js';
 import { resolveAuthorizedOrg } from '@/lib/tenant-binding';
+import { accountReceiptAudience, loadReceiptAudience } from '@/lib/receipt-audience.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import {
-  evaluateGuardPolicy,
-  applyEnforcementMode,
   hashCanonicalAction,
   computeGuardPolicyHash,
   GUARD_ACTION_TYPES,
@@ -35,18 +34,13 @@ import {
 } from '@/lib/guard-policies';
 import { evaluateAction as evaluateRulesEngineV0 } from '@/lib/rules-engine.js';
 import { logger } from '@/lib/logger.js';
+import { isRulesEngineV0Enabled } from '@/lib/env.js';
 import {
-  isRulesEngineV0Enabled,
-  isQuorumTemplateRequired,
-  isTierQuorumEnforced,
-  authorityEnforcementMode,
-} from '@/lib/env.js';
-import { requiredApprovalsForTier } from '@/lib/guard-tier.js';
-import { normalizeUserName } from '@/lib/scim/core.js';
-import { supabaseAuthorityStore, resolveAuthority } from '@/lib/authority/store.js';
-import { authorityBinding } from '@/lib/authority/resolver.js';
-import { applyAuthorityEnforcement } from '@/lib/authority/enforcement.js';
-import { resolveOrgQuorumTemplate, evaluateQuorumAgainstTemplate } from '@/lib/guard-quorum-template.js';
+  authorityAnswer,
+  authorityRecord,
+  checkGuardReceipt,
+  claimedActorRefusal,
+} from '@/lib/guard-receipt-checks.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import {
   buildExecutionBindingContract,
@@ -106,6 +100,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return epProblem(orgResolution.error.status, orgResolution.error.code, orgResolution.error.detail);
     }
     body.organization_id = orgResolution.organizationId;
+    const audience = accountReceiptAudience(auth);
 
     // ── Required fields (per MD §2.2) ─────────────────────────────────────
     const required = ['organization_id', 'action_type', 'target_resource_id'];
@@ -256,13 +251,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
       }
     }
-    if (body.actor_id && body.actor_id !== actor_id) {
-      return epProblem(
-        403,
-        'actor_id_mismatch',
-        'actor_id in request body does not match authenticated entity',
-      );
-    }
+    const actorRefusal = claimedActorRefusal(body, actor_id);
+    if (actorRefusal) return epProblem(actorRefusal.status, actorRefusal.code, actorRefusal.detail);
     const changedFields = resolveGuardChangedFields(body, []);
     const inputError = validateGuardActionInput(body, { actionType: body.action_type, changedFields });
     if (inputError) return epProblem(inputError.status, inputError.code, inputError.detail);
@@ -309,6 +299,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
         return NextResponse.json({
           receipt_id: replay.target_id,
+          audience: await loadReceiptAudience(supabase, { event_type: 'guard.trust_receipt.created', actor_id, after_state: state }),
           decision: state.decision,
           observed_decision: state.observed_decision || null,
           policy_id: state.policy_id,
@@ -343,54 +334,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // ── Org-pinned quorum template gate (policy authenticity) ─────────────
-    // verifyQuorum proves a quorum is internally consistent against WHATEVER
-    // policy it is handed; that policy has, until now, been creator-declared on
-    // the receipt. Bind it to org intent: a submitted quorum_policy may EXCEED
-    // the org's pinned template for this action_type but never fall below it
-    // (lower threshold, longer window, disabled distinct-humans, out-of-roster
-    // approver). Also honor a template that MANDATES quorum for the action.
-    // See lib/guard-quorum-template.js + migration 124.
-    const quorumTpl = await resolveOrgQuorumTemplate(supabase, {
-      organizationId: body.organization_id,
-      actionType: body.action_type,
-    });
-    if (quorumTpl.error) {
-      // A real policy-store fault. Only the quorum path is high-stakes enough to
-      // fail closed on — non-quorum creation is unaffected (a not-yet-migrated
-      // table is surfaced as template:null, not error, so it does not block).
-      if (body.quorum_policy) {
-        return epProblem(
-          503,
-          'quorum_template_unavailable',
-          'Could not verify the submitted quorum against the organization policy template; failing closed.',
-        );
-      }
-    } else if (quorumTpl.template) {
-      if (body.quorum_policy) {
-        const cmp = evaluateQuorumAgainstTemplate(body.quorum_policy, quorumTpl.template);
-        if (!cmp.ok) {
-          return epProblem(
-            422,
-            'quorum_policy_below_template',
-            `Submitted quorum_policy is weaker than the organization template (${cmp.violations.join(', ')})`,
-          );
-        }
-      } else if (quorumTpl.template.quorum_required) {
-        return epProblem(
-          422,
-          'quorum_required',
-          'Organization policy requires a multi-party quorum for this action_type',
-        );
-      }
-    } else if (body.quorum_policy && isQuorumTemplateRequired()) {
-      // Hardened posture (EP_QUORUM_TEMPLATE_REQUIRED=true): refuse a quorum
-      // receipt that has no org template to anchor its strength against.
-      return epProblem(
-        422,
-        'quorum_template_missing',
-        'Organization requires a pinned quorum template for quorum-gated actions, but none is configured for this action_type',
-      );
+    // mode is arbitrary caller input at this point; widen the frozen enum's
+    // literal-tuple type to string[] for the membership check itself.
+    const mode = resolveGuardEnforcementMode(body, ENFORCEMENT_MODES.ENFORCE);
+    if (!(Object.values(ENFORCEMENT_MODES) as string[]).includes(mode)) {
+      return epProblem(400, 'invalid_enforcement_mode', `mode must be one of ${Object.values(ENFORCEMENT_MODES).join(', ')}`);
     }
 
     const now = new Date();
@@ -417,27 +365,37 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const policyId = body.policy_id || `policy_default_${body.action_type}`;
     const policyHash = computeGuardPolicyHash(policyId); // #4: binds full rule content
 
-    // ── EP-AUTHORITY-REGISTRY-v1: resolve the INITIATOR's scoped authority ───
-    // This replaces the fabricated stub authority (max_amount_usd:
-    // MAX_SAFE_INTEGER, scope: the requested action) that used to short-circuit
-    // every authority-side check. We resolve REAL authority from the registry —
-    // role, scope, amount ceiling, validity, revocation, delegation, policy pin
-    // — as of `now`, and bind the closed verdict into the receipt so an offline
-    // verifier sees exactly which authority was relied on. Fail-closed: an
-    // unreadable/absent registry yields `registry_unavailable`, never allow.
-    // (The APPROVER's authority is resolved separately at consume time via
-    // resolveGuardAuthority; mint binds the initiator leg of the same chain.)
-    const authorityInput = {
-      organization_id: body.organization_id,
-      principal_id: actor_id,
-      action_type: body.action_type,
-      amount: typeof body.amount === 'number' ? body.amount : undefined,
-      currency: body.currency || undefined,
-      policy_hash: policyHash,
-      issued_at: now.toISOString(),
-    };
-    const authorityResult = await resolveAuthority(supabaseAuthorityStore(supabase), authorityInput);
-    const authorityBindingFields = authorityBinding(authorityResult);
+    // ── Everything that can refuse this receipt ───────────────────────────
+    // The organization's quorum template, the initiator's authority, the policy
+    // and a supplied quorum. The finance and government prechecks run the same
+    // function, so the same action gets the same answer there.
+    // actor_role is caller-supplied policy context; authentication strength is
+    // the server-derived credential projection and cannot be raised by the
+    // request body.
+    const checked = await checkGuardReceipt({
+      supabase,
+      receiptId,
+      now,
+      mode,
+      policyHash,
+      quorumPolicy: body.quorum_policy,
+      policyInput: {
+        organizationId: body.organization_id,
+        actorId: actor_id,
+        actorRole: body.actor_role || 'unknown',
+        actionType: body.action_type,
+        // validateGuardActionInput() above (with its own early-return on failure)
+        // already confirmed changedFields is a real string array at runtime.
+        targetChangedFields: changedFields as string[],
+        undeclaredChangedFields: undeclaredGuardChangedFields(body, changedFields),
+        amount: body.amount,
+        currency: body.currency,
+        riskFlags: body.risk_flags || [],
+        authStrength,
+      },
+    });
+    if (checked.refusal) return epProblem(checked.refusal.status, checked.refusal.code, checked.refusal.detail);
+    const { decision, authority } = checked;
 
     const canonicalActionBase = {
       organization_id: body.organization_id,
@@ -452,7 +410,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // so they are covered by action_hash and, transitively, by every
       // approver signature over context_hash. They cannot be altered after the
       // fact to pretend a different authority decision was relied on.
-      authority: authorityBindingFields,
+      authority: authority.binding,
       nonce,
       expires_at: expiresAt.toISOString(),
       requested_at: now.toISOString(),
@@ -486,126 +444,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const actionDetails = extractGuardActionDetails(body, changedFields);
     const canonicalAction = enrichCanonicalActionForExecution(canonicalActionBase, actionDetails);
     const actionHash = hashCanonicalAction(canonicalAction);
-
-    // ── Policy evaluation ─────────────────────────────────────────────────
-    // actor_role is caller-supplied policy context; authentication strength is
-    // the server-derived credential projection and cannot be raised by the
-    // request body.
-    const baseDecision = evaluateGuardPolicy({
-      organizationId: body.organization_id,
-      actorId: actor_id,
-      actorRole: body.actor_role || 'unknown',
-      actionType: body.action_type,
-      // validateGuardActionInput() above (with its own early-return on failure)
-      // already confirmed changedFields is a real string array at runtime.
-      targetChangedFields: changedFields as string[],
-      undeclaredChangedFields: undeclaredGuardChangedFields(body, changedFields),
-      amount: body.amount,
-      currency: body.currency,
-      riskFlags: body.risk_flags || [],
-      authStrength,
-      initiatorId: actor_id,
-    });
-
-    const mode = resolveGuardEnforcementMode(body, ENFORCEMENT_MODES.ENFORCE);
-    // mode is arbitrary caller input at this point; widen the frozen enum's
-    // literal-tuple type to string[] for the membership check itself.
-    if (!(Object.values(ENFORCEMENT_MODES) as string[]).includes(mode)) {
-      return epProblem(400, 'invalid_enforcement_mode', `mode must be one of ${Object.values(ENFORCEMENT_MODES).join(', ')}`);
-    }
-    const decision: {
-      decision: string;
-      reasons: string[];
-      signoffRequired: boolean;
-      requiredAssurance?: string;
-      signoffTier?: string;
-      observed_decision?: string;
-      aml_signals?: string[];
-    } = applyEnforcementMode(baseDecision, mode);
-
-    // The value tier is a floor under a quorum the caller declares, like the
-    // organization template above: quorum_policy may ask for more people than
-    // the tier, never for fewer. Otherwise the creator of a two-person payment
-    // could name a quorum of one. Observe mode blocks nothing: its receipts are
-    // telemetry that can be neither consumed nor signed.
-    const tierFloor = requiredApprovalsForTier(decision.signoffTier);
-    if (body.quorum_policy && tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE) {
-      const { required, approvers } = body.quorum_policy;
-      if (!(Number.isInteger(required) && required >= tierFloor)) {
-        return epProblem(
-          422,
-          'quorum_policy_below_tier',
-          `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
-        );
-      }
-      // Two spellings of one name are one person here, as in approver_ids. The
-      // creator may stand on the roster, where the quorum never counts them, but
-      // not under another spelling, where it would.
-      const names = new Set<string>([
-        actor_id,
-        ...(Array.isArray(approvers) ? approvers.map((entry: any) => entry?.approver) : []),
-      ].filter((name) => typeof name === 'string'));
-      if (new Set([...names].map(normalizeUserName)).size < names.size) {
-        return epProblem(
-          422,
-          'approvers_not_distinct',
-          'quorum_policy.approvers names one person in two spellings; different people must approve',
-        );
-      }
-    }
-
-    // ── EP-AUTHORITY-REGISTRY-v1: staged enforcement (server-pinned) ─────────
-    // The guard enforcement `mode` above is caller-selected and can downgrade a
-    // block to observe. Authority enforcement runs on its OWN axis, resolved
-    // from the environment and NEVER from the request body, so a caller cannot
-    // opt out of it. An action is "critical" (fails closed once
-    // enforce_critical is on) when the guard requires a named human (Class-A
-    // assurance) or any signoff. The default is 'enforce_default': every
-    // non-authorized verdict fails closed, including registry_unavailable and a
-    // revoked authority. 'shadow' and 'warn' bind + log only and are an
-    // explicit, non-production opt-out.
-    const authorityMode = authorityEnforcementMode();
-    const isCriticalAction = decision.requiredAssurance === 'A' || decision.signoffRequired === true;
-    const authorityEnforcement = applyAuthorityEnforcement({
-      verdict: authorityResult.verdict,
-      isCritical: isCriticalAction,
-      mode: authorityMode,
-    });
-    if (authorityEnforcement.block) {
-      // Fail closed: record the refusal as evidence, then refuse. An unresolved
-      // or insufficient authority is NOT "unknown but allow."
-      try {
-        await supabase.from('audit_events').insert({
-          event_type: 'guard.authority.denied',
-          actor_id,
-          actor_type: 'system',
-          target_type: 'trust_receipt',
-          target_id: receiptId,
-          action: 'authority_deny',
-          before_state: null,
-          after_state: {
-            organization_id: body.organization_id,
-            action_type: body.action_type,
-            authority_verdict: authorityResult.verdict,
-            authority_detail: authorityResult.detail,
-            authority_code: authorityEnforcement.code,
-            authority_mode: authorityMode,
-            authority_result_hash: authorityBindingFields.authority_result_hash,
-            authority_registry_head: authorityBindingFields.authority_registry_head,
-            authority_registry_epoch: authorityBindingFields.authority_registry_epoch,
-            policy_hash: policyHash,
-            is_critical: isCriticalAction,
-          },
-        });
-      } catch (e) {
-        logger.warn('[authority] denial audit insert failed:', e?.message);
-      }
-      return epProblem(
-        403,
-        `not_admissible:${authorityEnforcement.code}`,
-        `Authority not admissible for this action (${authorityResult.verdict}); ${authorityMode} enforcement fails closed for critical actions.`,
-      );
-    }
 
     const executionBinding = buildExecutionBindingContract({
       canonicalAction,
@@ -644,6 +482,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         before_state: null,
         after_state: {
           organization_id: body.organization_id,
+          // For whom the receipt is, from the authenticated account. The evidence
+          // address signs it (lib/receipt-audience.ts).
+          audience,
           action_type: body.action_type,
           policy_id: policyId,
           policy_hash: policyHash,
@@ -672,15 +513,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           canonical_action: canonicalAction,
           execution_binding: executionBinding,
           // EP-AUTHORITY-REGISTRY-v1: the resolved authority verdict + binding.
-          authority_verdict: authorityResult.verdict,
-          authority_detail: authorityResult.detail,
-          authority_binding: authorityBindingFields,
-          authority_enforcement: {
-            mode: authorityMode,
-            admissibility: authorityEnforcement.admissibility,
-            code: authorityEnforcement.code,
-            is_critical: isCriticalAction,
-          },
+          ...authorityRecord(authority),
           // Display-material parameters for the approval surface.
           amount: typeof body.amount === 'number' ? body.amount : null,
           currency: body.currency || null,
@@ -780,10 +613,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           // away. A null authority_id means the registry had no grant for the
           // initiator, which the engine correctly reads as AUTHORITY_MISSING.
           authority: {
-            authority_id: authorityResult.authority_id || undefined,
-            scope: Array.isArray(authorityResult.scope) ? authorityResult.scope : undefined,
-            max_amount_usd: typeof authorityResult.max_amount_usd === 'number' ? authorityResult.max_amount_usd : undefined,
-            revoked: authorityResult.verdict === 'revoked_authority',
+            authority_id: authority.resolved.authority_id || undefined,
+            scope: Array.isArray(authority.resolved.scope) ? authority.resolved.scope : undefined,
+            max_amount_usd: typeof authority.resolved.max_amount_usd === 'number' ? authority.resolved.max_amount_usd : undefined,
+            revoked: authority.resolved.verdict === 'revoked_authority',
           },
           context: {
             business_hours: typeof body.business_hours === 'boolean' ? body.business_hours : true,
@@ -828,6 +661,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         receipt_id: receiptId,
+        // The value a checker of this receipt has to be set to (option `audience`).
+        audience,
         decision: decision.decision,
         observed_decision: decision.observed_decision || null,
         policy_id: policyId,
@@ -848,13 +683,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         evidence_status: evidenceStatus,
         // EP-AUTHORITY-REGISTRY-v1: the scoped-authority verdict bound into the
         // receipt, and how the staged rollout treated it (observed vs enforced).
-        authority: {
-          ...authorityBindingFields,
-          detail: authorityResult.detail,
-          admissibility: authorityEnforcement.admissibility,
-          enforcement_mode: authorityMode,
-          is_critical: isCriticalAction,
-        },
+        authority: authorityAnswer(authority),
         reasons: decision.reasons,
         // Hint for callers: the canonical action they must use at consume.
         canonical_action: canonicalAction,

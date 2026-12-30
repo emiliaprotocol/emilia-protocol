@@ -43,6 +43,8 @@ export function signOperatorFixture(): { document: Record<string, any>; public_k
       receiptId: 'ep_demo_8c1f2a',
       issuedAt: ISSUED_AT,
       base: {
+        organization_id: canonicalAction.organization_id,
+        audience: 'ep:org:org_demo:production',
         action_type: canonicalAction.action_type,
         decision: 'allow_with_signoff',
         enforcement_mode: 'enforce',

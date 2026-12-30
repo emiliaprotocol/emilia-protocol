@@ -22,6 +22,15 @@ inputs:
     description: 'URL of the EP key set. Used only when public-key is not provided.'
     required: false
     default: 'https://www.emiliaprotocol.ai/.well-known/ep-keys.json'
+  audience:
+    description: >-
+      Whom the receipt has to be for: your own value, or several separated by
+      commas (ep:org:<organization id>:<environment>). The hosted EMILIA service
+      signs for all its customers with one key and names the customer in every
+      receipt. Without this input the action reports whom a receipt is for and
+      does not check it.
+    required: false
+    default: ''
   version:
     description: 'Version of @emilia-protocol/verify to install.'
     required: false
@@ -57,4 +66,5 @@ runs:
         EP_RECEIPT: ${{ inputs.receipt }}
         EP_PUBLIC_KEY: ${{ inputs.public-key }}
         EP_KEYS_URL: ${{ inputs.keys-url }}
+        EP_AUDIENCE: ${{ inputs.audience }}
       run: node "$EP_VERIFY_DIR/verify.mjs"

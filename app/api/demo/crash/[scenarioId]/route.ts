@@ -18,7 +18,7 @@
 
 import { NextResponse } from 'next/server';
 import { evaluateGuardPolicy, hashCanonicalAction } from '@/lib/guard-policies';
-import { signDemoPayload, getDemoRuntimePublicKeyBase64url } from '@/lib/demo-receipt';
+import { demoReceiptAudience, signDemoPayload, getDemoRuntimePublicKeyBase64url } from '@/lib/demo-receipt';
 import { getCrashScenario, buildCanonicalAction } from '@/lib/crash-scenarios';
 
 export const dynamic = 'force-dynamic';
@@ -63,6 +63,7 @@ export async function GET(_request: any, { params }: { params: Promise<{ scenari
   const payload = {
     receipt_id: `tr_crash_${s.id}`,
     issuer: 'ep_demo_guard_v1',
+    audience: demoReceiptAudience(action.organization_id),
     subject: 'agent:autonomous_ai_agent',
     claim: {
       action_type: s.actionType,

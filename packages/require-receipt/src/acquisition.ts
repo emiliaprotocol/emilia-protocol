@@ -202,6 +202,71 @@ export function recordedApprovalRefusal(
   return missing && allowUnrecordedApproval !== true ? { reason: 'approval_not_recorded', detail: missing } : null;
 }
 
+/**
+ * Read the `audience` a relying party set: the value that names it in receipts, or
+ * a list of the values it accepts. Leaving it out returns null.
+ *
+ * Anything but a non-empty string, or a non-empty list of them, throws here, when
+ * the guard is built (`audience_option_invalid`). An empty value would otherwise
+ * look like a setting and match nothing. The result is a copy: changing the
+ * caller's list later changes no guard.
+ */
+export function pinnedAudience(options: unknown, caller: string): readonly string[] | null {
+  const value = options !== null && typeof options === 'object'
+    ? (options as { audience?: unknown }).audience
+    : undefined;
+  if (value === undefined || value === null) return null;
+  const values: unknown[] = Array.isArray(value) ? [...value] : [value];
+  if (values.length === 0 || values.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+    throw Object.assign(new TypeError(
+      `${caller}: audience_option_invalid: audience must be a non-empty string or a non-empty list of them`,
+    ), { code: 'audience_option_invalid' });
+  }
+  return Object.freeze(values as string[]);
+}
+
+/**
+ * Why this signed payload is not for the relying party that set `audience`, or null.
+ *
+ * A signature says who issued a receipt, not for whom. One issuer key can serve
+ * many relying parties, so an issuer that does names the one it means in the signed
+ * member `audience` (docs/trust-receipt-spec.md, section 2). Such a receipt counts
+ * only where exactly that value was set: `audience_mismatch` otherwise, and
+ * `audience_unpinned` where none was set. A payload that names no audience is
+ * refused as `audience_missing` once one was set, and is accepted otherwise.
+ *
+ * Values are compared whole and unchanged. A member that is not a string names
+ * nobody this can recognize, so it never matches.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer signature
+ * has been verified.
+ */
+export function receiptAudienceRefusal(
+  payload: unknown,
+  audience?: string | readonly string[] | null,
+): { reason: string; detail: string } | null {
+  let accepted: readonly string[] | null;
+  try {
+    accepted = pinnedAudience({ audience }, 'receiptAudienceRefusal');
+  } catch {
+    return { reason: 'audience_option_invalid', detail: 'the audience option names nobody' };
+  }
+  const named: unknown = payload !== null && typeof payload === 'object'
+    ? (payload as JsonObject).audience
+    : undefined;
+  if (named === undefined) {
+    return accepted
+      ? { reason: 'audience_missing', detail: 'the receipt does not say for whom it is' }
+      : null;
+  }
+  if (!accepted) {
+    return { reason: 'audience_unpinned', detail: 'the receipt says for whom it is, and no audience is set here to compare it with' };
+  }
+  return typeof named === 'string' && accepted.includes(named)
+    ? null
+    : { reason: 'audience_mismatch', detail: `the receipt is for ${typeof named === 'string' ? `"${named}"` : JSON.stringify(named)}` };
+}
+
 export function approvalActionHash(action: unknown): string {
   return `sha256:${crypto.createHash('sha256').update(canonicalizeApprovalAction(action), 'utf8').digest('hex')}`;
 }

@@ -41,6 +41,19 @@ console.log(result);
 // { valid: true, checks: { version: true, signature: true, anchor: null } }
 ```
 
+### Authentic does not mean "for me"
+
+`valid: true` says that the holder of this key signed these bytes. It does not say that the
+receipt is for you. One issuer can sign for many customers with one key. The hosted EMILIA
+service does, and names the customer in the signed member `audience`,
+`ep:org:<organization id>:<environment>`. An authentic receipt for another customer is still
+authentic.
+
+Before you act on a receipt, compare `receipt.payload.audience` with your own value. Better,
+let [`@emilia-protocol/require-receipt`](../require-receipt/README.md#only-receipts-that-are-for-you)
+decide: it takes your value as `audience` and also checks the action, the approval, freshness
+and one-time use.
+
 ## In the browser, edge, or Deno
 
 The default entry uses Node's `crypto`. For any runtime with the W3C Web Crypto

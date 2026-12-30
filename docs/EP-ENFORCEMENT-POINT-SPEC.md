@@ -175,8 +175,9 @@ The decision binds to the action through the authorization receipt (`EP-RECEIPT-
 2. The signed payload MUST include, at minimum: `receipt_id`, `claim.action_type`, `claim.outcome` (the decision), `claim.canonical_action` (the exact object hashed at creation), `claim.action_hash`, `claim.enforcement_mode`, `claim.policy_id`, and `claim.policy_hash`.
 3. The signature is **Ed25519 over the recursive-canonical-JSON of the payload**. A verifier re-derives `canonicalize(payload)` and re-derives the exact bytes the signature covers — without trusting the server.
 4. The signer is the EP operator's commit signing key (`ep-signing-key-1`, key class `C`, published at `/.well-known/ep-keys.json`). An offline verifier MUST pin the signer to a server-independent trust root and MUST NOT trust an inline key alone.
+5. One signer serves every customer, so the signed payload also names the customer: `audience`, `ep:org:<organization id>:<environment>` ([receipt format, section 2.1](trust-receipt-spec.md#21-for-whom-a-receipt-is)). It comes from the authenticated account, never from the request. An enforcement point MUST compare it with its own value and MUST refuse a receipt that names somebody else, or that names anybody while no value is set.
 
-**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`), everyone who must approve has (one person, two for `signoff_tier: "dual"`, or the whole `quorum_policy`), **and** it carries the `canonical_action`. One approval of a receipt that needs two is `pending`, also in a deployment whose consume step accepts it. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts. A signature asserts a fact that was actually true.
+**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`), everyone who must approve has (one person, two for `signoff_tier: "dual"`, or the whole `quorum_policy`), **and** it carries the `canonical_action`. One approval of a receipt that needs two is `pending`, also in a deployment whose consume step accepts it. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts, or one whose audience is not known. A signature asserts a fact that was actually true.
 
 Signed-document structure (abbreviated):
 
@@ -186,6 +187,7 @@ Signed-document structure (abbreviated):
   "payload": {
     "receipt_id": "tr_01J...",
     "issuer": "ep_operator_emilia_primary",
+    "audience": "ep:org:acme:production",
     "protocol_version": "EP-CORE-v1.0",
     "claim": {
       "action_type": "large_payment_release",

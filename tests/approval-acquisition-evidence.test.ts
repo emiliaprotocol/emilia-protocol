@@ -264,6 +264,7 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
     const issuerKey = operator.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
     expect(verifyEmiliaReceipt(result.receipt, {
       trustedKeys: [issuerKey],
+      audience: 'ep:org:tenant-a:production',
       action: 'payment.release',
       actionHash: EXACT_HASH,
       requiredFields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],

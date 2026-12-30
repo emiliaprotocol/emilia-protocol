@@ -301,11 +301,11 @@ export function getAgentRecordCreationCapability(): string | null {
 // GOVERNMENT / HIGH-ASSURANCE DEPLOYMENT
 // =============================================================================
 
-function splitKeyList(raw: string): string[] {
+function splitKeyList(raw: string, label = 'trusted issuer keys'): string[] {
   if (!raw) return [];
   if (raw.trim().startsWith('[')) {
-    const parsed = parseStrictEnvJson(raw, 'trusted issuer keys');
-    if (!Array.isArray(parsed)) throw new Error('trusted issuer keys must be a JSON array or comma-separated list');
+    const parsed = parseStrictEnvJson(raw, label);
+    if (!Array.isArray(parsed)) throw new Error(`${label} must be a JSON array or comma-separated list`);
     return parsed.map((v) => String(v).trim()).filter(Boolean);
   }
   return raw.split(',').map((v) => v.trim()).filter(Boolean);
@@ -317,6 +317,8 @@ function splitKeyList(raw: string): string[] {
  */
 export function getGovVerifierConfig(): {
   trustedIssuerKeys: string[];
+  /** Whom a receipt has to be for (docs/trust-receipt-spec.md, section 2.1). null: not set. */
+  audience: string[] | null;
   govStrict: boolean;
   rpId: string | null;
   allowedOrigins: string[];
@@ -337,8 +339,12 @@ export function getGovVerifierConfig(): {
     if (isProduction()) throw new Error(`EP_WEBAUTHN_ALLOWED_ORIGINS invalid: ${e.message}`);
     envLogger.warn(`ENV WARNING: EP_WEBAUTHN_ALLOWED_ORIGINS invalid (${e.message}), ignoring`);
   }
+  // Unlike a list that can be ignored while developing: a value that is set and cannot
+  // be read, or that names nobody, never counts as "not set".
+  const rawAudience = (process.env.EP_RECEIPT_AUDIENCE || '').trim();
   return {
     trustedIssuerKeys,
+    audience: rawAudience ? splitKeyList(rawAudience, 'EP_RECEIPT_AUDIENCE') : null,
     // Gov-strict is an EXPLICIT deployment mode (EP_GOV_STRICT=true), not auto-on
     // for any production build. Non-demo guarded endpoints still require pinned
     // issuer keys; /api/demo/* is the only self-signed playground.

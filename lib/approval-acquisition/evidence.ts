@@ -13,6 +13,7 @@ import {
   type ApprovalVerdict,
 } from '@/lib/guard-approvals.js';
 import { hashCanonicalAction } from '@/lib/guard-policies.js';
+import { receiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
 import { recomputePaymentReleaseActionIdentity } from './contract.js';
 import type { ApprovalAcquisitionRow } from './store.js';
@@ -217,9 +218,16 @@ export function deriveApprovalStatus(
     return { status: 'not_ready', reason: 'class_a_evidence_unavailable' };
   }
 
+  // For whom the receipt is: the tenant and environment of the key that asked for the
+  // approval. They were stored from the authenticated account and are compared above
+  // with what the receipt itself records.
+  const audience = receiptAudience(row.tenant_id, row.environment);
+  if (!audience) return { status: 'not_ready', reason: 'receipt_audience_unknown' };
+
   const payload = {
     receipt_id: row.receipt_id,
     issuer: 'ep_operator_emilia_primary',
+    audience,
     protocol_version: 'EP-CORE-v1.0',
     profile: 'EP-APPROVAL-v1',
     request_id: row.request_id,

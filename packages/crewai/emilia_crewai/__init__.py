@@ -16,6 +16,8 @@ with — never replaces — the tool owner's own checks.
 This mirrors, in Python, the canonical @emilia-protocol/require-receipt
 ``makeReceiptGate`` + ``verifyEmiliaReceipt`` semantics:
   * TARGET BINDING   — a receipt binds the exact action ("action" or "action:target").
+  * AUDIENCE         — one issuer key can sign for many relying parties. A receipt that
+                       names the one it means counts only where ``audience`` names it.
   * AGE / OUTCOME    — reject stale receipts and non-allow outcomes.
   * APPROVAL STATE   — ``allow_with_signoff`` needs an approval that the signed
                        payload records as given. An approval recorded as open,
@@ -210,6 +212,37 @@ def _recorded_approval_refusal(payload: dict, allow_unrecorded: bool = False) ->
     return "approval_not_recorded" if missing and not allow_unrecorded else None
 
 
+def _accepted_audience(audience: Any) -> "Optional[frozenset[str]]":
+    """Read the ``audience`` setting: one value, or several. ``None`` means none was set.
+
+    An empty value looks like a setting and matches nothing, so it raises when the gate
+    is built instead of refusing every call later.
+    """
+    if audience is None:
+        return None
+    values = list(audience) if isinstance(audience, (list, tuple, set, frozenset)) else [audience]
+    if not values or any(not isinstance(value, str) or not value.strip() for value in values):
+        raise ValueError(
+            "ReceiptGate: audience must be a non-empty string or a non-empty list of them "
+            "(audience_option_invalid)"
+        )
+    return frozenset(values)
+
+
+def _audience_refusal(payload: dict, accepted: "Optional[frozenset[str]]") -> Optional[str]:
+    """Why this signed payload is not for the relying party that set ``audience``, or None.
+
+    Mirrors receiptAudienceRefusal in packages/require-receipt. Values are compared whole
+    and unchanged. A member that is not a string never matches.
+    """
+    if "audience" not in payload:
+        return "audience_missing" if accepted is not None else None
+    if accepted is None:
+        return "audience_unpinned"
+    named = payload["audience"]
+    return None if isinstance(named, str) and named in accepted else "audience_mismatch"
+
+
 def bind_call_action(
     base_action: str,
     tool_name: str,
@@ -308,6 +341,12 @@ class ReceiptGate:
 
     A receipt that says ``allow_with_signoff`` must record the approval it asks
     for. ``allow_unrecorded_approval=True`` takes the issuer's word instead.
+
+    ``audience`` is the value, or a list of the values, that name you in receipts. An
+    issuer that serves several relying parties with one key, such as the EMILIA hosted
+    service, says in every receipt for whom it is. Such a receipt is accepted only when
+    it names a value given here (``audience_mismatch``, ``audience_unpinned``). Once this
+    is set, a receipt that names nobody is refused (``audience_missing``).
     """
 
     def __init__(
@@ -322,11 +361,13 @@ class ReceiptGate:
         verify_assurance: Optional[Callable[[Any, str], Any]] = None,
         max_future_skew_sec: int = 60,
         allow_unrecorded_approval: bool = False,
+        audience: "str | Iterable[str] | None" = None,
     ):
         if not action:
             raise ValueError("ReceiptGate: `action` is required")
         self._action = action
         self._trusted = list(trusted_keys)
+        self._audience = _accepted_audience(audience)
         self._allow_inline = allow_inline_key
         if max_age_sec is not None and (
             isinstance(max_age_sec, bool) or not isinstance(max_age_sec, (int, float)) or max_age_sec <= 0
@@ -390,6 +431,11 @@ class ReceiptGate:
 
         payload = receipt["payload"]
         claim = payload.get("claim") or {}
+
+        # The key says who issued the receipt. Only the audience says for whom.
+        audience_reason = _audience_refusal(payload, self._audience)
+        if audience_reason is not None:
+            return (False, audience_reason, None)
 
         receipt_id = payload.get("receipt_id")
         if not isinstance(receipt_id, str) or not receipt_id:
@@ -566,6 +612,7 @@ def require_receipt(
     verify_assurance: Optional[Callable[[Any, str], Any]] = None,
     max_future_skew_sec: int = 60,
     allow_unrecorded_approval: bool = False,
+    audience: "str | Iterable[str] | None" = None,
 ):
     """Decorator: gate a tool function behind an offline EMILIA receipt.
 
@@ -586,6 +633,7 @@ def require_receipt(
             verify_assurance=verify_assurance,
             max_future_skew_sec=max_future_skew_sec,
             allow_unrecorded_approval=allow_unrecorded_approval,
+            audience=audience,
         )
 
         @functools.wraps(fn)
@@ -714,6 +762,7 @@ def guard_crewai_tool(
     verify_assurance: Optional[Callable[[Any, str], Any]] = None,
     max_future_skew_sec: int = 60,
     allow_unrecorded_approval: bool = False,
+    audience: "str | Iterable[str] | None" = None,
 ):
     """Make a CrewAI tool require a receipt, on every way CrewAI starts it.
 
@@ -737,6 +786,7 @@ def guard_crewai_tool(
         verify_assurance=verify_assurance,
         max_future_skew_sec=max_future_skew_sec,
         allow_unrecorded_approval=allow_unrecorded_approval,
+        audience=audience,
     )
 
     def authority(call: _BodyCall, original: Callable[..., Any]) -> tuple[Any, str]:

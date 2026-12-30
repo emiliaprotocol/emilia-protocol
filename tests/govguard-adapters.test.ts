@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 // lib/guard-policies.js (same recursive sorted-key JCS), so we reuse the exported
 // one to independently recompute action_hash in these tests.
 import { canonicalize } from '../packages/verify/index.js';
+import { registryWithGrant } from './helpers/authority-registry-rows.js';
 
 const mockGetGuardedClient = vi.fn();
 const mockAuthenticateRequest = vi.fn();
@@ -38,6 +39,7 @@ import { POST as providerEnrollmentChange } from '../app/api/v1/adapters/gov/pro
 import { POST as eligibilityOverride } from '../app/api/v1/adapters/gov/eligibility-override/precheck/route.ts';
 
 const inserted = [];
+const REGISTRY = registryWithGrant('org_gov', 'caseworker_1');
 
 function makeChain({ table, auditError = null }) {
   return {
@@ -51,7 +53,7 @@ function makeChain({ table, auditError = null }) {
       inserted.push({ table, row });
       return { data: null, error: null };
     }),
-    then: (resolve) => Promise.resolve({ data: [], error: null }).then(resolve),
+    then: (resolve) => Promise.resolve({ data: REGISTRY[table] ?? [], error: null }).then(resolve),
   };
 }
 

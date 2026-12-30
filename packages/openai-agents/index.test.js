@@ -35,11 +35,12 @@ function canonicalize(v) {
 // One issuer keypair for the whole suite. SPKI-DER, base64url, as the verifier expects.
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const TRUSTED_KEY = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-function mintReceipt({ action, subject = 'alice@futureenterprises.example', approver = 'alice@futureenterprises.example', createdAt } = {}) {
+function mintReceipt({ action, subject = 'alice@futureenterprises.example', approver = 'alice@futureenterprises.example', createdAt, ...members } = {}) {
     const payload = {
         receipt_id: 'rcpt_' + crypto.randomUUID(),
         subject,
         created_at: createdAt || new Date().toISOString(),
+        ...members,
         claim: {
             action_type: action,
             outcome: 'allow_with_signoff',
@@ -409,5 +410,32 @@ test('REGRESSION: a required human approval is enforced under both spellings of 
         const decision = await gate.decide(wire, receiptFor(wire));
         assert.equal(decision.decision, 'reject');
         assert.equal(decision.reason, 'assurance_proof_required');
+    }
+});
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool call is approved only on a receipt that is for its own audience', async () => {
+    _resetConsumed();
+    const ours = 'ep:org:acme:production';
+    const theirs = 'ep:org:mallory:production';
+    for (const [options, audience, expected] of [
+        [{ audience: ours }, ours, 'approve'],
+        [{ audience: [ours, theirs] }, theirs, 'approve'],
+        [{}, undefined, 'approve'],
+        [{ audience: ours }, theirs, 'audience_mismatch'],
+        [{}, ours, 'audience_unpinned'],
+        [{ audience: ours }, undefined, 'audience_missing'],
+    ]) {
+        const gate = requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, ...options });
+        const wire = makeInterruption({ name: 'wire', args: { amount: 5 } });
+        const decision = await gate.decide(wire, receiptFor(wire, audience === undefined ? {} : { audience }));
+        assert.equal(decision.decision, expected === 'approve' ? 'approve' : 'reject');
+        if (expected !== 'approve')
+            assert.equal(decision.reason, expected);
+    }
+});
+test('an audience that names nobody cannot build an approval gate', () => {
+    for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+        assert.throws(() => requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, audience }), /audience_option_invalid/);
     }
 });

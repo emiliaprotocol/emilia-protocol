@@ -19,7 +19,7 @@
  * attempt → commit so a caller cannot get the ordering wrong. Use the lower-level
  * `check` / `commit` / `release` only when you can prove the effect has not begun.
  */
-import { verifyEmiliaReceipt, receiptChallenge, RECEIPT_REQUIRED_STATUS, evaluateReceiptAssurance, receiptAssuranceTier, requiredAssuranceClass, approvalActionHash, } from './index.js';
+import { verifyEmiliaReceipt, receiptChallenge, RECEIPT_REQUIRED_STATUS, evaluateReceiptAssurance, receiptAssuranceTier, requiredAssuranceClass, pinnedAudience, approvalActionHash, } from './index.js';
 /** Default process-local atomic store. Fleets must pass an ownership-fenced
  * shared store implementing the same reserve/commit/release contract. */
 function inMemoryStore() {
@@ -65,6 +65,12 @@ export { receiptAssuranceTier };
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
  *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. An issuer that serves several relying parties with one key, such as the
+ *   EMILIA hosted service, says in every receipt for whom it is. Such a receipt opens
+ *   this gate only when it names a value given here (`audience_mismatch`,
+ *   `audience_unpinned`), and once this is set a receipt has to name one
+ *   (`audience_missing`). An empty value throws here (`audience_option_invalid`).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
@@ -116,6 +122,7 @@ export function makeReceiptGate(opts = {}) {
         return t === null ? base : `${base}:${t}`;
     };
     const requiredTier = requiredAssuranceClass(opts, 'makeReceiptGate') ?? 'software';
+    const audience = pinnedAudience(opts, 'makeReceiptGate');
     // receiptId -> the approval reserved with it. Losing this map (a restart, or
     // commit() from another process) leaves the approval reserved, never spendable.
     const reservedApprovals = new Map();
@@ -179,6 +186,7 @@ export function makeReceiptGate(opts = {}) {
         const v = verifyEmiliaReceipt(receipt, {
             trustedKeys,
             allowInlineKey,
+            audience,
             action: boundAction,
             maxAgeSec,
             allowedOutcomes,

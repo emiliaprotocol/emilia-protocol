@@ -14,7 +14,7 @@ function makeKey() {
 }
 const nowSec = Math.floor(Date.now() / 1000);
 const baseScope = () => ({ effect_class: 'actuation', target_set: ['arm-1'], allowed_actions: ['arm.move'], bounds: { max_reach_cm: 80 }, window: { not_before: nowSec - 1, not_after: nowSec + 60 } });
-function envelope(privateKey, { not_after = nowSec + 60, scope = undefined as any, receipt_id = 'env_t' as any } = {}) {
+function envelope(privateKey, { not_after = nowSec + 60, scope = undefined as any, receipt_id = 'env_t' as any, ...members }: Record<string, any> = {}) {
   const authorization_scope = scope !== undefined ? scope : { ...baseScope(), window: { not_before: nowSec - 1, not_after } };
   const payload = {
     receipt_id, subject: 'agent:test', issuer: 'ep:org:test', created_at: new Date().toISOString(),
@@ -24,6 +24,7 @@ function envelope(privateKey, { not_after = nowSec + 60, scope = undefined as an
       authorization_scope,
     },
     authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:sup' },
+    ...members,
   };
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url') } };
 }
@@ -73,6 +74,25 @@ test('expired envelope -> refused', () => {
   const gate = new EdgeActuatorGate({ trustedKeys: [pub] } as any);
   gate.authorizeEnvelope(envelope(privateKey, { not_after: nowSec - 1 }));
   assert.equal(new SimulatedArm(gate).move({ action: 'arm.move', target: 'arm-1', reach_cm: 30 }).reason, 'expired');
+});
+
+test('an envelope moves only the arm it is for', () => {
+  const { pub, privateKey } = makeKey();
+  const OURS = 'ep:org:acme:production';
+  for (const [audience, members, reason] of [
+    [OURS, { audience: OURS }, null],
+    [[OURS, 'ep:org:acme:staging'], { audience: 'ep:org:acme:staging' }, null],
+    [null, {}, null],
+    [OURS, { audience: 'ep:org:mallory:production' }, 'envelope_audience_mismatch'],
+    [null, { audience: OURS }, 'envelope_audience_unpinned'],
+    [OURS, {}, 'envelope_audience_missing'],
+    ['', { audience: OURS }, 'envelope_audience_option_invalid'],
+  ] as [any, any, string | null][]) {
+    const gate = new EdgeActuatorGate({ trustedKeys: [pub], audience } as any);
+    const loaded: any = gate.authorizeEnvelope(envelope(privateKey, members));
+    assert.equal(loaded.reason ?? null, reason);
+    assert.equal(new SimulatedArm(gate).move({ action: 'arm.move', target: 'arm-1', reach_cm: 30 }).moved, reason === null);
+  }
 });
 
 test('forged envelope (untrusted key) -> not authorized', () => {

@@ -141,6 +141,8 @@ export async function createServerRuntime(config, {
   const gate = createTrustedActionFirewall({
     manifest: PAYMENT_RELEASE_MANIFEST,
     trustedKeys: config.trusted_issuer_keys,
+    // Who this Gate is in receipts. Needed when a trusted issuer signs for others too.
+    audience: config.audience ?? null,
     approverKeys: config.approver_keys,
     rpId: config.rp_id,
     allowedOrigins: config.allowed_origins,

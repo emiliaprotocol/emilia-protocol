@@ -54,6 +54,11 @@ function sendProblem(response: ServerResponse, refusal: EdgeRefusal) {
 
 const action = required('EP_ACTION');
 const trustedKeys = jsonStringArray(required('EP_TRUSTED_KEYS'), 'EP_TRUSTED_KEYS');
+// Who you are in receipts. An issuer that signs for many customers with one key names the
+// one it means; without this every such receipt is refused.
+const audience = process.env.EP_RECEIPT_AUDIENCE
+  ? jsonStringArray(process.env.EP_RECEIPT_AUDIENCE, 'EP_RECEIPT_AUDIENCE')
+  : undefined;
 const requiredFields = jsonStringArray(required('EP_REQUIRED_FIELDS'), 'EP_REQUIRED_FIELDS');
 const databaseUrl = required('DATABASE_URL');
 const pool = new Pool({ connectionString: databaseUrl, max: 8 });
@@ -69,6 +74,7 @@ const authorize = createReceiptRequiredEdgeHandler({
     flow: 'EP-APPROVAL-v1',
   },
   requiredFields,
+  audience,
   ...(process.env.EP_CAID_SELECTOR_FIELD
     ? { caidSelector: { field: process.env.EP_CAID_SELECTOR_FIELD } }
     : {}),
@@ -79,6 +85,7 @@ const authorize = createReceiptRequiredEdgeHandler({
     if (!document) return { ok: false, reason: 'malformed_receipt' };
     const verification = verifyEmiliaReceipt(document, {
       trustedKeys,
+      audience: context.audience,
       allowInlineKey: false,
       action: context.action,
       actionHash: context.action_hash,

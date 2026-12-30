@@ -2,6 +2,7 @@
 // Developer guide: add Receipt Required to one dangerous MCP tool.
 
 import SiteNav from '@/components/SiteNav';
+import ReceiptAudienceNote from '@/components/ReceiptAudienceNote';
 import SiteFooter from '@/components/SiteFooter';
 import { styles, cta, color, font, radius } from '@/lib/tokens';
 
@@ -110,6 +111,7 @@ const allowedOrigins = process.env.EMILIA_ALLOWED_ORIGINS.split(',');
 const gate = createGate({
   manifest,
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY].filter(Boolean),
+  audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
   approverKeys,
   rpId: process.env.EMILIA_RP_ID,
   allowedOrigins,
@@ -203,6 +205,7 @@ app.post(
   '/release-payment',
   requireEmiliaReceipt({
     trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+    audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
     action: 'payment.release',
     statusCode: 428,
     manifestUrl: '/.well-known/agent-action-control.json',
@@ -303,6 +306,7 @@ export default function RequireReceiptGuide() {
             before the write, then call the real tool handler.
           </p>
           <pre tabIndex={0} style={codeBox}>{MCP_GATE}</pre>
+          <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 760, marginTop: 16, fontSize: 15 }} />
         </section>
 
         <section style={styles.sectionWide}>

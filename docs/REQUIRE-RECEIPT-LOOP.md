@@ -44,6 +44,7 @@ Missing receipt?
         |
         +-- no  -> Verify receipt offline:
                    - Ed25519 canonical JSON signature
+                   - the receipt is for this system (audience)
                    - exact action binding
                    - acceptable outcome, with the approval it asks for
                    - freshness
@@ -160,6 +161,13 @@ The public demo accepts inline, self-signed keys so anyone can run the loop
 without an EMILIA account. That proves integrity only. Production deployments
 pin trusted issuer keys, usually discovered from `/.well-known/ep-keys.json` or
 configured out-of-band.
+
+A key says who issued a receipt, not for whom. The hosted service signs for all
+its customers with one key, so whoever pins it also sets `audience` to their own
+value, `ep:org:<organization id>:<environment>`
+([where to find it](trust-receipt-spec.md#21-for-whom-a-receipt-is)). The demo
+does the same: its receipts name `ep:org:demo_org:demo`, and a receipt that names
+somebody else gets `428 audience_mismatch`.
 
 For x402/AP2-compatible flows that deliberately need the legacy commercial
 challenge shape, the library still supports `402`. New Receipt Required rails

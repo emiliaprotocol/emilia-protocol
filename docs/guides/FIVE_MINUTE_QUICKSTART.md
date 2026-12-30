@@ -91,6 +91,8 @@ Output:
 
 **This is the key property:** verification doesn't require EP infrastructure. Like a Bitcoin transaction, the proof is self-contained.
 
+A valid signature says who signed, not for whom. A receipt of the hosted service names the customer in `audience`; before anything runs on a receipt, let [`@emilia-protocol/require-receipt`](../../packages/require-receipt/README.md#only-receipts-that-are-for-you) compare it with your own value.
+
 ---
 
 ## Step 5: Run a handshake ceremony (30 seconds)

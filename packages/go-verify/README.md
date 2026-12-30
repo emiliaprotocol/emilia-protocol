@@ -43,6 +43,11 @@ func main() {
 `Valid` is true when the version and signature pass and the anchor is either absent or valid.
 An anchor that is present but incomplete is not absent: it makes the receipt invalid.
 
+An authentic receipt is not yet a receipt for you. One issuer can sign for many customers with
+one key, as the hosted EMILIA service does, and names the customer in the signed member
+`audience`, `ep:org:<organization id>:<environment>`. Compare it with your own value before you
+act on a receipt.
+
 Also exported: `VerifyMerkleAnchor` and `Canonicalize` for lower-level use.
 `VerifyMerkleAnchor` folds only the legacy sorted-pair form. To check an
 `EP-MERKLE-v2` anchor, use `VerifyReceiptJSON` or `VerifyReceipt`.

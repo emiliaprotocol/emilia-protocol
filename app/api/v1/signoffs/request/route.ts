@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { authenticateGuardRequest, isCloudGuardPrincipal } from '@/lib/guard-auth.js';
-import { authEntityId } from '@/lib/auth-projections.js';
+import { authEntityId, authEntityOrganizationId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
@@ -98,6 +98,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // As at consume and execution: an observe receipt is telemetry. Nobody is asked
+    // to approve one, so nothing can present it as approved.
+    if (created.after_state?.enforcement_mode === 'observe') {
+      return epProblem(409, 'observe_receipt_not_authority', 'Observe-mode receipts record policy telemetry and cannot be approved');
+    }
+
     const nowMs = Date.now();
     const receiptExpiresAtMs = Date.parse(created.after_state?.expires_at);
     if (!Number.isFinite(receiptExpiresAtMs)) {
@@ -125,7 +131,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       && ACQUISITION_REQUEST_PATTERN.test(body.acquisition_request_id || '')
       && SHA256_DIGEST_PATTERN.test(body.acquisition_request_digest || '')
       && body.acquisition_tenant_id === created.after_state?.organization_id
-      && body.acquisition_tenant_id === authEntityId(auth)
+      && body.acquisition_tenant_id === authEntityOrganizationId(auth)
       && body.acquisition_environment === auth.guard_cloud?.environment
       && created.after_state?.acquisition_request_id === body.acquisition_request_id
       && created.after_state?.acquisition_request_digest === body.acquisition_request_digest

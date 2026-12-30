@@ -37,6 +37,11 @@
 // answer. A receipt that needs several people is never approved here without
 // that verdict: one approval alone is "pending", and nothing is signed. What is
 // signed names how many people were required and everyone whose approval counted.
+//
+// FOR WHOM. One operator key signs for every customer, so the payload names the
+// customer the receipt is for (`audience`, lib/receipt-audience.ts). The value comes
+// from the account that created the receipt. Without it nothing is signed: such a
+// receipt would say to every checker that trusts this key that it is for them.
 
 import crypto from 'node:crypto';
 import { hybridReceiptSignedBytes, HYBRID_RECEIPT_PROFILE, HYBRID_RECEIPT_REQUIRED_ALGORITHMS } from '@emilia-protocol/verify/receipt-hybrid';
@@ -57,6 +62,7 @@ import {
   type HybridCustodySigner,
 } from './key-custody.js';
 import { logger } from './logger.js';
+import { recordedReceiptAudience } from './receipt-audience.js';
 
 // RFC 8410 DER prefixes for Ed25519 keys built from a 32-byte seed / raw key.
 const ED25519_PKCS8_DER_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -231,6 +237,7 @@ interface EvidenceReceiptArgs {
   consumed: any;
   issuedAt: any;
   approval?: ApprovalVerdict | null;
+  audience?: string | null;
 }
 
 /**
@@ -249,9 +256,15 @@ interface EvidenceReceiptArgs {
  * @param {object|null} [args.approval] - the shared verdict on the recorded
  *   approvals (lib/guard-approvals.ts). Without it a receipt that needs several
  *   people is never signed.
+ * @param {string|null} [args.audience] - for whom the receipt is: by default the
+ *   value recorded with it. Pass loadReceiptAudience() for a receipt that may
+ *   predate that record. Without one nothing is signed.
  * @returns {{ document: object, public_key: string } | null}
  */
-export function signEvidenceReceipt({ receiptId, base, approved, rejected, consumed, issuedAt, approval = null }: EvidenceReceiptArgs) {
+export function signEvidenceReceipt({
+  receiptId, base, approved, rejected, consumed, issuedAt, approval = null,
+  audience = recordedReceiptAudience(base),
+}: EvidenceReceiptArgs) {
   const payload = evidenceReceiptPayload({
     receiptId,
     base,
@@ -260,6 +273,7 @@ export function signEvidenceReceipt({ receiptId, base, approved, rejected, consu
     consumed,
     issuedAt,
     approval,
+    audience,
     now: Date.now(),
   });
   if (!payload) return null;
@@ -313,7 +327,7 @@ export function signEvidenceReceipt({ receiptId, base, approved, rejected, consu
  * material which wraps that same payload alongside the required algorithm set.
  */
 function evidenceReceiptPayload({
-  receiptId, base, approved, rejected, consumed, issuedAt, approval, now,
+  receiptId, base, approved, rejected, consumed, issuedAt, approval, audience, now,
 }: EvidenceReceiptArgs & { now: number }) {
   if (!base || typeof base !== 'object') return null;
 
@@ -345,12 +359,18 @@ function evidenceReceiptPayload({
     if (approvedAtMs === null || approvedAtMs < issuedAtMs) return null;
   }
   if (consumed && (consumedAtMs === null || consumedAtMs < issuedAtMs)) return null;
+  if (!audience) {
+    logger.warn('[guard-evidence] the audience of this receipt is not known — serving unsigned evidence', { receipt_id: receiptId });
+    return null;
+  }
 
   // The signed payload — the receipt's authoritative, operator-attested state.
   // Every field the verifier re-canonicalizes is bound by the signature.
   return {
     receipt_id: receiptId,
     issuer: 'ep_operator_emilia_primary',
+    // For whom: the organization and environment of the account that created it.
+    audience,
     protocol_version: 'EP-CORE-v1.0',
     claim: {
       action_type: base.action_type,
@@ -450,7 +470,7 @@ export interface HybridEvidenceReceiptResult {
  *
  * Returns null — never a partial or downgraded document — when any of the
  * following holds: the receipt is not in a terminal positive state, it lacks the
- * canonical action, no dual-signer is registered, or either public half is
+ * canonical action or its audience, no dual-signer is registered, or either public half is
  * unpublishable (a relying party who cannot be told what to pin has been handed
  * nothing verifiable, so handing them a document would be worse than handing
  * them none).
@@ -461,6 +481,7 @@ export interface HybridEvidenceReceiptResult {
  */
 export async function signEvidenceReceiptHybrid({
   receiptId, base, approved, rejected, consumed, issuedAt, approval = null,
+  audience = recordedReceiptAudience(base),
 }: EvidenceReceiptArgs): Promise<HybridEvidenceReceiptResult | null> {
   const payload = evidenceReceiptPayload({
     receiptId,
@@ -470,6 +491,7 @@ export async function signEvidenceReceiptHybrid({
     consumed,
     issuedAt,
     approval,
+    audience,
     now: Date.now(),
   });
   if (!payload) return null;

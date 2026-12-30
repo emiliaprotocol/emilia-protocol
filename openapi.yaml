@@ -535,9 +535,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/disbursement-release/precheck:
     post:
@@ -564,9 +577,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/grant-disbursement/precheck:
     post:
@@ -591,9 +617,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/provider-enrollment-change/precheck:
     post:
@@ -618,9 +657,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/health/hospice-claim/precheck:
     post:
@@ -947,9 +999,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/benefit-bank-change/precheck:
     post:
@@ -974,9 +1039,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/benefit-address-change/precheck:
     post:
@@ -1004,9 +1082,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/adapters/gov/caseworker-override/precheck:
     post:
@@ -1031,9 +1122,22 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: Tenant or authority binding failed.
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
         '503':
-          description: Evidence write failed in enforce or strict-evidence mode.
+          description: |
+            Evidence could not be written in enforce or strict-evidence mode, or the
+            organization's quorum template cannot be read for a supplied `quorum_policy`.
 
   /api/v1/trust-receipts:
     post:
@@ -1086,11 +1190,11 @@ paths:
         '422':
           description: |
             Submitted quorum is below the organization-pinned template
-            (`quorum_policy_below_template`) or asks for fewer people than the
-            amount requires (`quorum_policy_below_tier`), or a required quorum
-            is missing. For an amount that needs two different people, the
-            roster must not name one person in two spellings
-            (`approvers_not_distinct`).
+            (`quorum_policy_below_template`), asks for fewer people than the
+            amount requires (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`), or a required quorum is missing. For an
+            amount that needs two different people, the roster must not name one
+            person in two spellings (`approvers_not_distinct`).
         '503':
           description: Required quorum-template, authority, or durable evidence dependency is unavailable.
 
@@ -1243,7 +1347,9 @@ paths:
         '404':
           description: Receipt unavailable to this caller.
         '409':
-          description: Signoff is not required, already exists, or an acquisition replay binding conflicts.
+          description: |
+            Signoff is not required or already exists, the receipt was made in observe mode
+            (`observe_receipt_not_authority`), or an acquisition replay binding conflicts.
         '410':
           description: Receipt expired.
         '422':
@@ -1593,7 +1699,10 @@ paths:
                   type: string
       responses:
         '201':
-          description: Entity registered
+          description: |
+            Entity registered. `api_key` and `owner_id` are shown once.
+            `receipt_audience` is the value every receipt made with this key names in
+            `audience`, and the value a checker of those receipts has to be set to.
 
   /api/entities/search:
     get:
@@ -9181,8 +9290,8 @@ components:
           type: object
           additionalProperties: false
           required:
-            [receipt_id, issuer, protocol_version, profile, request_id, claim,
-             authorization, created_at, expires_at]
+            [receipt_id, issuer, audience, protocol_version, profile, request_id,
+             claim, authorization, created_at, expires_at]
           properties:
             receipt_id:
               type: string
@@ -9190,6 +9299,13 @@ components:
             issuer:
               type: string
               enum: [ep_operator_emilia_primary]
+            audience:
+              type: string
+              pattern: '^ep:org:.+:(production|staging|development)$'
+              description: |
+                For whom the receipt is: the tenant and environment of the Cloud
+                API key that asked for the approval. The relying service has to be
+                set to exactly this value, or it refuses the receipt.
             protocol_version:
               type: string
               enum: [EP-CORE-v1.0]
@@ -9651,6 +9767,13 @@ components:
           pattern: '^tr_[a-f0-9]{32}$'
         organization_id:
           type: string
+        audience:
+          type: string
+          nullable: true
+          description: |
+            For whom the receipt is, as in the signed payload. A verifier or gate
+            that trusts the operator key has to be set to exactly this value. Null
+            when it is not known, and then nothing is signed.
         actor:
           type: object
         action:
@@ -10758,6 +10881,16 @@ components:
         receipt_id:
           type: string
           pattern: '^tr_[a-f0-9]{32}$'
+        audience:
+          type: string
+          nullable: true
+          example: 'ep:org:acme:production'
+          description: |
+            For whom the receipt is, `ep:org:<organization id>:<environment>`,
+            taken from the authenticated account. The signed receipt says the
+            same, and a verifier or gate that trusts the operator key has to be
+            set to exactly this value. Null when the account's audience is not
+            known; such a receipt is never signed.
         decision:
           type: string
           enum: [allow, observe, allow_with_signoff, deny]
@@ -10918,6 +11051,13 @@ components:
         verify_with: { type: string, enum: ['@emilia-protocol/verify'] }
         receipt_id: { type: string, pattern: '^tr_[a-f0-9]{32}$' }
         organization_id: { type: string }
+        audience:
+          type: string
+          nullable: true
+          description: |
+            For whom the receipt is, as in the signed payload. A verifier or gate
+            that trusts the operator key has to be set to exactly this value. Null
+            when it is not known, and then nothing is signed.
         actor: { type: object }
         action: { type: object }
         policy: { type: object }
@@ -11064,8 +11204,10 @@ components:
         enforcement_mode:
           type: string
           enum: [observe, warn, enforce]
-          default: observe
-          description: Observe records evidence; enforce fails closed before mutation when approval or evidence is missing.
+          default: enforce
+          description: |
+            Observe records evidence; enforce fails closed before mutation when approval or evidence is
+            missing. No mode waives the caller's authority entry or the organization's quorum template.
         mode:
           type: string
           enum: [observe, warn, enforce]
@@ -11075,6 +11217,13 @@ components:
           type: boolean
           default: false
           description: When true, evidence/audit write failure returns 503 instead of degraded observe evidence.
+        quorum_policy:
+          allOf:
+            - $ref: '#/components/schemas/GuardQuorumPolicy'
+          description: |
+            Several people who approve together. It is recorded with the receipt, and consume
+            demands exactly this quorum. It never asks for less than the organization's template or
+            the amount.
         target_changed_fields:
           type: array
           items:
@@ -11166,9 +11315,19 @@ components:
       properties:
         receipt_id:
           type: string
+        audience:
+          type: string
+          nullable: true
+          description: For whom the receipt is; the same member as in TrustReceipt.
+        authority:
+          type: object
+          description: |
+            Which entry of the authority registry the receipt relies on, and what the verdict
+            means; the same member as in TrustReceipt. `admissibility: observed` says that a
+            self-serve pilot key had no entry.
         receipt_status:
           type: string
-          enum: [not_required, pending_signoff, issued, consumed]
+          enum: [not_required, pending_signoff, issued, observed, denied, indeterminate, consumed]
         signoff_required:
           type: boolean
         signoff_tier:

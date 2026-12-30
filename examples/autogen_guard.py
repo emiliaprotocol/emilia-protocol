@@ -9,12 +9,13 @@ package, then register it as usual:
     from emilia_crewai import require_receipt
 
     guarded = require_receipt("payment.release", trusted_keys=TRUSTED_ISSUER_KEYS,
-                              store=CONSUMPTION_STORE, assurance_class="class_a",
+                              audience=MY_AUDIENCE, store=CONSUMPTION_STORE, assurance_class="class_a",
                               verify_assurance=verify_human_receipt)(wire_transfer)
     user_proxy.register_function(function_map={"wire_transfer": guarded})
 
-The pins, durable store, and independent human-evidence verifier are deployment
-configuration. See examples/README.md. This offline demo has no human verifier,
+The pins, the audience that names you in receipts, the durable store, and the
+independent human-evidence verifier are deployment configuration. See
+examples/README.md. This offline demo has no human verifier,
 so its large payment remains blocked. It never moves money.
 """
 import os

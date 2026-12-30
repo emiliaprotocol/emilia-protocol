@@ -29,6 +29,16 @@ function validConfig() {
   };
 }
 
+test('the audience is optional, and one that names nobody stops the service', () => {
+  assert.equal(validateGateServiceConfig(validConfig()).audience, null);
+  const configured = (audience) => validateGateServiceConfig({ ...validConfig(), audience }).audience;
+  assert.deepEqual(configured('ep:org:acme:production'), ['ep:org:acme:production']);
+  assert.deepEqual(configured(['ep:org:acme:production', 'ep:org:acme:staging']), ['ep:org:acme:production', 'ep:org:acme:staging']);
+  for (const audience of ['', ' ', [], [''], ['ep:org:acme:production', null], 7, {}]) {
+    assert.throws(() => configured(audience), (error) => error.reasons.includes('audience_invalid'), JSON.stringify(audience));
+  }
+});
+
 test('configuration requires operator-supplied durable state and pinned trust', () => {
   assert.doesNotThrow(() => validateGateServiceConfig(validConfig()));
 

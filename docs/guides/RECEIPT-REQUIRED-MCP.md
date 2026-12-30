@@ -97,6 +97,7 @@ function gateFor(req) {
     gates.set(req.action_type, makeReceiptGate({
       action: req.action_type,
       trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY].filter(Boolean),
+      audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
       approverKeys,
       rpId: process.env.EMILIA_RP_ID,
       allowedOrigins,
@@ -138,6 +139,14 @@ export async function guardedCallTool(name, args, extra = {}) {
 `{ reserve, commit, release }` operations. The gate verifies issuer trust,
 WebAuthn assurance under the relying party's approver directory and RP/origin
 scope, exact target binding, and one-time consumption before invoking the tool.
+
+`audience` says whose receipts you accept. An issuer that signs for many customers with one key
+names the one it means in every receipt, and the hosted EMILIA service is one. Its values have the
+form `ep:org:<organization id>:<environment>`. Yours is in the answer that issues an API key
+(`receipt_audience`) and in the answer to every receipt you create (`audience`). A receipt for
+somebody else is refused as `audience_mismatch`. Until you set a value, every receipt that names an
+audience is refused as `audience_unpinned`. Leave it out only if your issuer signs for nobody else
+and names no audience.
 
 ## 3. Prove it cold
 
@@ -200,6 +209,7 @@ app.post(
   '/release-payment',
   requireEmiliaReceipt({
     trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+    audience: process.env.EMILIA_AUDIENCE, // as above
     action: 'payment.release',
     statusCode: 428,
     manifestUrl: '/.well-known/agent-actions.json',

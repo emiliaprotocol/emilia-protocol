@@ -48,13 +48,14 @@ async function runExample(code, standIns, keep = []) {
 const RP_ID = 'approvals.example.com';
 const ORIGIN = `https://${RP_ID}`;
 const APPROVER = 'ep:approver:cfo';
+const AUDIENCE = 'ep:org:acme:production';
 const issuer = crypto.generateKeyPairSync('ed25519');
 const passkey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const spki = (key) => key.export({ type: 'spki', format: 'der' }).toString('base64url');
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest();
 
-/** A receipt in which the named person approved exactly `action`. */
-function approvedReceipt(action) {
+/** A receipt for `audience` in which the named person approved exactly `action`. */
+function approvedReceipt(action, audience = AUDIENCE) {
   const context = {
     approver: APPROVER,
     decision: 'approved',
@@ -70,6 +71,7 @@ function approvedReceipt(action) {
     receipt_id: `rcpt_${crypto.randomUUID()}`,
     subject: 'agent:finance',
     created_at: new Date().toISOString(),
+    audience,
     claim: { ...action, outcome: 'allow_with_signoff', approver: APPROVER },
     approver_key_id: 'cfo-passkey',
     signoff: {
@@ -94,6 +96,7 @@ class SharedStore extends MemoryConsumptionStore {
 }
 const pins = () => ({
   ISSUER_PUBKEY_B64U: spki(issuer.publicKey),
+  MY_AUDIENCE: AUDIENCE,
   ENROLLED_APPROVER_KEYS: {
     'cfo-passkey': { approver_id: APPROVER, key_class: 'A', public_key: spki(passkey.publicKey) },
   },
@@ -127,6 +130,11 @@ test('"Use it" releases an approved payment once and prints rely', async () => {
   assert.deepEqual(paid, [PAYMENT]);
   await assert.rejects(runExample(USE_IT, standIns), (body) => body.status === 428, 'the receipt works once');
   await assert.rejects(runExample(USE_IT, { ...standIns, receipt: null }), (body) => body.status === 428);
+  await assert.rejects(
+    runExample(USE_IT, { ...standIns, receipt: approvedReceipt(PAYMENT, 'ep:org:mallory:production') }),
+    (body) => body.status === 428 && body.detail === 'receipt_rejected:audience_mismatch',
+    'the receipt is for another customer of the same issuer',
+  );
   assert.equal(paid.length, 1);
 });
 

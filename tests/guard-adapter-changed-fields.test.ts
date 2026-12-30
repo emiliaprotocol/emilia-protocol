@@ -7,6 +7,7 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { registryWithGrant } from './helpers/authority-registry-rows.js';
 
 const mocks = vi.hoisted(() => ({ inserted: [] as any[] }));
 
@@ -15,7 +16,7 @@ vi.mock('@/lib/write-guard', () => ({
     from: (table: string) => {
       const chain: any = {
         insert: async (row: any) => { mocks.inserted.push({ table, row }); return { data: null, error: null }; },
-        then: (done: any) => Promise.resolve({ data: [], error: null }).then(done),
+        then: (done: any) => Promise.resolve({ data: registryWithGrant('org_1', 'agent_1')[table] ?? [], error: null }).then(done),
       };
       for (const method of ['select', 'eq', 'gte', 'order', 'limit']) chain[method] = () => chain;
       return chain;

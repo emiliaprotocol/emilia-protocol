@@ -47,6 +47,7 @@ function canonicalAction(overrides = {}) {
 function createdState(overrides = {}) {
   return {
     organization_id: 'org_1',
+    audience: 'ep:org:org_1:production',
     action_type: 'vendor_bank_account_change',
     decision: 'allow_with_signoff',
     enforcement_mode: 'enforce',

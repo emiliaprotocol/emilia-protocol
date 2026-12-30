@@ -90,6 +90,14 @@ for r in guard.records:
 `EmiliaGateClient(api_key, org_id, base_url, signoff_timeout_s=280, poll_interval_s=3, approver_id=None)`
 reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` / `EP_APPROVER_ID` from the environment by default.
 
+Every receipt of the hosted service names the organization and environment of the key that
+created it (`audience`). This guard only uses receipts it creates itself, so it never meets
+one for somebody else. Set `audience=` or `EP_RECEIPT_AUDIENCE` to your own value,
+`ep:org:<organization id>:<environment>`, and a key of another organization or environment
+is refused before anybody is asked to approve (`audience_mismatch`, `audience_missing`).
+If you hand a receipt on to another system, that system
+[sets its own audience](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#only-receipts-that-are-for-you).
+
 ## Fail-closed semantics
 
 | Situation | What happens |

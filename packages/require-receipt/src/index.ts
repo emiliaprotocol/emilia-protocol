@@ -31,6 +31,8 @@ export {
   APPROVAL_IDEMPOTENCY_KEY_PATTERN,
   APPROVAL_STATUSES,
   approvalActionHash,
+  pinnedAudience,
+  receiptAudienceRefusal,
   recordedApprovalRefusal,
   validateApprovalAuthorization,
   validateRequiredFields,
@@ -40,6 +42,8 @@ export {
 } from './acquisition.js';
 import {
   approvalActionHash,
+  pinnedAudience,
+  receiptAudienceRefusal,
   recordedApprovalRefusal,
   validateApprovalAuthorization,
   validateRequiredFields,
@@ -802,9 +806,16 @@ const verifiesApproval = (tier: AssuranceTier | undefined): boolean => tier === 
  * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
  * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
  *
+ * An issuer that serves several relying parties with one key says in the signed
+ * payload for whom a receipt is (`audience`). Such a receipt is accepted only when
+ * `opts.audience` names exactly that value: see `receiptAudienceRefusal`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Required for an issuer that names an audience, such as the EMILIA
+ *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
@@ -824,7 +835,7 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
     now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'],
     actionHash = null, requiredFields = null, required_fields = null,
     caidSelector = null, caid_selector = null, maxFutureSkewSec = 60,
-    allowUnrecordedApproval = false, allowConsumedApproval = false } = opts;
+    allowUnrecordedApproval = false, allowConsumedApproval = false, audience = null } = opts;
 
   if (!doc || doc['@version'] !== 'EP-RECEIPT-v1' || !doc.payload || !doc.signature?.value) {
     return { ok: false, reason: 'malformed_receipt' };
@@ -870,6 +881,10 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
     } catch { /* try next key */ }
   }
   if (!signer) return { ok: false, reason: 'untrusted_or_invalid_signature' };
+
+  // The key says who issued the receipt. Only the audience says for whom.
+  const forSomebodyElse = receiptAudienceRefusal(payload, audience);
+  if (forSomebodyElse) return { ok: false, reason: forSomebodyElse.reason, detail: forSomebodyElse.detail };
 
   // Freshness fail-closed: when a max age is enforced, a receipt MUST carry a
   // parseable created_at. A missing or unparseable created_at is treated as
@@ -1198,13 +1213,14 @@ export function findActionRequirement(manifest: AnyRecord, selector: Selector = 
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
  * Throws when it is built with an assurance level that is not exactly
- * `software`, `class_a` or `quorum`. Give every route an `action`: without one it
- * accepts a receipt for any action. An `action` function that returns no name
- * refuses the request (`action_not_named`).
+ * `software`, `class_a` or `quorum`, or with an `audience` that names nobody. Give
+ * every route an `action`: without one it accepts a receipt for any action. An
+ * `action` function that returns no name refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export function requireEmiliaReceipt(opts: ReceiptGateOptions = {}) {
   requiredAssuranceClass(opts, 'requireEmiliaReceipt'); // a misspelled level stops the program here
+  const audience = pinnedAudience(opts, 'requireEmiliaReceipt');
   return function emiliaReceiptGate(req: AnyRecord, res: AnyRecord, next: () => unknown) {
     const requiredTier = requiredAssuranceClass(opts, 'requireEmiliaReceipt');
     const action = typeof opts.action === 'function' ? opts.action(req) : opts.action;
@@ -1230,6 +1246,7 @@ export function requireEmiliaReceipt(opts: ReceiptGateOptions = {}) {
       : verifyEmiliaReceipt(doc, {
         ...opts,
         action,
+        audience,
         allowUnrecordedApproval: verifiesApproval(requiredTier) || opts.allowUnrecordedApproval,
         allowConsumedApproval: false, // a route runs something: a used approval never opens it
       });

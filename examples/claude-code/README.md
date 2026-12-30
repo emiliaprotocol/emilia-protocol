@@ -71,6 +71,9 @@ it cannot parse or an `EMILIA_HOOK_PATTERNS` that is not a valid expression.
 - **A plain approval.** A receipt whose outcome is `allow_with_signoff` is
   refused. That outcome leaves a human signoff still to be verified, and this
   hook does not verify one.
+- **For you.** A pinned key can sign for others too. A receipt that names an
+  audience counts only when `EMILIA_AUDIENCE` has exactly that value (several
+  separated by commas). Once it is set, a receipt that names nobody is refused.
 - **Wired to the project.** Claude Code runs a hook in the session's current
   directory, and by default lets the command through when a hook cannot start.
   So `settings.snippet.json` names the hook by `${CLAUDE_PROJECT_DIR}`, which

@@ -35,17 +35,19 @@ import { verifyEmiliaReceipt } from '../../packages/require-receipt/index.js';
  * @param {string}   o.action             the exact action_type this request performs
  * @param {object}   o.presentedReceipt    the EP-RECEIPT-v1 the agent brought (or null)
  * @param {string[]} o.pinnedIssuerKeys    base64url SPKI-DER issuer keys the PEP trusts
+ * @param {string|string[]} [o.audience]   who the PEP is in receipts; needed when a pinned key signs for others too
  * @param {number}   [o.now]               current epoch ms (injectable for tests)
  * @param {number}   [o.maxAgeSec=900]     reject receipts older than this
  * @returns {{allow: boolean, reason: string, receipt_id?: string, subject?: string, detail?: string}}
  */
-export function enforceHumanAuthorizationObligation({ action, presentedReceipt, pinnedIssuerKeys, now = Date.now(), maxAgeSec = 900 }: { action?: string; presentedReceipt?: any; pinnedIssuerKeys?: string[]; now?: number; maxAgeSec?: number } = {}) {
+export function enforceHumanAuthorizationObligation({ action, presentedReceipt, pinnedIssuerKeys, audience, now = Date.now(), maxAgeSec = 900 }: { action?: string; presentedReceipt?: any; pinnedIssuerKeys?: string[]; audience?: string | string[]; now?: number; maxAgeSec?: number } = {}) {
   if (!action) return { allow: false, reason: 'no_action_specified' };            // misconfigured PEP: cannot bind
   if (!Array.isArray(pinnedIssuerKeys) || pinnedIssuerKeys.length === 0) return { allow: false, reason: 'no_pinned_issuer_keys' };
   if (!presentedReceipt) return { allow: false, reason: 'missing_receipt' };      // delegation alone is not sufficient
 
   const v = verifyEmiliaReceipt(presentedReceipt, {              // EP's real offline Ed25519-over-JCS verifier
     trustedKeys: pinnedIssuerKeys,                              // trust is PINNED by the PEP, never inline
+    audience,                                                   // a receipt that names somebody else is refused
     action,                                                     // must bind THIS exact action_type
     maxAgeSec,                                                  // must be inside its validity window (fail-closed on undated)
   });

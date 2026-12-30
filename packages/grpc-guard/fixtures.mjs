@@ -55,12 +55,14 @@ export function mintReceipt(boundAction, canonicalAction, {
   createdAt = new Date().toISOString(),
   approver = 'jane@yourco.example',
   omitCanonicalAction = false,
+  audience,
 } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const payload = {
     receipt_id: receiptId,
     subject: 'agent:autonomous',
     created_at: createdAt,
+    ...(audience === undefined ? {} : { audience }),
     claim: {
       action_type: boundAction,
       outcome,

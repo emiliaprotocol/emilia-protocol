@@ -120,9 +120,20 @@ const banner = `// @ts-nocheck
 //   (\`consumed\`) is refused too. \`allowUnrecordedApproval: true\` accepts a receipt
 //   that records no approval, on the issuer's word.
 //
+//   ALSO NEW: a receipt can say for whom it is, in its signed member \`audience\`. Every
+//   receipt of the EMILIA hosted service does, because one key signs for all of its
+//   customers. Such a receipt is accepted only when you set \`audience\` to exactly that
+//   value: your own, 'ep:org:<organization id>:<environment>'. Otherwise it is refused as
+//   audience_unpinned or audience_mismatch, and once \`audience\` is set a receipt that
+//   names nobody is refused as audience_missing.
+//
 //   Quick use:
 //     import { makeReceiptGate } from './emilia-gate.mjs';
-//     const gate = makeReceiptGate({ action: 'db.records.delete', trustedKeys: [ISSUER_SPKI_B64URL] });
+//     const gate = makeReceiptGate({
+//       action: 'db.records.delete',
+//       trustedKeys: [ISSUER_SPKI_B64URL],
+//       audience: MY_AUDIENCE, // needed when the issuer serves others too, like the EMILIA hosted service
+//     });
 //     const r = await gate.run(receipt, { target: 'customers' }, async () => doDelete());
 //     if (!r.ok) return reply(r.status, r.body);   // 428 Receipt-Required challenge
 //

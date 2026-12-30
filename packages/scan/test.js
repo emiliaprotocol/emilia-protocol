@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -579,6 +579,58 @@ test('generated MCP protection separates durable production state from the expli
   });
   assert.notEqual(productionDemo.status, 0);
   assert.match(`${productionDemo.stdout}${productionDemo.stderr}`, /demo guard is unavailable in production/);
+});
+
+test('the generated guard asks for whom a receipt is, from the setting or from the call', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'emilia-protect-audience-'));
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, 'cli.mjs'), 'protect', '--sample', '--out', 'emilia', '--apply'], {
+    cwd: dir, encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  installLocalMcpGuard(dir);
+  const runtime = (name) => import(new URL(`file://${join(dir, 'node_modules', '@emilia-protocol', name, 'index.js')}`).href);
+  const { ProvenanceLedger, bindToolAction } = await runtime('mcp-guard');
+  const { canonicalizeStrictJson } = await runtime('require-receipt');
+  const issuer = generateKeyPairSync('ed25519');
+  const receiptFor = (audience) => {
+    const payload = {
+      receipt_id: `rcpt_${audience ?? 'nobody'}`,
+      created_at: new Date().toISOString(),
+      claim: { action_type: bindToolAction('unlisted_tool', {}), outcome: 'allow' },
+      ...(audience ? { audience } : {}),
+    };
+    const value = sign(null, Buffer.from(canonicalizeStrictJson(payload)), issuer.privateKey).toString('base64url');
+    return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
+  };
+  const guardUrl = new URL(`file://${join(dir, 'emilia', 'guard.mjs')}`).href;
+  const previous = process.env.EP_RECEIPT_AUDIENCE;
+  try {
+    for (const [setting, options, audience, expected] of [
+      // Past the audience, this unlisted tool still needs a person's approval.
+      ['ep:org:acme:production', {}, 'ep:org:acme:production', 'assurance_proof_required'],
+      ['', { audience: 'ep:org:acme:production' }, 'ep:org:acme:production', 'assurance_proof_required'],
+      ['ep:org:acme:production', {}, 'ep:org:mallory:production', 'audience_mismatch'],
+      ['', {}, 'ep:org:acme:production', 'audience_unpinned'],
+      ['ep:org:acme:production', {}, null, 'audience_missing'],
+    ]) {
+      process.env.EP_RECEIPT_AUDIENCE = setting;
+      const { guardDispatch } = await import(`${guardUrl}?audience=${encodeURIComponent(setting)}`);
+      const store = {
+        durable: true, ownershipFenced: true, permanentConsumption: true,
+        reserve: async () => true, commit: async () => true, release: async () => true,
+      };
+      const ledger = await ProvenanceLedger.open({
+        store: { durable: true, load: async () => [], append: async () => ({ ok: true }) },
+      });
+      const dispatch = guardDispatch(async () => assert.fail('the tool must not run'), {
+        ledger, store, trustedKeys: [issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')], ...options,
+      });
+      const refused = await dispatch('unlisted_tool', { emilia_receipt: receiptFor(audience) });
+      assert.equal(refused.rejected?.reason, expected, JSON.stringify(refused));
+    }
+  } finally {
+    if (previous === undefined) delete process.env.EP_RECEIPT_AUDIENCE; else process.env.EP_RECEIPT_AUDIENCE = previous;
+  }
 });
 
 test('selected-action Gate Starter is two-stage, blocks every unselected runtime tool, and emits no handoff before review', async () => {

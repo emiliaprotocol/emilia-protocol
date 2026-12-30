@@ -14,6 +14,7 @@ action was signed off, not just logged.
 - uses: emiliaprotocol/emilia-protocol/actions/verify-receipt@main
   with:
     receipt: ./artifacts/receipt.json
+    audience: ep:org:<organization id>:production   # whose receipts you accept
 ```
 
 ### With an explicit signer key (fully offline — no network)
@@ -32,12 +33,14 @@ action was signed off, not just logged.
 | `receipt`    | yes      | —                                                            | Path to the EP-RECEIPT-v1 JSON file. |
 | `public-key` | no       | _(fetched from `keys-url`)_                                  | Signer public key, base64url SPKI DER. Provide this to run fully offline. |
 | `keys-url`   | no       | `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`     | Key set to try when `public-key` is omitted. |
+| `audience`   | no       | _(reported, not checked)_                                    | Whom the receipt has to be for: your own value, or several separated by commas. |
 | `version`    | no       | `latest`                                                     | Version of `@emilia-protocol/verify` to install. |
 
 ## Exit codes
 
 - `0` — receipt verified
-- `1` — verification failed (signature/anchor did not check out)
+- `1` — verification failed (signature/anchor did not check out, or the receipt is
+  not for the `audience` you set)
 - `2` — usage or configuration error
 
 ## Which keys of the key set count
@@ -51,6 +54,14 @@ Without `public-key`, the action tries every key in the key set, with two limits
 
 The markers are described in
 [`docs/FEDERATION-REGISTRY.md`](../../docs/FEDERATION-REGISTRY.md), section 1.2.
+
+## Authentic does not mean "for me"
+
+The hosted EMILIA service signs for all its customers with one key and names the
+customer in every receipt (`audience`). Without the input `audience`, an authentic
+receipt of another customer passes, and the log says whom it is for. Set your own
+value: it is in the answer that issues an API key (`receipt_audience`) and in
+the answer to every receipt you create (`audience`).
 
 ## What it does not do
 

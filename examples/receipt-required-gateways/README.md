@@ -26,6 +26,16 @@ The 428 includes `authorization_endpoint`, `EP-APPROVAL-v1`,
 `required_fields`, and `caid_selector`, so an agent can obtain the exact proof
 and retry instead of dead-ending.
 
+## Whose receipts are accepted
+
+`EP_TRUSTED_KEYS` says who issues receipts, not for whom. An issuer that signs for many
+customers with one key, like the EMILIA hosted service, names the one it means in every
+receipt. Set `EP_RECEIPT_AUDIENCE`, a JSON array, to your own value,
+`ep:org:<organization id>:<environment>`
+([where to find it](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
+A receipt for somebody else is then refused (`audience_mismatch`). Without the setting every
+receipt that names an audience is (`audience_unpinned`).
+
 ## Cloudflare Worker reverse proxy
 
 The Worker is a complete reverse proxy using the Web Crypto verifier and a
@@ -58,6 +68,7 @@ psql "$DATABASE_URL" -f examples/receipt-required-gateways/node/schema.sql
 
 export DATABASE_URL='postgresql://ep_edge:...@db/ep'
 export EP_TRUSTED_KEYS='["MCowBQYDK2VwAyEA..."]'
+export EP_RECEIPT_AUDIENCE='["ep:org:<organization id>:production"]'  # if a trusted key signs for others too
 export EP_ACTION='payment.release'
 export EP_ACTION_HASH='sha256:<hash-of-the-one-immutable-canonical-action>'
 export EP_AUTHORIZATION_ENDPOINT='https://authorize.example.test/v1/approvals'

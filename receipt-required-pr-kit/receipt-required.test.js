@@ -62,13 +62,14 @@ function approvalFor(tool, args) {
 // Mint a FRESH valid EP-RECEIPT-v1 bound to `request`, signed by a named human's
 // device key. (In production this is a real Face ID / passkey signoff; here it's
 // node:crypto so the test is self-contained and needs no EMILIA backend.)
-function issueReceiptFor(request, { withAssurance = true, claimExtras = {} } = {}) {
+function issueReceiptFor(request, { withAssurance = true, claimExtras = {}, audience = undefined } = {}) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
     const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
     const payload = {
         receipt_id: 'rcpt_' + crypto.randomBytes(6).toString('hex'),
         subject: 'agent:autonomous',
         created_at: new Date().toISOString(),
+        ...(audience === undefined ? {} : { audience }),
         claim: {
             action_type: request.action_type,
             outcome: 'allow_with_signoff',
@@ -274,5 +275,31 @@ test('production posture fails closed when the approver trust inputs are absent'
         restore('EMILIA_APPROVER_KEYS_JSON', previous.approvers);
         restore('EMILIA_RP_ID', previous.rpId);
         restore('EMILIA_ALLOWED_ORIGINS', previous.origins);
+    }
+});
+test('a receipt that says for whom it is runs the action only when EMILIA_AUDIENCE names them', async () => {
+    const previous = process.env.EMILIA_AUDIENCE;
+    const ours = 'ep:org:acme:production';
+    const theirs = 'ep:org:mallory:production';
+    try {
+        for (const [index, [setting, audience, expected]] of [
+            [ours, ours, 'ran'],
+            [`${ours}, ep:org:acme:staging`, 'ep:org:acme:staging', 'ran'],
+            ['', undefined, 'ran'],
+            [ours, theirs, 'audience_mismatch'],
+            ['', ours, 'audience_unpinned'],
+            [ours, undefined, 'audience_missing'],
+        ].entries()) {
+            process.env.EMILIA_AUDIENCE = setting;
+            const args = { table: `audience-${index}` };
+            const res = await dispatch('delete_all_records', args, issueReceiptFor(approvalFor('delete_all_records', args), { audience }));
+            assert.equal(res.status === 200 ? 'ran' : res.body.rejected.reason, expected);
+        }
+    }
+    finally {
+        if (previous === undefined)
+            delete process.env.EMILIA_AUDIENCE;
+        else
+            process.env.EMILIA_AUDIENCE = previous;
     }
 });

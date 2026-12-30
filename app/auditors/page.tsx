@@ -52,6 +52,7 @@ const RED_FLAGS = [
 const SIEM_FIELDS = [
   ['@version', 'Format identifier (EP-RECEIPT-v1)'],
   ['payload.receipt_id', 'Unique receipt identifier'],
+  ['payload.audience', 'Whom the receipt is for: your organization and environment'],
   ['payload.claim.action_hash', 'SHA-256 digest of the canonicalized action'],
   ['payload.claim.outcome', 'The issuer’s policy decision: allow or allow_with_signoff'],
   ['payload.authorization.status', 'State of the approval: approved, approved_pending_consume, or consumed once it has been used'],
