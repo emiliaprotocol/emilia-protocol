@@ -120,7 +120,7 @@ export default function AiAgentAuditTrailPage(): React.ReactElement {
       <section style={{ ...styles.section, paddingTop: 0, paddingBottom: 72 }}>
         <h2 className="ep-reveal" style={styles.h2}>What a signed per-action record adds</h2>
         <p className="ep-reveal" style={styles.body}>
-          An EMILIA authorization receipt is an Ed25519 signature over the canonical JSON of a claim, optionally anchored in a sorted-pair Merkle tree. Verifying one needs the receipt, the canonicalization rule, and the issuer public key the checker pinned. It does not need our servers, your database, or anyone&rsquo;s permission.
+          An EMILIA authorization receipt is an Ed25519 signature over the canonical JSON of a claim, optionally anchored in a Merkle tree (EP-MERKLE-v2) by a leaf computed from that same JSON. Verifying one needs the receipt, the canonicalization rule, and the issuer public key the checker pinned. It does not need our servers, your database, or anyone&rsquo;s permission.
         </p>
         <ul className="ep-reveal" style={styles.list}>
           <li><strong>It can be handed over.</strong> An auditor, an insurer, or a counterparty checks it themselves, with the Apache-2.0 reference verifiers for JavaScript and Python.</li>

@@ -214,9 +214,15 @@ A receipt is `{ "@version": "EP-RECEIPT-v1", "payload": {…}, "signature":
 `anchor` (Merkle inclusion proof). Verification: (1) the version is recognized;
 (2) the Ed25519 signature verifies over the **recursive key-sorted canonical
 JSON** of `payload` (RFC 8785-style — sort keys at every depth, no whitespace);
-(3) if an `anchor` is present, its proof folds the leaf hash through sorted-pair
-SHA-256 steps to the claimed root. `valid = version ∧ signature ∧ (anchor ∈
-{absent, true})`.
+(3) if an `anchor` is present, its `alg` is `EP-MERKLE-v2`; its `leaf_hash` is
+the lowercase hex `SHA-256(0x00 || canonicalize(payload))`, over the canonical
+JSON from (2); and its `merkle_proof` (at most 20 steps) folds that leaf to
+`merkle_root`. Each step is hex `SHA-256(0x01 || left || right)` over the hex
+strings themselves, not decoded bytes; its `position` (`left` or `right`) says
+which side the sibling `hash` is on. An anchor without that `alg` is the legacy
+`EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which verifiers
+refuse unless the caller opts in.
+`valid = version ∧ signature ∧ (anchor ∈ {absent, true})`.
 
 ### Claiming conformance for a new implementation
 

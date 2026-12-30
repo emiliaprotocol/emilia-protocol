@@ -28,8 +28,9 @@ export const FAQ = [
   {
     q: 'What does offline-verifiable mean here?',
     a: 'An EMILIA authorization receipt is an Ed25519 signature over the canonical JSON of a claim, optionally anchored in '
-      + 'a sorted-pair Merkle tree. Checking it needs the receipt, the canonicalization rule, and the issuer public key the '
-      + 'checker pinned. It does not need the issuing system to be reachable, cooperative, or still in business.',
+      + 'a Merkle tree (EP-MERKLE-v2) by a leaf computed from that same JSON. Checking it needs the receipt, the '
+      + 'canonicalization rule, and the issuer public key the checker pinned. It does not need the issuing system to be '
+      + 'reachable, cooperative, or still in business.',
   },
   {
     q: 'What happens when the provider never responds?',
