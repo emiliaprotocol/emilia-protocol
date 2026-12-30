@@ -1870,6 +1870,9 @@ paths:
               properties:
                 entity_id:
                   type: string
+                  description: |
+                    3 to 128 characters of `A-Za-z0-9_.:-`, starting with a letter or
+                    digit, and not in the form of a UUID.
                 display_name:
                   type: string
                 entity_type:

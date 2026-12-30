@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// No entity ID has the form of a row ID, because some lookups read that form as
+// the row of an entity. The unit tests mock the database; this asks the real one.
+// See service.mjs for how to run it.
+import { check, finish, giveEvidence, register, request, sql } from './service.mjs';
+
+const answered = (answer, status, text) => answer.status === status && JSON.stringify(answer.body).includes(text);
+const shown = (answer) => `${answer.status} ${JSON.stringify(answer.body)}`;
+
+console.log('An entity ID in the form of a row ID');
+const known = await register('known');
+giveEvidence(known);
+const row = sql(`SELECT id FROM entities WHERE entity_id = '${known.id}'`);
+for (const [what, entity_id] of [['a row ID', row], ['a row ID in capitals', row.toUpperCase()]]) {
+  const answer = await request('/api/entities/register', null, {
+    entity_id, display_name: `Named ${entity_id}`, entity_type: 'agent', description: 'Registered by a test',
+  });
+  check(`is refused at registration: ${what}`, answered(answer, 400, 'must not have the form of a UUID'), shown(answer));
+}
+const namesake = await register('namesake');
+// One that was stored before this rule.
+sql(`UPDATE entities SET entity_id = '${row}' WHERE entity_id = '${namesake.id}'`);
+for (const [what, path, body] of [
+  ['at the gate', '/api/trust/gate', { entity_id: row, action: 'install' }],
+  ['for a trust profile', `/api/trust/profile/${row}`, undefined],
+]) {
+  const answer = await request(path, namesake.key, body);
+  // Each route words the refusal its own way, and none of them answers with data.
+  check(`an older one does not authenticate ${what}`,
+    answer.status === 401 && !JSON.stringify(answer.body).includes(known.id), shown(answer));
+}
+const own = await request('/api/trust/gate', known.key, { entity_id: known.id, action: 'install' });
+check('the entity whose row it names is not affected', own.body.decision === 'allow', shown(own));
+sql(`UPDATE entities SET status = 'suspended' WHERE entity_id = '${row}'`);
+check('and it can still be suspended', sql(`SELECT status FROM entities WHERE entity_id = '${row}'`) === 'suspended', 'not suspended');
+finish();

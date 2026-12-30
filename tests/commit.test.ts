@@ -1003,13 +1003,20 @@ describe('bindReceiptToCommit', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('takes a commit that names its entity by the row ID', async () => {
-    const rowId = '0B8F3C8E-5D1F-4E0A-9F5E-6A1F1C1F2D3E';
-    const { db, chains } = buildBindMockDb('active', { commitEntity: rowId, receipt: { entity_id: rowId.toLowerCase() } });
+  // An entity could be named like the row of another one. Its commit must not
+  // then pass for a commit of that other one.
+  it('never reads the entity ID of a commit as a row ID', async () => {
+    const rowOfSomebodyElse = '0b8f3c8e-5d1f-4e0a-9f5e-6a1f1c1f2d3e';
+    const { db, updateSpy, chains } = buildBindMockDb('active', {
+      commitEntity: rowOfSomebodyElse, entities: [{ id: 'row-of-the-namesake' }], receipt: { entity_id: rowOfSomebodyElse },
+    });
     mockGetServiceClient.mockReturnValue(db);
 
-    await expect(bindReceiptToCommit('epc_bind', 'receipt_xyz')).resolves.toMatchObject({ success: true });
-    expect(chains.entities.in).not.toHaveBeenCalled();
+    await expect(
+      bindReceiptToCommit('epc_bind', 'receipt_of_somebody_else')
+    ).rejects.toMatchObject({ code: 'RECEIPT_ENTITY_MISMATCH' });
+    expect(chains.entities.in).toHaveBeenCalledWith('entity_id', [rowOfSomebodyElse]);
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   // A lookup that fails says nothing about the receipt.

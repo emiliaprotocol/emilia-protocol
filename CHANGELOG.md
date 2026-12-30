@@ -8,6 +8,12 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### An entity ID is not a UUID
+
+- `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
+  read that form as the row ID of another entity. A key whose entity ID is another entity's
+  row ID no longer authenticates.
+
 ### Breaking: a check answers what is true now, and a handshake needs its levels
 
 - A commit and a handshake are checked against what is stored at that moment, every time.
