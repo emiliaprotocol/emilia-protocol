@@ -41,6 +41,7 @@ import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../
 import { getEvidenceSigningKeypair } from '../lib/guard-evidence-receipt.js';
 import * as requireReceipt from '../packages/require-receipt/index.js';
 import { canonicalizeStrictJson } from '../packages/require-receipt/index.js';
+import * as gatePackage from '../packages/gate/index.js';
 import * as caid from '../caid/impl/js/caid.mjs';
 import * as caidRegistry from '../caid/registry/enum-snapshots.mjs';
 import gateway from '../examples/receipt-required-gateways/cloudflare/worker.js';
@@ -524,6 +525,45 @@ describe('the action the examples ask an approval for', () => {
       'a whole number from 1 to 999999', 'From 1000000 on a payment needs two people', '`second_approver_required`',
       'at most 160 characters and no space at either end',
     ]) expect(limits).toContain(text);
+  });
+});
+
+describe('what the README tells a customer of the hosted service to fill in', () => {
+  const table = () => read(REQUIRE_RECEIPT).split('### With the EMILIA hosted service')[1].split('\n### ')[0];
+  const ask = async (key: string, approver_id = approver.approverId) => requireReceipt.beginReceiptApproval({
+    authorization: PINNED, trustedAuthorization: PINNED, action: await readmeAction(), approver_id, idempotency_key: crypto.randomUUID(),
+    challenge: { action: 'payment.release', required_fields: [...APPROVAL_REQUIRED_FIELDS] }, requesterAuthorization: `Bearer ${key}`,
+  });
+
+  it('a Cloud key with approval_request, and why another key is refused', async () => {
+    db.insert('entities', { key: 'ep_live_acme', entity_id: 'agent:acme', organization_id: 'org_acme' });
+    db.insert('tenant_api_keys', {
+      ...db.table('tenant_api_keys')[0], key_id: 'key_other', permissions: ['policy_rollout'],
+      key_hash: crypto.createHash('sha256').update('ept_live_other').digest('hex'),
+    });
+    expect((await ask('ept_live_acme')).status).toBe('pending');
+    await expect(ask('ep_live_acme')).rejects.toThrow('approval_request_failed:401:unauthorized');
+    await expect(ask('ept_live_other')).rejects.toThrow('approval_request_failed:403:approval_request_permission_required');
+    expect(table()).toMatch(/`ept_live_\.\.\.`.*`approval_request`.*`ep_live_\.\.\.` key is answered with 401.*without the permission with 403/);
+    expect(read(REQUIRE_RECEIPT)).toContain('`approval_request_failed:403:approval_request_permission_required`');
+  });
+
+  it('an approver who has enrolled: the request alone does not tell', async () => {
+    const { approval_url } = await ask('ept_live_acme', 'nobody@example.com');
+    const page = await options(new Request(`${HOST}/`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approver_id: 'nobody@example.com', decision: 'approved' }),
+    }) as any, { params: Promise.resolve({ signoffId: approval_url.split('/').at(-1)! }) });
+    expect(await page.json()).toMatchObject({ status: 404, type: expect.stringContaining('approver_not_enrolled') });
+    expect(table()).toContain('only an enrolled person can approve it');
+  });
+
+  it('an excerpt of a manifest, and where a complete one is', () => {
+    const excerpt = JSON.parse(/```json\n([\s\S]*?)```/.exec(read(REQUIRE_RECEIPT).split('## Action Control Manifest v0.2')[1])![1]);
+    const start = (manifest: unknown) => gatePackage.createGate({ manifest, allowEphemeralStore: true } as any);
+    expect(() => start(excerpt)).toThrow('invalid action-control manifest');
+    expect(read(REQUIRE_RECEIPT)).toContain('An excerpt,');
+    expect(() => start(JSON.parse(snippet(GUIDE, 'MANIFEST')))).not.toThrow();
+    expect(() => start(JSON.parse(read('public/.well-known/agent-action-control.json')))).not.toThrow();
   });
 });
 

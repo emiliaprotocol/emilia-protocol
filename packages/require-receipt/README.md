@@ -25,6 +25,8 @@ liability* — and the thing that makes agents adopt EMILIA on their own.
 npm install @emilia-protocol/require-receipt
 ```
 
+> The option `audience` needs version 0.10.0 or later. Versions up to 0.9.2 ignore it.
+
 ## Require a receipt (Express / Connect / Next route handler)
 
 ```js
@@ -58,6 +60,19 @@ app.post(
   },
 );
 ```
+
+### With the EMILIA hosted service
+
+What to put into the examples when the EMILIA hosted service gives the approvals:
+
+| In the examples | Value |
+|---|---|
+| `EMILIA_ISSUER_PUBKEY` | The service's signing key: the `public_key` of `ep-signing-key-1` at `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`. Copy it into your configuration once. |
+| `EMILIA_AUDIENCE` | `ep:org:<organization id>:<environment>`. [Where yours is](#only-receipts-that-are-for-you). |
+| `authorization_endpoint` | `https://www.emiliaprotocol.ai/api/v1/approvals`, both where you ask for receipts and in the agent's own configuration. |
+| `EMILIA_API_KEY` | The agent's Cloud key, `ept_live_...`, [issued](https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/api/ROUTES.md#post-apicloudtenantstenantidapi-keys) with the permission `approval_request`. An `ep_live_...` key is answered with 401, a Cloud key without the permission with 403. |
+| `approver_id` | Somebody who has enrolled a passkey at `https://www.emiliaprotocol.ai/approvers/enroll`. The service takes the request for anybody, but only an enrolled person can approve it. |
+| `approverKeys`, `rpId`, `allowedOrigins` for [`class_a`](#how-strong-must-the-approval-be) | The entry that the enrollment page shows, named by its `credential_id`; `'emiliaprotocol.ai'`; `['https://www.emiliaprotocol.ai']`. |
 
 ### Only receipts that are for you
 
@@ -115,6 +130,9 @@ requireEmiliaReceipt({
   allowedOrigins: ['https://pay.example.com'],
 });
 ```
+
+These values fit an issuer of your own, whose approvers use their passkey at `pay.example.com`.
+[Those of the hosted service](#with-the-emilia-hosted-service) are in the table above.
 
 Write the level exactly as in the table. Any other spelling (`Class-A`,
 `Quorum`, an empty string, `null`) stops the program when the guard is built,
@@ -262,7 +280,8 @@ const result = await pollReceiptApproval({
 `caid_selector` from `required` and sends nothing else from it. It computes the digest of
 your action. If the answer names a digest that does not fit your action, nothing is sent
 (`action_hash_mismatch`). A member under a name that no answer has is refused
-(`challenge_not_closed`).
+(`challenge_not_closed`). When the service refuses, the error has its status and its own code,
+for example `approval_request_failed:403:approval_request_permission_required`.
 
 The EMILIA hosted service takes an action with exactly these seven members, and the
 approver's signature covers all of them:
@@ -310,13 +329,17 @@ Give no `target`. It becomes part of the action name, and a hosted approval is f
 `payment.release` alone (`action_mismatch`). Another amount or payee is refused as
 `action_hash_mismatch`, and a second payment on the same approval as `replay_refused`. To
 demand the approver's own signature as well, add
-[`assuranceClass: 'class_a'`](#how-strong-must-the-approval-be).
+[`assuranceClass: 'class_a'`](#how-strong-must-the-approval-be) with
+[the three values for it](#with-the-emilia-hosted-service). An approval then counts until five
+minutes after the person began to approve (`assurance_approval_expired`).
 
 ## Action Control Manifest v0.2
 
 Services publish the current machine-readable contract at
 `/.well-known/agent-action-control.json`. The legacy Action Risk v0.1 manifest
 remains readable for compatibility but does not carry acquisition metadata.
+
+An excerpt, with the parts that say what has to be approved and where to ask for it:
 
 ```json
 {
@@ -346,7 +369,10 @@ remains readable for compatibility but does not carry acquisition metadata.
 }
 ```
 
-Validate and resolve Action Control entries with `@emilia-protocol/gate`. The
+`@emilia-protocol/gate` takes only a complete manifest, such as the one in the
+[guide](https://www.emiliaprotocol.ai/guides/require-receipt) or
+`https://www.emiliaprotocol.ai/.well-known/agent-action-control.json`. Validate and
+resolve Action Control entries with that package. The
 older `validateActionRiskManifest` and `findActionRequirement` helpers remain
 available for v0.1 consumers.
 
