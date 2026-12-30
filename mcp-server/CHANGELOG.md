@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- Automatic receipts are not available with an EMILIA API key, and the server now
+  says so. `ep_configure_auto_receipt` reported them as on while the service refused
+  every one, and only `EP_AUTO_RECEIPT_DEBUG` showed it. Turning them on now returns
+  an error, and nothing is sent. `EP_API_KEY` is no longer used for them, and
+  `EP_AUTO_RECEIPT_OPT_IN=true` writes the reason to stderr.
+- With a receipt server of your own (`EP_AUTO_RECEIPT_URL`, `EP_AUTO_RECEIPT_KEY`),
+  that server is asked before receipts go on. A receipt it does not confirm is
+  reported on stderr, and a refused credential turns receipts off.
+  `EP_AUTO_RECEIPT_DEBUG` is gone, because nothing is hidden any more.
+  `AutoReceiptMiddleware.configure()` now returns a promise of the reason, or null.
 - `ep_guard_action` names the approver in its signoff request. The service has
   required that since 2026-06-23, so the tool could not get a signoff. Set
   `EP_APPROVER_ID` in the server config, or let the agent pass `approver_id`; the

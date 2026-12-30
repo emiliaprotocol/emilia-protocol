@@ -76,7 +76,7 @@ EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 | `ep_principal_lookup` | Look up the enduring principal behind entities | No |
 | `ep_lineage` | Entity lineage, predecessors, continuity, whitewashing flags | No |
 | `ep_list_policies` | List all available trust policies | No |
-| `ep_configure_auto_receipt` | Enable automatic behavioral receipt generation for this session | No |
+| `ep_configure_auto_receipt` | Not available with an API key: turning automatic receipts on returns an error | n/a |
 | `ep_generate_zk_proof` | Generate a commitment proof for a score claim | No |
 | `ep_verify_zk_proof` | Verify a commitment proof | No |
 | `ep_delegation_judgment` | Score a principal's delegation history (excellent / good / fair / poor) | No |
@@ -92,8 +92,8 @@ EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 |----------|-------------|:--------:|
 | `EP_BASE_URL` | EP API base URL (default: `https://www.emiliaprotocol.ai`) | No |
 | `EP_API_KEY` | API key for authenticated operations — required for submitting receipts, filing disputes, creating delegations, filing appeals | For writes |
-| `EP_AUTO_RECEIPT_OPT_IN` | Set to `"true"` to enable automatic receipt generation at startup | No |
-| `EP_AUTO_RECEIPT_ENTITY_ID` | Entity ID to attribute auto-generated receipts to | No |
+
+Automatic receipts are not available with an API key. `EP_AUTO_RECEIPT_OPT_IN=true` only writes the reason to the server's log (stderr), and nothing is sent. To record how another entity did, use `ep_submit_receipt`.
 
 Read-only operations — trust profiles, policy evaluation, trust gates, pre-action enforcement, search, leaderboard, dispute status, lineage — work without an API key.
 

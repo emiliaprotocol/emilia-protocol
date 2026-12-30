@@ -304,7 +304,7 @@ require `EP_INCLUDE_REGISTRY_TOOLS=true`.
 | `ep_principal_lookup` | Look up the enduring principal behind entities | No |
 | `ep_lineage` | Entity lineage, predecessors, continuity, whitewashing flags | No |
 | `ep_delegation_judgment` | Score a principal's track record of choosing and overseeing agents | No |
-| `ep_configure_auto_receipt` | Configure automatic receipt generation from MCP tool call events (opt-in) | Yes |
+| `ep_configure_auto_receipt` | Not available with an API key: turning [automatic receipts](#automatic-receipts) on returns an error | n/a |
 | `ep_generate_zk_proof` | Generate a commitment proof for a score claim | No |
 | `ep_verify_zk_proof` | Verify a commitment proof | No |
 | `ep_list_policies` | List all available trust policies | No |
@@ -996,6 +996,10 @@ Use `ep_list_policies` to see the full set of currently available policies.
 | `EP_INCLUDE_REGISTRY_TOOLS` | Advertise the complete 36-tool legacy catalog. | No |
 
 Some public read operations work without an API key, but they still call the configured EMILIA service.
+
+### Automatic receipts
+
+Automatic receipts are not available with an API key. `ep_configure_auto_receipt` returns an error, `EP_AUTO_RECEIPT_OPT_IN=true` only writes the reason to the server's log (stderr), and nothing is sent. Each one would be your own report about your own entity, and EMILIA does not accept those. To record how another entity did, use `ep_submit_receipt`.
 
 ---
 

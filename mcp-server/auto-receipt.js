@@ -4,13 +4,19 @@
  * EMILIA Protocol — Auto-Receipt Middleware
  * @license Apache-2.0
  *
- * Wraps MCP tool call handlers and automatically generates behavioral receipts
- * from every tool invocation outcome. This closes the data loop: every tool call
- * becomes a potential trust signal without requiring manual receipt submission.
+ * Wraps MCP tool call handlers and reports the outcome of every call to a receipt
+ * server, as a behavioral receipt.
+ *
+ * Not available with an EMILIA API key (ep_... or ept_...). Such a receipt is an entity's
+ * report about itself, and EMILIA does not accept those. With an API key, or with
+ * no key, receipts stay off and nothing is sent. The EMILIA service currently
+ * refuses its own auto-submit secret as well.
  *
  * Design principles:
  *   - Opt-in by default. Auto-receipt is disabled unless explicitly enabled.
  *   - Non-blocking. Receipt submission is fire-and-forget; it never delays the tool response.
+ *   - Not silent. A receipt the server did not confirm is reported on stderr, and a
+ *     refused credential turns receipts off.
  *   - Privacy-preserving. Sensitive fields are redacted before any data leaves the process.
  *   - Provenance-honest. Auto-generated receipts are always marked unilateral — they cannot
  *     be bilateral without counterparty confirmation.
@@ -19,8 +25,8 @@
  *   import { AutoReceiptMiddleware } from './auto-receipt.js';
  *
  *   const middleware = new AutoReceiptMiddleware({
- *     epApiUrl: 'https://www.emiliaprotocol.ai',
- *     epApiKey: process.env.EP_API_KEY,
+ *     epApiUrl: 'https://receipts.example',
+ *     epApiKey: process.env.RECEIPT_SERVER_KEY,
  *     optIn: true,
  *     entityId: 'my-mcp-server',
  *   });
@@ -75,6 +81,18 @@ const BATCH_MAX = 100;
 const AUTO_SUBMIT_PATH = '/api/receipts/auto-submit';
 const SUBMIT_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
+/** An EMILIA API key: ep_ of an entity, ept_ of an organization. Quotes or "Bearer" may be pasted along. */
+const API_KEY = /^\W*(?:bearer\W+)?ept?_/i;
+/** Told to whoever turns receipts on with an API key, or with no key at all. */
+const NOT_WITH_AN_API_KEY = 'They are not available with an EMILIA API key: each one would be your own report about ' +
+    'your own entity, and EMILIA does not accept those. Nothing is sent. To record how another ' +
+    'entity did, use ep_submit_receipt.';
+/** The reason in a server's answer: of the whole request, or of each refused receipt. */
+function reasonIn(answer, body = '') {
+    const refused = [answer?.validation_errors, answer?.db_errors].flat()
+        .map((item) => item?.reason).filter(Boolean);
+    return answer?.detail || answer?.error || [...new Set(refused)].join('; ') || body || 'no reason given';
+}
 /**
  * Validate and normalize the configured EP API base URL.
  *
@@ -104,8 +122,8 @@ export class AutoReceiptMiddleware {
      * @param {string}   [config.epApiUrl='https://www.emiliaprotocol.ai']
      *   Base URL of the EP API. Must not include a trailing slash.
      * @param {string}   [config.epApiKey='']
-     *   Bearer token for auto-submission. If omitted, receipts are generated
-     *   locally but submission silently skips.
+     *   The receipt server's credential, sent as X-EP-Auto-Key. Not an EMILIA API
+     *   key: with one, or without a credential, receipts stay off.
      * @param {boolean}  [config.optIn=false]
      *   Master switch. Auto-receipt does nothing unless this is true.
      *   Agents must explicitly call ep_configure_auto_receipt to enable.
@@ -122,10 +140,12 @@ export class AutoReceiptMiddleware {
     sensitiveFields;
     _pending;
     _flushScheduled;
+    _changes;
+    _lastReport;
     constructor(config = {}) {
         this.epApiUrl = secureApiUrl(config.epApiUrl || DEFAULT_API_URL);
-        this.epApiKey = config.epApiKey || '';
-        this.optIn = config.optIn === true;
+        this.epApiKey = String(config.epApiKey || '').trim();
+        this.optIn = config.optIn === true && !this._refusal();
         this.entityId = config.entityId || '';
         this.sensitiveFields = [
             ...DEFAULT_SENSITIVE_FIELDS,
@@ -134,6 +154,10 @@ export class AutoReceiptMiddleware {
         /** Pending receipts buffer — drained asynchronously. @type {object[]} */
         this._pending = [];
         this._flushScheduled = false;
+        this._changes = 0;
+        this._lastReport = '';
+        if (config.optIn === true && !this.optIn)
+            this._report(`Automatic receipts are off. ${this._refusal()}`);
     }
     // -------------------------------------------------------------------------
     // Public API
@@ -177,10 +201,8 @@ export class AutoReceiptMiddleware {
                         this._enqueue(receipt);
                     }
                     catch (draftErr) {
-                        // Silently swallow — receipt generation must never affect tool behavior.
-                        if (process.env.EP_AUTO_RECEIPT_DEBUG) {
-                            console.warn('[AutoReceipt] Draft generation failed:', draftErr.message);
-                        }
+                        // Receipt generation must never affect tool behavior.
+                        this._report(`An automatic receipt could not be written. ${draftErr.message}`);
                     }
                 }
             }
@@ -254,20 +276,61 @@ export class AutoReceiptMiddleware {
         return this._deepRedact(obj);
     }
     /**
-     * Update the opt-in state and entity ID at runtime.
+     * Turn receipts on or off at runtime.
      * Called by the ep_configure_auto_receipt tool handler.
+     *
+     * Turning them on asks the server first, with an empty batch, which stores
+     * nothing. A server that takes the credential answers 400, for the empty batch.
+     * After any other error receipts stay off.
      *
      * @param {boolean} enabled   Whether to enable auto-receipt.
      * @param {string}  entityId  Entity ID to attribute receipts to.
+     * @returns {Promise<string|null>} Why receipts are off although asked for, or null.
      */
-    configure(enabled, entityId) {
-        this.optIn = Boolean(enabled);
+    async configure(enabled, entityId) {
+        this.optIn = false;
+        this._changes += 1;
+        if (!enabled)
+            return null;
+        const change = this._changes;
+        try {
+            await this._submitBatch([]);
+        }
+        catch (err) {
+            if (err.status !== 400)
+                return this._printable(`Automatic receipts are off. ${err.message}`);
+        }
+        if (change !== this._changes)
+            return 'Automatic receipts were changed again before the server answered.';
         if (entityId)
             this.entityId = entityId;
+        this.optIn = true;
+        return null;
     }
     // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
+    /** Why this instance may not send receipts at all, or null. */
+    _refusal() {
+        return !this.epApiKey || API_KEY.test(this.epApiKey) ? NOT_WITH_AN_API_KEY : null;
+    }
+    /** Write to stderr. The same line is not repeated until a batch is stored. */
+    _report(message) {
+        const line = this._printable(message);
+        if (line === this._lastReport)
+            return;
+        this._lastReport = line;
+        console.warn(`[AutoReceipt] ${line}`);
+    }
+    /**
+     * Text for the log or the agent: one line, no control characters, and not the
+     * credential. fetch quotes a header value it cannot send, and a server may
+     * quote what it got.
+     */
+    _printable(text) {
+        const safe = this.epApiKey ? text.replaceAll(this.epApiKey, REDACTED_SENTINEL) : text;
+        return safe.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 500);
+    }
     /**
      * Enqueue a receipt draft for async submission.
      * Schedules a microtask flush if one is not already pending.
@@ -286,26 +349,28 @@ export class AutoReceiptMiddleware {
     /**
      * Drain the pending queue and submit to the EP auto-submit endpoint.
      * Batches receipts up to BATCH_MAX per HTTP request.
-     * Never throws — errors are swallowed to protect the calling MCP tool.
+     * Never throws — errors are reported, to protect the calling MCP tool.
      */
     async _flush() {
         this._flushScheduled = false;
+        if (!this.optIn)
+            this._pending = []; // Turned off since they were queued.
         if (!this._pending.length)
             return;
-        if (!this.epApiKey) {
-            // No key configured — drop receipts silently.
-            this._pending = [];
-            return;
-        }
         // Drain a snapshot; new receipts may arrive while we await.
         const batch = this._pending.splice(0, BATCH_MAX);
         try {
-            await this._submitBatch(batch);
+            const answer = await this._submitBatch(batch);
+            if (answer.rejected)
+                this._report(`The server refused automatic receipts: ${reasonIn(answer)}`);
+            else
+                this._lastReport = '';
         }
         catch (err) {
-            if (process.env.EP_AUTO_RECEIPT_DEBUG) {
-                console.warn('[AutoReceipt] Batch submission failed:', err.message);
-            }
+            // A refused credential will be refused again. Anything else may pass.
+            if (err.status === 401 || err.status === 403 || this._refusal())
+                this.optIn = false;
+            this._report(`Automatic receipts ${this.optIn ? 'were not confirmed' : 'are off'}. ${err.message}`);
             // Do not re-enqueue — dropped receipts are preferable to infinite retries
             // that could destabilise the MCP server under network partitions.
         }
@@ -320,40 +385,37 @@ export class AutoReceiptMiddleware {
      *
      * @param {object[]} receipts
      * @returns {Promise<object>} API response body.
+     * @throws with the server's reason, and its HTTP status as `status`.
      */
     async _submitBatch(receipts) {
+        const refusal = this._refusal();
+        if (refusal)
+            throw new Error(refusal);
         const url = `${this.epApiUrl}${AUTO_SUBMIT_PATH}`;
+        const { host } = new URL(url);
+        const failure = (reason, status) => Object.assign(new Error(`${host} ${reason}`), { status });
         const res = await fetch(url, {
             method: 'POST',
             redirect: 'error',
             signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
             headers: {
                 'Content-Type': 'application/json',
-                // Key is included for rate-limiting attribution, not authentication.
                 'X-EP-Auto-Key': this.epApiKey,
             },
             body: JSON.stringify({ receipts }),
-        });
+        }).catch((err) => { throw failure(`could not be reached: ${err.cause?.message || err.message}`); });
         const body = await res.text();
         if (Buffer.byteLength(body, 'utf8') > MAX_RESPONSE_BYTES) {
-            throw new Error(`Auto-submit response exceeds ${MAX_RESPONSE_BYTES} bytes`);
+            throw failure(`answered with more than ${MAX_RESPONSE_BYTES} bytes`);
         }
-        if (!res.ok) {
-            throw new Error(`Auto-submit returned ${res.status}: ${body.slice(0, 200)}`);
-        }
-        try {
-            if (!body)
-                return {};
-            if (!strictJsonGate(body).ok)
-                throw new Error('strict JSON required');
-            const parsed = JSON.parse(body);
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-                throw new Error('JSON object required');
-            return parsed;
-        }
-        catch {
-            throw new Error('Auto-submit returned invalid JSON');
-        }
+        let answer = body ? null : {};
+        if (body && strictJsonGate(body).ok)
+            answer = JSON.parse(body);
+        if (!res.ok)
+            throw failure(`answered HTTP ${res.status}: ${reasonIn(answer, body)}`, res.status);
+        if (!answer || typeof answer !== 'object' || Array.isArray(answer))
+            throw failure('returned invalid JSON');
+        return answer;
     }
     /**
      * Recursively redact sensitive keys from a value.

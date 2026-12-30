@@ -104,10 +104,12 @@ const APPROVER_ID = process.env.EP_APPROVER_ID || '';
  * Opt-in is false by default — agents must call ep_configure_auto_receipt
  * to enable. The entity_id and epApiKey are pre-populated from environment
  * variables so the operator doesn't need to expose them to the agent.
+ *
+ * EP_API_KEY is not used here: receipts are not available with an API key.
  */
 const autoReceipt = new AutoReceiptMiddleware({
   epApiUrl: process.env.EP_AUTO_RECEIPT_URL || DEFAULT_API_URL,
-  epApiKey: process.env.EP_AUTO_RECEIPT_KEY || API_KEY,
+  epApiKey: process.env.EP_AUTO_RECEIPT_KEY,
   optIn: process.env.EP_AUTO_RECEIPT_OPT_IN === 'true',
   entityId: process.env.EP_AUTO_RECEIPT_ENTITY_ID || '',
 });
@@ -560,17 +562,19 @@ const TOOLS = [
   {
     name: 'ep_configure_auto_receipt',
     description:
-      'Enable or disable automatic receipt generation for this session. ' +
-      'When enabled, every EP tool call generates a behavioral receipt automatically. ' +
-      'Privacy-preserving: sensitive fields (passwords, tokens, API keys) are redacted before storage. ' +
-      'Receipts are marked unilateral — they cannot be bilateral without counterparty confirmation. ' +
-      'Auto-receipt is opt-in and disabled by default.',
+      'Turn automatic receipts for this session on or off. ' +
+      'NOT AVAILABLE with an EMILIA API key: turning them on returns an error and nothing is sent. ' +
+      'Each one would be your own report about your own entity, and EMILIA does not accept those. ' +
+      'To record how another entity did, use ep_submit_receipt. ' +
+      'The setting is for a receipt server with its own credential (EP_AUTO_RECEIPT_KEY). ' +
+      'The server is asked first, and receipts go on only if it accepts. The EMILIA service ' +
+      'currently refuses its own credential as well.',
     inputSchema: {
       type: 'object',
       properties: {
         enabled: {
           type: 'boolean',
-          description: 'Enable (true) or disable (false) auto-receipt generation for this session',
+          description: 'Turn automatic receipts on (true) or off (false) for this session',
         },
         entity_id: {
           type: 'string',
@@ -1239,24 +1243,16 @@ async function handleTool(name, args) {
     }
 
     case 'ep_configure_auto_receipt': {
-      const previousState = autoReceipt.optIn;
-      autoReceipt.configure(args.enabled, args.entity_id);
-      const stateChanged = previousState !== autoReceipt.optIn;
-      if (args.enabled) {
-        return (
-          `Auto-receipt enabled for entity: ${args.entity_id}\n` +
-          `Every EP tool call will now generate a behavioral receipt automatically.\n` +
-          `Receipts are privacy-preserving (sensitive fields redacted) and marked unilateral.\n` +
-          `${stateChanged ? 'Status changed from disabled → enabled.' : 'Was already enabled.'}\n` +
-          `To disable: call ep_configure_auto_receipt with enabled: false.`
-        );
-      } else {
-        return (
-          `Auto-receipt disabled.\n` +
-          `${stateChanged ? 'Status changed from enabled → disabled.' : 'Was already disabled.'}\n` +
-          `No further automatic receipts will be generated for this session.`
-        );
-      }
+      const refusal = await autoReceipt.configure(args.enabled, args.entity_id);
+      if (refusal) throw new Error(refusal);
+      if (!args.enabled) return 'Automatic receipts are off. No more are sent in this session.';
+      return (
+        `Automatic receipts are on for entity: ${args.entity_id}\n` +
+        `${new URL(autoReceipt.epApiUrl).host} accepted the credential. It now gets the outcome of every tool call, ` +
+        `without the values you passed in or the text that came back.\n` +
+        `It can still refuse a receipt. That is written to this server's log (stderr), not to a tool's answer.\n` +
+        `To turn them off: call ep_configure_auto_receipt with enabled: false.`
+      );
     }
 
     case 'ep_delegation_judgment': {

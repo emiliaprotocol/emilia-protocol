@@ -78,6 +78,19 @@ Historical entries below retain the labels used when they were written.
 - What to change: if you run this endpoint for an action of your own, pin a quorum policy
   for exactly that name in `EP_QUORUM_POLICIES`.
 
+### Automatic receipts are not available, and every place says so
+
+- With an ordinary API key, the MCP server's `ep_configure_auto_receipt` reported automatic
+  receipts as on while the service refused every one. It returns an error now and nothing
+  is sent (`mcp-server/CHANGELOG.md`). Such a receipt is an entity's report about itself,
+  and an entity still cannot submit receipts for itself.
+- `POST /api/receipts/auto-submit` takes an API key, for receipts about other entities. The
+  server's own secret in `x-ep-auto-key` gets `403 automatic_receipts_unavailable`. It could
+  not store a receipt before either, but the reason read `Receipt deduplication service
+  unavailable`. You can remove `EP_AUTO_SUBMIT_SECRET`.
+- `POST /api/entities/{entityId}/auto-receipt` refuses `enabled: true` with the same code.
+  It used to store the setting, which nothing reads.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

@@ -592,7 +592,7 @@ describe('AutoReceiptMiddleware.wrap()', () => {
     middleware = new AutoReceiptMiddleware({
       // Opted-in receipts are really sent, so use a name that never resolves.
       epApiUrl: 'https://collector.example.test',
-      epApiKey: 'ep_live_test_key_abc123',
+      epApiKey: 'collector-credential',
       optIn: true,
       entityId: 'test-mcp-server',
     });
@@ -658,7 +658,7 @@ describe('AutoReceiptMiddleware.generateReceiptDraft()', () => {
   let middleware;
 
   beforeEach(() => {
-    middleware = new AutoReceiptMiddleware({ optIn: true, entityId: 'test-mcp-server' });
+    middleware = new AutoReceiptMiddleware({ entityId: 'test-mcp-server' });
   });
 
   it('includes toolName in context.task_type', () => {
@@ -719,7 +719,7 @@ describe('AutoReceiptMiddleware.redactSensitive()', () => {
   let middleware;
 
   beforeEach(() => {
-    middleware = new AutoReceiptMiddleware({ optIn: true });
+    middleware = new AutoReceiptMiddleware();
   });
 
   it('removes "password" field', () => {
