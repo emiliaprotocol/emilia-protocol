@@ -8,6 +8,35 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: a check answers what is true now, and a handshake needs its levels
+
+- A commit and a handshake are checked against what is stored at that moment, every time.
+  The event log keeps one event per answer and hour for a check, and no event of a check
+  holds the payload or the nonce that the caller sent.
+- Every request for a commit is evaluated and gets a commit of its own.
+  `POST /api/commit/verify` takes only commit ids (`epc_` and 32 hex digits) and answers
+  `400 invalid_commit_id` for anything else.
+- A second presentation of the same type, a dispute while the same one is active, and a
+  repeated signoff, denial or revocation are answered with `409`. Revoking a gate decision
+  that was already used answers `409` and names the commit to revoke.
+- A handshake is accepted only if the issuer of each presentation is still valid when it is
+  checked, and every claim the policy requires is true or has a value. A revoked issuer
+  gives `rejected`, an expired one `partial`.
+- State an `assurance_level` for each party that the handshake policy gives a minimum. A
+  party without one counts as `low`. The initiator states the level; nothing proves it yet
+  (`docs/architecture/HANDSHAKE.md`).
+- The `idempotency_key` of a handshake belongs to its caller. A repeat by the same caller
+  returns the same handshake with `action_hash`, `policy_hash` and `policy_version_number`.
+- A receipt counts for a person who delegated the work only if a valid delegation names
+  that person and the submitting entity (`docs/architecture/DELEGATION.md`). A repeated
+  receipt no longer counts against the daily limit.
+- If an event cannot be recorded after a change was made, the error says what became of
+  the change and where to look it up.
+- **What to change:** state the levels in your handshakes, as the quick start does. Do not
+  rely on a repeated check returning the earlier answer: after `accepted`, a second check
+  answers `rejected` with `binding_already_consumed`. Treat `409` on a repeat as "already
+  done", not as a failure to retry.
+
 ### Breaking: a hosted receipt says for whom it is, and is accepted only there
 
 - The hosted service signs for all its customers with one operator key. Every receipt it
