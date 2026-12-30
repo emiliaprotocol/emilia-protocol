@@ -132,6 +132,15 @@ async function withCurrentIssuers(supabase: any, presentations: VerifyRecords): 
   });
 }
 
+/** The id of a handshake as PostgreSQL writes it, whichever spelling of the UUID came in. */
+function oneSpelling(id: string): string {
+  if (typeof id !== 'string') return id;
+  const hex = id.replace(/[{}-]/g, '').toLowerCase();
+  return /^[0-9a-f]{32}$/.test(hex)
+    ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    : id;
+}
+
 /**
  * Internal protocol-write handler for verify_handshake commands.
  * Called by protocolWrite() — not intended for direct use.
@@ -159,7 +168,11 @@ export async function _handleVerifyHandshake(command: {
   aggregateId: string;
   _protocolEventWritten?: boolean;
 }> {
-  const { handshake_id, payload: providedPayload, nonce: providedNonce, action_hash: providedActionHash, policy_hash: providedPolicyHash } = command.input;
+  const { payload: providedPayload, nonce: providedNonce, action_hash: providedActionHash, policy_hash: providedPolicyHash } = command.input;
+  // PostgreSQL reads a UUID in several spellings: upper case, in braces, with
+  // other hyphens or none. The check works with one, so that the same handshake
+  // has one event per answer and hour however its id was written.
+  const handshake_id = oneSpelling(command.input.handshake_id);
   // Server-side recomputation: hash is derived from the raw payload the caller presents,
   // never accepted as a caller-provided value. If no payload is provided, the check in
   // checkBinding will enforce payload_hash_required when binding.payload_hash is set.

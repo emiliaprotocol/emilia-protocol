@@ -477,6 +477,20 @@ suite('the event of a handshake check', () => {
     expect(await recorded(id, [question, other])).toEqual([ACCEPTED, CONSUMED, CONSUMED]);
   });
 
+  it('is one event however the id of the handshake is written', async () => {
+    const { id, by, question, present: presentIt, check } = await handshake();
+    await presentIt();
+    expect(await check()).toMatchObject({ http: 200, ...ACCEPTED });
+
+    // PostgreSQL reads all of these as the same UUID.
+    const elsewhere = await inAnotherProcess();
+    const hex = id.replace(/-/g, '');
+    for (const written of [id, id.toUpperCase(), `{${id}}`, hex, hex.toUpperCase(), hex.match(/.{4}/g)!.join('-')]) {
+      expect(await post(elsewhere, question, by, { handshakeId: written })).toMatchObject({ http: 200, ...CONSUMED, handshake_id: id });
+    }
+    expect(await recorded(id, [question])).toEqual([ACCEPTED, CONSUMED]);
+  });
+
   it('holds only the answer when several checks arrive at once', async () => {
     const { id, question, present: presentIt, check } = await handshake();
     await presentIt();

@@ -840,7 +840,7 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
     const { outcome, reason_codes } = handled.result;
     return {
       ...handled,
-      _answer: { handshake_id: command.input.handshake_id, outcome, reason_codes: [...reason_codes].sort() },
+      _answer: { handshake_id: handled.aggregateId, outcome, reason_codes: [...reason_codes].sort() },
     };
   },
 
