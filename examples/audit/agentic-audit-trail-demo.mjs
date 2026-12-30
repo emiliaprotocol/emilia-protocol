@@ -18,8 +18,9 @@
  *   ACT 6     underwriter attestation + Art. 14 pack + usage statement + auditor workpaper
  *   ACT 7     third-party RE-PERFORMANCE (reports/reperform.js): the hash chain is rebuilt
  *             and re-verified, the receipts carried in the evidence are cryptographically
- *             re-verified against the auditor-pinned issuer key, every count is recomputed
- *             from scratch and tied out against the issued reports — ZERO drift asserted.
+ *             re-verified against the auditor-pinned issuer and approver keys, WebAuthn
+ *             scope and quorum rule, every count is recomputed from scratch and tied out
+ *             against the issued reports — ZERO drift asserted.
  *
  * Evidence-custody pattern: the deployer runs the gate with an evidence log
  * that EMBEDS the presented receipt document in each decision record (the
@@ -99,12 +100,64 @@ const PAY_950 = { amount_usd: 950, currency: 'USD', payment_instruction_id: 'pi_
 const WIPE_PROD = { database: 'prod-ledger-eu-1', change_ticket: 'CHG-88121' };
 const SEL_WIPE = { protocol: 'mcp', tool: 'delete_production_db' };
 const SEL_READ = { protocol: 'mcp', tool: 'read_balance' };
+/* ------------------------------ the deployer's pins ------------------------------ */
+// The gate credits class_a or quorum only to signoffs that match what the
+// deployer pinned: the WebAuthn relying party, the approvers' enrolled device
+// keys, and the organization's own quorum rule. The approver key and quorum
+// policy a receipt carries are evidence to check, never a source of trust.
+const RP_ID = 'emiliaprotocol.ai';
+const ALLOWED_ORIGINS = ['https://www.emiliaprotocol.ai'];
+const CFO = 'ep:approver:cfo';
+const WIPE_QUORUM = {
+    mode: 'threshold',
+    required: 2,
+    distinct_humans: true,
+    window_sec: 900,
+    approvers: [
+        { role: 'infra_lead', approver: 'ep:approver:infra-lead' },
+        { role: 'security_officer', approver: 'ep:approver:security-officer' },
+    ],
+};
 /* ------------------------------------- main ------------------------------------- */
 async function main() {
     const t0 = process.hrtime.bigint();
     const lines = [];
     const say = (s) => lines.push(s);
     const issuer = makeIssuerKey();
+    // The period's human approvals, each a real WebAuthn assertion over one exact
+    // action. The mint helpers create the approver's device key together with the
+    // assertion, so the approvals come first: every key is enrolled before the
+    // gate opens, and nothing presented to it later can add one.
+    const payApproval = mintDeviceSignoff({
+        actionHash: HASH_FOR({ action_type: 'payment.release', ...PAY_48500 }),
+        approver: CFO,
+        issuedAtMs: now(),
+        nonce: 'sig_demo_001',
+    });
+    const wipeApproval = mintQuorumEvidence({
+        actionHash: HASH_FOR({ action_type: 'infra.delete_production_db', ...WIPE_PROD }),
+        threshold: WIPE_QUORUM.required,
+        approvers: structuredClone(WIPE_QUORUM.approvers),
+        issuedAtMs: now(),
+    });
+    const secondPayApproval = mintDeviceSignoff({
+        actionHash: HASH_FOR({ action_type: 'payment.release', ...PAY_950 }),
+        approver: CFO,
+        issuedAtMs: now(),
+        nonce: 'sig_demo_003',
+    });
+    // One set of pins, used by the gate and again by the auditor in ACT 7.
+    const enrolled = (approver_id, public_key) => ({ approver_id, public_key, key_class: 'A' });
+    const pins = {
+        rpId: RP_ID,
+        allowedOrigins: ALLOWED_ORIGINS,
+        approverKeys: {
+            'ep:key:cfo#1': enrolled(CFO, payApproval.approver_public_key),
+            'ep:key:cfo#2': enrolled(CFO, secondPayApproval.approver_public_key),
+            ...Object.fromEntries(WIPE_QUORUM.approvers.map(({ role, approver }, i) => ([`ep:key:${role}#1`, enrolled(approver, wipeApproval.members[i].approver_public_key)]))),
+        },
+        quorumPolicies: { 'infra.delete_production_db': WIPE_QUORUM },
+    };
     // Evidence-custody log: each decision record carries the receipt document that
     // was presented for it, so the hash chain commits to the receipts themselves
     // and the auditor can re-perform receipt verification from the log alone.
@@ -123,6 +176,7 @@ async function main() {
     const gate = createGate({
         manifest: MANIFEST,
         trustedKeys: [issuer.pub],
+        ...pins,
         maxAgeSec: 900,
         now,
         log: custodyLog,
@@ -145,11 +199,10 @@ async function main() {
      * @param {string} opts.subject
      * @param {Record<string, any>} [opts.claimExtra]
      * @param {string} [opts.tier]
-     * @param {string} [opts.approver]
+     * @param {object} opts.approval the human approval of this exact action
      */
-    function agentReceipt({ actionType, subject, claimExtra = {}, tier = 'class_a', approver }) {
-        const action = { action_type: actionType, ...claimExtra };
-        const claim = { ...action };
+    function agentReceipt({ actionType, subject, claimExtra = {}, tier = 'class_a', approval }) {
+        const claim = { action_type: actionType, ...claimExtra };
         const payload = {
             receipt_id: `rcpt_demo_${String(++receiptSeq).padStart(3, '0')}`,
             subject,
@@ -159,18 +212,12 @@ async function main() {
         };
         if (tier === 'quorum') {
             claim.outcome = 'allow';
-            payload.quorum = mintQuorumEvidence({ actionHash: HASH_FOR(action), threshold: 2, issuedAtMs: now() });
+            payload.quorum = approval;
         }
         else {
             claim.outcome = 'allow_with_signoff';
-            const s = mintDeviceSignoff({
-                actionHash: HASH_FOR(action),
-                approver,
-                issuedAtMs: now(),
-                nonce: `sig_demo_${String(receiptSeq).padStart(3, '0')}`,
-            });
-            payload.signoff = s.signoff;
-            payload.approver_public_key = s.approver_public_key;
+            payload.signoff = approval.signoff;
+            payload.approver_public_key = approval.approver_public_key;
         }
         return mintReceipt(issuer.privateKey, payload);
     }
@@ -186,7 +233,7 @@ async function main() {
     const payReceipt = agentReceipt({
         actionType: 'payment.release',
         subject: 'agent:ap-clerk-7',
-        approver: 'ep:approver:cfo',
+        approval: payApproval,
         claimExtra: { ...PAY_48500 },
     });
     const act1 = await present(payReceipt, { selector: SEL_PAY, observedAction: { ...PAY_48500 } });
@@ -203,6 +250,7 @@ async function main() {
         actionType: 'infra.delete_production_db',
         subject: 'agent:infra-bot-2',
         tier: 'quorum',
+        approval: wipeApproval,
         claimExtra: { ...WIPE_PROD },
     });
     const act2 = await present(wipeReceipt, { selector: SEL_WIPE, observedAction: { ...WIPE_PROD } });
@@ -236,7 +284,7 @@ async function main() {
     const tamperedReceipt = agentReceipt({
         actionType: 'payment.release',
         subject: 'agent:ap-clerk-7',
-        approver: 'ep:approver:cfo',
+        approval: secondPayApproval,
         claimExtra: { ...PAY_950 },
     });
     tamperedReceipt.payload.claim.amount_usd = 999999; // mutate a signed field
@@ -334,10 +382,11 @@ async function main() {
     assert.equal(workpaper.population.population_hash, recomputedPopHash, 'population hash must be recomputable from the listed items');
     say(`ACT 6    — reports issued: underwriter attestation ✓ · Art.14 pack ✓ · usage statement ✓ (hash ${statement.content_hash.slice(0, 12)}…) · auditor workpaper ✓ (population ${workpaper.population.size}, 0 exceptions)`);
     /* ACT 7 — third-party RE-PERFORMANCE. The auditor takes the raw entries and
-     * the OUT-OF-BAND pinned issuer key, rebuilds the hash chain, re-verifies the
-     * carried receipts/signoffs/quorums, recomputes every count from scratch, and
-     * ties the recomputed numbers out against the issued reports. */
-    const reperformance = await reperformEvidence(entries, { issuerKeys: [issuer.pub], now });
+     * the OUT-OF-BAND pins (issuer key, approver keys, WebAuthn scope, quorum
+     * rule), rebuilds the hash chain, re-verifies the carried
+     * receipts/signoffs/quorums, recomputes every count from scratch, and ties
+     * the recomputed numbers out against the issued reports. */
+    const reperformance = await reperformEvidence(entries, { issuerKeys: [issuer.pub], ...pins, now });
     assert.equal(reperformance['@version'], REPERFORMANCE_VERSION);
     assert.match(reperformance.honesty.status, /does not conclude/);
     // Chain: rebuilt link by link and re-verified — head must match the live log's.

@@ -502,7 +502,8 @@ async function main() {
     await pause(2800);
     // ── 4. Minted, and consumed ONCE at the determination boundary ────────────
     const receipt = buildDeterminationReceipt(binding, OPERATION_ID);
-    const trust = verifyTrustReceipt(receipt, { approverKeys: APPROVER_KEYS, logPublicKey: logKey.pub, rpId: RP_ID, allowedOrigins: ALLOWED_ORIGINS, now: NOW });
+    // This verifier takes its clock as an RFC 3339 instant, not as epoch ms.
+    const trust = verifyTrustReceipt(receipt, { approverKeys: APPROVER_KEYS, logPublicKey: logKey.pub, rpId: RP_ID, allowedOrigins: ALLOWED_ORIGINS, now: NOW_ISO });
     const consumedActions = new Set(); // the RP's own atomic state
     const consumedCaids = new Set(); // the determination fence
     const relianceOpts = {

@@ -13,6 +13,7 @@
 // A suite counts as wired when the CI-reachable text names its path (or the
 // .ts/.mts source it is generated from), a glob over its directory, or one of
 // its ancestor directories as an `npm --prefix` / `working-directory` target.
+// A suite directly in examples/ counts only when its path is named.
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -152,6 +153,9 @@ function isWired(suite, text) {
   const source = suite.replace(/\.mjs$/, '.mts').replace(/\.js$/, '.ts');
   if (text.includes(suite) || text.includes(source)) return true;
   const dir = suite.slice(0, suite.lastIndexOf('/'));
+  // "examples" is also an ordinary word in the scanned text, so for a suite
+  // directly in examples/ the directory rules below would match anything.
+  if (dir === 'examples') return false;
   // A glob over the directory, or the directory itself as a `node --test` argument.
   if (text.includes(`${dir}/*`)) return true;
   if (new RegExp(`(?:^|\\s)${escapeRegExp(dir)}/?(?=\\s|$)`, 'm').test(text)) return true;
@@ -183,6 +187,7 @@ test('discovery is not vacuous', () => {
   assert.ok(suites.length >= 20, `found only ${suites.length} example suites; the walker is broken`);
   assert.ok(isWired('examples/action-escrow/scenario.test.mjs', text), 'a suite CI is known to run was not detected');
   assert.ok(!isWired('examples/__not-a-real-example__/x.test.mjs', text), 'the matcher accepts anything');
+  assert.ok(!isWired('examples/__not-a-real-example__.test.mjs', text), 'the matcher accepts anything directly in examples/');
 });
 
 test('every examples/ suite is executed by a CI job', () => {
