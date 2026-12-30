@@ -6,7 +6,8 @@
  *
  * Offline-verifies an EP-RECEIPT-v1 Trust Receipt using @emilia-protocol/verify.
  * Reads config from env (set by action.yml): EP_RECEIPT (required),
- * EP_PUBLIC_KEY (optional), EP_KEYS_URL (fallback key source).
+ * EP_PUBLIC_KEY (optional), EP_KEYS_URL (fallback key source), EP_AUDIENCE
+ * (optional: whom the receipt has to be for).
  *
  * Exit codes: 0 verified · 1 verification failed · 2 usage/config error.
  */
@@ -22,6 +23,10 @@ function fail(code, msg) {
 }
 if (!receiptPath)
     fail(2, 'receipt input is required (path to an EP-RECEIPT-v1 JSON file).');
+const audienceInput = (process.env.EP_AUDIENCE || '').trim();
+const audiences = audienceInput.split(',').map((value) => value.trim()).filter(Boolean);
+if (audienceInput && audiences.length === 0)
+    fail(2, 'audience names nobody.');
 const { verifyReceipt } = await import('@emilia-protocol/verify');
 let receipt;
 try {
@@ -118,6 +123,25 @@ for (const [key, notes] of candidates) {
     }
     catch {
         // try the next candidate key
+    }
+}
+// Authentic does not mean "for us". The hosted service signs for all its customers with
+// one key and names the customer in the signed member `audience`.
+if (result && result.valid) {
+    const { payload } = receipt;
+    const isNamed = Object.hasOwn(payload, 'audience');
+    if (audiences.length > 0 && !audiences.includes(payload.audience)) {
+        result = {
+            ...result,
+            valid: false,
+            error: isNamed
+                ? `audience_mismatch: the receipt is for ${JSON.stringify(payload.audience)}`
+                : 'audience_missing: the receipt does not say for whom it is',
+        };
+    }
+    else if (audiences.length === 0 && isNamed) {
+        const named = JSON.stringify(payload.audience).replaceAll('%', '%25');
+        console.log(`::notice::This receipt is for ${named}. Set the input "audience" to your own value to check that this is you.`);
     }
 }
 if (result && result.valid) {

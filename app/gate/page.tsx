@@ -3,6 +3,7 @@
 // consequential machine actions at the actuator boundary. Product landing page.
 
 import SiteNav from '@/components/SiteNav';
+import ReceiptAudienceNote from '@/components/ReceiptAudienceNote';
 import SiteFooter from '@/components/SiteFooter';
 import { ProductStoryHero } from '@/components/product-story/ProductStory';
 import { WorkforceEntry } from '@/components/workforce/WorkforceStory';
@@ -114,6 +115,7 @@ const CODE = `import { createTrustedActionFirewall } from '@emilia-protocol/gate
 
 const gate = createTrustedActionFirewall({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
   approverKeys: enrolledApproverKeys, // the people who may approve
   rpId: 'approvals.example.com',
   allowedOrigins: ['https://approvals.example.com'],
@@ -406,6 +408,7 @@ export default function GatePage() {
               block, not a guarantee that an external effect can be reversed.
             </p>
             <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#04110d', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{CODE}</pre>
+            <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }} />
             <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
               {[
                 ['428 challenge', 'Missing or bad receipt never reaches the mutation.'],

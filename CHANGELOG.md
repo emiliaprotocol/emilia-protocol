@@ -24,6 +24,10 @@ Historical entries below retain the labels used when they were written.
   receipt that names nobody is `audience_missing`.
 - New members in answers: `audience` when a receipt is created and with its evidence,
   `receipt_audience` when a Cloud API key is issued.
+- The GitHub and consequence-control Gate services take `audience` in their trust settings
+  (`EMILIA_GATE_TRUST_JSON`, `EMILIA_CONSEQUENCE_GATE_TRUST_JSON`). The `verify-receipt`
+  GitHub Action has an optional input `audience`: with it only a receipt for that value
+  passes, without it the log says whom the receipt is for.
 - **What to change if you accept receipts of the hosted service: set `audience` to your own
   value where you pin the key.** In the packages this is the option `audience`; for
   `/api/v1/guarded` and `examples/executor_approval_gate.py` it is the variable

@@ -30,6 +30,12 @@ the version, the Ed25519 signature over the canonical payload, and (when present
 Merkle anchor. It never raises on bad input — a malformed receipt returns `valid=False`.
 So does a receipt that carries an incomplete anchor; one without an anchor is complete.
 
+An authentic receipt is not yet a receipt for you. One issuer can sign for many customers with
+one key, as the hosted EMILIA service does, and names the customer in the signed member
+`audience`, `ep:org:<organization id>:<environment>`. Compare it with your own value before you
+act on a receipt, or let [`emilia-crewai`](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/crewai/README.md#only-receipts-that-are-for-you)
+decide, which takes your value as `audience`.
+
 An anchor's `alg` must be `EP-MERKLE-v2`. Its `leaf_hash` must equal hex
 `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and its
 proof must fold back to `merkle_root`. Each step is hex `SHA-256(0x01 || left || right)`

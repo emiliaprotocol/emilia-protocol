@@ -106,7 +106,7 @@ names and key names, never secret values.
 | `emilia-gate-api-token` | `api-token` | service | Bearer token required before action lookup or execution |
 | `emilia-gate-github` | `token` | optional GitHub connector | Fine-grained GitHub token referenced through Helm/Terraform Secret-backed env wiring |
 | `emilia-gate-kms` | `kms-key-id` | optional service extension | Only when an operator config adds a KMS-backed capability; Gate verification itself holds no signing key |
-| `emilia-gate-issuer-roots` | `issuer-roots.json` | service | Pinned issuer/approver trust material |
+| `emilia-gate-issuer-roots` | `issuer-roots.json` | service | Pinned issuer/approver trust material, and the `audience` that names you in receipts |
 
 Use a runtime database login that can read/write only the Gate tables. Give DDL
 privileges to a separate migration login and set the mandatory migration
@@ -363,6 +363,12 @@ Example test-only issuer-roots content:
   "allowedOrigins": ["https://approve.example.test"]
 }
 ```
+
+In a real deployment the object also has `audience`, your own value or a list of values,
+`ep:org:<organization id>:<environment>`, whenever an issuer in `trustedKeys` signs for others
+too, like the hosted EMILIA service
+([where to find it](../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
+Without it the Gate refuses every receipt that names an audience.
 
 With Docker running, use a valid test trust bundle if the constructor requires
 cryptographic key parsing, then start and inspect health:
