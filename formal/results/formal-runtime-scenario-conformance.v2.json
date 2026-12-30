@@ -1327,7 +1327,7 @@
     },
     {
       "path": "packages/verify/dist/timestamp-proof.js",
-      "sha256": "80648132c870ca1ec51e30907a0a9ca6bf8b48d01dd36b59941fb050f0d72088"
+      "sha256": "c34c5cd997d381267ffde3226991c8db9414d5aaaf21c11688e1a1ae324b5371"
     },
     {
       "path": "packages/verify/dist/witness.js",

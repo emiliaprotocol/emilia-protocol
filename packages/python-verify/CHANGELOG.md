@@ -11,6 +11,13 @@
 - Timestamp proof: a token signed by an RSA key is refused as `bad_signature`
   when its `signatureAlgorithm` is an ECDSA OID, as in the JavaScript and Go
   verifiers.
+- Timestamp proof: an ECDSA token whose `signatureAlgorithm` and
+  `digestAlgorithm` name different hashes is refused as `bad_signature`, as RFC
+  5753 requires them to match. One signed over the `signatureAlgorithm` hash used
+  to verify.
+- Timestamp proof: a `genTime` that is not a real UTC date and time of day, such
+  as month 13, 30 February, hour 24 or a leap second, or that ends in a newline is
+  refused as `unparseable_token`. It used to verify.
 
 ## 2.9.0 (2026-10-04)
 

@@ -21,18 +21,21 @@
 //   accept:  authentic, pinned, RSA-SHA256, signed-attrs, digest match, genTime extracted
 //   accept:  pinned key supplied as array and as { id: key } object map
 //   accept:  expectedDigest given as "sha256:<hex>", bare hex, and raw Buffer
-//   accept:  signed attribute with a UUID-based type (minted in the test)
+//   accept:  signed attribute with a UUID-based type, and ECDSA with SHA-256,
+//            SHA-384 and SHA-512 (minted in the test)
 //   refuse:  missing_token, missing_or_malformed_expected_digest, unpinned_tsa,
 //            digest_mismatch, bad_signature (wrong valid key), bad_signature
-//            (tampered token), unparseable_token (garbage + non-token DER,
-//            out-of-range lengths and tags, malformed signed attributes),
+//            (tampered token), bad_signature (ECDSA algorithm fields that name
+//            different hashes), unparseable_token (garbage + non-token DER,
+//            out-of-range lengths and tags, malformed signed attributes,
+//            messageImprint and genTime),
 //            not_signed_data (well-formed ContentInfo, wrong content OID)
 //
 // NOT exercised by a live vector (documented boundary, refused by construction):
-//   ECDSA tokens, RSASSA-PSS, multi-signer tokens, no-signed-attrs tokens
-//   (openssl always emits signed attributes). The parser supports the
-//   no-signed-attrs shape (signature directly over eContent) and ECDSA; those
-//   remain covered by code review + the structural refusals, not a mint.
+//   RSASSA-PSS, multi-signer tokens, no-signed-attrs tokens (openssl always
+//   emits signed attributes). The parser supports the no-signed-attrs shape
+//   (signature directly over eContent); it remains covered by code review + the
+//   structural refusals, not a mint.
 import { test } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
@@ -228,32 +231,128 @@ test('does not read an OID arc or a tag number past 32 bits as a smaller one', (
   assert.strictEqual(tag.reason, 'unparseable_token');
 });
 
-test('accepts a token whose signed attributes include a UUID-based type (2.25, a 128-bit arc)', () => {
-  const hex = (s: string) => Buffer.from(s, 'hex');
-  const tlv = (tag: number, ...parts: Buffer[]) => {
-    const body = Buffer.concat(parts);
-    const n = body.length;
-    const length = n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
-    return Buffer.concat([Buffer.from([tag, ...length]), body]);
-  };
-  const sha256 = hex('300d06096086480165030402010500');
+// ── Tokens minted here, for shapes that openssl does not emit ───────────────
+
+const hex = (s: string): Buffer => Buffer.from(s, 'hex');
+
+function tlv(tag: number, ...parts: Buffer[]): Buffer {
+  const body = Buffer.concat(parts);
+  const n = body.length;
+  const length = n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
+  return Buffer.concat([Buffer.from([tag, ...length]), body]);
+}
+
+const DIGEST_ALGORITHM = {
+  sha256: hex('300d06096086480165030402010500'),
+  sha384: hex('300d06096086480165030402020500'),
+  sha512: hex('300d06096086480165030402030500'),
+};
+// ecdsa-with-SHA256, ecdsa-with-SHA384 and ecdsa-with-SHA512.
+const ECDSA_ALGORITHM = {
+  sha256: hex('300a06082a8648ce3d040302'),
+  sha384: hex('300a06082a8648ce3d040303'),
+  sha512: hex('300a06082a8648ce3d040304'),
+};
+type Hash = keyof typeof DIGEST_ALGORITHM;
+const HASHES = Object.keys(DIGEST_ALGORITHM) as Hash[];
+const MINTED_KEY = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+// Mints a token, signs it with MINTED_KEY and verifies it under that key. The
+// signature covers the TSTInfo and the signed attributes as given, so only the
+// given fields can cause a refusal.
+function verifyMinted({
+  digest = 'sha256',            // digestAlgorithm
+  signatureAlgorithm = digest,  // the hash that signatureAlgorithm names
+  signedOver = digest,          // the hash that the signature is over
+  hashAlgorithm = DIGEST_ALGORITHM.sha256,
+  genTime = tlv(0x18, Buffer.from('20260701120000Z')),
+  attribute = Buffer.alloc(0),  // appended to the signed attributes
+}: {
+  digest?: Hash; signatureAlgorithm?: Hash; signedOver?: Hash; hashAlgorithm?: Buffer; genTime?: Buffer; attribute?: Buffer;
+} = {}) {
   const tstInfoType = hex('060b2a864886f70d0109100104');
-  // TOKEN1's TSTInfo: the 0x94 octets inside its eContent OCTET STRING.
-  const token1 = Buffer.from(V.TOKEN1, 'base64');
-  const eContent = token1.indexOf(hex('048194308191'));
-  const tstInfo = token1.subarray(eContent + 3, eContent + 3 + 0x94);
+  const imprint = Buffer.alloc(32);
+  const tstInfo = tlv(0x30, hex('020101'), hex('06028837'), tlv(0x30, hashAlgorithm, tlv(0x04, imprint)), hex('020101'), genTime);
   const attributes = Buffer.concat([
     tlv(0x30, hex('06092a864886f70d010903'), tlv(0x31, tstInfoType)),
-    tlv(0x30, hex('06146983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776'), tlv(0x31, hex('0500'))),
-    tlv(0x30, hex('06092a864886f70d010904'), tlv(0x31, tlv(0x04, crypto.createHash('sha256').update(tstInfo).digest()))),
+    tlv(0x30, hex('06092a864886f70d010904'), tlv(0x31, tlv(0x04, crypto.createHash(digest).update(tstInfo).digest()))),
+    attribute,
   ]);
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const signerInfo = tlv(0x30, hex('020103'), tlv(0x80, Buffer.alloc(20)), sha256, tlv(0xa0, attributes),
-    hex('300d06092a864886f70d0101010500'), tlv(0x04, crypto.sign('sha256', tlv(0x31, attributes), privateKey)));
-  const token = tlv(0x30, hex('06092a864886f70d010702'), tlv(0xa0, tlv(0x30, hex('020103'), tlv(0x31, sha256),
+  const signerInfo = tlv(0x30, hex('020103'), tlv(0x80, Buffer.alloc(20)), DIGEST_ALGORITHM[digest], tlv(0xa0, attributes),
+    ECDSA_ALGORITHM[signatureAlgorithm], tlv(0x04, crypto.sign(signedOver, tlv(0x31, attributes), MINTED_KEY.privateKey)));
+  const token = tlv(0x30, hex('06092a864886f70d010702'), tlv(0xa0, tlv(0x30, hex('020103'), tlv(0x31, DIGEST_ALGORITHM[digest]),
     tlv(0x30, tstInfoType, tlv(0xa0, tlv(0x04, tstInfo))), tlv(0x31, signerInfo))));
-  const r = verifyTimestampProof(token, V.DIGEST1, publicKey.export({ type: 'spki', format: 'der' }).toString('base64'));
+  return verifyTimestampProof(token, imprint, MINTED_KEY.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'));
+}
+
+test('accepts a token whose signed attributes include a UUID-based type (2.25, a 128-bit arc)', () => {
+  const r = verifyMinted({ attribute: tlv(0x30, hex('06146983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776'), hex('31020500')) });
   assert.strictEqual(r.verified, true, r.reason);
+});
+
+test('refuses an ECDSA token whose algorithm fields name different hashes', () => {
+  // Neither field is signed. RFC 5753 section 2.1.1 requires them to agree.
+  for (const digest of HASHES) {
+    for (const signatureAlgorithm of HASHES) {
+      for (const signedOver of new Set([digest, signatureAlgorithm])) {
+        const r = verifyMinted({ digest, signatureAlgorithm, signedOver });
+        assert.deepStrictEqual([r.verified, r.reason], digest === signatureAlgorithm ? [true, undefined] : [false, 'bad_signature'],
+          `digestAlgorithm ${digest}, ecdsa-with-${signatureAlgorithm}, signed over ${signedOver}`);
+      }
+    }
+  }
+});
+
+test('refuses a malformed messageImprint hashAlgorithm', () => {
+  for (const [name, hashAlgorithm] of [
+    ['NULL in place of the OID', '30020500'],
+    ['an empty OID', '30020600'],
+    ['an empty SEQUENCE', '3000'],
+  ]) {
+    const r = verifyMinted({ hashAlgorithm: hex(hashAlgorithm) });
+    assert.deepStrictEqual([r.verified, r.reason], [false, 'unparseable_token'], name);
+  }
+});
+
+test('accepts only a genTime that is a real UTC date and time of day', () => {
+  // Tag, value and expected gen_time. The Python and Go tests use the same table.
+  const cases: [number, string, string | null][] = [
+    [0x18, '20260701120000Z', '2026-07-01T12:00:00Z'],
+    [0x18, '20260701235959.9999999999Z', '2026-07-01T23:59:59.9999999999Z'],
+    [0x18, '20280229000000Z', '2028-02-29T00:00:00Z'],
+    [0x18, '20000229000000Z', '2000-02-29T00:00:00Z'],
+    [0x18, '00000101000000Z', '0000-01-01T00:00:00Z'],
+    [0x18, '99991231235959Z', '9999-12-31T23:59:59Z'],
+    // Month and day.
+    [0x18, '20260001120000Z', null],
+    [0x18, '20261301120000Z', null],
+    [0x18, '20260700120000Z', null],
+    [0x18, '20260732120000Z', null],
+    [0x18, '20260431120000Z', null],
+    [0x18, '20260230120000Z', null],
+    [0x18, '20260229120000Z', null],
+    [0x18, '21000229120000Z', null],
+    // Time of day. The last one was a leap second.
+    [0x18, '20260701240000Z', null],
+    [0x18, '20260701250000Z', null],
+    [0x18, '20260701126000Z', null],
+    [0x18, '20260701120060Z', null],
+    [0x18, '20161231235960Z', null],
+    // Trailing newline.
+    [0x18, '20260701120000Z\n', null],
+    [0x18, '20260701120000.5Z\n', null],
+    // UTCTime.
+    [0x17, '260701120000Z', '2026-07-01T12:00:00Z'],
+    [0x17, '261301120000Z', null],
+    [0x17, '260230120000Z', null],
+    [0x17, '260701240000Z', null],
+    [0x17, '161231235960Z', null],
+    [0x17, '260701120000Z\n', null],
+  ];
+  for (const [tag, value, want] of cases) {
+    const r = verifyMinted({ genTime: tlv(tag, Buffer.from(value)) });
+    assert.deepStrictEqual([r.verified, r.gen_time, r.reason], [want !== null, want, want === null ? 'unparseable_token' : undefined], JSON.stringify(value));
+  }
 });
 
 test('binds the digest BEFORE reporting a signature verdict (wrong digest refuses even with a valid signer)', () => {

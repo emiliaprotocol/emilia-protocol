@@ -246,17 +246,30 @@ const (
 	tspTestSHA512WithRSA = "1.2.840.113549.1.1.13"
 )
 
-// tspTestToken mints a token over a digest of 32 zero octets, signed by key with
-// hash. sigAlg is the signatureAlgorithm OID, which a CMS signature does not
-// cover. extra is appended to the signed attributes, which it does cover.
-func tspTestToken(t *testing.T, key crypto.Signer, hash crypto.Hash, sigAlg string, extra []byte) string {
+// tspTestFields are the parts of a tspTestToken that a test varies. A field left
+// at its zero value takes the default given here.
+type tspTestFields struct {
+	hash       crypto.Hash // digestAlgorithm; SHA-256
+	signedOver crypto.Hash // the hash that the signature is over; hash
+	sigAlg     string      // signatureAlgorithm OID; no default
+	imprintAlg []byte      // messageImprint hashAlgorithm element; SHA-256
+	genTime    []byte      // genTime element; 20260101000000Z
+	attribute  []byte      // appended to the signed attributes; none
+}
+
+func tspTestTLV(tag byte, parts ...[]byte) []byte {
+	body := bytes.Join(parts, nil)
+	out := append(tspDerSetHeader(len(body)), body...)
+	out[0] = tag
+	return out
+}
+
+// tspTestToken mints a token over a digest of 32 zero octets, signed by key. The
+// signature covers the TSTInfo and the signed attributes, but not digestAlgorithm
+// or signatureAlgorithm.
+func tspTestToken(t *testing.T, key crypto.Signer, f tspTestFields) string {
 	t.Helper()
-	tlv := func(tag byte, parts ...[]byte) []byte {
-		body := bytes.Join(parts, nil)
-		out := append(tspDerSetHeader(len(body)), body...)
-		out[0] = tag
-		return out
-	}
+	tlv := tspTestTLV
 	oid := func(dotted string) []byte {
 		var arcs asn1.ObjectIdentifier
 		for _, arc := range strings.Split(dotted, ".") {
@@ -272,35 +285,47 @@ func tspTestToken(t *testing.T, key crypto.Signer, hash crypto.Hash, sigAlg stri
 		}
 		return der
 	}
-	sum := func(b []byte) []byte {
+	sum := func(hash crypto.Hash, b []byte) []byte {
 		h := hash.New()
 		h.Write(b)
 		return h.Sum(nil)
 	}
 	null := []byte{0x05, 0x00}
+	if f.hash == 0 {
+		f.hash = crypto.SHA256
+	}
+	if f.signedOver == 0 {
+		f.signedOver = f.hash
+	}
+	if f.imprintAlg == nil {
+		f.imprintAlg = tlv(0x30, oid(tspOidSHA256), null)
+	}
+	if f.genTime == nil {
+		f.genTime = tlv(0x18, []byte("20260101000000Z"))
+	}
 	digestAlg := tlv(0x30, oid(map[crypto.Hash]string{
 		crypto.SHA256: tspOidSHA256, crypto.SHA384: tspOidSHA384, crypto.SHA512: tspOidSHA512,
-	}[hash]), null)
+	}[f.hash]), null)
 	tstInfo := tlv(0x30,
 		tlv(0x02, []byte{1}), // version
 		oid("2.999"),         // policy
-		tlv(0x30, tlv(0x30, oid(tspOidSHA256), null), tlv(0x04, make([]byte, 32))),
+		tlv(0x30, f.imprintAlg, tlv(0x04, make([]byte, 32))),
 		tlv(0x02, []byte{1}), // serialNumber
-		tlv(0x18, []byte("20260101000000Z")),
+		f.genTime,
 	)
 	attributes := bytes.Join([][]byte{
 		tlv(0x30, oid(tspOidContentType), tlv(0x31, oid(tspOidCtTSTInfo))),
-		tlv(0x30, oid(tspOidMessageDigest), tlv(0x31, tlv(0x04, sum(tstInfo)))),
-		extra,
+		tlv(0x30, oid(tspOidMessageDigest), tlv(0x31, tlv(0x04, sum(f.hash, tstInfo)))),
+		f.attribute,
 	}, nil)
-	signature, err := key.Sign(rand.Reader, sum(tlv(0x31, attributes)), hash)
+	signature, err := key.Sign(rand.Reader, sum(f.signedOver, tlv(0x31, attributes)), f.signedOver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	signerInfo := tlv(0x30,
 		tlv(0x02, []byte{3}),        // version
 		tlv(0x80, make([]byte, 20)), // sid: subjectKeyIdentifier
-		digestAlg, tlv(0xa0, attributes), tlv(0x30, oid(sigAlg), null), tlv(0x04, signature),
+		digestAlg, tlv(0xa0, attributes), tlv(0x30, oid(f.sigAlg), null), tlv(0x04, signature),
 	)
 	return base64.StdEncoding.EncodeToString(tlv(0x30, oid(tspOidSignedData), tlv(0xa0, tlv(0x30,
 		tlv(0x02, []byte{3}), // version
@@ -313,6 +338,15 @@ func tspTestToken(t *testing.T, key crypto.Signer, hash crypto.Hash, sigAlg stri
 func tspTestRSAKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func tspTestECKey(t *testing.T) *ecdsa.PrivateKey {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,11 +367,7 @@ func tspTestVerify(t *testing.T, token string, key crypto.Signer) TimestampProof
 // each key type accepts. RFC 3370 section 3.2 lets an RSA signer name either
 // rsaEncryption or an OID that also names the digest.
 func TestTimestampProofSignatureAlgorithm(t *testing.T) {
-	rsaKey, otherRSAKey := tspTestRSAKey(t), tspTestRSAKey(t)
-	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rsaKey, otherRSAKey, ecKey := tspTestRSAKey(t), tspTestRSAKey(t), tspTestECKey(t)
 	cases := []struct {
 		name        string
 		signer, pin crypto.Signer
@@ -358,7 +388,7 @@ func TestTimestampProofSignatureAlgorithm(t *testing.T) {
 		{"sha256WithRSAEncryption, EC key", ecKey, ecKey, crypto.SHA256, tspTestSHA256WithRSA, "bad_signature"},
 	}
 	for _, c := range cases {
-		r := tspTestVerify(t, tspTestToken(t, c.signer, c.hash, c.sigAlg, nil), c.pin)
+		r := tspTestVerify(t, tspTestToken(t, c.signer, tspTestFields{hash: c.hash, sigAlg: c.sigAlg}), c.pin)
 		if r.Verified != (c.want == "") || r.Reason != c.want {
 			t.Errorf("%s: verified=%v reason=%q, want reason %q", c.name, r.Verified, r.Reason, c.want)
 		}
@@ -384,9 +414,103 @@ func TestTimestampProofMalformedSignedAttribute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := tspTestVerify(t, tspTestToken(t, key, crypto.SHA256, tspTestRSAEncryption, attribute), key)
+		r := tspTestVerify(t, tspTestToken(t, key, tspTestFields{sigAlg: tspTestRSAEncryption, attribute: attribute}), key)
 		if r.Verified != (c.want == "") || r.Reason != c.want {
 			t.Errorf("%s: verified=%v reason=%q, want reason %q", c.name, r.Verified, r.Reason, c.want)
+		}
+	}
+}
+
+// TestTimestampProofECDSAHash requires digestAlgorithm and an ECDSA
+// signatureAlgorithm to name the same hash, whichever the signature is over.
+// Neither field is signed. RFC 5753 section 2.1.1 requires them to agree.
+func TestTimestampProofECDSAHash(t *testing.T) {
+	key := tspTestECKey(t)
+	oids := map[crypto.Hash]string{
+		crypto.SHA256: tspOidECDSASHA256, crypto.SHA384: tspOidECDSASHA384, crypto.SHA512: tspOidECDSASHA512,
+	}
+	for digest := range oids {
+		for named, sigAlg := range oids {
+			for _, signedOver := range []crypto.Hash{digest, named} {
+				want := "bad_signature"
+				if digest == named {
+					want = ""
+				}
+				r := tspTestVerify(t, tspTestToken(t, key, tspTestFields{hash: digest, signedOver: signedOver, sigAlg: sigAlg}), key)
+				if r.Verified != (want == "") || r.Reason != want {
+					t.Errorf("digestAlgorithm %v, signatureAlgorithm ECDSA with %v, signed over %v: verified=%v reason=%q, want reason %q",
+						digest, named, signedOver, r.Verified, r.Reason, want)
+				}
+			}
+		}
+	}
+}
+
+// TestTimestampProofMalformedImprintAlgorithm covers the messageImprint
+// hashAlgorithm, which the TSA signs.
+func TestTimestampProofMalformedImprintAlgorithm(t *testing.T) {
+	key := tspTestECKey(t)
+	for name, imprintAlg := range map[string][]byte{
+		"NULL in place of the OID": {0x30, 0x02, 0x05, 0x00},
+		"an empty OID":             {0x30, 0x02, 0x06, 0x00},
+		"an empty SEQUENCE":        {0x30, 0x00},
+	} {
+		r := tspTestVerify(t, tspTestToken(t, key, tspTestFields{sigAlg: tspOidECDSASHA256, imprintAlg: imprintAlg}), key)
+		if r.Verified || r.Reason != "unparseable_token" {
+			t.Errorf("%s: verified=%v reason=%q, want reason unparseable_token", name, r.Verified, r.Reason)
+		}
+	}
+}
+
+// TestTimestampProofGenTime accepts only a real UTC date and time of day. The
+// table is the one in packages/verify/timestamp-proof.test.ts.
+func TestTimestampProofGenTime(t *testing.T) {
+	key := tspTestECKey(t)
+	cases := []struct {
+		tag         byte
+		value, want string
+	}{
+		{0x18, "20260701120000Z", "2026-07-01T12:00:00Z"},
+		{0x18, "20260701235959.9999999999Z", "2026-07-01T23:59:59.9999999999Z"},
+		{0x18, "20280229000000Z", "2028-02-29T00:00:00Z"},
+		{0x18, "20000229000000Z", "2000-02-29T00:00:00Z"},
+		{0x18, "00000101000000Z", "0000-01-01T00:00:00Z"},
+		{0x18, "99991231235959Z", "9999-12-31T23:59:59Z"},
+		// Month and day.
+		{0x18, "20260001120000Z", ""},
+		{0x18, "20261301120000Z", ""},
+		{0x18, "20260700120000Z", ""},
+		{0x18, "20260732120000Z", ""},
+		{0x18, "20260431120000Z", ""},
+		{0x18, "20260230120000Z", ""},
+		{0x18, "20260229120000Z", ""},
+		{0x18, "21000229120000Z", ""},
+		// Time of day. The last one was a leap second.
+		{0x18, "20260701240000Z", ""},
+		{0x18, "20260701250000Z", ""},
+		{0x18, "20260701126000Z", ""},
+		{0x18, "20260701120060Z", ""},
+		{0x18, "20161231235960Z", ""},
+		// Trailing newline.
+		{0x18, "20260701120000Z\n", ""},
+		{0x18, "20260701120000.5Z\n", ""},
+		// UTCTime.
+		{0x17, "260701120000Z", "2026-07-01T12:00:00Z"},
+		{0x17, "261301120000Z", ""},
+		{0x17, "260230120000Z", ""},
+		{0x17, "260701240000Z", ""},
+		{0x17, "161231235960Z", ""},
+		{0x17, "260701120000Z\n", ""},
+	}
+	for _, c := range cases {
+		wantReason := ""
+		if c.want == "" {
+			wantReason = "unparseable_token"
+		}
+		genTime := tspTestTLV(c.tag, []byte(c.value))
+		r := tspTestVerify(t, tspTestToken(t, key, tspTestFields{sigAlg: tspOidECDSASHA256, genTime: genTime}), key)
+		if r.Verified != (c.want != "") || r.GenTime != c.want || r.Reason != wantReason {
+			t.Errorf("%q: verified=%v genTime=%q reason=%q, want genTime %q", c.value, r.Verified, r.GenTime, r.Reason, c.want)
 		}
 	}
 }

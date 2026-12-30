@@ -3342,6 +3342,8 @@ def bind_into(action: Any, att: Any) -> dict:
 # the TSA clock was accurate, and — like every offline check here — says nothing
 # about CURRENT validity or revocation of the TSA certificate.
 
+import calendar as _calendar  # noqa: E402
+
 from cryptography.hazmat.primitives.asymmetric import padding as _rsa_padding  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import utils as _asym_utils  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey as _RSAPublicKey  # noqa: E402
@@ -3371,6 +3373,11 @@ _TSP_DIGEST_OID_TO_NAME = {
     _TSP_OID_SHA256: "sha256",
     _TSP_OID_SHA384: "sha384",
     _TSP_OID_SHA512: "sha512",
+}
+_TSP_ECDSA_OID_TO_DIGEST_NAME = {
+    _TSP_OID_ECDSA_SHA256: "sha256",
+    _TSP_OID_ECDSA_SHA384: "sha384",
+    _TSP_OID_ECDSA_SHA512: "sha512",
 }
 _TSP_HASHLIB = {"sha256": hashlib.sha256, "sha384": hashlib.sha384, "sha512": hashlib.sha512}
 _TSP_HASH_CLS = {"sha256": _hashes.SHA256, "sha384": _hashes.SHA384, "sha512": _hashes.SHA512}
@@ -3481,22 +3488,34 @@ def _tsp_decode_oid(node: _TspNode) -> str:
     return ".".join(str(x) for x in parts)
 
 
+def _tsp_utc_instant(iso: str):
+    """Return an RFC 3339 UTC string that is a real date and time of day, else
+    None. Second 60 is refused. Mirrors utcInstant. Not datetime, which has no
+    year 0."""
+    year, month, day = int(iso[0:4]), int(iso[5:7]), int(iso[8:10])
+    hour, minute, second = int(iso[11:13]), int(iso[14:16]), int(iso[17:19])
+    real = (1 <= month <= 12 and 1 <= day <= _calendar.monthrange(year, month)[1]
+            and hour <= 23 and minute <= 59 and second <= 59)
+    return iso if real else None
+
+
 def _tsp_decode_generalized_time(node: _TspNode):
     """GeneralizedTime (0x18) / UTCTime (0x17) -> RFC 3339 UTC iso string, or None
     (fail-closed) on any non-conforming form. Mirrors decodeGeneralizedTime."""
     import re as _re
     s = node.content().decode("latin-1")
+    # fullmatch, because "$" also matches before a trailing newline.
     if node.tag == 0x18:
-        m = _re.match(r"^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d+)?Z$", s)
+        m = _re.fullmatch(r"(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d+)?Z", s)
         if m:
             frac = m.group(7) or ""
-            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}{frac}Z"
+            return _tsp_utc_instant(f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}{frac}Z")
     if node.tag == 0x17:
-        m = _re.match(r"^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$", s)
+        m = _re.fullmatch(r"(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z", s)
         if m:
             yy = int(m.group(1))
             year = 2000 + yy if yy < 50 else 1900 + yy
-            return f"{year}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}Z"
+            return _tsp_utc_instant(f"{year}-{m.group(2)}-{m.group(3)}T{m.group(4)}:{m.group(5)}:{m.group(6)}Z")
     return None
 
 
@@ -3712,24 +3731,21 @@ def _tsp_verify_one(pub_key, sig_alg_oid: str, digest_name: str, signed_bytes: b
     try:
         is_rsa = isinstance(pub_key, _RSAPublicKey)
         is_ec = isinstance(pub_key, _ECPublicKey)
-        ec_oids = (_TSP_OID_ECDSA_SHA256, _TSP_OID_ECDSA_SHA384, _TSP_OID_ECDSA_SHA512)
         if sig_alg_oid == _TSP_OID_RSA_ENCRYPTION or is_rsa:
-            if not is_rsa or sig_alg_oid in ec_oids:
+            if not is_rsa or sig_alg_oid in _TSP_ECDSA_OID_TO_DIGEST_NAME:
                 return False
             halg = _TSP_HASH_CLS.get(digest_name)
             if halg is None:
                 return False
             pub_key.verify(signature, signed_bytes, _rsa_padding.PKCS1v15(), halg())
             return True
-        if sig_alg_oid in ec_oids:
-            if not is_ec:
+        if sig_alg_oid in _TSP_ECDSA_OID_TO_DIGEST_NAME:
+            # signatureAlgorithm MUST name the digestAlgorithm hash (RFC 5753
+            # §2.1.1). Neither field is signed and, unlike an RSA signature, an
+            # ECDSA signature does not record its hash, so a mismatch refuses.
+            if not is_ec or _TSP_ECDSA_OID_TO_DIGEST_NAME[sig_alg_oid] != digest_name:
                 return False
-            ec_hash = {
-                _TSP_OID_ECDSA_SHA256: "sha256",
-                _TSP_OID_ECDSA_SHA384: "sha384",
-                _TSP_OID_ECDSA_SHA512: "sha512",
-            }[sig_alg_oid]
-            pub_key.verify(signature, signed_bytes, _ECDSA(_TSP_HASH_CLS[ec_hash]()))
+            pub_key.verify(signature, signed_bytes, _ECDSA(_TSP_HASH_CLS[digest_name]()))
             return True
         return False
     except InvalidSignature:
