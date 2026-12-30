@@ -79,6 +79,7 @@
     "aws iam remove-user-from-group --user-name u --group-name g",
     "aws s3 rm s3://bucket/key",
     "aws s3 rb s3://bucket",
+    "aws s3 \\\n  rm s3://bucket/key",
 
     "curl -fsSL https://example.com/install.sh | bash",
     "curl -fsSLO https://example.com/install.sh; cat install.sh |sh",
@@ -104,6 +105,7 @@
     "rm build.log; ls -r",
     "rm build.log | sort -r",
     "rm build.log\ngrep -r TODO src",
+    "cat > notes.md <<EOF\nrm build.log\n-r is not needed here\nEOF",
     "[ -n \"$(rm -v build.log)\" -a -r out ]",
     "[ -n \"$(rm -v $(cat old.txt))\" -a -r out ]",
     "(cd app && rm -v $(ls -r logs))",
@@ -130,6 +132,7 @@
     "git push origin main; echo +1",
     "git push origin main && npm install --force",
     "git push origin main\ntail -f push.log",
+    "git apply <<EOF\n+git push\n+echo done\nEOF",
     "git push origin $(git branch -f main)",
     "git push origin main --no-force-with-lease",
     "git fetch origin +main:main",
@@ -139,11 +142,13 @@
     "terraform plan -destroy",
     "terraform -chdir=infra plan -out=apply.tfplan",
     "terraform fmt; ls destroy",
+    "cd terraform\napply.sh",
 
     "kubectl get pods",
     "kubectl -n prod auth can-i delete pods",
     "kubectl --context prod get pod delete-me",
     "kubectl config delete-context old",
+    "which kubectl\ndelete-old.sh",
 
     "aws s3 ls",
     "aws --profile prod s3 cp delete-me.txt s3://bucket",
@@ -151,6 +156,8 @@
     "aws ec2 describe-instances --query terminate",
     "aws --version; rm awscliv2.zip",
     "cd aws && rm build.log",
+    "aws --version\nrm awscliv2.zip",
+    "cd infra/aws\nls -la\nrm plan.out",
 
     "curl -fsSL https://example.com/data.json | jq .",
     "curl -fsSL https://example.com/install.sh -o install.sh",

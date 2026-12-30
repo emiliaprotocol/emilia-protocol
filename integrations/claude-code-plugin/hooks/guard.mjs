@@ -89,8 +89,8 @@ const re = String.raw;
 // at most one value: git -C dir push, kubectl --context prod -n web delete. Their
 // number is limited so that a long run of them is not read again from every start.
 const WORD = re `(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+`;
-const BLANK = re `[^\S\n]+`; // a line break would end the command
-const OPTIONS = re `(?:${BLANK}-${WORD}(?:${BLANK}(?!-)${WORD})?){0,6}`;
+const SPACE = re `[^\S\n]`; // white space, but not a line break, which ends a command
+const OPTIONS = re `(?:${SPACE}+-${WORD}(?:${SPACE}+(?!-)${WORD})?){0,6}`;
 // One character of what may stand between a command and its flags: anything that
 // does not end the simple command. shellTexts deals with $( ) and ` `.
 const GAP = re `[^;&|()\`\n]`;
@@ -108,7 +108,7 @@ function commandWith(command, needs, gap = GAP) {
 }
 // A flag of rm: spelled out, alone or in a group. A group must hold nothing but
 // rm's own flags, or `rm -f {} + -print` in a find command would have an -r.
-const rmFlag = (letter, word) => re `\s-(?:(?=\w*${letter})[dfiprvwx]+(?![\w-])|-${word}\b)`;
+const rmFlag = (letter, word) => re `${SPACE}-(?:(?=\w*${letter})[dfiprvwx]+(?![\w-])|-${word}\b)`;
 const RECURSIVE = rmFlag('r', 'recursive');
 const FORCE = rmFlag('f', 'force');
 const RM_GAP = re `(?!\s--\s)${GAP}`; // no flags after --
@@ -117,21 +117,21 @@ const DESTRUCTIVE_SHELL = [
     // rm -r, with or without -f: rm -r -f, rm --force --recursive, rm ./build -r.
     // Without -f, rm asks before it deletes a write-protected file, but only on a
     // terminal, and Claude Code gives a command none. Not docker run --rm.
-    commandWith(re `\brm(?<!--rm|\b(?:git${OPTIONS}|p?npm)${BLANK}rm)(?=\s)`, [RECURSIVE], RM_GAP),
+    commandWith(re `\brm(?<!--rm|\b(?:git${OPTIONS}|p?npm)${SPACE}+rm)(?=\s)`, [RECURSIVE], RM_GAP),
     // git rm and pnpm rm only with both flags: git refuses to lose uncommitted
     // changes unless forced, and pnpm removes a dependency.
     commandWith(re `\brm(?<!--rm)(?=\s)`, [RECURSIVE, FORCE], RM_GAP),
     // git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
-    commandWith(re `\bgit${OPTIONS}\s+push(?=\s)`, [re `(?:--force|\s(?:-[dnquv46]*f|--mirror\b|["']?\+\S))`]),
+    commandWith(re `\bgit${OPTIONS}${SPACE}+push(?=\s)`, [re `(?:--force|${SPACE}(?:-[dnquv46]*f|--mirror\b|["']?\+\S))`]),
     /\bgit\s+reset\s+--hard/i, /\b(drop|truncate)\s+(table|database)\b/i, /\bdelete\s+from\b/i,
     /\bdd\s+if=/i, /\bmkfs\b/i, /\b(shutdown|reboot|halt)\b/i, /:\s*\(\s*\)\s*\{/,
     // curl … | sh, at the first pipe after the download
     commandWith(re `\b(?:curl|wget)\b`, [re `\|\s*(?:sudo\s+)?(?:ba)?sh`], '[^|]'),
     /\bchmod\s+-R\s+777/i, /\bnpm\s+publish\b/i,
-    new RegExp(re `\bterraform(?:\s+--?chdir=${WORD})?\s+(?:apply|destroy)`, 'i'),
-    new RegExp(re `\bkubectl${OPTIONS}\s+delete`, 'i'),
+    new RegExp(re `\bterraform(?:${SPACE}+--?chdir=${WORD})?${SPACE}+(?:apply|destroy)`, 'i'),
+    new RegExp(re `\bkubectl${OPTIONS}${SPACE}+delete`, 'i'),
     // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
-    new RegExp(re `\baws${OPTIONS}\s+[^\s;&|]+${OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b`, 'i'),
+    new RegExp(re `\baws${OPTIONS}${SPACE}+[^\s;&|]+${OPTIONS}${SPACE}+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b`, 'i'),
     /\bsudo\b/i,
     commandWith(re `\b(?:cat|base64|curl)\b`, [re `\.env\b`], re `[^\n]`),
 ];

@@ -102,7 +102,7 @@ describe('which shell commands a person has to confirm', { timeout: 60_000 }, ()
     expect(decisionOn(command)).toBe('passes');
   });
 
-  it.each(table.long)('decides on a long command without delay: $start$repeat…', ({ start, repeat, times }) => {
+  it.each(table.long)('decides on a long command without delay: %j', ({ start, repeat, times }) => {
     expect(decisionOn(start + repeat.repeat(times))).toBe('passes');
   });
 

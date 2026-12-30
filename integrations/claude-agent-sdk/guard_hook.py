@@ -58,8 +58,8 @@ TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
 # most one value: git -C dir push, kubectl --context prod -n web delete. Their
 # number is limited so that a long run of them is not read again from every start.
 _WORD = r"""(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+"""
-_BLANK = r"[^\S\n]+"  # a line break would end the command
-_OPTIONS = rf"(?:{_BLANK}-{_WORD}(?:{_BLANK}(?!-){_WORD})?){{0,6}}"
+_SPACE = r"[^\S\n]"  # white space, but not a line break, which ends a command
+_OPTIONS = rf"(?:{_SPACE}+-{_WORD}(?:{_SPACE}+(?!-){_WORD})?){{0,6}}"
 
 # One character of what may stand between a command and its flags: anything that
 # does not end the simple command. _shell_texts deals with $( ) and ` `.
@@ -81,7 +81,7 @@ def _command_with(command: str, *needs: str, gap: str = _GAP) -> str:
 def _rm_flag(letter: str, word: str) -> str:
     """A flag of rm: spelled out, alone or in a group. A group must hold nothing but
     rm's own flags, or `rm {} + -print` in a find command would have an -r."""
-    return rf"\s-(?:(?=\w*{letter})[dfiprvwx]+(?![\w-])|-{word}\b)"
+    return rf"{_SPACE}-(?:(?=\w*{letter})[dfiprvwx]+(?![\w-])|-{word}\b)"
 
 
 _RM = r"\brm(?<!--rm)(?=\s)"  # not docker run --rm
@@ -94,16 +94,16 @@ _DESTRUCTIVE = re.compile("|".join((
     # Both flags, in any place: git rm src -r --force. _RM_RECURSIVE has rm -r.
     _command_with(_RM, _RECURSIVE, _FORCE, gap=_RM_GAP),
     # git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
-    _command_with(rf"\bgit{_OPTIONS}\s+push(?=\s)", r"""(?:--force|\s(?:-[dnquv46]*f|--mirror\b|["']?\+\S))"""),
+    _command_with(rf"\bgit{_OPTIONS}{_SPACE}+push(?=\s)", rf"""(?:--force|{_SPACE}(?:-[dnquv46]*f|--mirror\b|["']?\+\S))"""),
     r"\bgit\s+reset\s+--hard", r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
     r"\bdd\s+if=", r"\bmkfs\b",
     # curl … | sh, at the first pipe after the download
     _command_with(r"\bcurl\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh", gap=r"[^|]"),
     r"\bnpm\s+publish\b",
-    rf"\bterraform(?:\s+--?chdir={_WORD})?\s+(?:apply|destroy)",
-    rf"\bkubectl{_OPTIONS}\s+delete",
+    rf"\bterraform(?:{_SPACE}+--?chdir={_WORD})?{_SPACE}+(?:apply|destroy)",
+    rf"\bkubectl{_OPTIONS}{_SPACE}+delete",
     # aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
-    rf"\baws{_OPTIONS}\s+[^\s;&|]+{_OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",
+    rf"\baws{_OPTIONS}{_SPACE}+[^\s;&|]+{_OPTIONS}{_SPACE}+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",
     r"\bsudo\b",
 )), re.I)
 # rm -r in any place, with or without -f. Without -f, rm asks before it deletes a
@@ -111,7 +111,7 @@ _DESTRUCTIVE = re.compile("|".join((
 # git rm and pnpm rm are taken out first: git refuses to lose uncommitted changes
 # unless forced, and pnpm removes a dependency.
 _RM_RECURSIVE = re.compile(_command_with(_RM, _RECURSIVE, gap=_RM_GAP), re.I)
-_OTHER_RM = re.compile(rf"\b(?:git{_OPTIONS}|p?npm){_BLANK}rm(?=\s)", re.I)
+_OTHER_RM = re.compile(rf"\b(?:git{_OPTIONS}|p?npm){_SPACE}+rm(?=\s)", re.I)
 
 
 def _shell_texts(command: str) -> set[str]:
