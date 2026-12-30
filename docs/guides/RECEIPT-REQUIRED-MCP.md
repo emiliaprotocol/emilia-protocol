@@ -192,7 +192,7 @@ const guardedHandleTool = withMcpReceiptGuard(handleTool, {
   annotations: {
     release_payment: {
       irreversible: true,
-      actionType: 'payment.release',
+      actionType: 'large_payment_release',
       targetResourceId: (args) => args.payment_id,
       amount: (args) => args.amount,
       currency: (args) => args.currency,

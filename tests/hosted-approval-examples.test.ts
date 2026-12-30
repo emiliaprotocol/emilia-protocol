@@ -16,7 +16,14 @@ import {
 
 const world = vi.hoisted(() => ({ db: null as any }));
 vi.mock('@/lib/write-guard', () => ({ getGuardedClient: () => world.db.client }));
-vi.mock('@/lib/supabase', () => ({ getServiceClient: () => world.db.client }));
+vi.mock('@/lib/supabase', () => ({
+  getServiceClient: () => world.db.client,
+  authenticateRequest: async (request: Request) => {
+    const key = request.headers.get('authorization')?.replace('Bearer ', '');
+    const entity = world.db.table('entities').find((row: any) => row.key === key);
+    return entity ? { entity, permissions: ['read', 'write'] } : { error: 'unknown key', status: 401 };
+  },
+}));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }), getClientIP: () => '203.0.113.7' }));
 vi.mock('@/lib/logger.js', () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -24,6 +31,9 @@ import { POST as askForApproval } from '../app/api/v1/approvals/route.js';
 import { GET as pollApproval } from '../app/api/v1/approvals/[requestId]/route.js';
 import { POST as options } from '../app/api/v1/signoffs/[signoffId]/webauthn-options/route.js';
 import { POST as decide } from '../app/api/v1/signoffs/[signoffId]/approve-webauthn/route.js';
+import { POST as createReceipt } from '../app/api/v1/trust-receipts/route.js';
+import { POST as requestSignoff } from '../app/api/v1/signoffs/request/route.js';
+import { POST as consume } from '../app/api/v1/trust-receipts/[receiptId]/consume/route.js';
 import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
 import { getEvidenceSigningKeypair } from '../lib/guard-evidence-receipt.js';
 import * as requireReceipt from '../packages/require-receipt/index.js';
@@ -37,6 +47,7 @@ import { requireReceiptForLangChainTool } from '../packages/langchain/index.js';
 import { createLangGraphApprovalAdapter } from '../packages/langgraph/index.js';
 import { createGrpcReceiptGuard } from '../packages/grpc-guard/index.mjs';
 import { createExternalAuthorizer } from '../packages/gateway-authz/index.mjs';
+import * as sdk from '../sdks/typescript/src/client.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -67,6 +78,8 @@ function snippet(path: string, name: string): string {
 
 const MODULES: Record<string, unknown> = {
   '@emilia-protocol/require-receipt': requireReceipt,
+  '@emilia-protocol/mcp-guard': mcpGuard,
+  '@emilia-protocol/sdk': sdk,
   './caid/impl/js/caid.mjs': caid,
   './caid/registry/enum-snapshots.mjs': caidRegistry,
 };
@@ -396,6 +409,36 @@ describe('a hosted payment approval at the guards that bind one call', () => {
         expect(rest.slice(0, 900), `${path}: ${part}`).toContain(part);
       }
     }
+  });
+});
+
+describe('the live guard, which asks the hosted service itself', () => {
+  it.each([
+    ['the guide', () => snippet(GUIDE, 'LIVE_GUARD')],
+    ['the MCP guide', () => block(MCP_GUIDE, 'withMcpReceiptGuard(')],
+    ['the README of mcp-guard', () => block('packages/mcp-guard/README.md', 'withMcpReceiptGuard(').split('// One-line dispatch swap')[0]],
+  ])('%s names an action the service knows, and runs the tool after the approval', async (_name, example) => {
+    db.insert('entities', { key: 'ep_live_acme', entity_id: 'agent:acme', organization_id: 'org_acme' });
+    const controller = enrollApprover(db, 'org_acme', 'ap_controller_jane');
+    vi.stubGlobal('fetch', async (url: string, init: any) => {
+      const [, , , resource, receiptId, step] = new URL(url).pathname.split('/');
+      const request = new Request(url, init) as any;
+      if (resource === 'signoffs') return requestSignoff(request);
+      return step === 'consume' ? consume(request, { params: Promise.resolve({ receiptId }) } as any) : createReceipt(request);
+    });
+    const ran: unknown[] = [];
+    const { guardedHandleTool } = await run(example(), {
+      apiKey: 'ep_live_acme',
+      process: { env: { EP_API_KEY: 'ep_live_acme', EP_BASE_URL: 'https://www.emiliaprotocol.ai' } },
+      handleTool: async (tool: string, args: any) => { ran.push([tool, args.payment_id]); return { ok: true }; },
+      waitForApprovedSignoff: async (signoffId: string) => {
+        expect(ran).toEqual([]);
+        expect((await decideWithPasskey(db, { options, decide } as any, controller, signoffId)).status).toBe(200);
+        return true;
+      },
+    }, ['guardedHandleTool']);
+    expect(await guardedHandleTool('release_payment', { payment_id: 'pi_1', amount: 200, currency: 'USD' })).toEqual({ ok: true });
+    expect(ran).toEqual([['release_payment', 'pi_1']]);
   });
 });
 
