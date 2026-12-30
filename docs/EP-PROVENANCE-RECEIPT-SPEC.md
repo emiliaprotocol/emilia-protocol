@@ -391,6 +391,10 @@ verifyProvenanceOffline(doc, opts):
 8. **Execution mismatch** — `execution.action_hash` does not equal the
    per-action approval's `action_hash` (approval authorized a *different*
    action than what executed).
+9. **Malformed chain** — `delegation_chain` is present but is not a list of
+   objects whose `sequence` is a number or missing, or a `scope` is not a list. A
+   verifier refuses such a document (`chain_links_bound`, `scope_containment`)
+   instead of reading it as an empty chain or raising an exception.
 
 The optional `agent_identity` and `liability` blocks are **advisory**:
 they are verified-if-signed and reported, but a malformed/absent/unsigned

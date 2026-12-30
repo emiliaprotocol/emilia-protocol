@@ -61,6 +61,21 @@ What to change: leave a date out, or set it to `null`, when there is no limit.
 
 What to change: write times as `Date.prototype.toISOString()` does.
 
+### Security: a misplaced value is refused, never thrown
+
+- `verifyProvenanceOffline`, `verifyProvenanceOfflineV2` and `verifyTrustReceipt`
+  used to throw when a presenter put an object without a text form where they
+  expect text. They now return a refusal. Values from the document go into
+  messages as they are when they are text and as JSON otherwise, each cut at
+  200 characters.
+- In `verifyTrustReceipt`, contexts and signoffs must be objects, and their ids,
+  digests and signatures must be text. A list holding one text is no longer read
+  as that text.
+- A `delegation_chain` that is present but is not a list of objects in numeric
+  `sequence` is refused; it used to count as no chain at all, or to throw.
+  Constraints that are not an object of named limits must be repeated unchanged by
+  the next delegation.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

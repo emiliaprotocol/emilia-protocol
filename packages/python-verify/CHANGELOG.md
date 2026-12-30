@@ -50,6 +50,20 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
   as in the other languages. `EP-RESOLUTION-BME04-v1` keeps the narrower form its
   contract states.
 
+### Security: a misplaced value is refused, never raised
+
+- `verify_provenance_offline` and `verify_trust_receipt` return a refusal for a
+  value of the wrong kind anywhere in the document. They used to raise.
+- A `delegation_chain` that is present but is not a list of objects in numeric
+  `sequence`, and a `scope` that is not a list, are refused by name. Constraints
+  that are not an object of named limits must be repeated unchanged by the next
+  delegation.
+
+### Fixed
+
+- `verify_provenance_offline` checks scope containment in time that follows the
+  length of the scopes, not their product. The answers are unchanged.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

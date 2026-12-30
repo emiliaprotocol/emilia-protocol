@@ -111,56 +111,66 @@ func provWellFormedScopeToken(token string) bool {
 	return provenanceActionTypePattern.MatchString(candidate)
 }
 
-func provScopePermits(scope []any, actionType string) bool {
+// provScopeIndex holds the well-formed grants of a scope and the lengths of its
+// glob prefixes. A scope is presenter input. Indexing it once makes a containment
+// check cost the size of the token being checked, not the size of the scope it is
+// checked against. The answer is the same as testing the token against every grant.
+type provScopeIndex struct {
+	tokens            map[string]bool
+	globPrefixLengths map[int]bool
+}
+
+func provIndexScope(scope any) provScopeIndex {
+	index := provScopeIndex{tokens: map[string]bool{}, globPrefixLengths: map[int]bool{}}
+	grants, _ := scope.([]any)
+	for _, raw := range grants {
+		grant, isText := raw.(string)
+		if !isText || !provWellFormedScopeToken(grant) {
+			continue
+		}
+		index.tokens[grant] = true
+		if strings.HasSuffix(grant, ".*") {
+			index.globPrefixLengths[len(grant)-2] = true
+		}
+	}
+	return index
+}
+
+// permits reports whether the scope permits one action type: by the exact token,
+// by "*", or by a "prefix.*" glob.
+func (scope provScopeIndex) permits(actionType string) bool {
 	if !provenanceActionTypePattern.MatchString(actionType) {
 		return false
 	}
-	for _, g := range scope {
-		grant, _ := g.(string)
-		if !provWellFormedScopeToken(grant) {
-			continue
-		}
-		if grant == "*" || grant == actionType {
+	if scope.tokens["*"] || scope.tokens[actionType] {
+		return true
+	}
+	for length := range scope.globPrefixLengths {
+		if length <= len(actionType) && (length == len(actionType) || actionType[length] == '.') &&
+			scope.tokens[actionType[:length]+".*"] {
 			return true
-		}
-		if strings.HasSuffix(grant, ".*") {
-			prefix := grant[:len(grant)-2]
-			if actionType == prefix || strings.HasPrefix(actionType, prefix+".") {
-				return true
-			}
 		}
 	}
 	return false
 }
 
-func provScopeAsSlice(v any) []any {
-	s, _ := v.([]any)
-	return s
-}
-
 func provScopeContained(parent, child map[string]any) bool {
-	for _, token := range provScopeAsSlice(child["scope"]) {
-		probe, ok := token.(string)
-		if !ok || !provWellFormedScopeToken(probe) {
+	childScope, isList := child["scope"].([]any)
+	if child["scope"] != nil && !isList {
+		return false
+	}
+	parentScope := provIndexScope(parent["scope"])
+	for _, token := range childScope {
+		probe, isText := token.(string)
+		if !isText || !provWellFormedScopeToken(probe) {
 			return false
 		}
-		if probe == "*" {
-			parentPermitsAll := false
-			for _, parentToken := range provScopeAsSlice(parent["scope"]) {
-				if parentToken == "*" {
-					parentPermitsAll = true
-					break
-				}
-			}
-			if !parentPermitsAll {
-				return false
-			}
-			continue
+		// A child glob is contained exactly when its prefix is permitted.
+		contained := parentScope.tokens["*"]
+		if probe != "*" {
+			contained = parentScope.permits(strings.TrimSuffix(probe, ".*"))
 		}
-		if strings.HasSuffix(probe, ".*") {
-			probe = probe[:len(probe)-2]
-		}
-		if !provScopePermits(provScopeAsSlice(parent["scope"]), probe) {
+		if !contained {
 			return false
 		}
 	}
@@ -190,7 +200,16 @@ func provScopeContained(parent, child map[string]any) bool {
 // constraintsMonotonic mirrors packages/verify/provenance.js: a child may add
 // constraints but never relax one its parent set (numeric ceilings tighten-only,
 // array allow-lists subset-only, other types unchanged, no dropping a key).
-func constraintsMonotonic(parentC, childC map[string]any) bool {
+func constraintsMonotonic(parent, child any) bool {
+	if provConstrainsNothing(parent) {
+		return true
+	}
+	parentC, childC := getMap(parent), getMap(child)
+	if parentC == nil || childC == nil {
+		// Without named keys there is nothing to compare one by one: the child
+		// repeats the parent's constraints unchanged.
+		return Canonicalize(parent) == Canonicalize(child)
+	}
 	for k, pv := range parentC {
 		cv, ok := childC[k]
 		if !ok {
@@ -219,6 +238,25 @@ func constraintsMonotonic(parentC, childC map[string]any) bool {
 		}
 	}
 	return true
+}
+
+// provConstrainsNothing reports whether constraints are absent or empty.
+func provConstrainsNothing(constraints any) bool {
+	switch value := constraints.(type) {
+	case nil:
+		return true
+	case bool:
+		return !value
+	case string:
+		return value == ""
+	case []any:
+		return len(value) == 0
+	case map[string]any:
+		return len(value) == 0
+	default:
+		number, isNumber := toFloat(value)
+		return isNumber && number == 0
+	}
 }
 
 func toFloat(v any) (float64, bool) {
@@ -261,6 +299,33 @@ func provDelegationProofBytes(link map[string]any) string {
 		subset[f] = link[f]
 	}
 	return Canonicalize(subset)
+}
+
+// provDelegationLinks returns the delegation links in the order they name. The
+// chain is not well formed unless it is a list of objects whose sequence is a
+// number or missing.
+func provDelegationLinks(presented any) ([]map[string]any, bool) {
+	entries, isList := presented.([]any)
+	if presented != nil && !isList {
+		return nil, false
+	}
+	chain := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		link := getMap(entry)
+		if link == nil {
+			return nil, false
+		}
+		if _, isNumber := toFloat(link["sequence"]); link["sequence"] != nil && !isNumber {
+			return nil, false
+		}
+		chain = append(chain, link)
+	}
+	sort.SliceStable(chain, func(i, j int) bool {
+		first, _ := toFloat(chain[i]["sequence"])
+		second, _ := toFloat(chain[j]["sequence"])
+		return first < second
+	})
+	return chain, true
 }
 
 // VerifyProvenanceOffline verifies an EP-PROVENANCE-CHAIN-v1 document. opts keys:
@@ -357,16 +422,11 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		checks["execution_binding"] = hexStrip(exec["action_hash"]) == hexStrip(ar["action_hash"])
 	}
 
-	chainAny, _ := doc["delegation_chain"].([]any)
-	chain := make([]map[string]any, 0, len(chainAny))
-	for _, c := range chainAny {
-		chain = append(chain, getMap(c))
+	chain, wellFormed := provDelegationLinks(doc["delegation_chain"])
+	if !wellFormed {
+		fail("chain_links_bound")
+		return ProvenanceResult{false, checks}
 	}
-	sort.SliceStable(chain, func(i, j int) bool {
-		si, _ := toFloat(chain[i]["sequence"])
-		sj, _ := toFloat(chain[j]["sequence"])
-		return si < sj
-	})
 	delegationKeys := getMap(opts["delegationKeys"])
 	rootApprovers := provReceiptApprovers(getMap(root["receipt"]))
 	rootScope := []any{}
@@ -414,7 +474,7 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		if !provScopeContained(parent, link) {
 			fail("scope_containment")
 		}
-		if !constraintsMonotonic(getMap(parent["constraints"]), getMap(link["constraints"])) {
+		if !constraintsMonotonic(parent["constraints"], link["constraints"]) {
 			fail("constraints_monotonic")
 		}
 		// narrow effective cap forward
@@ -443,7 +503,7 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	actionType := getStr(getMap(getMap(approval["receipt"])["action"]), "action_type")
 	if actionType == "" {
 		fail("leaf_permits_action")
-	} else if !provScopePermits(provScopeAsSlice(parent["scope"]), actionType) {
+	} else if !provIndexScope(parent["scope"]).permits(actionType) {
 		fail("leaf_permits_action")
 	}
 

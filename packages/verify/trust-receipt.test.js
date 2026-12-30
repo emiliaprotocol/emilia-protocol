@@ -1101,3 +1101,34 @@ test('step 5 — an empty inclusion_path with a nonzero leaf_index is REFUSED ev
     assert.equal(r.valid, false);
     assert.match(r.errors.join(' '), /empty inclusion_path requires leaf_index 0 in a single-leaf tree/);
 });
+// ── a presenter may put any JSON value anywhere ─────────────────────────────
+test('ids, digests and signatures that are not text are refused by name, never converted', () => {
+    const places = [
+        ['action_hash'], ['log_proof', 'leaf_hash'], ['log_proof', 'checkpoint', 'root_hash'],
+        ['log_proof', 'checkpoint', 'log_signature'],
+        ...['action_hash', 'policy_hash', 'approver'].map((key) => ['contexts', '1', key]),
+        ...['context_hash', 'approver_key_id'].map((key) => ['signoffs', '1', key]),
+    ];
+    for (const opts of [OPTS, STRICT_OPTS]) {
+        for (const path of places) {
+            for (const wrap of [(text) => [text], () => ({ toString: 1 }), () => 5]) {
+                const receipt = buildReceipt();
+                const holder = path.slice(0, -1).reduce((value, key) => value[key], receipt);
+                holder[path.at(-1)] = wrap(holder[path.at(-1)]);
+                const { valid, errors } = verifyTrustReceipt(receipt, opts);
+                assert.equal(valid, false, path.join('.'));
+                assert.match(errors.join(), /must be objects, and their ids, digests and signatures must be text/, path.join('.'));
+            }
+        }
+        for (const list of ['contexts', 'signoffs']) {
+            const receipt = buildReceipt();
+            receipt[list] = [...receipt[list], null];
+            assert.match(verifyTrustReceipt(receipt, opts).errors.join(), /contexts and signoffs must be objects/);
+        }
+    }
+});
+test('an advisory report names a trigger that is not text by its kind', () => {
+    const { valid, attestation } = verifyTrustReceipt(buildReceipt({ attestation: { escalation_trigger: { toString: 1 } } }), OPTS);
+    assert.equal(valid, true, 'the report stays advisory');
+    assert.match(attestation.issues.join(), /invalid escalation_trigger "object"/);
+});

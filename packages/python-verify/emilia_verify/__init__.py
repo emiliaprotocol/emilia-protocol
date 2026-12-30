@@ -1189,10 +1189,17 @@ def _context_authorizes(context: Any) -> bool:
 def verify_trust_receipt(receipt: Any, opts: Optional[dict] = None) -> dict:
     """Offline EP §6.2 Trust Receipt verifier (I-D §6.3). Mirrors packages/verify
     verifyTrustReceipt; the PIP-007 attestation report is advisory and omitted
-    (it never affects validity). Fail-closed."""
-    opts = opts or {}
+    (it never affects validity). Fail-closed; never raises on a bad receipt."""
     checks = {"action_hash": False, "context_commitments": False, "signoff_signatures": False,
               "sod": False, "inclusion": False, "checkpoint_signature": False, "windows": False}
+    try:
+        return _verify_trust_receipt(receipt, opts or {}, checks)
+    except Exception:
+        return {"valid": False, "checks": dict.fromkeys(checks, False),
+                "errors": ["receipt holds a value of the wrong kind"]}
+
+
+def _verify_trust_receipt(receipt: Any, opts: dict, checks: dict) -> dict:
     errors = []
 
     def fail(msg):
@@ -1450,21 +1457,25 @@ def _well_formed_scope_token(token):
     return _PROVENANCE_ACTION_TYPE_RE.fullmatch(candidate) is not None
 
 
-def _scope_permits(scope, action_type):
-    if (not isinstance(scope, list)
-            or not isinstance(action_type, str)
-            or _PROVENANCE_ACTION_TYPE_RE.fullmatch(action_type) is None):
+def _index_scope(scope):
+    """The well-formed grants of a scope, and the lengths of its glob prefixes. A
+    scope is presenter input. Indexing it once makes a containment check cost the
+    size of the token being checked, not the size of the scope it is checked
+    against. The answer is the same as testing the token against every grant."""
+    tokens = {grant for grant in scope if _well_formed_scope_token(grant)} if isinstance(scope, list) else set()
+    return tokens, {len(grant) - 2 for grant in tokens if grant.endswith(".*")}
+
+
+def _scope_permits(index, action_type):
+    """Whether an indexed scope permits one action type: by the exact token, by
+    ``*``, or by a ``prefix.*`` glob."""
+    tokens, glob_prefix_lengths = index
+    if not isinstance(action_type, str) or _PROVENANCE_ACTION_TYPE_RE.fullmatch(action_type) is None:
         return False
-    for grant in scope:
-        if not _well_formed_scope_token(grant):
-            continue
-        if grant == "*" or grant == action_type:
-            return True
-        if isinstance(grant, str) and grant.endswith(".*"):
-            prefix = grant[:-2]
-            if action_type == prefix or action_type.startswith(prefix + "."):
-                return True
-    return False
+    if "*" in tokens or action_type in tokens:
+        return True
+    return any((length == len(action_type) or action_type[length:length + 1] == ".")
+               and f"{action_type[:length]}.*" in tokens for length in glob_prefix_lengths)
 
 
 def _num(v):
@@ -1495,19 +1506,27 @@ def _js_min(a, b):
     return a if a < b else b
 
 
-def _scope_containment_violations(parent, child):
-    viol = []
-    for token in child.get("scope") or []:
+def _scope_violation(parent_scope, child_scope):
+    """The first way in which a child scope leaves its parent scope, or None."""
+    if child_scope is None:
+        return None
+    if not isinstance(child_scope, list):
+        return "child scope is not a list of tokens"
+    parent = _index_scope(parent_scope)
+    for token in child_scope:
         if not _well_formed_scope_token(token):
-            viol.append("malformed child scope token")
-            continue
-        if token == "*":
-            if "*" not in (parent.get("scope") or []):
-                viol.append("scope exceeds parent")
-            continue
-        probe = token[:-2] if isinstance(token, str) and token.endswith(".*") else token
-        if not _scope_permits(parent.get("scope"), probe):
-            viol.append("scope exceeds parent")
+            return "malformed child scope token"
+        # A child glob is contained exactly when its prefix is permitted.
+        contained = ("*" in parent[0] if token == "*"
+                     else _scope_permits(parent, token[:-2] if token.endswith(".*") else token))
+        if not contained:
+            return "scope exceeds parent"
+    return None
+
+
+def _scope_containment_violations(parent, child):
+    scope_violation = _scope_violation(parent.get("scope"), child.get("scope"))
+    viol = [scope_violation] if scope_violation else []
     # Cap containment, fail-closed on a non-numeric child cap (parity with JS/Go).
     # When the parent has a finite cap, the child must be absent/None (inherits) OR a
     # finite number <= parent. A present-but-non-numeric child cap coerces to NaN;
@@ -1529,12 +1548,16 @@ def _scope_containment_violations(parent, child):
 
 
 def _constraints_monotonic(parent_c, child_c):
-    p = parent_c or {}
-    c = child_c or {}
-    for k, pv in p.items():
-        if k not in c:
+    if not parent_c:
+        return True
+    # Without named keys there is nothing to compare one by one: the child
+    # repeats the parent's constraints unchanged.
+    if not isinstance(parent_c, dict) or not isinstance(child_c, dict):
+        return canonicalize(parent_c) == canonicalize(child_c)
+    for k, pv in parent_c.items():
+        if k not in child_c:
             return False
-        cv = c[k]
+        cv = child_c[k]
         if isinstance(pv, (int, float)) and not isinstance(pv, bool) and isinstance(cv, (int, float)) and not isinstance(cv, bool):
             if cv > pv:
                 return False
@@ -1562,20 +1585,43 @@ def _delegation_proof_bytes(link):
     return canonicalize({f: link.get(f) for f in _DELEGATION_PROOF_FIELDS}).encode("utf-8")
 
 
+def _delegation_links(presented):
+    """The delegation links in the order they name, or None when the chain is not a
+    list of objects whose sequence is a number or missing."""
+    if presented is None:
+        return []
+    if not isinstance(presented, list):
+        return None
+    for link in presented:
+        sequence = link.get("sequence") if isinstance(link, dict) else ""
+        if sequence is not None and (isinstance(sequence, bool) or not isinstance(sequence, (int, float))):
+            return None
+    return sorted(presented, key=lambda link: link.get("sequence") or 0)
+
+
 def verify_provenance_offline(doc, opts=None):
-    """Mirror of packages/verify/provenance.js verifyProvenanceOffline. Fail-closed."""
-    opts = opts or {}
-    human_classes = opts.get("humanKeyClasses") or _DEFAULT_HUMAN_KEY_CLASSES
-    allow_unsigned = opts.get("allowUnsignedDelegations") is True
-    import time as _time
-    now = opts.get("now") if isinstance(opts.get("now"), (int, float)) else _time.time() * 1000
-    require_always = opts.get("requireActionApprovalAlways") is True
+    """Mirror of packages/verify/provenance.js verifyProvenanceOffline. Fail-closed;
+    never raises on a bad document."""
     checks = {"version": False, "root_receipt_valid": False, "root_human_signoff": False,
               "per_action_required": True, "action_receipt_valid": True, "action_human_signoff": True,
               "execution_binding": True, "chain_anchored": True, "chain_links_bound": True,
               "delegations_signed": True, "proof_key_bound": True, "delegations_not_expired": True,
               "scope_containment": True, "constraints_monotonic": True, "leaf_permits_action": True, "temporal_containment": True}
     errors = []
+    try:
+        return _verify_provenance(doc, opts or {}, checks, errors)
+    except Exception:
+        checks["chain_links_bound"] = False
+        errors.append("provenance document holds a value of the wrong kind")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
+
+
+def _verify_provenance(doc, opts, checks, errors):
+    human_classes = opts.get("humanKeyClasses") or _DEFAULT_HUMAN_KEY_CLASSES
+    allow_unsigned = opts.get("allowUnsignedDelegations") is True
+    import time as _time
+    now = opts.get("now") if isinstance(opts.get("now"), (int, float)) else _time.time() * 1000
+    require_always = opts.get("requireActionApprovalAlways") is True
 
     def fail(k, m):
         checks[k] = False
@@ -1636,7 +1682,10 @@ def verify_provenance_offline(doc, opts=None):
             checks["action_human_signoff"] = _has_human_signoff(approval["receipt"], human_classes)
         checks["execution_binding"] = _hex_of(exec_.get("action_hash")) == _hex_of(approval["receipt"].get("action_hash"))
 
-    chain = sorted(list(doc.get("delegation_chain") or []), key=lambda x: x.get("sequence") or 0)
+    chain = _delegation_links(doc.get("delegation_chain"))
+    if chain is None:
+        fail("chain_links_bound", "delegation_chain is not a list of delegation objects in numeric sequence")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
     delegation_keys = opts.get("delegationKeys") or {}
     root_approvers = _receipt_approvers((doc.get("root_signoff") or {}).get("receipt")) if doc.get("root_signoff") else set()
     root_at = (((doc.get("root_signoff") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
@@ -1691,7 +1740,7 @@ def verify_provenance_offline(doc, opts=None):
     action_type = (((doc.get("action_approval") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
     if not action_type:
         fail("leaf_permits_action", "cannot determine executed action_type")
-    elif not _scope_permits(parent.get("scope"), action_type):
+    elif not _scope_permits(_index_scope(parent.get("scope")), action_type):
         fail("leaf_permits_action", "leaf/root scope does not permit executed action")
 
     commit = _instant_ms((((doc.get("action_approval") or {}).get("receipt") or {}).get("consumption") or {}).get("committed_at")) if (doc.get("action_approval") or {}).get("receipt") else None

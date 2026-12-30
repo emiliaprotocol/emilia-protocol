@@ -47,6 +47,19 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   nanoseconds, and no longer stop at nine fraction digits.
   `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
 
+### Security: a misplaced value in a delegation chain is refused
+
+- `VerifyProvenanceOffline` refuses a `delegation_chain` that is present but is not
+  a list of objects in numeric `sequence`, and a `scope` that is not a list. Such a
+  chain used to count as no chain at all. Constraints that are not an object of
+  named limits must be repeated unchanged by the next delegation; they used to be
+  dropped.
+
+### Fixed
+
+- `VerifyProvenanceOffline` checks scope containment in time that follows the
+  length of the scopes, not their product. The answers are unchanged.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

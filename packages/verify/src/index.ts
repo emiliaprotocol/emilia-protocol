@@ -1407,7 +1407,7 @@ function buildAttestationReport(contexts: any[]): Obj {
   // Per-attestation §1 malformations (SHOULD-flag).
   for (const ctx of withAtt) {
     const att = ctx.initiator_attestation;
-    const who = ctx.approver || 'unknown approver';
+    const who = typeof ctx.approver === 'string' && ctx.approver ? ctx.approver : 'unknown approver';
     if (!att || typeof att !== 'object' || Array.isArray(att)) {
       issues.push(`initiator_attestation for ${who} is not an object`);
       continue;
@@ -1418,7 +1418,8 @@ function buildAttestationReport(contexts: any[]): Obj {
       }
     }
     if (!ATTESTATION_TRIGGERS.has(att.escalation_trigger)) {
-      issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${att.escalation_trigger}"`);
+      const trigger = typeof att.escalation_trigger === 'string' ? att.escalation_trigger : typeof att.escalation_trigger;
+      issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${trigger}"`);
     }
     if (att.escalation_trigger === 'policy_rule' && !att.policy_basis) {
       issues.push(`initiator_attestation for ${who} uses escalation_trigger "policy_rule" without policy_basis (PIP-007 §1)`);
@@ -1429,6 +1430,22 @@ function buildAttestationReport(contexts: any[]): Obj {
   }
 
   return { present: true, consistent, issues };
+}
+
+/**
+ * Whether every context and signoff is an object, and every member that
+ * verifyTrustReceipt looks up, compares or puts into a message is text or absent.
+ * A presenter may send an object there instead, whose conversion to text throws,
+ * or a list that converts to the text of its only entry.
+ */
+function identifiersAreText(receipt: any, contexts: any[], signoffs: any[]): boolean {
+  if (![...contexts, ...signoffs].every((entry) => entry && typeof entry === 'object')) return false;
+  const { leaf_hash, checkpoint } = receipt.log_proof ?? {};
+  return [
+    receipt.action_hash, leaf_hash, checkpoint?.root_hash, checkpoint?.log_signature,
+    ...contexts.flatMap((context) => [context.action_hash, context.policy_hash, context.approver]),
+    ...signoffs.flatMap((signoff) => [signoff.context_hash, signoff.approver_key_id]),
+  ].every((value) => value === undefined || value === null || typeof value === 'string');
 }
 
 function trustReceiptCanonicalProfileError(receipt: any): string | null {
@@ -1648,6 +1665,9 @@ export function verifyTrustReceipt(receipt: any, opts: Obj = {}): Obj {
       && (Object.hasOwn(context, 'prev_context_hash') || Object.hasOwn(context, 'prev_signoff_hash')));
   if (!receipt.action || !receipt.action_hash) return fail('Missing action or action_hash');
   if (contexts.length === 0 || signoffs.length === 0) return fail('Missing contexts or signoffs');
+  if (!identifiersAreText(receipt, contexts, signoffs)) {
+    return fail('contexts and signoffs must be objects, and their ids, digests and signatures must be text');
+  }
 
   // I-JSON canonicalization gate (fail-closed) — identical guard to verifyReceipt.
   // Every field folded into a signed digest below (action, contexts, leaf content)
