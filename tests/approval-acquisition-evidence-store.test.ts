@@ -154,6 +154,27 @@ describe('approval evidence storage and binding hostility', () => {
     await expect(loadApprovalStatus(row())).rejects.toBeInstanceOf(ApprovalEvidenceError);
   });
 
+  it('fails closed when the approver registry cannot be read', async () => {
+    const receiptId = 'receipt-1';
+    const events = [
+      {
+        event_type: 'guard.trust_receipt.created', actor_id: 'ep:cloud-key:producer-key', created_at: '2026-07-22T03:00:00.000Z',
+        after_state: { organization_id: 'tenant-a', action_hash: 'a', signoff_required: true, required_assurance: 'A' },
+      },
+      { event_type: 'guard.signoff.requested', actor_id: 'ep:cloud-key:producer-key', after_state: { signoff_id: 'sig_1', approver_id: 'approver@example.test' } },
+      { event_type: 'guard.signoff.approved', actor_id: 'approver@example.test', after_state: { signoff_id: 'sig_1', approver_id: 'approver@example.test' } },
+    ];
+    const audit = query({ data: events, error: null });
+    mocks.getServiceClient.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'audit_events') return audit.client.from();
+        throw new Error('registry down');
+      },
+    });
+    await expect(loadApprovalStatus(row({ receipt_id: receiptId }), new Date('2026-07-22T04:00:00.000Z')))
+      .rejects.toBeInstanceOf(ApprovalEvidenceError);
+  });
+
   it('normalizes service-client construction failures', async () => {
     mocks.getServiceClient.mockImplementation(() => { throw new Error('secret detail'); });
     await expect(loadApprovalStatus(row())).rejects.toMatchObject({
