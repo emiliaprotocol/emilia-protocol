@@ -377,8 +377,10 @@ jobs:
           node --test \
             examples/action-escrow/scenario.test.mjs \
             examples/action-escrow/standalone.test.mjs \
+            examples/adverse-determination.test.mjs \
             examples/agent-mailbox-v0.1/demo.test.mjs \
             examples/apertoid-gate-dai/demo.test.mjs \
+            examples/audit/agentic-audit-trail-demo.test.mjs \
             examples/audit-procedure-evidence/demo.test.mjs \
             examples/authority-loop-v1/demo.test.mjs \
             examples/bulk-power-action-assurance-v0.1/run.test.mjs \
