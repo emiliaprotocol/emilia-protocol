@@ -12,6 +12,7 @@ import { getGuardedClient } from '@/lib/write-guard';
 import { buildSamlSp, validateSamlResponse } from '@/lib/sso/saml';
 import { loadConnection, spOrigin } from '@/lib/sso/config';
 import { mintSession, SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from '@/lib/sso/session';
+import { resolveDirectoryUser } from '@/lib/sso/directory';
 import { normalizeUserName } from '@/lib/scim/core';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
@@ -129,10 +130,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return epProblem(503, 'saml_replay_cache_unavailable', 'SAML replay protection is unavailable');
   }
 
-  const directory = await resolveDirectory(tenant, result.profile);
+  // Link the asserted identity to the SCIM-provisioned directory: is this a
+  // known, currently-active approver? (No JIT write — a deactivated/absent user
+  // is surfaced, not silently created.) The NameID decides; the e-mail attribute
+  // of an assertion never does.
+  const { directory, userName } = await resolveDirectoryUser(tenant, { subject: result.profile.nameID });
   if (!directory.matched || !directory.active) {
     return epProblem(403, 'sso_identity_not_provisioned', 'The asserted identity is not active in this tenant directory');
   }
+  // For the same reason the session carries the asserted address only when it is
+  // the directory's own name for this user.
+  const email = normalizeUserName(result.profile.email) === userName ? result.profile.email : undefined;
 
   // Mint the EP session — this is what "logged in" means. The session asserts
   // the verified identity; signing authority still requires the enrolled
@@ -140,7 +148,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const token = await mintSession({
     tenant,
     subject: result.profile.nameID,
-    email: result.profile.email,
+    email,
     protocol: 'saml',
     directory,
   });
@@ -148,33 +156,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     authenticated: true,
     protocol: 'saml',
     tenant,
-    identity: { nameID: result.profile.nameID, email: result.profile.email },
+    identity: { nameID: result.profile.nameID, email },
     directory,
     session: 'set',
   });
   res.cookies.set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS as any);
   res.cookies.delete(SAML_STATE_COOKIE);
   return res;
-}
-
-// Link the asserted identity to the SCIM-provisioned directory: is this a known,
-// currently-active approver? (No JIT write — a deactivated/absent user is
-// surfaced, not silently created.)
-async function resolveDirectory(
-  tenant: string,
-  profile: any,
-): Promise<{ matched: boolean; active: boolean; user_id?: string; error?: string }> {
-  try {
-    const supabase = getGuardedClient();
-    const { data } = await supabase
-      .from('scim_users')
-      .select('id, active, display_name')
-      .eq('tenant_id', tenant)
-      .eq('user_name', normalizeUserName(profile.email || profile.nameID))
-      .maybeSingle();
-    if (!data) return { matched: false, active: false };
-    return { matched: true, active: data.active !== false, user_id: data.id };
-  } catch {
-    return { matched: false, active: false, error: 'directory_lookup_failed' };
-  }
 }

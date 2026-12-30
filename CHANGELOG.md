@@ -101,6 +101,99 @@ Historical entries below retain the labels used when they were written.
   needs a Claude Code or SDK version that knows it, so test it once by renaming the
   script: the next command must be refused.
 
+### Guard policy: a request cannot talk its way out of a signoff
+
+- A vendor bank-account change (`vendor_bank_account_change`) always waits for
+  a named person with a passkey, on `POST /api/v1/trust-receipts` and on every
+  FinGuard and GovGuard adapter. The list of changed fields in the request no
+  longer plays a part in that decision.
+- A benefit address change (`benefit_address_change`) passes without a person
+  only when the request names at least one changed field, every field it names
+  is cosmetic (today that is `display_name`), and neither the before/after
+  states nor a routing field in the same request shows another change. A
+  request that names no field, or a field the policy does not know, waits for
+  a person.
+- The dual-authorization tier (≥ $1M) depends on the action type and the
+  amount only. A release that also names a money-destination field keeps it.
+- A request that carries both `target_changed_fields` and its older name
+  `changed_fields` with different contents is refused with
+  `400 ambiguous_changed_fields`.
+- The hashed policy content is now `EP-GUARD-POLICY-v3`, so `policy_hash`
+  changes for every policy id. Receipts issued earlier keep the terms they
+  were issued with until they expire, at most 24 hours later.
+- What to change: handle `pending_signoff` for these two actions if your
+  integration treated them as automatic. If an authority registry entry pins a
+  `policy_hash`, pin the new value; until then its requests are refused as a
+  policy mismatch. Leave bookkeeping members such as `updated_at` out of the
+  two states if a cosmetic benefit change should keep passing on its own.
+
+### Approval page: payee, destination, and hidden characters
+
+- The approval page prints payee and destination as labelled lines next to
+  amount and currency. An action that pays money or changes where it goes, but
+  leaves one of them out, says "not stated in this request".
+- A request is refused with `400 hostile_display_codepoints` when the payee
+  name or another payment field holds a hidden or direction-changing character:
+  bidirectional controls, zero-width characters, or control characters. The
+  same check now also sees the target an adapter takes from its own field, such
+  as `vendor_id` or `case_id`, and the two states of a policy rollout.
+  `POST /api/cloud/approvals` and `EP-APPROVAL-v1` requests refuse such a payee
+  name before anything is created.
+- The text a phone shows follows the same rule:
+  `POST /api/v1/mobile/actions/{actionReference}/supersede` refuses a
+  `presentation` that holds such a character. Actions already waiting on a
+  phone are not affected.
+- Whatever else the page prints from the signed action shows such a character
+  as `<U+202E>` instead of applying it.
+- The signed rendering (`EP-WYSIWYS-RENDER-v1`) and its display hash are
+  unchanged, so approvals requested earlier stay valid.
+- What to change: remove such characters from names and references before you
+  send them. They often come along when text is copied from documents or web
+  pages. Names in any script are fine without them; the zero-width joiners some
+  scripts use inside a word count as hidden characters here.
+
+### Trust Desk: one questionnaire file cannot hold up the service
+
+- An `.xlsx` file is unpacked under hard limits before the spreadsheet library
+  sees it: at most 2,048 entries, 16 MB for one entry, 64 MB in total, and 200
+  times the compressed size. This is the check `.docx` files already had, now
+  one shared function. In `.xlsx` files it also accepts sizes stored behind the
+  data, which LibreOffice and Java programs write, when they repeat the
+  directory exactly.
+- A file must be what its name says: `.xlsx` a workbook in a ZIP container,
+  `.xls` an Excel 97-2003 file or older compound file. Web pages, text,
+  OpenDocument, and other files under these names are no longer parsed.
+- `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
+  of their own, one after the other. It may take 10 seconds and 384 MB of
+  memory and return 8 million characters, and it receives no secrets.
+- One pasted line with a long run of question marks no longer takes minutes.
+- Whatever goes over a limit or cannot be read gets the existing answer: a
+  reviewer looks at it (`extraction_unsupported:<format>`), and
+  `POST /api/trust-desk/triage` returns 415. A file that a parser rejected used
+  to end as a failed engagement.
+- What to change: save an export that is really a web page or text, but carries
+  the name `.xls`, as a real workbook or as `.csv`. If you host the service
+  yourself, it must be allowed to start a Node process from the application
+  root; without that, these four formats go to a reviewer.
+
+### Single sign-on: an unverified e-mail address does not say who you are
+
+- With OpenID Connect, a login belongs to the directory user whose `externalId`
+  or `userName` is the token's `sub`. The `email` claim counts only when the
+  token also says `"email_verified": true`; `validateIdToken` returns no
+  `email` otherwise, and the session does not carry the address.
+- With SAML, a login belongs to the directory user whose `externalId` or
+  `userName` is the `NameID`. The e-mail attribute no longer plays a part.
+- Exactly one active user must match. A login that matches nobody, or whose
+  `sub` and verified address belong to two users, gets the existing
+  `403 sso_identity_not_provisioned`.
+- What to change: if your OpenID provider does not send `email_verified`,
+  provision its `sub` as `externalId`. Microsoft Entra ID sends neither a
+  verified address nor a `sub` you can provision, so connect it through SAML.
+  If your SAML `NameID` is neither the `userName` nor the `externalId` you
+  provision, change it to one of them. See
+  [`docs/SSO.md`](docs/SSO.md#whose-login-it-is).
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

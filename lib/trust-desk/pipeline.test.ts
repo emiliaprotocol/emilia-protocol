@@ -137,6 +137,25 @@ describe('trust-desk pipeline (composed answers, stubbed provider)', () => {
     expect(result.reason).toBe('no_questions_extracted');
   });
 
+  // Whatever is wrong with a file, the customer gets "a reviewer looks at it",
+  // never a failed engagement.
+  it.each([
+    ['text named as a workbook', 'questionnaire.xlsx', 'Question\nDo you encrypt data at rest?', 'extraction_unsupported:xlsx'],
+    ['a web page named as an old workbook', 'questionnaire.xls', '<table><tr><td>Do you encrypt data?</td></tr></table>', 'extraction_unsupported:xls'],
+    ['a damaged PDF', 'questionnaire.pdf', '%PDF-1.7 and then nothing useful', 'extraction_unsupported:pdf'],
+    ['a damaged Word file', 'questionnaire.docx', 'PK and then nothing useful', 'extraction_unsupported:docx'],
+    ['an unknown format', 'questionnaire.doc', 'anything', 'extraction_unsupported:doc'],
+    ['JSON that holds nothing', 'questionnaire.json', 'null', 'no_questions_extracted'],
+  ])('escalates %s to a reviewer', async (_label, filename, content, reason) => {
+    const engagement = {
+      engagement_id: `eng_${'format'}${Date.now().toString(16)}`,
+      intake,
+      questionnaire_content: Buffer.from(content),
+      questionnaire_filename: filename,
+    };
+    expect(await runPipeline({ engagement, persist: false })).toMatchObject({ ok: true, outcome: 'escalated', reason });
+  });
+
   it('escalates an over-limit questionnaire before any model call', async () => {
     llmCallCount = 0;
     const questionnaire = Array.from(

@@ -29,15 +29,27 @@
  * "faithful" — the deception is purely visual, aimed at the human at the moment
  * of decision, which is precisely what WYSIWYS exists to prevent.
  */
-import { scanHostileDeep, formatCodepoints } from '@emilia-protocol/verify';
+import {
+  scanHostileDeep,
+  formatCodepoints,
+  isHostileCodepoint,
+  escapeCodepoint,
+} from '@emilia-protocol/verify';
+import { MONEY_FIELDS } from '../execution/binding-contract.js';
 
 /**
- * Every action field the WYSIWYS profile renders to a human. Kept in sync with
- * RENDER_FIELDS and POLICY_ROLLOUT_RENDER_FIELDS in ./render.ts — a field that
- * is rendered but missing here would be unguarded, so additions to either list
- * belong in both.
+ * Every action field the approval page puts in front of a person as a labelled
+ * line: the signed rendering (RENDER_FIELDS and POLICY_ROLLOUT_RENDER_FIELDS in
+ * ./render.ts) and the payment lines beside it (./payment-lines.ts). A field
+ * that is shown but missing here would be unguarded, so additions to any of
+ * those lists belong here too.
+ *
+ * The other members of a signed action are printed only inside the page's
+ * complete-action box. They may be free text in any language, where a joiner is
+ * ordinary spelling, so they are not refused; the page makes such characters
+ * visible with visibleText() instead.
  */
-export const RENDERED_ACTION_FIELDS: readonly string[] = Object.freeze([
+export const RENDERED_ACTION_FIELDS: readonly string[] = Object.freeze([...new Set([
   'action_type',
   'target_resource_id',
   'organization_id',
@@ -60,7 +72,23 @@ export const RENDERED_ACTION_FIELDS: readonly string[] = Object.freeze([
   'rollout_metadata',
   'rollout_before_state',
   'rollout_after_state',
-]);
+  ...MONEY_FIELDS,
+])]);
+
+/**
+ * Show hostile codepoints as `<U+202E>` instead of letting them act on the
+ * text. For whatever the approval page prints without having refused it first:
+ * the free-text members described above, and actions that were requested before
+ * a field was covered by the refusal.
+ */
+export function visibleText(value: string): string {
+  let shown = '';
+  for (const character of value) {
+    const codepoint = character.codePointAt(0) as number;
+    shown += isHostileCodepoint(codepoint) ? escapeCodepoint(codepoint) : character;
+  }
+  return shown;
+}
 
 export interface HostileFieldFinding {
   field: string;
@@ -71,9 +99,9 @@ export interface HostileFieldFinding {
  * Scan the rendered fields of an action-shaped object for codepoints that can
  * misrepresent the rendering to a human.
  *
- * Scans only the fields the renderer actually reads: a hostile codepoint in a
- * field that is never displayed cannot deceive anyone, and refusing on it would
- * reject legitimate payloads for no security gain.
+ * Scans only the fields above: a hostile codepoint in a field that is never
+ * displayed cannot deceive anyone, and refusing on it would reject legitimate
+ * payloads for no security gain.
  *
  * @returns one finding per offending field, empty when the action is safe.
  */

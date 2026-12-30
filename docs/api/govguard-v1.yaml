@@ -1517,6 +1517,12 @@ components:
         target_changed_fields:
           type: array
           items: { type: string }
+          description: |
+            The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         before_state:
           type: object
           description: Pre-change state of the target. Hashed into the receipt.
@@ -1651,6 +1657,12 @@ components:
         target_changed_fields:
           type: array
           items: { type: string }
+          description: |
+            The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         amount:
           type: number
         currency:

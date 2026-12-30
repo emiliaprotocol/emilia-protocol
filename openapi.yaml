@@ -982,7 +982,10 @@ paths:
     post:
       tags: [GovGuard]
       summary: Precheck benefit address or contact-routing change
-      description: GovGuard adapter precheck for benefit address, contact, or identity-routing changes.
+      description: |
+        GovGuard adapter precheck for benefit address, contact, or identity-routing changes. Only a
+        change that names nothing but cosmetic fields (display_name) passes without a named human;
+        a request that names no field, or a field the policy does not know, is held for one.
       security:
         - BearerAuth: []
       requestBody:
@@ -5885,7 +5888,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MobileSupersessionResult'
-        '400': { description: Request body or action reference is malformed }
+        '400': { description: 'Request body or action reference is malformed, or the presentation holds hidden or direction-changing characters (`hostile_display_codepoints`)' }
         '401': { description: Missing or invalid organization API key }
         '403': { description: Write permission required }
         '409': { description: 'Action is missing, conflicting, or already consumed' }
@@ -10578,6 +10581,12 @@ components:
         target_changed_fields:
           type: array
           items: { type: string }
+          description: |
+            The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         amount:
           type: number
         currency:
@@ -10836,13 +10845,20 @@ components:
           type: array
           items:
             type: string
-          description: System-of-record fields the caller is about to mutate.
+          description: |
+            System-of-record fields the caller is about to mutate. The caller's own description of the change. It can add a signoff, never remove
+            one: every action type except benefit_address_change needs a named human whatever this
+            list says. A benefit_address_change passes without one only when the list is not empty,
+            names only cosmetic fields (today: display_name), and the rest of the request shows no
+            other change.
         changed_fields:
           type: array
           items:
             type: string
           deprecated: true
-          description: Backward-compatible alias for target_changed_fields.
+          description: |
+            Backward-compatible alias for target_changed_fields. A request that carries both with
+            different contents is refused with 400 ambiguous_changed_fields.
         amount:
           type: number
           description: Monetary amount for disbursement or grant release workflows.

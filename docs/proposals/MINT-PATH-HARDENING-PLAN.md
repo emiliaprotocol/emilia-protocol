@@ -2,6 +2,12 @@
 
 Run this before merging `mint-path-hardening.patch` to main. This patch touches the production authorization decision on the receipt-mint path, so verify in staging first.
 
+> **Later change (guard policy `EP-GUARD-POLICY-v3`).** `vendor_bank_account_change`
+> is now in `MINT_CRITICAL_FLOOR_ACTIONS` too. `benefit_address_change` stays out of
+> the set, but passes only when the request names nothing except cosmetic fields; a
+> request that names no field is held for a person. The text below describes the
+> earlier patch as it was verified.
+
 ## What changed and why
 
 Two files change. No migrations, no schema, no new env vars, no dependency changes.

@@ -165,6 +165,10 @@ export async function exchangeCode({
  * Validate an OIDC ID token: signature (against the provider JWKS), issuer,
  * audience, expiry (jose), and nonce binding (RFC — checked here since jose does
  * not check nonce).
+ *
+ * `email` is set only when the provider states `email_verified: true`. Any other
+ * address is just something the account holder may have typed, so it is left in
+ * `claims` and never offered as part of the identity.
  */
 export async function validateIdToken(
   idToken: string,
@@ -224,9 +228,11 @@ export async function validateIdToken(
       valid: true,
       claims: payload,
       subject: payload.sub,
-      // jose's JWTPayload only types the registered claims; `email` is an
-      // OIDC-profile-scope claim outside that set, so its value is `unknown`.
-      email: payload.email as string | undefined,
+      // The boolean itself, as OIDC Core defines it: a missing claim, false,
+      // or a string is not a statement that the address was verified.
+      email: payload.email_verified === true && typeof payload.email === 'string' && payload.email
+        ? payload.email
+        : undefined,
     };
   } catch (e) {
     return {

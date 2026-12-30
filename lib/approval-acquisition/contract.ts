@@ -6,6 +6,7 @@
 // deliberately limited to ceremonies that are fully implemented end to end.
 
 import { approvalActionHash } from '@emilia-protocol/require-receipt';
+import { hasHostileText } from '@emilia-protocol/verify';
 import { computeCaid } from '@/caid/impl/js/caid.mjs';
 import { activeCaidDefinition, CAID_REGISTRY_ENUM_SNAPSHOTS, registryDefinition } from '@/lib/caid-registry';
 
@@ -228,7 +229,8 @@ export function parseApprovalCreateRequest(input: unknown): ApprovalParseResult 
       || typeof action.counterparty_name !== 'string'
       || !action.counterparty_name.trim()
       || action.counterparty_name.length > 160
-      || CONTROL_CHARACTERS.test(action.counterparty_name)) {
+      || CONTROL_CHARACTERS.test(action.counterparty_name)
+      || hasHostileText(action.counterparty_name)) {
     return error('invalid_action_material', 'payment-release action material is invalid');
   }
 

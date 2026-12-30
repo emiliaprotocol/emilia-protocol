@@ -20,6 +20,7 @@ import {
   RENDERED_ACTION_FIELDS,
 } from '@/lib/wysiwys/neutralize';
 import { validateGuardActionInput } from '@/lib/guard-action-inputs';
+import { MONEY_FIELDS } from '@/lib/execution/binding-contract';
 import VECTORS from '@/conformance/vectors/wysiwys-hostile-text.v1.json';
 
 const RLO = '\u202E';  // RIGHT-TO-LEFT OVERRIDE
@@ -104,6 +105,44 @@ describe('hostile codepoints in rendered action fields', () => {
       const refusal = hostileRenderedFieldRefusal({ [field]: `v${RLO}` });
       expect(refusal, `field ${field} is rendered but unguarded`).not.toBeNull();
     }
+  });
+});
+
+// The approval page also prints who is paid and where the money goes. Those
+// fields are not lines of the signed rendering, so the check used to skip them.
+describe('hostile codepoints in payment fields', () => {
+  const payment = (overrides: Record<string, unknown> = {}) => baseAction({
+    action_type: 'large_payment_release', target_resource_id: 'invoice-1842', counterparty_name: 'Northwind Parts', ...overrides,
+  });
+  const check = (action: Record<string, unknown>) => validateGuardActionInput(
+    action as never, { actionType: 'large_payment_release', changedFields: [] },
+  );
+
+  it.each(MONEY_FIELDS.map((field) => [field]))('refuses them in %s', (field) => {
+    for (const ch of [RLO, ZWSP, NUL]) {
+      const refusal = check(payment({ [field]: `v${ch}w` }));
+      expect(refusal?.code).toBe('hostile_display_codepoints');
+      expect(refusal?.detail).toContain(field);
+      expect(refusal?.detail).not.toContain(ch);
+    }
+  });
+
+  it('refuses them inside a structured destination', () => {
+    expect(check(payment({ bank_account: { holder: `Acme${RLO}` } }))?.code).toBe('hostile_display_codepoints');
+  });
+
+  it('accepts ordinary payee names in any script', () => {
+    for (const name of ['Soci\u00e9t\u00e9 G\u00e9n\u00e9rale', "O'Neill & S\u00f8n A/S", '\u0634\u0631\u0643\u0629 \u0627\u0644\u0646\u0648\u0631', '\u05d7\u05d1\u05e8\u05ea \u05d0\u05d5\u05e8', '\u5317\u4eac\u79d1\u6280']) {
+      expect(check(payment({ counterparty_name: name })), name).toBeNull();
+    }
+  });
+
+  it('refuses them in the states a policy rollout renders', () => {
+    const refusal = validateGuardActionInput(
+      { before_state: { active_rollouts: [{ note: `live${RLO}` }] } }, { actionType: 'policy_rollout', changedFields: [] },
+    );
+    expect(refusal?.code).toBe('hostile_display_codepoints');
+    expect(refusal?.detail).toContain('rollout_before_state');
   });
 });
 

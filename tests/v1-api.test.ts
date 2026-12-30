@@ -546,6 +546,49 @@ describe('POST /api/v1/trust-receipts', () => {
     expect(body.execution_binding.required_fields).toContain('after_state_hash');
   });
 
+  it.each([
+    ['no list', {}],
+    ['a null list', { target_changed_fields: null }],
+    ['an empty list', { target_changed_fields: [] }],
+    ['a field name the policy does not know', { target_changed_fields: ['account_number'] }],
+  ])('holds a vendor bank-account change for a person when the request carries %s', async (_label, extra) => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const res = await createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'vendor_bank_account_change',
+      target_resource_id: 'vendor_1',
+      amount: 5_000_000,
+      currency: 'USD',
+      ...extra,
+    }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      decision: 'allow_with_signoff',
+      signoff_required: true,
+      required_assurance: 'A',
+      receipt_status: 'pending_signoff',
+    });
+  });
+
+  it('refuses a request whose two changed-field lists disagree', async () => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const request = (changed_fields: unknown) => createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'benefit_address_change',
+      target_resource_id: 'recipient_1',
+      target_changed_fields: ['display_name'],
+      changed_fields,
+    }));
+    const refused = await request(['mailing_address']);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).type).toContain('ambiguous_changed_fields');
+    // A list with text that has no canonical form is still a refusal, not a crash.
+    expect((await request(['\ud800'])).status).toBe(400);
+    expect((await request(['display_name'])).status).toBe(201);
+  });
+
   it('binds payment material into the canonical action and execution contract', async () => {
     authedAs('user_1');
     mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
