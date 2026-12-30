@@ -308,6 +308,24 @@ describe('a payment that needs two people', () => {
     expect((await evidence(id)).document.payload.authorization.approvals).toHaveLength(2);
   });
 
+  it('finds the authority of each person, however many grants the other one holds', async () => {
+    // One new grant a day for Ada, each valid for a few hours; Ben has one old one.
+    const day = 24 * 3_600_000;
+    const { authority_id: _id, valid_from: _from, valid_to: _to, ...grant } = ada.authority;
+    db.insert('authorities', Array.from({ length: 300 }, (_, i) => ({
+      ...grant,
+      authority_id: `daily:${i}`,
+      valid_from: new Date(Date.now() - i * day - 3_600_000).toISOString(),
+      valid_to: new Date(Date.now() - i * day + 3_600_000).toISOString(),
+    })));
+    const { receipt, id, signoffs: [first, second] } = await askBoth();
+    await sign(ada, first);
+    await sign(ben, second);
+    expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_counted: 2 });
+    expect((await dashboard()).receipts).toMatchObject([{ status: 'approved_pending_consume', approvals_counted: 2 }]);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
   it.each(['approver_credentials', 'authorities'])('claims nothing while the registry (%s) cannot be read', async (table) => {
     const { receipt, id, signoffs: [first, second] } = await askBoth();
     await sign(ada, first);
