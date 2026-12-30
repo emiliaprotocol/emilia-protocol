@@ -40,6 +40,8 @@ import type {
   ConsumeTrustReceiptResult,
   CreateTrustReceiptParams,
   ExecutionAttestation,
+  ReportOutcomeParams,
+  ReportedOutcome,
   RequireReceiptParams,
   RequireReceiptResult,
   RequestSignoffParams,
@@ -49,7 +51,7 @@ import type {
   TrustReceiptState,
 } from './types.js';
 
-import { EPError } from './types.js';
+import { ActionNotExecuted, EPError } from './types.js';
 
 const SDK_VERSION = '0.11.2';
 // The bare domain redirects to www, and fetch drops Authorization on the way.
@@ -60,6 +62,8 @@ const DEFAULT_TIMEOUT = 30_000;
 // Internal fetch helper types
 // ----------------------------------------------------------------------------
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 interface FetchOptions {
   method?: string;
   body?: unknown;
@@ -68,6 +72,9 @@ interface FetchOptions {
   /** Query parameters appended to the URL */
   params?: Record<string, string | number | boolean | undefined | null>;
 }
+
+/** The service compared the report with the approval, and something else ran. */
+const DIFFERS_FROM_APPROVAL = new Set(['execution_binding_mismatch', 'execution_action_drift']);
 
 function trustReceiptBody(params: CreateTrustReceiptParams): Record<string, unknown> {
   return {
@@ -609,6 +616,26 @@ export class EPClient {
     );
   }
 
+  /**
+   * Report that nothing ran, or that nobody knows whether it did. The approval stays
+   * used up either way: a new attempt needs a new approval.
+   */
+  async reportOutcome(receiptId: string, params: ReportOutcomeParams): Promise<ReportedOutcome> {
+    return this.request<ReportedOutcome>(
+      `/api/v1/trust-receipts/${encodeURIComponent(receiptId)}/execution`,
+      {
+        method: 'POST',
+        auth: true,
+        body: {
+          outcome: params.outcome,
+          reason: params.reason,
+          execution_id: params.executionId,
+          executing_system: params.executingSystem,
+        },
+      },
+    );
+  }
+
   /** Fetch the signed evidence packet, when the receipt is in a signable state. */
   async getTrustReceiptEvidence(receiptId: string): Promise<TrustReceiptEvidence> {
     return this.request<TrustReceiptEvidence>(
@@ -663,29 +690,36 @@ export class EPClient {
       executionReferenceId: params.executionReferenceId,
     });
 
-    const result = await mutate({ receipt, consume });
-    const explicitExecutedAction = typeof params.executedAction === 'function'
-      ? params.executedAction({ receipt, result })
-      : params.executedAction;
-    const observedAction = typeof params.observedAction === 'function'
-      ? params.observedAction({ receipt, result })
-      : params.observedAction ?? explicitExecutedAction;
-    let execution: ExecutionAttestation | undefined;
-    if (observedAction !== undefined) {
-      const executedAction = explicitExecutedAction ?? receipt.canonical_action;
-      const executionId = typeof params.executionId === 'function'
-        ? params.executionId(result)
-        : params.executionId;
-      execution = await this.attestExecution(receipt.receipt_id, {
-        executedAction,
-        observedAction,
-        executingSystem: params.executingSystem,
-        executionId,
-      });
+    let result: T;
+    try {
+      result = await mutate({ receipt, consume });
+    } catch (error) {
+      await this.reportThatItThrew(receipt.receipt_id, params.executingSystem, error);
+      throw error;
     }
-    const evidence = params.fetchEvidence
-      ? await this.getTrustReceiptEvidence(receipt.receipt_id)
-      : undefined;
+
+    // The action ran. Whatever fails from here on, its result must reach the caller:
+    // an error would read as "it failed", and invite a second attempt.
+    let execution: ExecutionAttestation | undefined;
+    let executionError: string | undefined;
+    try {
+      execution = await this.reportWhatRan(params, receipt, result);
+    } catch (error) {
+      if (error instanceof EPError && DIFFERS_FROM_APPROVAL.has(error.code ?? '')) {
+        error.result = result;
+        throw error;
+      }
+      executionError = messageOf(error);
+    }
+    let evidence: TrustReceiptEvidence | undefined;
+    let evidenceError: string | undefined;
+    if (params.fetchEvidence) {
+      try {
+        evidence = await this.getTrustReceiptEvidence(receipt.receipt_id);
+      } catch (error) {
+        evidenceError = messageOf(error);
+      }
+    }
 
     return {
       result,
@@ -693,9 +727,51 @@ export class EPClient {
       signoff,
       consume,
       execution,
-      executionStatus: execution ? 'attested' : 'unobserved',
+      executionStatus: execution ? 'attested' : executionError === undefined ? 'unobserved' : 'indeterminate',
+      executionError,
       evidence,
+      evidenceError,
     };
+  }
+
+  /** Report the observed action, or nothing when the caller observed none. */
+  private async reportWhatRan(
+    params: RequireReceiptParams, receipt: TrustReceipt, result: unknown,
+  ): Promise<ExecutionAttestation | undefined> {
+    const explicitExecutedAction = typeof params.executedAction === 'function'
+      ? params.executedAction({ receipt, result })
+      : params.executedAction;
+    const observedAction = typeof params.observedAction === 'function'
+      ? params.observedAction({ receipt, result })
+      : params.observedAction ?? explicitExecutedAction;
+    if (observedAction === undefined) return undefined;
+    return this.attestExecution(receipt.receipt_id, {
+      executedAction: explicitExecutedAction ?? receipt.canonical_action,
+      observedAction,
+      executingSystem: params.executingSystem,
+      executionId: typeof params.executionId === 'function' ? params.executionId(result) : params.executionId,
+    });
+  }
+
+  /**
+   * The action threw. Unless it says that it did not run, nobody knows. If the report
+   * does not arrive, the evidence says that nobody reported, so the caller still gets
+   * the error of the action and not this one.
+   */
+  private async reportThatItThrew(receiptId: string, executingSystem: string, error: unknown): Promise<void> {
+    const name = error instanceof Error ? error.name : '';
+    const report: ReportOutcomeParams = error instanceof ActionNotExecuted
+      ? {
+        outcome: 'not_executed',
+        reason: error.providerReference ? 'refused_by_provider' : 'stopped_before_start',
+        executionId: error.providerReference,
+      }
+      : { outcome: 'indeterminate', reason: /^[\w.:-]{1,64}$/.test(name) ? name : 'Error' };
+    try {
+      await this.reportOutcome(receiptId, { ...report, executingSystem });
+    } catch (failure) {
+      console.warn(`[emilia] The outcome of ${receiptId} was not reported: ${messageOf(failure)}`);
+    }
   }
 
   /**

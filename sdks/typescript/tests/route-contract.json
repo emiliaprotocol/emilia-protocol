@@ -15,6 +15,7 @@
   { "clientMethod": "requestSignoff", "method": "POST", "path": "/api/v1/signoffs/request" },
   { "clientMethod": "consumeTrustReceipt", "method": "POST", "path": "/api/v1/trust-receipts/{receiptId}/consume" },
   { "clientMethod": "attestExecution", "method": "POST", "path": "/api/v1/trust-receipts/{receiptId}/execution" },
+  { "clientMethod": "reportOutcome", "method": "POST", "path": "/api/v1/trust-receipts/{receiptId}/execution" },
   { "clientMethod": "getTrustReceiptEvidence", "method": "GET", "path": "/api/v1/trust-receipts/{receiptId}/evidence" },
   { "clientMethod": "fileDispute", "method": "POST", "path": "/api/disputes/file" },
   { "clientMethod": "disputeStatus", "method": "GET", "path": "/api/disputes/{disputeId}" },

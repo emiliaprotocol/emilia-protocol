@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- **`requireReceipt()` reports an action that throws.** The service learns that nobody knows
+  whether it ran, by the kind of error only, and your error is passed on as before. Throw
+  the new `ActionNotExecuted` when your code knows that nothing ran. The service has to know
+  these reports. With an older one you get a warning on the console, and nothing else changes.
+- **`requireReceipt()` no longer loses the result when only the report fails.** It threw,
+  although the action had run, which read as a failure. It now returns the result with
+  `executionStatus: 'indeterminate'` and `executionError`, and in the same way
+  `evidenceError` when only the evidence could not be fetched. When something else ran than
+  was approved it still throws, and the `EPError` has the `result`.
+- Add `reportOutcome()`, for a report that nothing ran or that nobody knows.
 - Add `approverIds` to `requestSignoff()` and `requireReceipt()`: both people to
   ask when a receipt needs two (`signoff_tier: 'dual'`, payments of 1,000,000
   and above). The service refuses a request that names only one of them.

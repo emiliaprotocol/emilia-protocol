@@ -687,8 +687,37 @@ export interface RequireReceiptResult<T> {
   signoff?: SignoffRequest;
   consume: ConsumeTrustReceiptResult;
   execution?: ExecutionAttestation;
-  executionStatus: 'attested' | 'unobserved';
+  /**
+   * "attested": what ran was reported and is as approved. "unobserved": nothing was
+   * reported, because no observedAction was given. "indeterminate": the action ran, but
+   * the report was not confirmed (see executionError). Do not repeat the action then.
+   */
+  executionStatus: 'attested' | 'unobserved' | 'indeterminate';
+  /** Why the report was not confirmed. */
+  executionError?: string;
   evidence?: TrustReceiptEvidence;
+  /** Why the evidence that fetchEvidence asked for is missing. */
+  evidenceError?: string;
+}
+
+/** A report that nothing ran, or that nobody knows whether it did. */
+export interface ReportOutcomeParams {
+  outcome: 'not_executed' | 'indeterminate';
+  /**
+   * With not_executed: how it is known that nothing ran. With indeterminate: the kind of
+   * error, such as "TimeoutError". Never its message, which can hold private data.
+   */
+  reason?: 'stopped_before_start' | 'refused_by_provider' | (string & {});
+  /** What the provider called its refusal, such as an error ID or code. */
+  executionId?: string;
+  executingSystem?: string;
+}
+
+export interface ReportedOutcome {
+  receipt_id: string;
+  status: 'not_executed' | 'indeterminate';
+  reason: string | null;
+  approved_action_hash: string;
 }
 
 /** A principal — the enduring actor behind one or more entities. */
@@ -880,7 +909,27 @@ export interface EPClientOptions {
  *   }
  * }
  */
+/**
+ * Throw this from an action that knows it did not run, for example because it stopped
+ * before it called the provider, or because the provider refused. Any other error leaves
+ * that open, because a timeout can come after the payment.
+ */
+export class ActionNotExecuted extends Error {
+  /** What the provider called its refusal. Without it, the action stopped before it began. */
+  public readonly providerReference?: string;
+
+  constructor(message: string, options: { providerReference?: string } = {}) {
+    super(message);
+    this.name = 'ActionNotExecuted';
+    this.providerReference = options.providerReference;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 export class EPError extends Error {
+  /** What the action returned, when it ran and is not what was approved. */
+  public result?: unknown;
+
   constructor(
     message: string,
     /** HTTP status code, if available */

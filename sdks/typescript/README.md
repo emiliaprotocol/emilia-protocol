@@ -99,9 +99,28 @@ const out = await ep.requireReceipt({
 
 console.log(out.receipt.receipt_id);
 console.log(out.consume.status);             // "consumed"
-console.log(out.executionStatus);            // "attested" or "unobserved"
-console.log(out.execution?.binding_status);  // "match" or "drift"
+console.log(out.executionStatus);            // "attested", "unobserved" or "indeterminate"
+console.log(out.execution?.binding_status);  // "match"
 ```
+
+**When the action throws**, the SDK reports that nobody knows whether it ran, and
+passes your error on. A timeout can come after the payment, so do not simply try again.
+Only the kind of error is sent, never its message. If your code knows that nothing ran,
+throw `ActionNotExecuted`:
+
+```typescript
+import { ActionNotExecuted } from '@emilia-protocol/sdk';
+
+if (payment.amount > limit) throw new ActionNotExecuted('over the limit'); // stopped before it began
+if (answer.status === 402) throw new ActionNotExecuted('declined', { providerReference: answer.id });
+```
+
+The approval stays used up in every case. A new attempt needs a new approval.
+
+**When the action ran and only the report fails**, you get its `result`, with
+`executionStatus: "indeterminate"` and the reason in `executionError`. Do not repeat the
+action. If something else ran than was approved, `requireReceipt()` throws an `EPError`,
+and `error.result` has what the action returned.
 
 Payments of 1,000,000 and above need two different people. Name both in
 `approverIds`; the SDK uses them when the receipt says `signoff_tier: 'dual'`, and

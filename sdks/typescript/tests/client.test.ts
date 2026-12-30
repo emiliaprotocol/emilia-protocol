@@ -7,9 +7,10 @@
 // fetchImpl is provided.
 // ============================================================================
 
-import { describe, it, expect, vi, beforeEach, type MockedFunction } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach, type MockedFunction } from 'vitest';
 import { EPClient } from '../src/client.js';
 import {
+  ActionNotExecuted,
   EPError,
   type GuardActionType,
   type GuardQuorumPolicy,
@@ -728,6 +729,88 @@ describe('requireReceipt wrapper', () => {
 // ---------------------------------------------------------------------------
 // 4. Response parsing and typing
 // ---------------------------------------------------------------------------
+
+describe('requireReceipt after the approval is used', () => {
+  const RECEIPT_PATH = `/api/v1/trust-receipts/${TRUST_RECEIPT.receipt_id}`;
+  const OBSERVED = { amount: 82000 };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** A service that gives the approval. `reports` answers what is sent to /execution. */
+  function approvedAction(reports: () => Response | Promise<Response>, evidence: () => Response = () => Response.json({})) {
+    const sent: unknown[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/v1/trust-receipts') return Response.json(TRUST_RECEIPT);
+      if (path === `${RECEIPT_PATH}/consume`) return Response.json({ status: 'consumed' });
+      if (path === `${RECEIPT_PATH}/evidence`) return evidence();
+      expect(path).toBe(`${RECEIPT_PATH}/execution`);
+      sent.push(JSON.parse(init.body as string));
+      return reports();
+    });
+    const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: fetchImpl as unknown as typeof fetch });
+    const run = <T>(action: () => Promise<T>, more: object = {}) => client.requireReceipt({
+      actionType: 'large_payment_release', targetResourceId: 'payment_123', executingSystem: 'payments-api', ...more,
+    }, action);
+    return { run, sent };
+  }
+  const problem = (status: number, code: string) => Response.json({ type: `https://emiliaprotocol.ai/errors/${code}`, detail: code }, { status });
+
+  it('reports an action that threw as unknown, by the kind of error, and passes that error on', async () => {
+    const { run, sent } = approvedAction(() => Response.json({}, { status: 201 }));
+    const timeout = Object.assign(new Error('no answer from https://bank.example/pay?iban=DE02'), { name: 'TimeoutError' });
+    await expect(run(async () => { throw timeout; })).rejects.toBe(timeout);
+    expect(sent).toEqual([{ outcome: 'indeterminate', reason: 'TimeoutError', executing_system: 'payments-api' }]);
+  });
+
+  it.each([
+    ['stopped before it began', new ActionNotExecuted('limit exceeded'), { reason: 'stopped_before_start' }],
+    ['was refused by the provider', new ActionNotExecuted('card declined', { providerReference: 'err_402' }), { reason: 'refused_by_provider', execution_id: 'err_402' }],
+  ])('reports that nothing ran when the action says that it %s', async (_case, error, report) => {
+    const { run, sent } = approvedAction(() => Response.json({}, { status: 201 }));
+    await expect(run(async () => { throw error; })).rejects.toBe(error);
+    expect(sent).toEqual([{ outcome: 'not_executed', ...report, executing_system: 'payments-api' }]);
+  });
+
+  it.each([
+    ['a text', 'boom'],
+    ['an error with a strange name', Object.assign(new Error('x'), { name: 'secret token 123' })],
+  ])('sends nothing but "Error" for %s', async (_case, thrown) => {
+    const { run, sent } = approvedAction(() => Response.json({}, { status: 201 }));
+    await expect(run(async () => { throw thrown; })).rejects.toBe(thrown);
+    expect(sent).toEqual([{ outcome: 'indeterminate', reason: 'Error', executing_system: 'payments-api' }]);
+  });
+
+  it('says so when the report does not arrive, and still passes the error of the action on', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { run } = approvedAction(() => { throw new Error('offline'); });
+    await expect(run(async () => { throw new TypeError('boom'); })).rejects.toThrow('boom');
+    expect(warn).toHaveBeenCalledWith(`[emilia] The outcome of ${TRUST_RECEIPT.receipt_id} was not reported: offline`);
+  });
+
+  it.each([
+    ['the report gets no answer', { observedAction: OBSERVED }, () => { throw new Error('offline'); }, 'offline'],
+    ['the report is refused', { observedAction: OBSERVED }, () => problem(403, 'forbidden'), 'forbidden'],
+    ['the observation fails', { observedAction: () => { throw new Error('no such payment'); } }, () => problem(500, 'never'), 'no such payment'],
+  ])('returns the result of an action that ran when %s', async (_case, more, reports, executionError) => {
+    const { run } = approvedAction(reports);
+    const out = await run(async () => 'payment_123', more);
+    expect(out).toMatchObject({ result: 'payment_123', executionStatus: 'indeterminate', executionError });
+    expect(out.execution).toBeUndefined();
+  });
+
+  it('returns the result when only the evidence cannot be fetched', async () => {
+    const { run } = approvedAction(() => problem(500, 'never'), () => problem(503, 'unavailable'));
+    expect(await run(async () => 'payment_123', { fetchEvidence: true }))
+      .toMatchObject({ result: 'payment_123', executionStatus: 'unobserved', evidenceError: 'unavailable' });
+  });
+
+  it('throws when something else ran than was approved, with the result at hand', async () => {
+    const { run } = approvedAction(() => problem(409, 'execution_binding_mismatch'));
+    const error = await run(async () => 'payment_123', { observedAction: OBSERVED }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(EPError);
+    expect(error).toMatchObject({ status: 409, code: 'execution_binding_mismatch', result: 'payment_123' });
+  });
+});
 
 describe('Response parsing', () => {
   it('confirmReceipt parses confirmed and recorded_at fields', async () => {
