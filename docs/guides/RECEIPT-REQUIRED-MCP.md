@@ -48,7 +48,7 @@ Put this at `/.well-known/agent-actions.json`. Start with one dangerous tool.
       "assurance_class": "class_a",
       "max_age_sec": 900,
       "execution_binding": {
-        "required_fields": ["action_type", "amount_usd", "currency", "beneficiary_account_hash"]
+        "required_fields": ["action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"]
       },
       "quorum": { "required": false }
     }
@@ -147,6 +147,14 @@ form `ep:org:<organization id>:<environment>`. Yours is in the answer that issue
 somebody else is refused as `audience_mismatch`. Until you set a value, every receipt that names an
 audience is refused as `audience_unpinned`. Leave it out only if your issuer signs for nobody else
 and names no audience.
+
+**Which receipts open this gate.** `target` puts the payment's ID into the action name, so the gate
+takes only a receipt that your issuer signed for `payment.release:<payment_id>`. A payment approval of
+the hosted EMILIA service is for `payment.release` and not for this tool call with its arguments, so it
+is refused as `action_mismatch`. To run a payment on such an approval, use
+[`makeReceiptGate`](../../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) without
+`target`, with the five fields of the manifest above as `requiredFields` and the whole action as
+`observedAction`.
 
 ## 3. Prove it cold
 

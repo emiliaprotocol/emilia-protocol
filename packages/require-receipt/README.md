@@ -281,6 +281,36 @@ const exactSystemOfRecordAction = {
 `action_caid` is one identifier for the same payment.
 [How to compute it](https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/RECEIPT-REQUIRED.md#the-action-of-the-hosted-service).
 
+### Run a payment on a hosted approval
+
+The middleware above asks for the approved fields. It does not compare them with the payment
+you make. `makeReceiptGate` does, and it runs each approval once:
+
+```js
+import { makeReceiptGate } from '@emilia-protocol/require-receipt';
+
+const gate = makeReceiptGate({
+  action: 'payment.release',
+  trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // your own value
+  requiredFields: [
+    'action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash',
+  ],
+  store: durableReceiptStore, // { reserve, commit, release }, one for all your instances
+});
+
+// observedAction is the payment you are about to make, from your own system of record:
+// the whole action, with all seven members.
+const run = await gate.run(receipt, { observedAction }, () => releasePayment(observedAction));
+if (!run.ok) throw new Error(`payment refused: ${run.body.rejected.reason}`);
+```
+
+Give no `target`. It becomes part of the action name, and a hosted approval is for
+`payment.release` alone (`action_mismatch`). Another amount or payee is refused as
+`action_hash_mismatch`, and a second payment on the same approval as `replay_refused`. To
+demand the approver's own signature as well, add
+[`assuranceClass: 'class_a'`](#how-strong-must-the-approval-be).
+
 ## Action Control Manifest v0.2
 
 Services publish the current machine-readable contract at

@@ -32,6 +32,15 @@ service does. A receipt for somebody else is refused as `audience_mismatch`, and
 the option every receipt that names an audience is refused as `audience_unpinned`. See
 [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
+**Which receipts open this gateway.** Only one that your issuer signed for this request: its
+action ends in a digest of the method, target, path, query and body. A payment approval of
+the EMILIA hosted service is for `payment.release` and not for this request with its body. It
+is also longer than the 8,192 characters the authorizer reads from one header, so the answer
+is `header_value_invalid`. To run a payment on such an approval, use
+[`makeReceiptGate`](../require-receipt/README.md#run-a-payment-on-a-hosted-approval) in the
+service itself instead: without `target`, with the five fields of the approval as
+`requiredFields` and the whole action as `observedAction`.
+
 ---
 
 ## Read this first: the body, or nothing

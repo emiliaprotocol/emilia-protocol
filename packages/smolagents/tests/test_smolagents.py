@@ -210,6 +210,8 @@ def test_receipt_cannot_move_to_changed_arguments_or_omitted_default_digest():
         "action_mismatch",
         receipt=mint(bind_call_action("refund.issue", raw.name, ARGS)),
     )
+    # An approval for the action alone, as the EMILIA hosted service gives for payments.
+    assert_refused(guarded, "action_mismatch", receipt=mint("refund.issue"))
     assert raw.calls == []
     with using_receipt(receipt):
         assert guarded(**ARGS) == {"recorded": True}

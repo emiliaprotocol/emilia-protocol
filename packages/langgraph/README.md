@@ -82,6 +82,15 @@ exactly that value. A receipt for somebody else is refused as `audience_mismatch
 without the option every receipt that names an audience is refused as
 `audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
+**Which receipts resume the graph.** Only one that your issuer signed for this interrupt: its
+action ends in a digest of the action name, its arguments, the thread and the interrupt. A
+payment approval of the EMILIA hosted service is for `payment.release` and not for this tool
+call with its arguments, so it is refused as `action_mismatch`. To run a payment on such an
+approval, use
+[`makeReceiptGate`](../require-receipt/README.md#run-a-payment-on-a-hosted-approval)
+instead: without `target`, with the five fields of the approval as `requiredFields` and the
+whole action as `observedAction`.
+
 A receipt whose outcome is `allow_with_signoff` counts only with its approval: recorded
 by the issuer in `authorization.status`, or carried as a Class-A signoff that verifies
 against `approverKeys`. See the

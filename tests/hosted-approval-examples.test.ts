@@ -30,6 +30,13 @@ import * as requireReceipt from '../packages/require-receipt/index.js';
 import * as caid from '../caid/impl/js/caid.mjs';
 import * as caidRegistry from '../caid/registry/enum-snapshots.mjs';
 import gateway from '../examples/receipt-required-gateways/cloudflare/worker.js';
+import * as mcpGuard from '../packages/mcp-guard/index.js';
+import { requireReceiptForOpenAITool } from '../packages/openai-guard/index.js';
+import { requireReceiptForOpenAIAgent } from '../packages/openai-agents/index.js';
+import { requireReceiptForLangChainTool } from '../packages/langchain/index.js';
+import { createLangGraphApprovalAdapter } from '../packages/langgraph/index.js';
+import { createGrpcReceiptGuard } from '../packages/grpc-guard/index.mjs';
+import { createExternalAuthorizer } from '../packages/gateway-authz/index.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -41,6 +48,7 @@ const PROFILE = 'docs/RECEIPT-REQUIRED.md';
 const GUIDE = 'app/guides/require-receipt/page.tsx';
 const AGENT_GUARD = 'app/agent-guard/page.tsx';
 const GATEWAY_SETTINGS = 'examples/receipt-required-gateways/cloudflare/wrangler.toml.example';
+const MCP_GUIDE = 'docs/guides/RECEIPT-REQUIRED-MCP.md';
 
 /** The first fenced js block of a document that has all of these words. */
 function block(path: string, ...words: string[]): string {
@@ -244,6 +252,150 @@ describe('a hosted approval, from the refused call to the call that runs', () =>
     expect(upstream).toEqual([]);
     expect(await ask(payment, { 'x-emilia-receipt': carrier })).toEqual({ status: 200, body: { released: true } });
     expect(upstream).toEqual([`${settings.UPSTREAM_ORIGIN}/v1/payments/release`]);
+  });
+});
+
+/** A payment approval of the hosted service, asked for the way the README does it. */
+async function hostedApproval(): Promise<any> {
+  const { app, request } = expressStandIn();
+  await run(block(REQUIRE_RECEIPT, 'app.post(', 'requireEmiliaReceipt({'), { app, process: environment() });
+  return readmeClient((await request()).body);
+}
+
+/** One store for all instances, as the examples ask for. */
+function sharedStore() {
+  const ids = new Set<string>();
+  return {
+    durable: true,
+    reserve: async (id: string) => !ids.has(id) && Boolean(ids.add(id)),
+    commit: async () => true,
+    release: async (id: string) => ids.delete(id),
+  };
+}
+const mustNotRun = async () => { throw new Error('the tool ran'); };
+
+describe('a payment on a hosted approval, with makeReceiptGate as the README shows it', () => {
+  const example = () => block(REQUIRE_RECEIPT, 'makeReceiptGate({');
+
+  it('runs the approved payment once, and no other', async () => {
+    const payment = await readmeAction();
+    const paid: unknown[] = [];
+    const standIns = {
+      receipt: await hostedApproval(),
+      observedAction: payment,
+      process: environment(),
+      durableReceiptStore: sharedStore(),
+      releasePayment: (action: unknown) => { paid.push(action); },
+    };
+    for (const other of [{ amount_usd: 201 }, { beneficiary_account_hash: `sha256:${'b'.repeat(64)}` }, { payment_instruction_id: 'payment:bike:0002' }]) {
+      await expect(run(example(), { ...standIns, observedAction: { ...payment, ...other } })).rejects.toThrow('action_hash_mismatch');
+    }
+    const targeted = example().replace('{ observedAction }', '{ target: observedAction.payment_instruction_id, observedAction }');
+    await expect(run(targeted, standIns)).rejects.toThrow('action_mismatch');
+    expect(paid).toEqual([]);
+
+    await run(example(), standIns);
+    expect(paid).toEqual([payment]);
+    await expect(run(example(), standIns)).rejects.toThrow('replay_refused');
+    expect(paid).toHaveLength(1);
+  });
+
+  it('demands the approver\'s own signature when it asks for Class A', async () => {
+    const paid: unknown[] = [];
+    const ask = async (credential: string) => run(
+      example().replace("action: 'payment.release',", "action: 'payment.release', assuranceClass: 'class_a', ...approverPins,"),
+      {
+        receipt: await hostedApproval(),
+        observedAction: await readmeAction(),
+        process: environment(),
+        durableReceiptStore: sharedStore(),
+        releasePayment: (action: unknown) => { paid.push(action); },
+        approverPins: {
+          approverKeys: { [credential]: { approver_id: approver.approverId, key_class: 'A', public_key: approver.credential.public_key_spki } },
+          rpId: 'emiliaprotocol.ai',
+          allowedOrigins: ['https://www.emiliaprotocol.ai'],
+        },
+      },
+    );
+    await expect(ask('another-key')).rejects.toThrow('assurance_proof_required');
+    expect(paid).toEqual([]);
+    await ask(approver.credential.credential_id);
+    expect(paid).toHaveLength(1);
+  });
+});
+
+describe('a hosted payment approval at the guards that bind one call', () => {
+  const call = { amount_usd: 200, currency: 'USD', payment_instruction_id: 'payment:bike:0001' };
+  const carrier = (receipt: unknown) => Buffer.from(JSON.stringify(receipt)).toString('base64');
+  const thrown = async (attempt: Promise<unknown>) => attempt.then(() => 'the tool ran', (error: any) => error.emilia?.reason ?? error.message);
+
+  /** Each guard with its answer. Its README names the same reason. */
+  const guards: [string, string, (receipt: any, trust: any) => Promise<string>][] = [
+    ['mcp-guard', 'action_mismatch', async (receipt, trust) => (await mcpGuard.withMcpGuard(mustNotRun, {
+      annotations: { release_payment: { irreversible: true, action: 'payment.release' } },
+      allowEphemeralLedger: true,
+      verifyOpts: { ...trust, assuranceClass: 'software' },
+    })('release_payment', { ...call, __ep: { receipt } })).rejected.reason],
+    ['openai-guard', 'action_mismatch', async (receipt, trust) => thrown(
+      requireReceiptForOpenAITool(mustNotRun, { toolName: 'release_payment', action: 'payment.release', ...trust })({ ...call, __ep: { receipt } }),
+    )],
+    ['openai-agents', 'action_mismatch', async (receipt, trust) => (await requireReceiptForOpenAIAgent({ action: 'payment.release', ...trust }).decide({
+      type: 'tool_approval_item', name: 'release_payment', arguments: JSON.stringify(call),
+      rawItem: { callId: 'call-1', name: 'release_payment', arguments: JSON.stringify(call) },
+    }, receipt)).reason],
+    ['langchain', 'action_mismatch', async (receipt, trust) => thrown(
+      requireReceiptForLangChainTool({ name: 'release_payment', invoke: mustNotRun }, { action: 'payment.release', ...trust })
+        .invoke(call, { configurable: { emiliaReceipt: receipt } }),
+    )],
+    ['langgraph', 'action_mismatch', async (receipt, trust) => (await createLangGraphApprovalAdapter(trust).resolve({
+      action_request: { action: 'payment.release', args: call },
+      config: { allow_ignore: true, allow_respond: true, allow_edit: true, allow_accept: true },
+    }, [{ type: 'accept', args: null }], receipt, { threadId: 'thread-1', interruptId: 'interrupt-1' })).reason],
+    ['grpc-guard', 'metadata_value_invalid', async (receipt, trust) => (await createGrpcReceiptGuard({
+      baseAction: 'payment.release', target: 'payments.example:443', ...trust,
+    }).authorize({ methodPath: '/pay.Payments/Release', requestBytes: new Uint8Array([1]), metadata: { 'x-emilia-receipt': carrier(receipt) } })).reason],
+    ['gateway-authz', 'header_value_invalid', async (receipt, trust) => (await createExternalAuthorizer({
+      baseAction: 'payment.release', target: 'payments.example', ...trust,
+    }).authorize({ method: 'POST', path: '/v1/payments', bodyBytes: Buffer.from('{}'), headers: { 'x-emilia-receipt': carrier(receipt) } })).reason],
+  ];
+
+  it.each(guards)('%s refuses it: %s', async (name, reason, present) => {
+    const trust = { trustedKeys: [environment().env.EMILIA_ISSUER_PUBKEY], audience: AUDIENCE };
+    expect(await present(await hostedApproval(), trust)).toBe(reason);
+    expect(read(`packages/${name}/README.md`)).toContain(`\`${reason}\``);
+  });
+
+  it('demandReceipt of the MCP guard compares only the name of the action', async () => {
+    const trust = { trustedKeys: [environment().env.EMILIA_ISSUER_PUBKEY], audience: AUDIENCE };
+    const args = { ...call, amount_usd: 999_999, __ep: { receipt: await hostedApproval() } };
+    expect(mcpGuard.demandReceipt({ action: 'payment.release', args, verifyOpts: trust }).ok).toBe(true);
+    expect(mcpGuard.demandReceipt({ action: 'record.delete', args, verifyOpts: trust }).refusal.rejected.reason).toBe('action_mismatch');
+  });
+
+  it('the MCP guide refuses it, because its target is part of the action', async () => {
+    const receipt = await hostedApproval();
+    const manifest = JSON.parse(read(MCP_GUIDE).match(/```json\n([\s\S]*?)```/)![1]);
+    expect(manifest.actions[0].execution_binding.required_fields).toEqual([...APPROVAL_REQUIRED_FIELDS]);
+    vi.stubGlobal('fetch', async () => Response.json(manifest));
+    const { env } = environment();
+    const { guardedCallTool } = await run(block(MCP_GUIDE, 'makeReceiptGate({').replace('export async function', 'async function'), {
+      process: { env: { ...env, EMILIA_APPROVER_KEYS_JSON: '{}', EMILIA_ALLOWED_ORIGINS: HOST, EMILIA_RP_ID: 'approve.example.com' } },
+      productionReceiptStore: sharedStore(),
+      PINNED_QUORUM_POLICIES: {},
+      handleTool: mustNotRun,
+    }, ['guardedCallTool']);
+    const answer = await guardedCallTool('release_payment', { ...call, payment_id: 'payment:bike:0001', emilia_receipt: receipt });
+    expect(answer.rejected.reason).toBe('action_mismatch');
+  });
+
+  it('every one of these texts names the gate that takes it', () => {
+    for (const path of [...guards.map(([name]) => `packages/${name}/README.md`), 'packages/crewai/README.md', 'packages/smolagents/README.md', MCP_GUIDE]) {
+      const text = read(path).replace(/\s+/g, ' ');
+      const [, rest = ''] = text.split(/A payment approval of the (?:EMILIA hosted|hosted EMILIA) service is for `payment\.release`/);
+      for (const part of ['makeReceiptGate', 'without `target`', '`requiredFields`', '`observedAction`']) {
+        expect(rest.slice(0, 900), `${path}: ${part}`).toContain(part);
+      }
+    }
   });
 });
 
