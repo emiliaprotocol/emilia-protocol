@@ -367,10 +367,15 @@ Historical entries below retain the labels used when they were written.
 - Dispute adjudication stores no recommendation when the shared history cannot be read; it
   stored "inconclusive". A commitment proof gets no verdict when the receipts cannot be read;
   it was called invalid.
-- `GET /api/identity/lineage/{entityId}`, `GET /api/trust/domain-score/{entityId}` and the
-  Cloud signoff dashboard return data. Their queries could not succeed against the deployed
-  schema, so all three always answered with an empty result or zeros. The dashboard now
-  reports a failed count instead of showing zero.
+- `GET /api/trust/domain-score/{entityId}` returns data. It looked receipts up by the wrong
+  id and answered with an empty result.
+- `GET /api/identity/lineage/{entityId}` no longer needs the database to declare a reference
+  between claims and decisions. Where that was missing, it answered with empty lists.
+- The Cloud signoff dashboard counts the statuses that a challenge can have: issued and
+  viewed as `pending`, approved and consumed as `completed`. It counted two that no challenge
+  can have, so both stayed at zero. A challenge that the service issues today records no
+  tenant, so the dashboard does not count it. A count that cannot be read is reported as a
+  failure, not as zero.
 - What to change: treat a `503` as "ask again later", never as an answer about the record.
   Keep a cached key directory when the fetch fails.
 

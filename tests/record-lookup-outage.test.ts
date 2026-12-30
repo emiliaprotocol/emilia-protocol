@@ -289,6 +289,25 @@ describe('a failure after the first lookup', () => {
   });
 });
 
+describe('the Cloud signoff dashboard', () => {
+  it('counts the challenges of the tenant by the statuses the table allows', async () => {
+    const migration = fs.readFileSync(path.resolve(import.meta.dirname, '../supabase/migrations/049_accountable_signoff.sql'), 'utf8');
+    const allowed = [...migration.match(/CHECK \(status IN \(([^)]*)\)\)/)![1].matchAll(/'(\w+)'/g)].map((match) => match[1]);
+    // One challenge of the tenant in every status.
+    database = (_table, url) => {
+      expect(url.searchParams.get('tenant_id')).toBe(`eq.${TENANT}`);
+      const filter = url.searchParams.get('status');
+      const wanted = filter ? filter.replace(/^(eq|in)\./, '').replace(/[()"]/g, '').split(',') : allowed;
+      return allowed.filter((status) => wanted.includes(status)).map((status) => ({ challenge_id: status }));
+    };
+
+    const response = await LOOKUPS['GET /api/cloud/signoff/dashboard'].call();
+
+    expect(allowed).toHaveLength(7);
+    expect((await response.json()).summary).toEqual({ pending: 2, completed: 2, expired: 1, total: 7 });
+  });
+});
+
 describe('an id that cannot exist', () => {
   it('is refused as a handshake id, and is no outage', async () => {
     const response = await (await route('handshake/[handshakeId]')).GET(get('/api/handshake/not-a-uuid'), at({ handshakeId: 'not-a-uuid' }));

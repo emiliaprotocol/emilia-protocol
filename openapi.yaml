@@ -5248,8 +5248,10 @@ paths:
       tags: [Cloud]
       summary: Signoff dashboard summary
       description: |
-        Summary dashboard data for signoff operations: counts by status,
-        recent activity, and processing metrics.
+        Counts of the tenant's signoff challenges: `pending` (issued or viewed),
+        `completed` (approved or consumed), `expired` and `total`. A challenge
+        that records no tenant is not counted, and the service records none when
+        it issues one.
         Requires read permission.
       security:
         - BearerAuth: []
