@@ -158,7 +158,12 @@ test('refuses an element length with its top bit set', () => {
     // Run in a child process with a heap cap and a timeout, so that a regression
     // is contained to this test.
     const verifier = new URL('./timestamp-proof.js', import.meta.url).href;
-    for (const token of [Buffer.from('30060284fffffffa', 'hex'), withSignedAttribute('3084fffffffa')]) {
+    // One element, two elements, and TOKEN1 with the length in a signed attribute.
+    for (const token of [
+        Buffer.from('30060284fffffffa', 'hex'),
+        Buffer.from('30090201000284fffffff7', 'hex'),
+        withSignedAttribute('3084fffffffa'),
+    ]) {
         const child = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', `
       const { verifyTimestampProof } = await import(${JSON.stringify(verifier)});
       const token = Buffer.from('${token.toString('hex')}', 'hex');

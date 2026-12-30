@@ -201,6 +201,7 @@ func TestTimestampProofMalformedDER(t *testing.T) {
 	}{
 		{"unchanged", contentInfo(body), ""},
 		{"element length fffffffa", unhex("30060284fffffffa"), "unparseable_token"},
+		{"second element length fffffff7", unhex("30090201000284fffffff7"), "unparseable_token"},
 		{"appended length 7fffffff", contentInfo(body, unhex("05847fffffff")), "unparseable_token"},
 		{"appended length 80000000", contentInfo(body, unhex("058480000000")), "unparseable_token"},
 		{"appended length ffff0000", contentInfo(body, unhex("0584ffff0000")), "unparseable_token"},

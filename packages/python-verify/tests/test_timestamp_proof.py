@@ -111,7 +111,7 @@ def test_out_of_range_lengths_are_refused():
     token, digest, keys = _accept_token()
     body = token[4:]
     assert verify_timestamp_proof(_content_info(body), digest, keys)["verified"] is True
-    tokens = [bytes.fromhex("30060284fffffffa")]
+    tokens = [bytes.fromhex("30060284fffffffa"), bytes.fromhex("30090201000284fffffff7")]
     tokens += [_content_info(body + bytes.fromhex("0584" + n)) for n in ("7fffffff", "80000000", "ffff0000")]
     for bad in tokens:
         r = verify_timestamp_proof(bad, digest, keys)
