@@ -209,7 +209,8 @@ class EmiliaGuard:
             )
         self._emit({"event": "pending", "tool": tool_name, "digest": digest,
                     "receipt_id": result.receipt_id, "signoff_url": result.signoff_url})
-        where = f" Approve at {result.signoff_url} and run the action again." if result.signoff_url else ""
+        where = (f" The approver decides at {result.signoff_url}. A repeated call asks for a new approval."
+                 if result.signoff_url else "")
         raise EmiliaApprovalPending(
             f"EMILIA — held for human approval; {'; '.join(result.reasons) or 'signoff pending'}."
             f" {tool_name} was NOT executed.{where}",

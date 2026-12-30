@@ -52,7 +52,7 @@ def allowed(receipt_id):
     return GateResult(
         "allow",
         receipt_id,
-        action_hash="sha256:" + "a" * 64,
+        action_hash="a" * 64,
         canonical_action={"action_type": "ai_agent_payment_action"},
         execution_reference_id="langchain-emilia:sha256:" + "b" * 64,
         consumed=True,
@@ -105,6 +105,8 @@ def test_pending_blocks_and_surfaces_signoff_url():
     out = wrapped.invoke({"amount": 50000.0, "beneficiary": "Acme"})
     assert executed == []
     assert "signoff/sig_1" in out
+    # Every call mints a new receipt, so a late approval does not help the next call.
+    assert "A repeated call asks for a new approval" in out
 
 
 def test_gate_unreachable_fails_closed():

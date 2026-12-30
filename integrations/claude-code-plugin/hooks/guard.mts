@@ -11,10 +11,10 @@
  *
  *   • Local mode (no account): a high-risk call returns `ask`, forcing a human
  *     permission prompt. Zero config, works offline. A free safety net.
- *   • EMILIA mode (EP_API_KEY + EP_ORG_ID set): the call is minted against
- *     EMILIA's formally-verified policy engine; if policy requires signoff, a
- *     named human approves on their own device (Face ID / passkey) and the
- *     action proceeds only with an offline-verifiable Trust Receipt.
+ *   • EMILIA mode (EP_API_KEY + EP_ORG_ID + EP_APPROVER_ID set): the call is
+ *     minted against EMILIA's formally-verified policy engine; if policy
+ *     requires signoff, the human named in EP_APPROVER_ID can give it, on their
+ *     own device (Face ID / passkey).
  *
  * This heuristic layer never emits `allow`. On a matched call, error, timeout,
  * or ambiguity it emits `ask` or `deny`. Unmatched calls return to Claude
@@ -31,6 +31,7 @@ import process from 'node:process';
 const BASE_URL  = process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai';
 const API_KEY   = process.env.EP_API_KEY || '';
 const ORG_ID    = process.env.EP_ORG_ID || '';
+const APPROVER_ID = process.env.EP_APPROVER_ID || '';
 const requestedTimeout = Number(process.env.EP_SIGNOFF_TIMEOUT_S);
 const TIMEOUT_S = Math.min(
   Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : 30,
@@ -217,8 +218,8 @@ const label = tool === 'Bash' ? `\`${(ti.command || '').slice(0, 120)}\``
 // ── local mode: no account → force a human prompt (fail-closed) ──────────────
 if (!API_KEY || !ORG_ID) {
   emit('ask', `EMILIA — high-risk action (${flags.join(', ')}): ${label}. `
-    + `Confirm a human intends this. Connect EMILIA (EP_API_KEY + EP_ORG_ID) for `
-    + `device signoff + an offline-verifiable receipt.`);
+    + `Confirm a human intends this. Connect EMILIA (EP_API_KEY, EP_ORG_ID and `
+    + `EP_APPROVER_ID) for device signoff + an offline-verifiable receipt.`);
 }
 
 // ── EMILIA mode: mint → require device signoff → receipt ─────────────────────
@@ -227,6 +228,11 @@ if (!API_KEY || !ORG_ID) {
 // local human prompt rather than polluting the financial audit trail.
 if (!flags.includes('external_or_money_action')) {
   emit('ask', `EMILIA — locally high-risk (${flags.join(', ')}): ${label}. Confirm a human intends this.`);
+}
+if (!/^[A-Za-z0-9:_.@-]{3,128}$/.test(APPROVER_ID)) { // what the service accepts
+  emit('ask', `EMILIA was not asked about ${label}, because nobody is named to approve it. Set `
+    + `EP_APPROVER_ID to the ID your approver enrolled with (3-128 letters, digits or `
+    + `: _ . @ -). Confirm a human intends this.`);
 }
 function mapActionType() {
   const t = tool.toLowerCase();
@@ -266,7 +272,7 @@ try {
 
   const sign = await ep('/api/v1/signoffs/request', {
     method: 'POST',
-    body: { receipt_id: mint.receipt_id, comment: label },
+    body: { receipt_id: mint.receipt_id, approver_id: APPROVER_ID, comment: label },
   });
   const url = `${BASE_URL}/signoff/${sign.signoff_id}`;
 

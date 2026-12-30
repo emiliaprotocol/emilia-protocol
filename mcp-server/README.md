@@ -53,7 +53,8 @@ Config file: `~/Library/Application Support/Claude/claude_desktop_config.json`
       "args": ["-y", "@emilia-protocol/mcp-server"],
       "env": {
         "EP_API_KEY": "ep_live_your_key_here (optional — only for signoffs/writes)",
-        "EP_BASE_URL": "https://emiliaprotocol.ai"
+        "EP_APPROVER_ID": "ep:approver:jchen-controller",
+        "EP_BASE_URL": "https://www.emiliaprotocol.ai"
       }
     }
   }
@@ -63,6 +64,22 @@ Config file: `~/Library/Application Support/Claude/claude_desktop_config.json`
 ### Cursor
 
 Config file: `.cursor/mcp.json` — use the same block as above.
+
+### Name the approver
+
+`ep_guard_action` asks for the approval of one named person. `EP_APPROVER_ID` is the
+ID their passkey is enrolled under: 3-128 letters, digits or `: _ . @ -`. Someone whose
+API key may enroll approvers does that at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the approver's
+own device. Nobody else can decide, and the identity behind `EP_API_KEY` cannot be its
+own approver.
+
+Without the setting, the agent has to pass the ID as `approver_id`. Set it if the agent
+must not choose who approves: the setting always wins. With neither, the tool holds the
+action and does not contact EMILIA.
+
+The tool's answer has the link where the approver decides, as `approve_at`. EMILIA does
+not send it to them, so the agent has to hand it on.
 
 ---
 
@@ -973,7 +990,8 @@ Use `ep_list_policies` to see the full set of currently available policies.
 | Variable | Description | Required |
 |----------|-------------|:--------:|
 | `EP_API_KEY` | Your API key (`ep_live_...`). Required for live guard/signoff and write operations. | For guard and writes |
-| `EP_BASE_URL` | API endpoint. Defaults to `https://emiliaprotocol.ai` | No |
+| `EP_APPROVER_ID` | Who has to approve what `ep_guard_action` holds. Without it, the agent passes `approver_id`. | For guard, unless the agent passes it |
+| `EP_BASE_URL` | API endpoint. Defaults to `https://www.emiliaprotocol.ai`. Without `www.` the host redirects, and the server does not follow redirects. | No |
 | `EP_INCLUDE_PROTOCOL_TOOLS` | Advertise handshake, commit, and delegation tools in addition to the three-tool action front door. | No |
 | `EP_INCLUDE_REGISTRY_TOOLS` | Advertise the complete 36-tool legacy catalog. | No |
 

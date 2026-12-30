@@ -15,6 +15,16 @@
   for these words.
 - Such a call is reported as `vendor_bank_account_change`, and the request names
   the changed field, so that every version of the hosted policy asks a person.
+- Name the approver in every signoff request: set `EP_APPROVER_ID`, or pass
+  `approver_id` to `EmiliaGateClient`. The service has required it since
+  2026-06-23, so the guard could not get a signoff. With no approver named, it
+  holds the call, does not contact EMILIA, and says which setting is missing.
+- Accept the receipt's `action_hash` as the service returns it, 64 hex digits
+  without a `sha256:` prefix. The guard refused every call that was allowed.
+- Leave `amount` out of the receipt request when the call has none. The service
+  refuses `null`, so such a call did not get a receipt.
+- Stop telling the agent to repeat a call after a late approval. A repeated call
+  opens a new signoff.
 
 ## 0.2.2 (2026-09-13)
 

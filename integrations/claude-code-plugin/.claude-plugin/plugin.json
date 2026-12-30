@@ -14,7 +14,8 @@
       "args": ["-y", "@emilia-protocol/mcp-server"],
       "env": {
         "EP_BASE_URL": "https://www.emiliaprotocol.ai",
-        "EP_API_KEY": "${EP_API_KEY}"
+        "EP_API_KEY": "${EP_API_KEY}",
+        "EP_APPROVER_ID": "${EP_APPROVER_ID:-}"
       }
     }
   }

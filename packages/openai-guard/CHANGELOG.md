@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- `/receipt`: `requestSignoff` sends `approver_id`, the person who has to decide. The
+  service has required it since 2026-06-23, and the function dropped it.
+- `/receipt`: `approveSignoff` and `rejectSignoff` take `approved_action_hash`, the
+  `action_hash` of the receipt, and throw without it. The service refused every
+  decision that did not name it.
+- Correct the README: the approver signs on their own device. The service does not take
+  an API key in its place when a receipt requires Class A.
+
 ### Security
 
 - An assurance level must be spelled exactly. `requireReceiptForOpenAITool` throws when

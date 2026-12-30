@@ -1,18 +1,19 @@
 /**
  * @emilia-protocol/openai-guard/receipt — EMILIA's real v1 signoff ceremony.
  *
- * Thin, faithful clients for the live v1 endpoints (verified against the actual
- * route handlers in the repo — not invented):
+ * Thin, faithful clients for the live v1 endpoints. tests/signoff-request-clients.test.ts
+ * in the repository puts their requests to the real route handlers:
  *
  *   mintReceipt    → POST /api/v1/trust-receipts            (runs the verified policy engine server-side)
  *   requestSignoff → POST /api/v1/signoffs/request          (on a signoff_required receipt)
- *   approveSignoff → POST /api/v1/signoffs/{signoffId}/approve   (a different authenticated principal)
+ *   approveSignoff → POST /api/v1/signoffs/{signoffId}/approve   (the named approver's own API key)
  *   rejectSignoff  → POST /api/v1/signoffs/{signoffId}/reject
  *
- * Flow: mint a pre-action receipt → if `signoff_required`, request signoff → a
- * different authenticated principal approves (EMILIA enforces separation of
- * duty) → proceed. This bearer-authenticated route does not by itself establish
- * human presence or user verification. Offline-verify a signed
+ * Flow: mint a pre-action receipt → if `signoff_required`, request signoff from a
+ * named approver → that person decides on their own device, at
+ * /signoff/{signoffId} → proceed. approveSignoff and rejectSignoff take an API key
+ * in place of the device. That does not establish human presence, and the service
+ * refuses it when the receipt requires Class A. Offline-verify a signed
  * EP-RECEIPT-v1 with @emilia-protocol/verify.
  *
  * Every call needs an EP API key (Authorization: Bearer …).
@@ -31,23 +32,30 @@ export declare function mintReceipt({ apiKey, base, fetchImpl, allowInsecureHttp
 /**
  * Request signoff on a receipt that came back signoff_required=true.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, receipt_id?: string, comment?: string, expires_in_minutes?: number }} [o]
- */
-export declare function requestSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, receipt_id, comment, expires_in_minutes }?: AnyRecord): Promise<AnyRecord>;
-/**
- * A DIFFERENT authenticated principal approves the signoff. This software/API-key
- * path enforces separation of duty, but does not prove human presence. Use the
- * WebAuthn approval route or mobile ceremony when Class-A evidence is required.
+ * approver_id names the person who has to decide: the ID they enrolled with
+ * (3-128 letters, digits or : _ . @ -). The service requires it, except for a
+ * receipt minted with a quorum_policy, which names its own approvers.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, comment?: string }} [o]
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, receipt_id?: string, approver_id?: string, comment?: string, expires_in_minutes?: number }} [o]
  */
-export declare function approveSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, signoff_id, comment }?: AnyRecord): Promise<AnyRecord>;
+export declare function requestSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, receipt_id, approver_id, comment, expires_in_minutes }?: AnyRecord): Promise<AnyRecord>;
 /**
- * Reject a signoff.
+ * The named approver approves the signoff with their own API key. This
+ * software/API-key path enforces separation of duty, but does not prove human
+ * presence. When the receipt requires Class A, the service refuses it and the
+ * approver has to sign on their device.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, comment?: string }} [o]
+ * approved_action_hash is the action_hash of the receipt being approved.
+ *
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, approved_action_hash?: string, comment?: string }} [o]
  */
-export declare function rejectSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, signoff_id, comment }?: AnyRecord): Promise<AnyRecord>;
+export declare function approveSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, signoff_id, approved_action_hash, comment }?: AnyRecord): Promise<AnyRecord>;
+/**
+ * Reject a signoff, on the same terms as approveSignoff.
+ *
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, approved_action_hash?: string, comment?: string }} [o]
+ */
+export declare function rejectSignoff({ apiKey, base, fetchImpl, allowInsecureHttp, signoff_id, approved_action_hash, comment }?: AnyRecord): Promise<AnyRecord>;
 /**
  * Offline-verify a signed EP-RECEIPT-v1 document. Kept optional so this package
  * stays dependency-free — install @emilia-protocol/verify to use it.

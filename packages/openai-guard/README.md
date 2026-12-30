@@ -112,19 +112,19 @@ const toolResults = await runToolCalls(msg.tool_calls, {
 Point it at OpenAI, Together, Fireworks, etc. by swapping the `baseURL` — the
 guard layer is identical.
 
-## Legacy hosted software-approval flow (`/receipt`)
+## Legacy hosted signoff flow (`/receipt`)
 
-This submodule maps 1:1 to the hosted API-key endpoints. The approval route
-authenticates a different principal and enforces separation of duty; it does
-**not** by itself establish human presence, user verification, or a passkey
-ceremony. Use the WebAuthn/mobile ceremony when a profile requires Class A.
+This submodule maps 1:1 to the hosted API-key endpoints. The approver decides on
+their own device, outside this package.
 
 ```js
-import { mintReceipt, requestSignoff, approveSignoff, verifyReceipt } from '@emilia-protocol/openai-guard/receipt';
+import { mintReceipt, requestSignoff, verifyReceipt } from '@emilia-protocol/openai-guard/receipt';
+
+const apiKey = process.env.EP_API_KEY;
 
 // 1. Mint a pre-action receipt — the server runs EMILIA's verified policy engine.
 const receipt = await mintReceipt({
-  apiKey: process.env.EP_API_KEY,
+  apiKey,
   organization_id: 'org_123',
   action_type: 'large_payment_release',   // a GUARD_ACTION_TYPES value
   target_resource_id: 'invoice_4421',
@@ -132,21 +132,39 @@ const receipt = await mintReceipt({
 });
 
 if (receipt.signoff_required) {
-  // 2. Request signoff on that receipt.
-  const { signoff_id } = await requestSignoff({ apiKey: process.env.EP_API_KEY, receipt_id: receipt.receipt_id });
+  // 2. Request signoff on that receipt from a named approver.
+  const { signoff_id } = await requestSignoff({
+    apiKey,
+    receipt_id: receipt.receipt_id,
+    approver_id: 'ep:approver:jchen-controller',
+  });
 
-  // 3. A DIFFERENT authenticated principal approves (software/API-key evidence).
-  await approveSignoff({ apiKey: process.env.APPROVER_EP_API_KEY, signoff_id });
+  // 3. Send the approver this link. EMILIA does not.
+  console.log(`https://www.emiliaprotocol.ai/signoff/${signoff_id}`);
 }
 
 // 4. Offline-verify a signed EP-RECEIPT-v1 (install @emilia-protocol/verify).
 // const v = await verifyReceipt(signedReceiptDoc, issuerPublicKey);
 ```
 
-The approval is an out-of-band authenticated-principal action. A dashboard or
-Slack UX does not upgrade it into cryptographic human-presence evidence.
-Endpoints: `/api/v1/trust-receipts`,
-`/api/v1/signoffs/request`, `/api/v1/signoffs/{id}/approve`.
+`approver_id` is the ID the approver's passkey is enrolled under: 3-128 letters, digits
+or `: _ . @ -`. Someone whose API key may enroll approvers does that at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the approver's
+own device. Nobody else can decide, and the identity behind the API key cannot be its
+own approver. Leave `approver_id` out only for a receipt minted with a `quorum_policy`,
+which names its own approvers. Once the approver has signed,
+`GET /api/v1/trust-receipts/{receipt_id}` answers with `receipt_status`
+`approved_pending_consume`.
+
+`approveSignoff({ apiKey, signoff_id, approved_action_hash })` and `rejectSignoff` decide
+with the approver's own API key instead of their device. `approved_action_hash` is the
+`action_hash` of the receipt. This enforces separation of duty; it does **not** establish
+human presence, user verification, or a passkey ceremony, and a dashboard or Slack UX
+does not upgrade it. The service refuses it (`insufficient_assurance`) for a receipt that
+requires Class A, and its policy requires Class A for every signoff it demands today.
+
+Endpoints: `/api/v1/trust-receipts`, `/api/v1/signoffs/request`,
+`/api/v1/signoffs/{id}/approve`, `/api/v1/signoffs/{id}/reject`.
 
 ## Scope
 

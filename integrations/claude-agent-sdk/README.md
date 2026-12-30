@@ -25,7 +25,7 @@ async with ClaudeSDKClient(options=options) as client:
     #   device; the call proceeds only on a real signature.
 ```
 
-Configuration (env): `EP_API_KEY`, `EP_ORG_ID` — without them the hook still
+Configuration (env): `EP_API_KEY`, `EP_ORG_ID`, `EP_APPROVER_ID` — without them the hook still
 fails closed to `permissionDecision: "ask"` for risky calls (a free safety
 net). `EP_SIGNOFF_TIMEOUT_S` (default 280, max 590) bounds the wait.
 
@@ -52,6 +52,17 @@ there: the callback's answer decides the call. If your application has neither a
 callback nor a `permission_prompt_tool_name`, the SDK refuses the call, even in
 `bypassPermissions` mode or with the tool in `allowed_tools` (checked with
 claude-agent-sdk 0.2.205).
+
+`EP_APPROVER_ID` names the person who has to approve. It is the ID their passkey is
+enrolled under, such as `ep:approver:jchen-controller`: 3-128 letters, digits or
+`: _ . @ -`. Someone whose API key may enroll approvers does that at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the approver's
+own device. Nobody else can decide, and the identity behind `EP_API_KEY` cannot be
+its own approver.
+
+The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
+does not send them this link. The guard gives it only once the time to decide is over,
+in its answer to the call, and a repeated call opens a new signoff.
 
 Compared with the plugin:
 

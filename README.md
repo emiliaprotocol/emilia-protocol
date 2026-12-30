@@ -294,11 +294,11 @@ the provider credential and enforces the exact action on the covered path. No sc
 mediation, and discovery alone grants no authority.
 
 ```python
-# langchain-emilia — wrap any LangChain tool with an EP gate
-from langchain_emilia import EmiliaGateClient
+# langchain-emilia — hold LangChain tools until EP's gate allows the exact call
+# Reads EP_API_KEY, EP_ORG_ID and EP_APPROVER_ID (who has to approve) from the environment.
+from langchain_emilia import guard_tools
 
-gate = EmiliaGateClient(base_url="https://www.emiliaprotocol.ai", api_key="...")
-safe_tool = gate.wrap(your_destructive_tool)
+safe_tools = guard_tools([transfer_funds, send_email])
 ```
 
 ```bash

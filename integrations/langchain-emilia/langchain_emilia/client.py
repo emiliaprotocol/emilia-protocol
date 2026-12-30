@@ -23,7 +23,8 @@ from typing import Any, Optional
 
 DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,128}$")
-_ACTION_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
+_ACTION_HASH = re.compile(r"[0-9a-f]{64}")  # as the service returns it, without a prefix
+_APPROVER_ID = re.compile(r"[A-Za-z0-9:_.@-]{3,128}")  # what the service accepts
 
 # Production action_type enum (server-validated; learned from the live API).
 ACTION_TYPES = (
@@ -88,9 +89,11 @@ class EmiliaGateClient:
         signoff_timeout_s: float = 280.0,
         poll_interval_s: float = 3.0,
         request_timeout_s: float = 15.0,
+        approver_id: Optional[str] = None,
     ) -> None:
         self.api_key = api_key if api_key is not None else os.environ.get("EP_API_KEY", "")
         self.org_id = org_id if org_id is not None else os.environ.get("EP_ORG_ID", "")
+        self.approver_id = approver_id if approver_id is not None else os.environ.get("EP_APPROVER_ID", "")
         self.base_url = _safe_base_url(base_url or os.environ.get("EP_BASE_URL", DEFAULT_BASE_URL))
         self.signoff_timeout_s = min(float(signoff_timeout_s), 590.0)
         self.poll_interval_s = float(poll_interval_s)
@@ -217,8 +220,13 @@ class EmiliaGateClient:
         Never returns 'allow' unless policy allowed it or a named human
         approved it. Raises EmiliaUnreachable on transport failure (callers
         treat that as deny/hold), EmiliaConfigError on missing credentials.
+        Holds the action without contacting EMILIA when no approver is named.
         """
         self.require_creds()
+        if not _APPROVER_ID.fullmatch(self.approver_id):
+            return GateResult("pending", reasons=[
+                "nobody is named to approve it. Set EP_APPROVER_ID (or pass approver_id to EmiliaGateClient) to the "
+                "ID your approver enrolled with (3-128 letters, digits or : _ . @ -)"])
 
         mint = self._request("/api/v1/trust-receipts", {
             "organization_id": self.org_id,
@@ -226,7 +234,7 @@ class EmiliaGateClient:
             # Named, as the MCP server does, so that a server on an earlier policy asks a person as well.
             **({"target_changed_fields": ["bank_account"]} if action_type == "vendor_bank_account_change" else {}),
             "target_resource_id": target[:200],
-            "amount": amount,
+            **({"amount": amount} if amount is not None else {}),
             "currency": "USD",
             "risk_flags": ["langchain_tool_call"],
         })
@@ -241,7 +249,8 @@ class EmiliaGateClient:
         if not _SAFE_ID.match(receipt_id):
             return GateResult("deny", reasons=["malformed receipt id from server; failing closed"])
 
-        sig = self._request("/api/v1/signoffs/request", {"receipt_id": receipt_id, "comment": comment[:500]})
+        sig = self._request("/api/v1/signoffs/request", {
+            "receipt_id": receipt_id, "approver_id": self.approver_id, "comment": comment[:500]})
         signoff_id = str(sig.get("signoff_id", ""))
         if not _SAFE_ID.match(signoff_id):
             return GateResult("deny", receipt_id, reasons=["malformed signoff id from server; failing closed"])
