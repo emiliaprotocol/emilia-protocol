@@ -32,8 +32,8 @@ Historical entries below retain the labels used when they were written.
   receipt no longer counts against the daily limit.
 - If an event cannot be recorded after a change was made, the error says what became of
   the change and where to look it up.
-- A request that holds the character U+0000 is refused with `400` before anything is
-  stored, because the event log could not hold it. `POST /api/commit/issue` refuses a
+- A receipt, dispute, report, handshake or commit whose recorded input holds the character
+  U+0000 is refused, because the event log could not hold it. `POST /api/commit/issue` refuses a
   `max_value_usd` that is not a number, also a number written as text, with
   `400 invalid_max_value_usd`, and stores no `gate_ref` that the caller put into `context`.
 - **What to change:** state the levels in your handshakes, as the quick start does. Do not
