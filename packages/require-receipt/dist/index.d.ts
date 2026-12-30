@@ -139,14 +139,15 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {
     ok: boolean;
     reason: string;
+    detail?: undefined;
     outcome?: undefined;
     subject?: undefined;
     receipt_id?: undefined;
     signer?: undefined;
 } | {
+    ok: boolean;
     reason: string;
     detail: string;
-    ok: boolean;
     outcome?: undefined;
     subject?: undefined;
     receipt_id?: undefined;
@@ -158,6 +159,7 @@ export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {
     receipt_id: any;
     signer: string;
     reason?: undefined;
+    detail?: undefined;
 };
 /**
  * Build the challenge body that tells an agent exactly what receipt to bring.

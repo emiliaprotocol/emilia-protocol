@@ -52,7 +52,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:dee2ca21a7e59349
+//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:8cab758b682a9fe1
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -1711,7 +1711,7 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     // The key says who issued the receipt. Only the audience says for whom.
     const forSomebodyElse = receiptAudienceRefusal(payload, audience);
     if (forSomebodyElse)
-        return { ok: false, ...forSomebodyElse };
+        return { ok: false, reason: forSomebodyElse.reason, detail: forSomebodyElse.detail };
     // Freshness fail-closed: when a max age is enforced, a receipt MUST carry a
     // parseable created_at. A missing or unparseable created_at is treated as
     // EXPIRED (not skipped) so an undated receipt can never slip past the age

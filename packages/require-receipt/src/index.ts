@@ -884,7 +884,7 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
 
   // The key says who issued the receipt. Only the audience says for whom.
   const forSomebodyElse = receiptAudienceRefusal(payload, audience);
-  if (forSomebodyElse) return { ok: false, ...forSomebodyElse };
+  if (forSomebodyElse) return { ok: false, reason: forSomebodyElse.reason, detail: forSomebodyElse.detail };
 
   // Freshness fail-closed: when a max age is enforced, a receipt MUST carry a
   // parseable created_at. A missing or unparseable created_at is treated as
