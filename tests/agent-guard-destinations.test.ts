@@ -97,7 +97,7 @@ describe('a tool that changes where money goes', () => {
         });
       });
       await new Promise<void>((ready) => { server.listen(0, '127.0.0.1', ready); });
-      env = { EP_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, EP_API_KEY: 'ep_test', EP_ORG_ID: 'org_test' };
+      env = { EP_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, EP_API_KEY: 'ep_test', EP_ORG_ID: 'org_test', EP_APPROVER_ID: 'ep:approver:test' };
     });
     afterAll(() => new Promise((done) => { server.close(done); }));
 
