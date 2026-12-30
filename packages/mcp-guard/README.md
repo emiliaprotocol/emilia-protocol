@@ -269,6 +269,11 @@ If consume fails, `handleTool` is never called. If signoff is required and
 `onSignoffRequired` is omitted, the SDK fails closed and the irreversible tool
 does not run.
 
+To report what ran, give `observedAction` in `receiptParams`: the values that were
+really used, taken from the tool's result. A tool that throws or answers
+`isError: true` is not reported as done. Its approval stays used up, and the evidence
+says that nobody reported.
+
 ## The demand hook on its own
 
 Use it anywhere you can read a tool call. Returns a verified result or a
