@@ -111,8 +111,8 @@ Revoke a previously issued commit.
 
 **Aggregate type**: `commit`
 **Handler**: `revokeCommit(commit_id, reason)`
-**Success response**: Revocation result
-**Error codes**: `VALIDATION_ERROR` (400)
+**Success response**: Revocation result. It is given only when this call changed the commit
+**Error codes**: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `INVALID_STATE_TRANSITION` (409), `GATE_ALREADY_CONSUMED` (409)
 
 ## Dispute Commands
 

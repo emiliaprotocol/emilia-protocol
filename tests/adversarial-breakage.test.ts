@@ -143,7 +143,9 @@ function buildCommitSupabase(options = {}) {
             }),
             update: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
+                eq: vi.fn().mockReturnValue({
+                  select: vi.fn().mockResolvedValue({ data: [options.commitOverride], error: null }),
+                }),
                 select: vi.fn().mockReturnValue({
                   single: vi.fn().mockResolvedValue({ data: insertedCommits[0], error: null }),
                 }),
@@ -455,7 +457,9 @@ describe('Adversarial breakage tests', () => {
                 }
                 return {
                   eq: vi.fn().mockReturnValue({
-                    eq: vi.fn().mockResolvedValue({ error: null }),
+                    eq: vi.fn().mockReturnValue({
+                      select: vi.fn().mockResolvedValue({ data: storedCommit.slice(-1), error: null }),
+                    }),
                   }),
                 };
               }),

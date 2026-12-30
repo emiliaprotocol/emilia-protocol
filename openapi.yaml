@@ -2977,7 +2977,7 @@ paths:
         '404':
           description: Commit not found
         '409':
-          description: Commit is in a terminal state
+          description: Commit is in a terminal state, or is a gate decision that was already used
 
   /api/commit/{commitId}/receipt:
     post:

@@ -18,7 +18,7 @@ import { POST as present } from '@/app/api/handshake/[handshakeId]/present/route
 import { POST as checkHandshake } from '@/app/api/handshake/[handshakeId]/verify/route';
 import { POST as autoSubmit } from '@/app/api/receipts/auto-submit/route';
 import { POST as submitReceipt } from '@/app/api/receipts/submit/route';
-import { POST as askGate } from '@/app/api/trust/gate/route';
+import { POST as trustGate } from '@/app/api/trust/gate/route';
 import { canonicalizeFinite } from '@/lib/canonical-json';
 import { handshakeIssuerProofBytes, handshakePresentationHash } from '@/lib/handshake/issuer-proof';
 import { claimsToCanonicalHash, normalizeClaims } from '@/lib/handshake/normalize';
@@ -131,6 +131,12 @@ suite('an amount with cents', () => {
   });
 });
 
+/** A payment that the trust gate has to allow first, and the commit that is made from its decision. */
+const askGate = (by: Caller) => post(trustGate, { entity_id: by.entity_id, action: 'transact', policy: 'permissive', value_usd: 900 }, by);
+const useGate = (gate_ref: string, by: Caller) => post(issueCommit, {
+  action_type: 'transact', entity_id: by.entity_id, policy: 'permissive', max_value_usd: 900, gate_ref,
+}, by);
+
 suite('an identical request for a commit', () => {
   it('is evaluated again', async () => {
     const by = await caller('issuer');
@@ -151,17 +157,54 @@ suite('an identical request for a commit', () => {
   it('gets a reference of its own from the trust gate, and each can be used once', async () => {
     const by = await caller('payer');
     await history(by, 'good');
-    const ask = () => post(askGate, { entity_id: by.entity_id, action: 'transact', policy: 'permissive', value_usd: 900 }, by);
-    const use = (gate_ref: string) => post(issueCommit, {
-      action_type: 'transact', entity_id: by.entity_id, policy: 'permissive', max_value_usd: 900, gate_ref,
-    }, by);
-    const [first, second] = [await ask(), await ask()];
+    const [first, second] = [await askGate(by), await askGate(by)];
     expect([first.decision, second.decision]).toEqual(['allow', 'allow']);
     expect(second.commit_ref).not.toBe(first.commit_ref);
 
-    expect((await use(first.commit_ref)).http).toBe(201);
-    expect(await use(first.commit_ref)).toMatchObject({ http: 403 });
-    expect((await use(second.commit_ref)).http).toBe(201);
+    expect((await useGate(first.commit_ref, by)).http).toBe(201);
+    expect(await useGate(first.commit_ref, by)).toMatchObject({ http: 403 });
+    expect((await useGate(second.commit_ref, by)).http).toBe(201);
+  });
+});
+
+suite('the revocation of a commit', () => {
+  it('is refused when the commit was used a moment before', async () => {
+    const { by, id } = await commit();
+    // Another transaction has used the commit, but nobody can see that yet.
+    await sql('BEGIN');
+    await sql(`UPDATE commits SET status = 'fulfilled', fulfilled_at = now() WHERE commit_id = $1`, [id]);
+    const answer = revoke(id, by);
+    await vi.waitFor(async () => expect(await sql(
+      'SELECT pid FROM pg_catalog.pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_catalog.pg_blocking_pids(pid))',
+    )).toHaveLength(1));
+    await sql('COMMIT');
+
+    expect(await answer).toMatchObject({ http: 409, type: expect.stringContaining('invalid_state_transition') });
+    expect(await sql('SELECT status, revoked_at FROM commits WHERE commit_id = $1', [id])).toEqual([{ status: 'fulfilled', revoked_at: null }]);
+    expect(await events('revoke_commit', id)).toEqual([]);
+  });
+
+  it('is refused for a gate decision that was already used, and names the commit to revoke', async () => {
+    const by = await caller('payer');
+    await history(by, 'good');
+    const { commit_ref } = await askGate(by);
+    const { commit: { commit_id } } = await useGate(commit_ref, by);
+
+    expect(await revoke(commit_ref, by)).toMatchObject({
+      http: 409, type: expect.stringContaining('gate_already_consumed'), detail: expect.stringContaining(commit_id),
+    });
+    expect(await events('revoke_commit', commit_ref)).toEqual([]);
+
+    expect(await revoke(commit_id, by)).toMatchObject({ http: 200, status: 'revoked' });
+    expect(await post(checkCommit, { commit_id })).toMatchObject({ valid: false, reasons: ['revoked'] });
+  });
+
+  it('ends a gate decision that was not used yet', async () => {
+    const by = await caller('payer');
+    await history(by, 'good');
+    const { commit_ref } = await askGate(by);
+    expect(await revoke(commit_ref, by)).toMatchObject({ http: 200, status: 'revoked' });
+    expect(await useGate(commit_ref, by)).toMatchObject({ http: 403 });
   });
 });
 

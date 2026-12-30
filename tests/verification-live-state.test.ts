@@ -103,6 +103,7 @@ function createDatabase() {
           eq: (column: string, value: unknown) => where((row) => row[column] === value),
           neq: (column: string, value: unknown) => where((row) => row[column] !== value),
           is: (column: string, value: unknown) => where((row) => (row[column] ?? null) === value),
+          contains: (column: string, part: Row) => where((row) => Object.entries(part).every(([key, value]) => row[column]?.[key] === value)),
           limit: (n: number) => { max = n; return query; },
           single: one,
           maybeSingle: one,

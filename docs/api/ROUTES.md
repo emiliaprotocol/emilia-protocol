@@ -372,6 +372,8 @@ Get full commit status and metadata.
 
 Revoke an active commit.
 
+A decision of the trust gate can be revoked until it is used. Afterwards the commit that was made from it is the one to revoke, and the answer names it.
+
 **Auth**: Required. Only the issuing entity or principal may revoke.
 
 **Request body**:
@@ -390,7 +392,7 @@ Revoke an active commit.
 }
 ```
 
-**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404)
+**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404), `invalid_state_transition` (409, the commit is used, revoked or expired), `gate_already_consumed` (409, the gate decision was already used)
 
 ---
 
