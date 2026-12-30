@@ -29,6 +29,14 @@ import { logger } from '@/lib/logger.js';
 import { strictJsonGate } from '@/lib/strict-json.js';
 
 /**
+ * How a dispute is marked when its filer is neither the entity the receipt is about
+ * nor the one who submitted it. canonicalFileDispute decides this, never the caller.
+ * Such a dispute is stored and shown, but it counts against nobody before an operator
+ * has decided it.
+ */
+const NOT_A_PARTY = 'third_party';
+
+/**
  * A trust-scored entity row. Column set matches `entities`; the index
  * signature covers additional columns this module doesn't itself read.
  */
@@ -487,7 +495,8 @@ export async function canonicalEvaluate(
         .from('disputes')
         .select('receipt_id')
         .eq('entity_id', entity.id)
-        .in('status', ['open', 'under_review', 'adjudicating'])),
+        .in('status', ['open', 'under_review', 'adjudicating'])
+        .neq('filed_by_type', NOT_A_PARTY)),
       includeEstablishment && (!policyInput || policyInput === 'standard')
         ? fetchEstablishment(entity.id)
         : null,
@@ -541,7 +550,8 @@ export async function canonicalEvaluate(
           .from('disputes')
           .select('id', { count: 'exact', head: true })
           .eq('entity_id', entity.id)
-          .in('status', ['open', 'under_review']));
+          .in('status', ['open', 'under_review'])
+          .neq('filed_by_type', NOT_A_PARTY));
         if ((count || 0) > resolved.software_requirements.max_active_disputes) {
           swChecks.failed.push(`active_disputes: ${count} exceeds max ${resolved.software_requirements.max_active_disputes}`);
         }

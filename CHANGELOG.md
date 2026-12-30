@@ -86,6 +86,10 @@ Historical entries below retain the labels used when they were written.
   that. It looks the internal ids up now.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
+- An open dispute counts against an entity, in its trust profile and in the limit
+  `max_active_disputes` of the software policies, only when a party to the receipt filed
+  it: the entity the receipt is about, or the one who submitted it. A dispute by anybody
+  else is stored and shown, and takes effect when an operator decides it.
 
 ### An entity can confirm a receipt about it
 

@@ -168,7 +168,7 @@ describe('canonicalEvaluate — standard policy read timing', () => {
         }
         if (table === 'disputes') {
           const disputes = makeChain();
-          disputes.in.mockImplementation(() => delay('disputes', { data: [{ receipt_id: 'r1' }] }));
+          disputes.neq.mockImplementation(() => delay('disputes', { data: [{ receipt_id: 'r1' }] }));
           return disputes;
         }
         throw new Error('Unexpected table ' + table);
@@ -263,6 +263,30 @@ describe('canonicalEvaluate — max_active_disputes software check', () => {
       result.policyResult.softwareChecks.failed.some(f => f.includes('active_disputes'))
     ).toBe(true);
     expect(result.policyResult.softwarePass).toBe(false);
+  });
+
+  it('leaves out disputes filed by somebody who is no party to the receipt', async () => {
+    const entity = makeEntity({ entity_type: 'github_app', software_meta: { publisher_verified: true } });
+    const lookups = [];
+    let callCount = 0;
+    mockSupabase.from.mockImplementation((table) => {
+      callCount++;
+      if (callCount === 1) return makeChain({ data: entity, error: null });
+      const chain = makeChain({ data: [], error: null, count: 0 });
+      if (table === 'disputes') lookups.push(chain);
+      return chain;
+    });
+    mockSupabase.rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
+    await canonicalEvaluate('acme-corp', {
+      policy: { software_requirements: { publisher_verified: true, max_active_disputes: 0 } },
+      includeEstablishment: false,
+      includeDisputes: false,
+    });
+
+    // The one that lowers what a receipt counts, and the one the policy counts.
+    expect(lookups).toHaveLength(2);
+    for (const lookup of lookups) expect(lookup.neq).toHaveBeenCalledWith('filed_by_type', 'third_party');
   });
 
   it('does not add failure when active disputes are within policy max', async () => {
