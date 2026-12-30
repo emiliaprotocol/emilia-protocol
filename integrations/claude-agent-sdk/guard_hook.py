@@ -9,7 +9,7 @@ Trust Receipt. For such a call the hook answers
     allow   only once a named human has approved it
     deny    when that human rejects it, or policy denies it
     ask     in every other case (FAIL-CLOSED): policy requires no signoff, nobody
-            decides in time, an error, no API key
+            decides in time, an error, no API key, no approver named
 
 Destructive local commands always get "ask". The application answers it, in its
 can_use_tool callback. If it has no way to answer, the SDK refuses the call.
@@ -18,6 +18,7 @@ Usage:
 
     pip install claude-agent-sdk
     export EP_API_KEY=ep_live_...   EP_ORG_ID=your-org
+    export EP_APPROVER_ID=ep:approver:jchen-controller   # who has to approve
 
     from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions, HookMatcher
     from guard_hook import emilia_pretooluse
@@ -51,6 +52,7 @@ def _safe_base_url() -> str:
 BASE_URL = _safe_base_url()
 API_KEY = os.environ.get("EP_API_KEY", "")
 ORG_ID = os.environ.get("EP_ORG_ID", "")
+APPROVER_ID = os.environ.get("EP_APPROVER_ID", "")
 TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
 
 # ── destructive shell commands ───────────────────────────────────────────────
@@ -155,6 +157,7 @@ def _decision(decision: str, reason: str) -> dict:
 
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,128}$")  # receipt/signoff ids only
+_APPROVER_ID = re.compile(r"[A-Za-z0-9:_.@-]{3,128}")  # what the service accepts
 
 
 def _ep(path: str, body: dict | None = None) -> dict:
@@ -194,7 +197,7 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
                         if re.search(r"bank|account|payee", tool_name, re.I)
                         else "ai_agent_payment_action"),
         "target_resource_id": tool_name[:200],
-        "amount": amount, "currency": "USD",
+        **({"amount": amount} if amount is not None else {}), "currency": "USD",
         "risk_flags": ["external_or_money_action"],
     })
     if mint.get("decision") == "deny":
@@ -205,7 +208,8 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
         return _decision("ask", f"EMILIA — policy requires no signoff, so nobody has approved {tool_name}. "
                                 f"Confirm a human intends it. receipt {mint['receipt_id']}")
 
-    sig = _ep("/api/v1/signoffs/request", {"receipt_id": mint["receipt_id"], "comment": tool_name})
+    sig = _ep("/api/v1/signoffs/request", {
+        "receipt_id": mint["receipt_id"], "approver_id": APPROVER_ID, "comment": tool_name})
     url = f"{BASE_URL}/signoff/{sig['signoff_id']}"
     if not _SAFE_ID.match(str(mint["receipt_id"])):
         return _decision("ask", "EMILIA — malformed receipt id from server; failing closed.")
@@ -233,7 +237,11 @@ async def emilia_pretooluse(input_data, tool_use_id, context) -> dict:
     if tool.startswith("mcp__") and _MONEY_TOOL.search(tool):
         if not (API_KEY and ORG_ID):
             return _decision("ask", f"EMILIA — money/external action {tool}: confirm a human intends this. "
-                                    "(Set EP_API_KEY + EP_ORG_ID for device signoff + receipts.)")
+                                    "(Set EP_API_KEY, EP_ORG_ID and EP_APPROVER_ID for device signoff + receipts.)")
+        if not _APPROVER_ID.fullmatch(APPROVER_ID):
+            return _decision("ask", f"EMILIA was not asked about {tool}, because nobody is named to approve it. Set "
+                                    "EP_APPROVER_ID to the ID your approver enrolled with (3-128 letters, digits or "
+                                    ": _ . @ -). Confirm a human intends this.")
         try:
             return await asyncio.to_thread(_guard_money_action, tool, ti)
         except Exception as err:  # noqa: BLE001 — fail closed on anything

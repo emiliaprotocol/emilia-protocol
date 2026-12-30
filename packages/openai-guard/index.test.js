@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { _resetConsumed, guardAction, requireReceiptForOpenAITool, runToolCalls, withGuard, } from './index.js';
-import { mintReceipt as hostedMintReceipt, verifyReceipt as offlineVerifyReceipt } from './receipt.js';
+import { approveSignoff as hostedApproveSignoff, mintReceipt as hostedMintReceipt, rejectSignoff as hostedRejectSignoff, requestSignoff as hostedRequestSignoff, verifyReceipt as offlineVerifyReceipt, } from './receipt.js';
 import { bindToolAction } from '../require-receipt/index.js';
 test('package metadata supports compatible verifier lines and verifies signed receipts', async () => {
     const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -215,4 +215,22 @@ test('hosted receipt client validates the origin before sending an API key', asy
         fetchImpl: async () => { called = true; },
     }), /absolute origin/);
     assert.equal(called, false);
+});
+// tests/signoff-request-clients.test.ts puts these requests to the real route handlers.
+test('hosted receipt client names the approver and the action that is decided', async () => {
+    const sent = [];
+    const common = {
+        apiKey: 'secret',
+        fetchImpl: async (_url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({}) }; },
+    };
+    await hostedRequestSignoff({ ...common, receipt_id: 'tr_1', approver_id: 'ep:approver:test' });
+    await hostedApproveSignoff({ ...common, signoff_id: 'sig_1', approved_action_hash: 'a1' });
+    await hostedRejectSignoff({ ...common, signoff_id: 'sig_1', approved_action_hash: 'a1', comment: 'no' });
+    assert.deepEqual(sent, [
+        { receipt_id: 'tr_1', approver_id: 'ep:approver:test' },
+        { approved_action_hash: 'a1' },
+        { approved_action_hash: 'a1', comment: 'no' },
+    ]);
+    assert.throws(() => hostedApproveSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
+    assert.throws(() => hostedRejectSignoff({ ...common, signoff_id: 'sig_1' }), /approved_action_hash is required/);
 });

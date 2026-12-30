@@ -87,7 +87,7 @@ class MoneyCalls(unittest.TestCase):
         self.clock = Clock()
         self.service = mock.Mock(side_effect=itertools.chain(replies, itertools.repeat(replies[-1])))
         event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__bank__pay", "tool_input": {"amount": 82000}}
-        settings = {"API_KEY": "ep_test", "ORG_ID": "org_test", **settings}
+        settings = {"API_KEY": "ep_test", "ORG_ID": "org_test", "APPROVER_ID": "ep:approver:test", **settings}
         with mock.patch.multiple(guard_hook, _ep=self.service, time=self.clock, **settings):
             output = asyncio.run(guard_hook.emilia_pretooluse(event, None, None))["hookSpecificOutput"]
         return output["permissionDecision"], output["permissionDecisionReason"]
@@ -158,6 +158,16 @@ class MoneyCalls(unittest.TestCase):
         for missing in ("API_KEY", "ORG_ID"):
             with self.subTest(missing=missing):
                 self.assertEqual(self.answer(RECEIPT, **{missing: ""})[0], "ask")
+                self.service.assert_not_called()
+
+    def test_names_the_missing_setting_when_nobody_is_named_to_approve(self):
+        # The service refuses these too. $ would let the last one pass.
+        for approver in ("", "me", "Jane Chen", "a" * 129, "ep:approver:test\n"):
+            with self.subTest(approver=approver):
+                decision, reason = self.answer(RECEIPT, APPROVER_ID=approver)
+                self.assertEqual(decision, "ask")
+                self.assertIn("Set EP_APPROVER_ID", reason)
+                self.assertNotIn("unreachable", reason)
                 self.service.assert_not_called()
 
 

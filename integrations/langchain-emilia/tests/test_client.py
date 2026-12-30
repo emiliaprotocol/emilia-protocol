@@ -5,7 +5,7 @@ import pytest
 from langchain_emilia import EmiliaGateClient, EmiliaConfigError, EmiliaUnreachable
 
 
-ACTION_HASH = "sha256:" + "a" * 64
+ACTION_HASH = "a" * 64  # the service returns it without a prefix
 CANONICAL_ACTION = {"action_type": "ai_agent_payment_action", "target_resource_id": "tool#digest"}
 
 
@@ -29,6 +29,7 @@ class ScriptedClient(EmiliaGateClient):
     def __init__(self, script, **kwargs):
         kwargs.setdefault("api_key", "ep_test_key")
         kwargs.setdefault("org_id", "org-test")
+        kwargs.setdefault("approver_id", "ep:approver:test")
         kwargs.setdefault("poll_interval_s", 0.0)
         super().__init__(**kwargs)
         self.script = list(script)
@@ -69,6 +70,8 @@ def test_signoff_approved_after_polling():
     assert r.signoff_url.endswith("/signoff/sig_abc123")
     # mint, signoff request, two polls, atomic consume
     assert len(c.calls) == 5
+    assert c.calls[0][1]["amount"] == 82000.0
+    assert c.calls[1][1]["approver_id"] == "ep:approver:test"
     assert c.calls[-1][0].endswith("/tr_s1/consume")
 
 
@@ -100,6 +103,34 @@ def test_no_wait_returns_pending_with_url():
     r = c.gate("ai_agent_payment_action", "t#5", wait_for_approval=False)
     assert r.decision == "pending" and r.signoff_url.endswith("/signoff/sig_now")
     assert len(c.calls) == 2  # no polling
+
+
+def test_request_carries_no_amount_when_the_call_has_none():
+    c = ScriptedClient([mint("tr_none"), consumed("tr_none")])
+    c.gate("ai_agent_payment_action", "send_email#deadbeef")
+    assert "amount" not in c.calls[0][1]
+
+
+@pytest.mark.parametrize("approver", ["", "me", "Jane Chen", "a" * 129, "ep:approver:test\n"])
+def test_holds_without_a_request_when_nobody_is_named_to_approve(approver):
+    c = ScriptedClient([], approver_id=approver)
+    r = c.gate("ai_agent_payment_action", "t#unnamed")
+    assert r.decision == "pending" and "Set EP_APPROVER_ID" in r.reasons[0]
+    assert c.calls == []
+
+
+def test_approver_comes_from_the_environment_unless_passed(monkeypatch):
+    monkeypatch.setenv("EP_APPROVER_ID", "ep:approver:from-environment")
+    assert EmiliaGateClient(api_key="k", org_id="o").approver_id == "ep:approver:from-environment"
+    assert EmiliaGateClient(api_key="k", org_id="o", approver_id="ep:approver:x").approver_id == "ep:approver:x"
+
+
+@pytest.mark.parametrize("action_hash", [None, "", "sha256:" + "a" * 64, "A" * 64, "a" * 63, "a" * 64 + "\n"])
+def test_action_hash_the_service_would_not_consume_is_refused(action_hash):
+    c = ScriptedClient([{**mint("tr_hash"), "action_hash": action_hash}])
+    r = c.gate("ai_agent_payment_action", "t#hash")
+    assert r.decision == "deny" and "action hash" in r.reasons[0]
+    assert len(c.calls) == 1  # no consume
 
 
 def test_malformed_receipt_id_fails_closed():
