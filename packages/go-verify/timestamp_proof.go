@@ -103,6 +103,19 @@ func (n *tspNode) content() []byte { return n.buf[n.contentStart:n.contentEnd] }
 // SignedAttributes).
 func (n *tspNode) raw() []byte { return n.buf[n.contentStart-n.headerLen : n.contentEnd] }
 
+// tspBase128Max is above every tag number and OID arc this reader recognizes.
+const tspBase128Max = 1<<31 - 1
+
+// tspBase128 appends seven bits to a tag number or OID arc. It saturates at
+// tspBase128Max, so a larger number never wraps onto a smaller one. It does not
+// refuse: a valid token may carry a UUID-based (2.25) signed attribute type.
+func tspBase128(value int, b byte) int {
+	if value > tspBase128Max>>7 {
+		return tspBase128Max
+	}
+	return value<<7 | int(b&0x7f)
+}
+
 // tspReadTLV mirrors readTLV in the JS reference. Returns a node or a tspDerError
 // on any truncation/over-long field.
 func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
@@ -122,7 +135,7 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 			}
 			b := buf[p]
 			p++
-			tag = (tag << 7) | int(b&0x7f)
+			tag = tspBase128(tag, b)
 			if b&0x80 == 0 {
 				break
 			}
@@ -131,10 +144,10 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 	if p >= len(buf) {
 		return nil, &tspDerError{"truncated length"}
 	}
-	length := int(buf[p])
+	length := uint64(buf[p])
 	p++
 	if length&0x80 != 0 {
-		numBytes := length & 0x7f
+		numBytes := int(length & 0x7f)
 		if numBytes == 0 {
 			return nil, &tspDerError{"indefinite length not allowed in DER"}
 		}
@@ -146,15 +159,16 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 		}
 		length = 0
 		for i := 0; i < numBytes; i++ {
-			length = (length << 8) | int(buf[p])
+			length = (length << 8) | uint64(buf[p])
 			p++
 		}
 	}
-	contentStart := p
-	contentEnd := p + length
-	if contentEnd > len(buf) {
+	// Compared before the conversion: int may be 32 bits.
+	if length > uint64(len(buf)-p) {
 		return nil, &tspDerError{"content exceeds buffer"}
 	}
+	contentStart := p
+	contentEnd := p + int(length)
 	return &tspNode{cls, constructed, tag, contentStart - offset, contentStart, contentEnd, buf}, nil
 }
 
@@ -186,7 +200,7 @@ func tspDecodeOID(node *tspNode) (string, error) {
 	parts := []int{first / 40, first % 40}
 	value := 0
 	for i := 1; i < len(b); i++ {
-		value = (value << 7) | int(b[i]&0x7f)
+		value = tspBase128(value, b[i])
 		if b[i]&0x80 == 0 {
 			parts = append(parts, value)
 			value = 0

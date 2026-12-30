@@ -306,6 +306,96 @@ test('deterministic CBOR map order is RFC 8949 bytewise, not RFC 7049 length-fir
   assert.equal(labels.toString('hex'), 'a30138300362637404616b');
 });
 
+test('McGraw adapter refuses an array claiming more elements than the remaining bytes, before allocating it', (t) => {
+  const fixture = makeFixture();
+  let signatureChecks = 0;
+  const adapter = createMcGrawBudgetAebAdapter({
+    config: fixture.config,
+    trust_roots: fixture.trustRoots,
+    chain_verifier: fixture.chainVerifier,
+    mldsa_verifier: {
+      ...fixture.mldsaVerifier,
+      verify: () => { signatureChecks += 1; return true; },
+    },
+  });
+  // array(100000) with no elements: too long for any artifact below, yet small
+  // enough that a regression fails the assertion instead of straining the run.
+  const claimed = 100_000;
+  const header = Buffer.from('9a000186a0', 'hex');
+  const protectedBytes = encodeDeterministicCbor(new Map<any, any>([
+    [1, MCGRAW_BUDGET_COSE_ALGORITHM],
+    [3, 'application/delegation-proof+cose'],
+    [4, KID],
+  ]));
+  const signature = Buffer.alloc(3_309);
+  const cases: Array<{ name: string; bytes: Buffer; reason: string }> = [
+    { name: 'outermost item', bytes: header, reason: 'cbor_invalid' },
+    { name: 'nested', bytes: Buffer.concat([header, header, header]), reason: 'cbor_invalid' },
+    { name: 'under the COSE tag', bytes: Buffer.concat([Buffer.from([0xd2]), header]), reason: 'cbor_invalid' },
+    { name: 'inside a well-sized array', bytes: Buffer.concat([Buffer.from([0x84]), header]), reason: 'cbor_invalid' },
+    {
+      name: 'protected header',
+      bytes: encodeDeterministicCbor([header, new Map(), Buffer.from([0xa0]), signature]),
+      reason: 'protected_or_claims_invalid',
+    },
+    {
+      name: 'claims',
+      bytes: encodeDeterministicCbor([protectedBytes, new Map(), header, signature]),
+      reason: 'protected_or_claims_invalid',
+    },
+  ];
+  const arrayFrom = t.mock.method(Array, 'from');
+  for (const { name, bytes, reason } of cases) {
+    const result = adapter.verifyNative(input(fixture, { artifact: bytes.toString('base64url') }));
+    assert.equal(result.native_verification, 'FAILED', name);
+    assert.equal(result.acceptance, 'REJECTED', name);
+    assert.deepEqual(result.reasons, [`mcgraw-budget:${reason}`], name);
+    const lengths = arrayFrom.mock.calls.map((call) => (call.arguments[0] as ArrayLike<unknown>).length);
+    assert.equal(lengths.includes(claimed), false, `${name}: Array.from was given the claimed length`);
+  }
+  assert.equal(signatureChecks, 0);
+});
+
+test('McGraw adapter refuses a map claiming more entries than the remaining bytes, before decoding one', (t) => {
+  const fixture = makeFixture();
+  const adapter = createMcGrawBudgetAebAdapter({
+    config: fixture.config,
+    trust_roots: fixture.trustRoots,
+    chain_verifier: fixture.chainVerifier,
+    mldsa_verifier: fixture.mldsaVerifier,
+  });
+  const mapSet = t.mock.method(Map.prototype, 'set');
+  // map(100000) with no entries, then map(3) followed by only {10: 1, 11: 2}.
+  for (const hex of ['ba000186a0', 'a30a010b02']) {
+    const result = adapter.verifyNative(input(fixture, { artifact: Buffer.from(hex, 'hex').toString('base64url') }));
+    assert.equal(result.native_verification, 'FAILED', hex);
+    assert.equal(result.acceptance, 'REJECTED', hex);
+    assert.deepEqual(result.reasons, ['mcgraw-budget:cbor_invalid'], hex);
+  }
+  assert.equal(mapSet.mock.calls.some((call) => call.arguments[0] === 10), false, 'a map entry was decoded');
+});
+
+test('McGraw adapter length bounds are exact: arrays and maps that fill the remaining bytes still decode', () => {
+  const fixture = makeFixture();
+  const adapter = createMcGrawBudgetAebAdapter({
+    config: fixture.config,
+    trust_roots: fixture.trustRoots,
+    chain_verifier: fixture.chainVerifier,
+    mldsa_verifier: fixture.mldsaVerifier,
+  });
+  const reasons = (hex: string): string[] => adapter.verifyNative(input(fixture, {
+    artifact: Buffer.from(hex, 'hex').toString('base64url'),
+  })).reasons;
+  // [], [1, 2, 3], {} and {1: 1, 2: 2} decode, then are refused as not COSE_Sign1.
+  for (const hex of ['80', '83010203', 'a0', 'a201010202']) {
+    assert.deepEqual(reasons(hex), ['mcgraw-budget:cose_structure_invalid'], hex);
+  }
+  // The same bytes with a header claiming one more element or entry.
+  for (const hex of ['81', '84010203', 'a1', 'a301010202']) {
+    assert.deepEqual(reasons(hex), ['mcgraw-budget:cbor_invalid'], hex);
+  }
+});
+
 test('one signed delegation proof is one replay unit whether COSE-tagged or untagged', () => {
   const fixture = makeFixture();
   const adapter = createMcGrawBudgetAebAdapter({
