@@ -210,7 +210,11 @@ describe('a payment that needs two people', () => {
     for (const { document, public_key: key } of [signed, consumed]) {
       expect(verifyReceipt(document, key).valid).toBe(true);
       expect((await verifyReceiptInBrowser(document, key)).valid).toBe(true);
-      expect(verifyEmiliaReceipt(document, { trustedKeys: [key], maxAgeSec: null } as any)).toMatchObject({ ok: true });
+      // The used approval stays readable. Nothing that runs an action takes it again.
+      const options = { trustedKeys: [key], maxAgeSec: null } as any;
+      expect(verifyEmiliaReceipt(document, options)).toMatchObject(document === consumed.document
+        ? { ok: false, reason: 'approval_already_consumed' } : { ok: true });
+      expect(verifyEmiliaReceipt(document, { ...options, allowConsumedApproval: true })).toMatchObject({ ok: true });
       const altered = structuredClone(document);
       altered.payload.authorization.approvals.pop();
       expect(verifyReceipt(altered, key).valid).toBe(false);

@@ -34,6 +34,14 @@
       "approver_id": "operator:iman.schrock",
       "approved_at": "2026-06-04T00:01:00Z",
       "approver_key_class": "A",
+      "approvals_required": 1,
+      "approvals": [
+        {
+          "approver_id": "operator:iman.schrock",
+          "approved_at": "2026-06-04T00:01:00Z",
+          "approver_key_class": "A"
+        }
+      ],
       "consumed_at": null,
       "consumed_by_system": null,
       "execution_reference_id": null
@@ -47,7 +55,7 @@
     "key_class": "C",
     "key_id": "ep-signing-key-1",
     "key_source": "operator-commit-signing-key",
-    "value": "4-im5kYUWWfhTTLGD0CrYWnybzrufr0A9O4r209SuownMypYe-KY3kQjv8h__imK7pD9vS2rlR7fdPMsWBwVAw"
+    "value": "NoBRO1TNzrDjFdBw_aefQEMLKQF_Yy8CeLDx8aYKHHaR8gLudneCHxdlnS5wrCvTSiS_MSDxJ0bsVS5beYMqBA"
   },
   "metadata": {
     "operator": "ep_operator_emilia_primary",
@@ -55,8 +63,8 @@
   },
   "anchor": {
     "alg": "EP-MERKLE-v2",
-    "leaf_hash": "c3d756c8434999d9c2199ace08e876b0e951509979f538c2373da4fd4b0d1e79",
+    "leaf_hash": "513b911596802dc2e83c84b91fc9e4858fbbf415fff759fd379e05d31953f584",
     "merkle_proof": [],
-    "merkle_root": "c3d756c8434999d9c2199ace08e876b0e951509979f538c2373da4fd4b0d1e79"
+    "merkle_root": "513b911596802dc2e83c84b91fc9e4858fbbf415fff759fd379e05d31953f584"
   }
 }
