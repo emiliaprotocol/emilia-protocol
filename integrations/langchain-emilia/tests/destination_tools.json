@@ -6,6 +6,7 @@
     "mcp__erp__update_bank_account",
     "mcp__netsuite__update_vendor",
     "mcp__sap__update_supplier",
+    "mcp__erp__update_vendor_phone",
     "mcp__quickbooks__create_vendor",
     "mcp__ramp__add_vendor_bank_account",
     "mcp__erp__set_vendor_iban",
