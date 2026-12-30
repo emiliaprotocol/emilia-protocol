@@ -61,7 +61,7 @@ npm run dev
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Dev anon key | Staging anon key | Production anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Dev service key | Staging service key | Production service key |
 | `EP_AUTO_SUBMIT_SECRET` | Optional (rejects if unset) | Staging secret | Production secret |
-| `CRON_SECRET` | Test value | Vercel-managed | Vercel-managed |
+| `CRON_SECRET` | Test value | Staging secret | Production secret |
 | `EP_COMMIT_SIGNING_KEY` | Optional (ephemeral) | Staging key | **Required** |
 | `EP_COMMIT_SIGNING_KEYS` | Optional | Staging key map | Production key map |
 | `UPSTASH_REDIS_REST_URL` | Optional (in-memory) | Staging Redis | Production Redis |

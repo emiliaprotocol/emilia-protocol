@@ -146,7 +146,7 @@ Infrastructure and operational concerns. Necessary for running an EP node, but n
 | `lib/env.js` | Environment configuration loading |
 | `lib/rate-limit.js` | Rate limiting (operational, not protocol) |
 | `middleware.js` | HTTP middleware: auth, CORS, rate limiting |
-| `app/api/cron/expire/route.js` | Cron: expire stale commits/handshakes |
+| `app/api/cron/expire/route.js` | Cron: expire overdue confirmations and continuity claims, escalate overdue disputes |
 | `app/api/audit/route.js` | Audit log retrieval |
 | `app/api/stats/route.js` | System statistics |
 | `app/api/health/route.ts` | Production readiness probe (also listed under kernel) |

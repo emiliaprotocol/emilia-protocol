@@ -123,7 +123,7 @@ Policy resolution (`lib/handshake/policy.js`) is fail-closed. If policy cannot b
    WHERE status = 'active'
    ORDER BY policy_key, version DESC;
    ```
-3. **If database is down**: This is a broader infrastructure incident. Rate limiting will fail-close on write categories, limiting blast radius.
+3. **If database is down**: This is a broader infrastructure incident. Rate limiting does not fail closed because of it: the limiter uses Redis, not the database.
 4. **If policies were accidentally deleted/deactivated**: Restore from backup. Policy resolution failure is fail-closed by design -- no handshakes proceed without a valid policy.
 5. **Temporary mitigation**: There is no bypass. This is intentional. Policy resolution must succeed for handshakes to proceed.
 

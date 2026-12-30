@@ -20,7 +20,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 **Storage**:
 - The plaintext key is returned to the entity exactly once at registration time.
 - Only the SHA-256 hash is stored in the `api_keys` table (`key_hash` column).
-- The first 16 characters of the key are used as a rate-limit identity prefix in middleware.
+- The key plays no part in the middleware's rate limits. They count by client IP address, because the key has not been checked yet at that point.
 
 **Authentication flow** (`authenticateRequest` in `lib/supabase.js`):
 1. Extract `Bearer ep_...` from the `Authorization` header.
@@ -74,13 +74,13 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 
 ### 4. Cron Secret (`CRON_SECRET`)
 
-**Purpose**: Authenticates Vercel Cron Job requests to `/api/blockchain/anchor` and `/api/cron/expire`.
+**Purpose**: Authenticates Vercel Cron Job requests to the scheduled jobs in `vercel.json` (see [Cron Jobs](DEPLOYMENT.md#cron-jobs)).
 
 **Where it is used**: `lib/env.js` -- `getCronSecret()`.
 
-**How it works**: Vercel automatically sets `CRON_SECRET` and sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations. The cron route handler validates this header.
+**How it works**: Set `CRON_SECRET` in the Vercel project's environment variables; Vercel does not create it. Vercel then sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations, and the cron route handler validates this header. Without the variable every scheduled job returns `401`.
 
-**Rotation**: Managed by Vercel. If you need to rotate, regenerate in the Vercel dashboard under project settings.
+**Rotation**: Set a new random value in the Vercel dashboard under project settings, then redeploy. The old value stays in use until the new deployment is live.
 
 ### 5. Commit Signing Key (`EP_COMMIT_SIGNING_KEY`)
 
@@ -164,6 +164,6 @@ openssl rand -hex 64
 # Ed25519 signing key (32-byte seed, base64)
 openssl rand -base64 32
 
-# Cron secret (managed by Vercel, but for local testing)
+# Cron secret
 openssl rand -hex 32
 ```

@@ -114,24 +114,23 @@ Filter application logs by `_ep_telemetry` to isolate protocol write events from
 
 **Metric**: Count of `429` responses, grouped by `rateCategory`.
 
-**Rate limit categories and their limits** (from `lib/rate-limit.js`):
+**Main rate limit categories and their limits.** `lib/rate-limit.ts` has the full list, in `RATE_LIMITS` and `FAIL_CLOSED_CATEGORIES`. The middleware counts by client IP address; some routes add a second limit per key, tenant or session.
 
 | Category | Window | Max | Fail behavior |
 |---|---|---|---|
 | `register` | 3600s | 10/hr per IP | Fail-closed |
-| `submit` | 60s | 30/min per key | Fail-closed |
-| `protocol_write` | 60s | 60/min per key | Fail-closed |
+| `submit` | 60s | 30/min per IP | Fail-closed |
+| `protocol_write` | 60s | 60/min per IP | Fail-closed |
 | `read` | 60s | 120/min per IP | Fail-open |
-| `anchor` | 21600s | 1/6hr | Fail-closed |
 | `waitlist` | 3600s | 5/hr per IP | Fail-open |
-| `dispute_write` | 3600s | 5/hr per key | Fail-closed |
+| `dispute_write` | 3600s | 5/hr per IP | Fail-closed |
 | `report_write` | 3600s | 3/hr per IP | Fail-closed |
-| `cloud_read` | 60s | 100/min per key | Fail-open |
-| `cloud_write` | 60s | 30/min per key | Fail-closed |
-| `cloud_admin` | 60s | 10/min per key | Fail-closed |
+| `cloud_read` | 60s | 100/min per IP | Fail-open |
+| `cloud_write` | 60s | 30/min per IP | Fail-closed |
+| `cloud_admin` | 60s | 10/min per IP | Fail-closed |
 
 **Alert threshold**:
-- Rate limiter backend unavailable (503 responses with `rate_limit_unavailable`): **S2**
+- Rate limiter backend unavailable (503 responses with `Service temporarily unavailable — rate limiting backend offline`): **S2**
 - Sustained spike in 429s on `submit` or `dispute_write`: **S3** (may indicate attack or legitimate load increase)
 
 ### 8. Abuse Detection
@@ -234,7 +233,7 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 | binding_already_consumed count | Application logs | S2 |
 | Policy resolution failure rate | Application logs | S1/S2 |
 | HTTP 429 rate by category | Access logs | S2/S3 |
-| HTTP 503 rate (rate_limit_unavailable) | Access logs | S2 |
+| HTTP 503 rate (rate limiting backend offline) | Access logs | S2 |
 | Production readiness | `/api/health` | S1 |
 | Process liveness | `/api/live` | S1 |
 | Abuse pattern triggers | Application logs | S3/S4 |
@@ -281,7 +280,7 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 - Database query latency
 - Rate limiter backend status
 - Blockchain anchoring status and last anchor timestamp
-- Cron job execution status (`/api/blockchain/anchor`, `/api/cron/expire`)
+- Cron job execution status (every job in `vercel.json`)
 
 ## Log Aggregation Setup
 

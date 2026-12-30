@@ -194,8 +194,8 @@ vercel logs [deployment-url] --since 1h
    ```
    Check balance on basescan.org. Fund if below 0.005 ETH.
 
-2. **Retry failed anchors:**
-   Failed batches that have a Merkle root but no `transaction_hash` can be re-anchored:
+2. **Find failed batches:**
+   A failed batch has a Merkle root but no `transaction_hash`:
    ```sql
    SELECT batch_id, merkle_root, created_at
    FROM anchor_batches
@@ -203,11 +203,11 @@ vercel logs [deployment-url] --since 1h
      AND skipped_onchain = false
    ORDER BY created_at;
    ```
-   Re-run the anchor cron manually: `POST /api/blockchain/anchor` with cron auth.
+   Re-running the anchor cron (`POST /api/blockchain/anchor` with cron auth) does not retry these batches: it only takes receipts that are not in a batch yet. This repository has no tool that retries a failed batch.
 
 3. **If Base L2 is down:**
    Receipts continue to be issued and Merkle trees continue to be built.
-   Anchoring will succeed when Base L2 recovers.
+   New receipts are anchored again when Base L2 recovers. Batches that failed during the outage stay unanchored.
    The `anchor_batch` DB record is the source of truth — Base L2 is the tamper-evidence layer.
 
 ---

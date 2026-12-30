@@ -40,7 +40,7 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | Variable | Purpose | Example |
 |---|---|---|
 | `EP_AUTO_SUBMIT_SECRET` | Shared secret for machine-to-machine `/api/receipts/auto-submit` auth | 64+ char random string |
-| `CRON_SECRET` | Vercel Cron authentication token | Auto-set by Vercel |
+| `CRON_SECRET` | Authenticates the scheduled jobs. Vercel Cron sends it once it is set, but does not create it | 16+ char random string |
 | `EP_COMMIT_SIGNING_KEY` | Base64-encoded 32-byte Ed25519 seed for commit signing | Base64 string |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | Application-only Agent Record creation authorization; must match the private database capability | `earc1_` + 64 lowercase hex |
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis endpoint for distributed rate limiting | `https://xxxx.upstash.io` |
@@ -86,7 +86,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 # Auto-submit (required for production)
 EP_AUTO_SUBMIT_SECRET=your-64-char-random-secret
 
-# Cron (set automatically by Vercel in production)
+# Cron (required for production; Vercel does not set it for you)
 CRON_SECRET=your-cron-secret
 
 # Commit signing (required for production; auto-generated in dev)
