@@ -431,6 +431,47 @@ describe('a quorum', () => {
   });
 });
 
+describe('a quorum for an amount that needs two different people', () => {
+  const roster = (...names: string[]) => ({
+    mode: 'threshold', required: 2, approvers: names.map((approver) => ({ role: 'approver', approver })),
+  });
+
+  it.each([
+    ['one person in two spellings', ['approver:ada', 'Approver:ADA']],
+    ['one of three people in two spellings', ['approver:ada', 'approver:ben', 'APPROVER:ada']],
+    ['the creator in another spelling', ['approver:ada', 'approver:ben', 'Agent:Treasury']],
+  ])('is refused when its roster names %s', async (_label, names) => {
+    const refused = await create({ quorum_policy: roster(...names) });
+    expect(refused.status).toBe(422);
+    expect(refused.type).toContain('approvers_not_distinct');
+    expect(db.events('guard.trust_receipt.created')).toEqual([]);
+  });
+
+  it('still takes a standing roster with the creator on it, and smaller amounts as before', async () => {
+    const standing = await create({ quorum_policy: roster('approver:ada', 'approver:ben', AGENT) });
+    expect(standing.status).toBe(201);
+    const { signoffs } = await ask(standing.receipt_id, {});
+    await sign(ada, signoffs[0].signoff_id);
+    await sign(ben, signoffs[1].signoff_id);
+    expect(await consume(standing)).toMatchObject({ status: 'consumed' });
+    expect(await create({ amount: 82_000, quorum_policy: roster('approver:ada', 'Approver:ADA') })).toMatchObject({ status: 201 });
+  });
+
+  it('does not count one person twice for a receipt that already names them twice', async () => {
+    const secondEnrolment = enrollApprover(db, 'org_acme', 'Approver:ADA');
+    const receipt = await create({ quorum_policy: roster('approver:ada', 'approver:ben') });
+    const stored = db.events('guard.trust_receipt.created')[0].after_state;
+    stored.quorum_policy = roster('approver:ada', 'Approver:ADA');
+    const { signoffs } = await ask(receipt.receipt_id, {});
+    await sign(ada, signoffs[0].signoff_id);
+    await sign(secondEnrolment, signoffs[1].signoff_id);
+    expect(await status(receipt.receipt_id)).toMatchObject({
+      receipt_status: 'pending_signoff', approvals_required: 2, approvals_counted: 1, approval_refusal: 'dual_authorization_required',
+    });
+    expect(await evidence(receipt.receipt_id)).toMatchObject({ signed: false });
+  });
+});
+
 describe('a receipt that needs one person', () => {
   it('works as before and says one of one', async () => {
     const receipt = await create({ amount: 82_000 });

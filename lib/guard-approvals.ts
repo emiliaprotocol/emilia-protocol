@@ -31,6 +31,7 @@ import {
 } from './guard-signoff-binding.js';
 import { deriveSignoffUserVerification } from './guard-signoff-uv.js';
 import { requiredApprovalsForTier } from './guard-tier.js';
+import { normalizeUserName } from './scim/core.js';
 import { decisionsToMembers } from './signoff/attestation-members.js';
 import { quorumGate } from './signoff/quorum-session.js';
 import { getRpConfig } from './webauthn.js';
@@ -404,7 +405,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     const gate = quorumGate(quorumPolicy, base.action_hash, seats.map((seat) => seat.member), relyingParty);
     const counted = onePerPerson(seats.filter((seat, index) => (
       gate.members[index]?.valid === true && seat.member.signoff.context.action_hash === base.action_hash
-    )));
+    )), twoPeople);
     if (!gate.satisfied) {
       const failed = Object.entries(gate.checks || {}).filter(([, ok]) => ok === false).map(([name]) => name);
       return refuse(
@@ -548,10 +549,18 @@ function missingPeople(present: number, required: number): [number, string, stri
   ];
 }
 
-function onePerPerson(seats: { event: GuardAuditEvent; approverId: string }[]): GuardAuditEvent[] {
+/**
+ * One approval for each person. Where the value tier asks for two different
+ * people, two spellings of one name ("Alice@corp", "alice@corp") are one.
+ */
+function onePerPerson(
+  seats: { event: GuardAuditEvent; approverId: string }[],
+  spellingsAreOne: boolean,
+): GuardAuditEvent[] {
   const byPerson = new Map<string, GuardAuditEvent>();
   for (const { event, approverId } of seats) {
-    if (!byPerson.has(approverId)) byPerson.set(approverId, event);
+    const person = spellingsAreOne ? normalizeUserName(approverId) : approverId;
+    if (!byPerson.has(person)) byPerson.set(person, event);
   }
   return [...byPerson.values()];
 }

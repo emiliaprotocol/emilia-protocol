@@ -28,7 +28,8 @@ meet what a receipt requires: one person, two people (`signoff_tier: 'dual'`) or
 - **After both approved**, `/evidence` signs the receipt. The signed `authorization`
   states `approvals_required` and every counted approval in `approvals`.
 - **A quorum the caller declares** may ask for more people than the tier, not for
-  fewer: `422 quorum_policy_below_tier` when the receipt is created.
+  fewer: `422 quorum_policy_below_tier` when the receipt is created. Two spellings
+  of one name, upper and lower case, are one person: `422 approvers_not_distinct`.
 
 `EP_TIER_QUORUM_ENFORCE=false` changes two things only: consume accepts one
 approval, and one person may be asked. Evidence is still signed, and the status

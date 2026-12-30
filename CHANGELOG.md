@@ -231,7 +231,8 @@ What you have to change:
   approver only. A receipt that already asked one person has to be created
   again.
 - A `quorum_policy` may not ask for fewer people than the amount requires
-  (`quorum_policy_below_tier`).
+  (`quorum_policy_below_tier`), and for these amounts its roster may not name one
+  person, or the creator, in two spellings (`approvers_not_distinct`).
 - A receipt signed before this change does not say how many people were
   required. For amounts that need two people, and for quorums, fetch the
   evidence again: it is unsigned if somebody is missing.

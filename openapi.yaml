@@ -1088,7 +1088,9 @@ paths:
             Submitted quorum is below the organization-pinned template
             (`quorum_policy_below_template`) or asks for fewer people than the
             amount requires (`quorum_policy_below_tier`), or a required quorum
-            is missing.
+            is missing. For an amount that needs two different people, the
+            roster must not name one person in two spellings
+            (`approvers_not_distinct`).
         '503':
           description: Required quorum-template, authority, or durable evidence dependency is unavailable.
 

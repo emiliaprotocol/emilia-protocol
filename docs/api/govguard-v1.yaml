@@ -531,7 +531,9 @@ paths:
         '422':
           description: |
             Quorum policy is missing, weaker than the organization-pinned
-            template, or asks for fewer people than the amount requires
+            template, or asks for fewer people than the amount requires, or its
+            roster names one person in two spellings where the amount requires
+            two different people
         '503':
           description: Required quorum-template, authority, or durable evidence dependency is unavailable
         '500':
