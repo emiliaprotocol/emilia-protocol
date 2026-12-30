@@ -82,8 +82,8 @@ type vec struct {
 	TimeAttestation         map[string]any               `json:"time_attestation"`
 	TSAKeys                 map[string]any               `json:"tsa_keys"`
 	ExpectedHash            string                       `json:"expected_hash"`
-	NotBefore               string                       `json:"not_before"`
-	NotAfter                string                       `json:"not_after"`
+	NotBefore               any                          `json:"not_before"`
+	NotAfter                any                          `json:"not_after"`
 	TrustReceipt            map[string]any               `json:"trust_receipt"`
 	Verification            map[string]any               `json:"verification"`
 	VerifyOpts              map[string]any               `json:"verify_opts"`

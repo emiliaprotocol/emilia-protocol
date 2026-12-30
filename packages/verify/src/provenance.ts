@@ -21,6 +21,8 @@
  */
 import crypto from 'node:crypto';
 import { verifyTrustReceipt, canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
+import { isApprovalContext } from './quorum.js';
 import { canonicalizeStrictJson } from './strict-json.js';
 import {
   verifyAgileSignatureSet,
@@ -50,7 +52,7 @@ const DEFAULT_HUMAN_KEY_CLASSES = ['A'];
 // digest), so comparisons fail closed instead of matching on a truncated/garbage
 // string — and stay consistent across language implementations. (HI-2)
 const hexOf = (h: unknown): string => {
-  const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
+  const s = typeof h === 'string' ? h.replace(/^sha256:/, '').toLowerCase() : '';
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
 
@@ -70,42 +72,101 @@ function isWellFormedScopeToken(s: unknown): s is string {
     : isWellFormedActionType(s);
 }
 
+/**
+ * The signoffs of a receipt that approve, each with the context it signed. A
+ * receipt can verify while it carries a signed denial beside enough approvals,
+ * or a context nobody signed. Neither one authorizes anything here.
+ */
+function receiptApprovals(receipt: Obj): Array<{ signoff: Obj; context: Obj }> {
+  const contexts = new Map<string, Obj>();
+  for (const context of Array.isArray(receipt?.contexts) ? receipt.contexts : []) {
+    if (!isApprovalContext(context)) continue;
+    contexts.set(crypto.createHash('sha256').update(canonicalize(context), 'utf8').digest('hex'), context);
+  }
+  const signoffs: Obj[] = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
+  return signoffs.flatMap((signoff) => {
+    const context = contexts.get(hexOf(signoff?.context_hash));
+    return context ? [{ signoff, context }] : [];
+  });
+}
+
+/** Whether a person approved: a signoff of a human key class over an approving context. */
 function hasHumanSignoff(receipt: Obj, humanClasses: string[]): boolean {
   const set = new Set(humanClasses);
-  const signoffs = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
-  return signoffs.some((s) => set.has(s?.key_class));
+  return receiptApprovals(receipt).some(({ signoff }) => set.has(signoff.key_class));
 }
 
 function receiptApprovers(receipt: Obj): Set<string> {
   const ids = new Set<string>();
-  for (const ctx of receipt?.contexts || []) if (ctx?.approver) ids.add(ctx.approver);
-  for (const s of receipt?.signoffs || []) if (s?.approver_key_id) ids.add(s.approver_key_id);
+  for (const { signoff, context } of receiptApprovals(receipt)) {
+    if (context.approver) ids.add(context.approver);
+    if (signoff.approver_key_id) ids.add(signoff.approver_key_id);
+  }
   return ids;
 }
 
 const executedActionType = (doc: Obj): string | null => doc?.action_approval?.receipt?.action?.action_type ?? null;
 
-function latestContextExpiry(receipt: Obj): number | null {
-  let max = null;
-  for (const ctx of receipt?.contexts || []) {
-    const t = Date.parse(ctx?.expires_at);
-    if (!Number.isNaN(t) && (max === null || t > max)) max = t;
+/** Latest expiry among the approvals, as signed: the root's own time limit for the chain. */
+function latestApprovalExpiry(receipt: Obj): string | undefined {
+  let latest: string | undefined;
+  for (const { context } of receiptApprovals(receipt)) {
+    const t = parseInstant(context.expires_at);
+    if (!Number.isNaN(t) && !(t <= parseInstant(latest))) latest = context.expires_at;
   }
-  return max;
+  return latest;
 }
 
 function committedAtMs(receipt: Obj): number | null {
-  const t = Date.parse(receipt?.consumption?.committed_at);
+  const t = parseInstant(receipt?.consumption?.committed_at);
   return Number.isNaN(t) ? null : t;
 }
 
+// Presenter values go into messages. Their own toString is never called, and a
+// message quotes a bounded part of each.
+const MAX_REPORTED_SCOPE_VIOLATIONS = 5;
+const MAX_QUOTED_CHARS = 200;
+
+/** A value from the document as text for a message: a string as it is, anything else as JSON. */
+function quote(value: unknown): string {
+  let text: string;
+  try {
+    text = typeof value === 'string' ? value : String(JSON.stringify(value));
+  } catch {
+    text = typeof value;
+  }
+  // The cut never leaves half of a surrogate pair behind.
+  return text.length > MAX_QUOTED_CHARS
+    ? `${text.slice(0, MAX_QUOTED_CHARS).replace(/[\uD800-\uDBFF]$/, '')}…`
+    : text;
+}
+
+function quoteList(list: unknown): string {
+  return `[${quote(Array.isArray(list) ? list.slice(0, MAX_QUOTED_CHARS).map(quote).join(', ') : '')}]`;
+}
+
+const isRecord = (value: unknown): boolean => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The delegation links in the order they name, or null when the chain is not a
+ * list of objects whose sequence is a number or missing.
+ */
+function delegationLinks(presented: unknown): Obj[] | null {
+  if (presented === undefined || presented === null) return [];
+  const isLink = (link: any): boolean => isRecord(link) && typeof (link.sequence ?? 0) === 'number';
+  return Array.isArray(presented) && presented.every(isLink)
+    ? [...presented].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+    : null;
+}
+
+/** A value cap: a number, or a plain decimal number as text. Anything else is NaN. */
+const capOf = (value: unknown): number => (
+  typeof value === 'number' || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)) ? Number(value) : NaN
+);
+
 // A scope is presenter input. Indexing it once makes a containment check cost the
 // size of the token being checked, not the size of the scope it is checked
-// against, and a refusal quotes a bounded part of it. The verdict is the same as
-// testing the token against every grant.
-const MAX_REPORTED_SCOPE_VIOLATIONS = 5;
-const MAX_QUOTED_SCOPE_CHARS = 200;
-
+// against. The verdict is the same as testing the token against every grant.
 interface ScopeIndex { tokens: Set<string>; globPrefixLengths: number[] }
 
 function indexScope(scope: unknown): ScopeIndex {
@@ -132,27 +193,22 @@ function scopePermits({ tokens, globPrefixLengths }: ScopeIndex, actionType: unk
     && tokens.has(`${actionType.slice(0, length)}.*`));
 }
 
-function quoteScope(scope: unknown): string {
-  const text = Array.isArray(scope) ? scope.join(', ') : '';
-  return `[${text.length > MAX_QUOTED_SCOPE_CHARS ? `${text.slice(0, MAX_QUOTED_SCOPE_CHARS)}…` : text}]`;
-}
-
 function scopeViolations(parentScope: unknown, childScope: unknown): string[] {
   if (childScope === undefined || childScope === null) return [];
   if (!Array.isArray(childScope)) return ['child scope is not a list of tokens'];
   const parent = indexScope(parentScope);
-  const quoted = quoteScope(parentScope);
+  const quoted = quoteList(parentScope);
   const violations: string[] = [];
   for (const token of childScope) {
     if (!isWellFormedScopeToken(token)) {
-      violations.push(`child scope token ${JSON.stringify(token)} is malformed`);
+      violations.push(`child scope token "${quote(token)}" is malformed`);
       continue;
     }
     // a child glob is contained iff its prefix is permitted by the parent
     const contained = token === '*'
       ? parent.tokens.has('*')
       : scopePermits(parent, token.endsWith('.*') ? token.slice(0, -2) : token);
-    if (!contained) violations.push(`child scope "${token}" exceeds parent scope ${quoted}`);
+    if (!contained) violations.push(`child scope "${quote(token)}" exceeds parent scope ${quoted}`);
   }
   const unreported = violations.length - MAX_REPORTED_SCOPE_VIOLATIONS;
   return unreported > 0
@@ -162,28 +218,25 @@ function scopeViolations(parentScope: unknown, childScope: unknown): string[] {
 
 function scopeContainmentViolations(parent: Obj, child: Obj): string[] {
   const violations: string[] = scopeViolations(parent.scope, child.scope);
-  // Cap containment, fail-closed on a non-numeric child cap. When the parent has a
-  // finite cap, the child must be absent/null (inherits) OR a finite number <= parent.
-  // A present-but-non-numeric child cap (e.g. "abc", {}, true) previously coerced to
-  // NaN and the `NaN > parent` comparison was false, so it PASSED containment — a
-  // fail-open (the JS sibling of the Go value-cap bug). Now it is a violation,
-  // matching the Python and Go ports.
+  // Cap containment. A child without a cap inherits its parent's. A cap that is
+  // there but cannot be read is a violation, also below a parent without one: it
+  // must never turn into "no cap".
   const parentCap = parent.max_value_usd;
-  const parentCapNum = Number(parentCap);
+  const parentCapNum = capOf(parentCap);
   const childCap = child.max_value_usd;
   if (childCap !== null && childCap !== undefined) {
-    const childCapNum = Number(childCap);
+    const childCapNum = capOf(childCap);
     if (!Number.isFinite(childCapNum)) {
-      violations.push(`child max_value_usd ${childCap} is not a valid cap within parent cap ${parentCap}`);
+      violations.push(`child max_value_usd ${quote(childCap)} is not a valid cap within parent cap ${quote(parentCap)}`);
     } else if (parentCap !== null && parentCap !== undefined
         && Number.isFinite(parentCapNum) && childCapNum > parentCapNum) {
-      violations.push(`child max_value_usd ${childCap} exceeds parent cap ${parentCap}; child is not a valid cap within parent cap`);
+      violations.push(`child max_value_usd ${quote(childCap)} exceeds parent cap ${quote(parentCap)}; child is not a valid cap within parent cap`);
     }
   }
-  const pExp = Date.parse(parent.expires_at);
-  const cExp = Date.parse(child.expires_at);
+  const pExp = parseInstant(parent.expires_at);
+  const cExp = parseInstant(child.expires_at);
   if (!Number.isNaN(pExp) && !Number.isNaN(cExp) && cExp > pExp) {
-    violations.push(`child expires_at ${child.expires_at} is after parent expires_at ${parent.expires_at}`);
+    violations.push(`child expires_at ${quote(child.expires_at)} is after parent expires_at ${quote(parent.expires_at)}`);
   }
   return violations;
 }
@@ -221,12 +274,14 @@ function rootAuthorizedScope(rootReceipt: Obj): string[] {
 // checked for equality — a semantic relaxation inside an opaque object is not
 // interpreted. Returns true when the child is contained.
 function constraintsMonotonic(parentC: any, childC: any): boolean {
-  const p = parentC || {};
-  const c = childC || {};
-  for (const k of Object.keys(p)) {
-    if (!(k in c)) return false;
-    const pv = p[k];
-    const cv = c[k];
+  if (!parentC || (typeof parentC === 'object' && Object.keys(parentC).length === 0)) return true;
+  // Without named keys there is nothing to compare one by one: the child repeats
+  // the parent's constraints unchanged.
+  if (!isRecord(parentC) || !isRecord(childC)) return canonicalize(parentC) === canonicalize(childC ?? null);
+  for (const k of Object.keys(parentC)) {
+    if (!Object.hasOwn(childC, k)) return false;
+    const pv = parentC[k];
+    const cv = childC[k];
     if (typeof pv === 'number' && typeof cv === 'number') {
       if (cv > pv) return false;
     } else if (Array.isArray(pv) && Array.isArray(cv)) {
@@ -281,7 +336,7 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) {
-    errors.push(`unsupported version: ${(doc as any)?.['@version']}`);
+    errors.push(`unsupported version: ${quote((doc as any)?.['@version'])}`);
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   try {
@@ -292,7 +347,7 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
   }
 
   if (doc?.['@version'] !== PROVENANCE_VERSION) {
-    errors.push(`unsupported version: ${doc?.['@version']}`);
+    errors.push(`unsupported version: ${quote(doc?.['@version'])}`);
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   checks.version = true;
@@ -312,9 +367,9 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
       allowedOrigins: rootProfile.allowed_origins,
     });
     checks.root_receipt_valid = r0.valid;
-    if (!r0.valid) errors.push(`root receipt failed v1 verification: ${(r0.errors || []).join('; ')}`);
+    if (!r0.valid) errors.push(`root receipt failed v1 verification: ${(r0.errors || []).map(quote).join('; ')}`);
     checks.root_human_signoff = hasHumanSignoff(root.receipt, humanKeyClasses);
-    if (!checks.root_human_signoff) errors.push(`root receipt carries no human signoff (need key_class in [${humanKeyClasses.join(', ')}])`);
+    if (!checks.root_human_signoff) errors.push(`root receipt carries no human signoff (need key_class in ${quoteList(humanKeyClasses)})`);
   }
 
   const exec = doc.execution || {};
@@ -345,7 +400,7 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
         allowedOrigins: actionProfile.allowed_origins,
       });
       checks.action_receipt_valid = ra.valid;
-      if (!ra.valid) errors.push(`action_approval receipt failed v1 verification: ${(ra.errors || []).join('; ')}`);
+      if (!ra.valid) errors.push(`action_approval receipt failed v1 verification: ${(ra.errors || []).map(quote).join('; ')}`);
     }
     if (exec.irreversible === true) {
       checks.action_human_signoff = hasHumanSignoff(approval.receipt, humanKeyClasses);
@@ -359,15 +414,17 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
     if (!checks.execution_binding) errors.push('execution.action_hash does not match action_approval.receipt.action_hash');
   }
 
-  const chain: Obj[] = Array.isArray(doc.delegation_chain) ? [...doc.delegation_chain] : [];
-  chain.sort((a: Obj, b: Obj) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  const chain = delegationLinks(doc.delegation_chain);
+  if (!chain) {
+    fail('chain_links_bound', 'delegation_chain is not a list of delegation objects in numeric sequence');
+    return { valid: false, checks, errors, links, agent_identity: null, liability: null };
+  }
   const delegationKeys = opts.delegationKeys || {};
   const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-  const rootExpiry = latestContextExpiry(doc.root_signoff?.receipt);
   const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
   let parent: Obj = {
     scope: rootScope, max_value_usd: null,
-    expires_at: rootExpiry !== null ? new Date(rootExpiry).toISOString() : undefined,
+    expires_at: latestApprovalExpiry(doc.root_signoff?.receipt),
     id: '(root human signoff)',
   };
 
@@ -378,22 +435,23 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
     // trusting it here let a stranger's link claim a root approver as its
     // parent and falsely attribute the chain to a human who never delegated.
     checks.chain_anchored = rootApprovers.has(head.delegator);
-    if (!checks.chain_anchored) errors.push(`delegation chain head delegator "${head.delegator}" does not name a root-receipt approver`);
+    if (!checks.chain_anchored) errors.push(`delegation chain head delegator "${quote(head.delegator)}" does not name a root-receipt approver`);
   }
 
-  let prevDelegatee = null;
+  let prevDelegatee: unknown = null;
   for (const link of chain) {
     const linkReport: Obj = { sequence: link.sequence, delegation_id: link.delegation_id, ok: true, issues: [] as string[] };
-    if (prevDelegatee !== null) {
-      if (link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee) {
-        checks.chain_links_bound = false; linkReport.ok = false; linkReport.issues.push('inter_hop_link_broken');
-        errors.push(`delegation ${link.delegation_id}: parent_ref "${link.parent_ref}" / delegator "${link.delegator}" does not bind to prior delegatee "${prevDelegatee}"`);
-      }
+    // Every link after the head continues from the one its predecessor names. A
+    // predecessor that names nobody is continued by nobody.
+    if (links.length > 0 && (typeof prevDelegatee !== 'string' || prevDelegatee === ''
+        || link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee)) {
+      checks.chain_links_bound = false; linkReport.ok = false; linkReport.issues.push('inter_hop_link_broken');
+      errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
     }
-    const expM = Date.parse(link.expires_at);
+    const expM = parseInstant(link.expires_at);
     if (Number.isNaN(expM) || expM < now) {
       checks.delegations_not_expired = false; linkReport.ok = false; linkReport.issues.push('expired');
-      errors.push(`delegation ${link.delegation_id} is expired`);
+      errors.push(`delegation ${quote(link.delegation_id)} is expired`);
     }
     if (link.proof) {
       const sigOk = verifyDetachedSignature(link.proof);
@@ -402,34 +460,34 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
       if (!sigOk || !bytesMatch) {
         checks.delegations_signed = false; linkReport.ok = false;
         linkReport.issues.push(sigOk ? 'proof_not_over_own_fields' : 'signature_invalid');
-        errors.push(sigOk ? `delegation ${link.delegation_id} proof does not sign the delegation's own canonical fields (tampered)` : `delegation ${link.delegation_id} proof signature does not verify`);
+        errors.push(sigOk ? `delegation ${quote(link.delegation_id)} proof does not sign the delegation's own canonical fields (tampered)` : `delegation ${quote(link.delegation_id)} proof signature does not verify`);
       }
-      const boundKey = delegationKeys[link.delegator]?.public_key;
+      const boundKey = typeof link.delegator === 'string' ? delegationKeys[link.delegator]?.public_key : undefined;
       if (!boundKey) {
         checks.proof_key_bound = false; linkReport.ok = false; linkReport.issues.push('no_pinned_delegator_key');
-        errors.push(`delegation ${link.delegation_id}: no pinned key for delegator "${link.delegator}" (cannot bind proof)`);
+        errors.push(`delegation ${quote(link.delegation_id)}: no pinned key for delegator "${quote(link.delegator)}" (cannot bind proof)`);
       } else if (boundKey !== link.proof.public_key) {
         checks.proof_key_bound = false; linkReport.ok = false; linkReport.issues.push('proof_key_not_bound_to_delegator');
-        errors.push(`delegation ${link.delegation_id}: proof public key is not the key bound to delegator "${link.delegator}"`);
+        errors.push(`delegation ${quote(link.delegation_id)}: proof public key is not the key bound to delegator "${quote(link.delegator)}"`);
       }
     } else if (!allowUnsignedDelegations) {
       checks.delegations_signed = false; linkReport.ok = false; linkReport.issues.push('unsigned');
-      errors.push(`delegation ${link.delegation_id} has no verifiable proof (fail-closed)`);
+      errors.push(`delegation ${quote(link.delegation_id)} has no verifiable proof (fail-closed)`);
     }
     const violations = scopeContainmentViolations(parent, link);
     if (violations.length > 0) {
       checks.scope_containment = false; linkReport.ok = false; linkReport.issues.push(...violations);
-      for (const v of violations) errors.push(`delegation ${link.delegation_id}: ${v}`);
+      for (const v of violations) errors.push(`delegation ${quote(link.delegation_id)}: ${v}`);
     }
     if (!constraintsMonotonic(parent.constraints, link.constraints)) {
       checks.constraints_monotonic = false; linkReport.ok = false; linkReport.issues.push('constraints_relaxed');
-      errors.push(`delegation ${link.delegation_id}: constraints relax a parent restriction (not monotonic)`);
+      errors.push(`delegation ${quote(link.delegation_id)}: constraints relax a parent restriction (not monotonic)`);
     }
     links.push(linkReport);
     let effectiveCap;
     if (link.max_value_usd === null || link.max_value_usd === undefined) effectiveCap = parent.max_value_usd;
     else if (parent.max_value_usd === null || parent.max_value_usd === undefined) effectiveCap = link.max_value_usd;
-    else effectiveCap = Math.min(Number(link.max_value_usd), Number(parent.max_value_usd));
+    else effectiveCap = Math.min(capOf(link.max_value_usd), capOf(parent.max_value_usd));
     parent = { ...link, max_value_usd: effectiveCap };
     prevDelegatee = link.delegatee;
   }
@@ -441,12 +499,12 @@ export function verifyProvenanceOffline(doc: Obj, opts: ProvenanceOptions = {}) 
   } else if (!scopePermits(indexScope(parent.scope), actionType)) {
     checks.leaf_permits_action = false;
     const where = chain.length > 0 ? 'leaf delegation' : 'root authority';
-    errors.push(`${where} scope ${quoteScope(parent.scope)} does not permit executed action "${actionType}"`);
+    errors.push(`${where} scope ${quoteList(parent.scope)} does not permit executed action "${quote(actionType)}"`);
   }
 
   {
     const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
-    const leafExp = Date.parse(parent.expires_at ?? '');
+    const leafExp = parseInstant(parent.expires_at);
     if (commit !== null && !Number.isNaN(leafExp) && commit > leafExp) {
       checks.temporal_containment = false;
       errors.push('per-action approval committed_at is after the leaf delegation expires_at');
@@ -655,7 +713,7 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) {
-    errors.push(`unsupported version: ${(doc as any)?.['@version']}`);
+    errors.push(`unsupported version: ${quote((doc as any)?.['@version'])}`);
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   try {
@@ -666,7 +724,7 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
   }
 
   if (doc?.['@version'] !== PROVENANCE_V2_VERSION) {
-    errors.push(`unsupported version: ${doc?.['@version']}`);
+    errors.push(`unsupported version: ${quote(doc?.['@version'])}`);
     return { valid: false, checks, errors, links, agent_identity: null, liability: null };
   }
   checks.version = true;
@@ -686,9 +744,9 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
       allowedOrigins: rootProfile.allowed_origins,
     });
     checks.root_receipt_valid = r0.valid;
-    if (!r0.valid) errors.push(`root receipt failed v1 verification: ${(r0.errors || []).join('; ')}`);
+    if (!r0.valid) errors.push(`root receipt failed v1 verification: ${(r0.errors || []).map(quote).join('; ')}`);
     checks.root_human_signoff = hasHumanSignoff(root.receipt, humanKeyClasses);
-    if (!checks.root_human_signoff) errors.push(`root receipt carries no human signoff (need key_class in [${humanKeyClasses.join(', ')}])`);
+    if (!checks.root_human_signoff) errors.push(`root receipt carries no human signoff (need key_class in ${quoteList(humanKeyClasses)})`);
   }
 
   const exec = doc.execution || {};
@@ -718,7 +776,7 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
         allowedOrigins: actionProfile.allowed_origins,
       });
       checks.action_receipt_valid = ra.valid;
-      if (!ra.valid) errors.push(`action_approval receipt failed v1 verification: ${(ra.errors || []).join('; ')}`);
+      if (!ra.valid) errors.push(`action_approval receipt failed v1 verification: ${(ra.errors || []).map(quote).join('; ')}`);
     }
     if (exec.irreversible === true) {
       checks.action_human_signoff = hasHumanSignoff(approval.receipt, humanKeyClasses);
@@ -732,68 +790,71 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
     if (!checks.execution_binding) errors.push('execution.action_hash does not match action_approval.receipt.action_hash');
   }
 
-  const chain: Obj[] = Array.isArray(doc.delegation_chain) ? [...doc.delegation_chain] : [];
-  chain.sort((a: Obj, b: Obj) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  const chain = delegationLinks(doc.delegation_chain);
+  if (!chain) {
+    fail('chain_links_bound', 'delegation_chain is not a list of delegation objects in numeric sequence');
+    return { valid: false, checks, errors, links, agent_identity: null, liability: null };
+  }
   const delegationKeys = opts.delegationKeys || {};
   const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-  const rootExpiry = latestContextExpiry(doc.root_signoff?.receipt);
   const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
   let parent: Obj = {
     scope: rootScope, max_value_usd: null,
-    expires_at: rootExpiry !== null ? new Date(rootExpiry).toISOString() : undefined,
+    expires_at: latestApprovalExpiry(doc.root_signoff?.receipt),
     id: '(root human signoff)',
   };
 
   if (chain.length > 0) {
     const head = chain[0];
     checks.chain_anchored = rootApprovers.has(head.delegator);
-    if (!checks.chain_anchored) errors.push(`delegation chain head delegator "${head.delegator}" does not name a root-receipt approver`);
+    if (!checks.chain_anchored) errors.push(`delegation chain head delegator "${quote(head.delegator)}" does not name a root-receipt approver`);
   }
 
-  let prevDelegatee = null;
+  let prevDelegatee: unknown = null;
   for (const link of chain) {
     const linkReport: Obj = { sequence: link.sequence, delegation_id: link.delegation_id, ok: true, issues: [] as string[] };
-    if (prevDelegatee !== null) {
-      if (link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee) {
-        checks.chain_links_bound = false; linkReport.ok = false; linkReport.issues.push('inter_hop_link_broken');
-        errors.push(`delegation ${link.delegation_id}: parent_ref "${link.parent_ref}" / delegator "${link.delegator}" does not bind to prior delegatee "${prevDelegatee}"`);
-      }
+    // Every link after the head continues from the one its predecessor names. A
+    // predecessor that names nobody is continued by nobody.
+    if (links.length > 0 && (typeof prevDelegatee !== 'string' || prevDelegatee === ''
+        || link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee)) {
+      checks.chain_links_bound = false; linkReport.ok = false; linkReport.issues.push('inter_hop_link_broken');
+      errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
     }
-    const expM = Date.parse(link.expires_at);
+    const expM = parseInstant(link.expires_at);
     if (Number.isNaN(expM) || expM < now) {
       checks.delegations_not_expired = false; linkReport.ok = false; linkReport.issues.push('expired');
-      errors.push(`delegation ${link.delegation_id} is expired`);
+      errors.push(`delegation ${quote(link.delegation_id)} is expired`);
     }
     if (link.proof_set) {
-      const pin = delegationKeys[link.delegator];
+      const pin = typeof link.delegator === 'string' ? delegationKeys[link.delegator] : undefined;
       if (!pin?.public_key || !pin?.pq_public_key) {
         checks.proof_key_bound = false; linkReport.ok = false; linkReport.issues.push('no_pinned_delegator_key_pair');
-        errors.push(`delegation ${link.delegation_id}: no pinned Ed25519 + ML-DSA-65 key pair for delegator "${link.delegator}" (cannot bind proof)`);
+        errors.push(`delegation ${quote(link.delegation_id)}: no pinned Ed25519 + ML-DSA-65 key pair for delegator "${quote(link.delegator)}" (cannot bind proof)`);
       } else {
         const proofOk = await verifyDelegationProofSetV2(link, pin, opts);
         if (!proofOk) {
           checks.delegations_signed = false; linkReport.ok = false; linkReport.issues.push('signature_set_invalid');
-          errors.push(`delegation ${link.delegation_id} hybrid proof set does not verify under the pinned Ed25519 + ML-DSA-65 keys`);
+          errors.push(`delegation ${quote(link.delegation_id)} hybrid proof set does not verify under the pinned Ed25519 + ML-DSA-65 keys`);
         }
       }
     } else if (!allowUnsignedDelegations) {
       checks.delegations_signed = false; linkReport.ok = false; linkReport.issues.push('unsigned');
-      errors.push(`delegation ${link.delegation_id} has no verifiable proof_set (fail-closed)`);
+      errors.push(`delegation ${quote(link.delegation_id)} has no verifiable proof_set (fail-closed)`);
     }
     const violations = scopeContainmentViolations(parent, link);
     if (violations.length > 0) {
       checks.scope_containment = false; linkReport.ok = false; linkReport.issues.push(...violations);
-      for (const v of violations) errors.push(`delegation ${link.delegation_id}: ${v}`);
+      for (const v of violations) errors.push(`delegation ${quote(link.delegation_id)}: ${v}`);
     }
     if (!constraintsMonotonic(parent.constraints, link.constraints)) {
       checks.constraints_monotonic = false; linkReport.ok = false; linkReport.issues.push('constraints_relaxed');
-      errors.push(`delegation ${link.delegation_id}: constraints relax a parent restriction (not monotonic)`);
+      errors.push(`delegation ${quote(link.delegation_id)}: constraints relax a parent restriction (not monotonic)`);
     }
     links.push(linkReport);
     let effectiveCap;
     if (link.max_value_usd === null || link.max_value_usd === undefined) effectiveCap = parent.max_value_usd;
     else if (parent.max_value_usd === null || parent.max_value_usd === undefined) effectiveCap = link.max_value_usd;
-    else effectiveCap = Math.min(Number(link.max_value_usd), Number(parent.max_value_usd));
+    else effectiveCap = Math.min(capOf(link.max_value_usd), capOf(parent.max_value_usd));
     parent = { ...link, max_value_usd: effectiveCap };
     prevDelegatee = link.delegatee;
   }
@@ -805,12 +866,12 @@ export async function verifyProvenanceOfflineV2(doc: Obj, opts: ProvenanceV2Opti
   } else if (!scopePermits(indexScope(parent.scope), actionType)) {
     checks.leaf_permits_action = false;
     const where = chain.length > 0 ? 'leaf delegation' : 'root authority';
-    errors.push(`${where} scope ${quoteScope(parent.scope)} does not permit executed action "${actionType}"`);
+    errors.push(`${where} scope ${quoteList(parent.scope)} does not permit executed action "${quote(actionType)}"`);
   }
 
   {
     const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
-    const leafExp = Date.parse(parent.expires_at ?? '');
+    const leafExp = parseInstant(parent.expires_at);
     if (commit !== null && !Number.isNaN(leafExp) && commit > leafExp) {
       checks.temporal_containment = false;
       errors.push('per-action approval committed_at is after the leaf delegation expires_at');

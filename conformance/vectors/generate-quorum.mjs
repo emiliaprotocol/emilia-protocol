@@ -30,9 +30,9 @@ const signoffHash = (signoff) => crypto.createHash('sha256')
  * @param {{ role: string, approver: string, issuedAt: string, actionHash?: string,
  *   wrongKey?: boolean, malformSig?: boolean, prevContextHash?: string|null,
  *   sharedSigner?: { publicKey: import('node:crypto').KeyObject, privateKey: import('node:crypto').KeyObject }|null,
- *   initiator?: string, crossOrigin?: boolean }} params
+ *   initiator?: string, crossOrigin?: boolean, signed?: object }} params
  */
-function member({ role, approver, issuedAt, actionHash = ACTION, wrongKey = false, malformSig = false, prevContextHash = null, prevSignoffHash = null, contextOverride = null, sharedSigner = null, initiator = 'ent_agent_7', crossOrigin = false, } = {}) {
+function member({ role, approver, issuedAt, actionHash = ACTION, wrongKey = false, malformSig = false, prevContextHash = null, prevSignoffHash = null, contextOverride = null, sharedSigner = null, initiator = 'ent_agent_7', crossOrigin = false, signed: signedMembers = {}, } = {}) {
     const signer = sharedSigner || crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const verifierKey = wrongKey ? crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey : signer.publicKey;
     const context = contextOverride || {
@@ -42,6 +42,7 @@ function member({ role, approver, issuedAt, actionHash = ACTION, wrongKey = fals
         nonce: 'sig_' + crypto.randomBytes(16).toString('hex'),
         approver, initiator,
         issued_at: issuedAt, expires_at: '2026-06-11T01:00:00.000Z',
+        ...signedMembers,
     };
     if (prevContextHash !== null)
         context.prev_context_hash = prevContextHash;
@@ -305,14 +306,32 @@ add('reject_bad_signature_beside_complete_quorum', 'Two eligible approvers compl
     q.policy.required_algorithms = ['ES256', 'ML-DSA-65'];
     add('reject_required_algorithm_missing', 'The policy requires every approver to sign with ES256 and with ML-DSA-65. Both signed with ES256 only', 'required-algorithms', false, q);
 }
+// What the members signed. Every signature below is genuine, every person is
+// distinct and eligible, and the threshold of approvals is met wherever it can be:
+// only the signed text decides.
+const APPROVED = { decision: 'approved' };
+const answers = (...signed) => ({
+    '@type': 'ep.quorum', action_hash: ACTION, policy: thresholdPolicy,
+    members: signed.map((members, i) => member({ ...ROSTER[i], issuedAt: t(i + 1), signed: members })),
+});
+const CEREMONY = { ...APPROVED, authorization_instance: 'instance-1', audience: 'https://treasury.example' };
+add('accept_signed_approvals', 'Threshold quorum whose signed contexts all say decision approved', 'accept', true, answers(APPROVED, APPROVED));
+add('accept_shared_instance_and_audience', 'Threshold quorum whose signed contexts all name the same authorization_instance and the same audience', 'accept', true, answers(CEREMONY, CEREMONY));
+add('reject_quorum_of_denials', 'Two eligible people signed a denial; two genuine signatures are not two approvals', 'decision', false, answers({ decision: 'denied' }, { decision: 'denied' }));
+add('reject_denial_beside_enough_approvals', 'A signed denial stands beside enough approvals; one member that did not approve invalidates the whole document', 'decision', false, answers(APPROVED, APPROVED, { decision: 'denied' }));
+add('reject_rejected_decision', 'One member signed decision rejected beside enough approvals', 'decision', false, answers(APPROVED, APPROVED, { decision: 'rejected' }));
+add('reject_unknown_decision', 'One member signed a decision value no profile defines; it is refused, not read as an approval', 'decision', false, answers(APPROVED, APPROVED, { decision: 'acknowledged' }));
+add('reject_mixed_authorization_instances', 'Two approvals of the same action from two different ceremonies are joined into one quorum', 'authorization-instance', false, answers(CEREMONY, { ...CEREMONY, authorization_instance: 'instance-2' }));
+add('reject_partial_authorization_instance', 'One approval names its ceremony and the other names none, so nothing says they belong together', 'authorization-instance', false, answers({ ...APPROVED, authorization_instance: 'instance-1' }, APPROVED));
+add('reject_mixed_audiences', 'Two approvals of the same action given for two different relying parties are joined into one quorum', 'audience', false, answers(CEREMONY, { ...CEREMONY, audience: 'https://other.example' }));
 const file = new URL('./quorum.v1.json', import.meta.url);
 const published = new Map((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).vectors : []).map((vector) => [vector.id, vector]));
 const vectors = V.map((vector) => published.get(vector.id) ?? vector);
 const suite = {
     suite: 'EP-QUORUM-v1',
     profile: 'Multi-party (M-of-N / ordered) human approval over EP-SIGNOFF-v1 members',
-    vectors_version: '1.1.0',
-    description: 'Adversarial quorum vectors with real WebAuthn assertions. The EP-QUORUM-SIGNOFF-CHAIN-v1 profile binds each successor context to the domain-separated hash of its completed predecessor signoff, including signature bytes. Legacy context-only links cannot satisfy this profile. This establishes causal proof dependence, not trusted wall-clock time or human comprehension. A conformant verifier MUST return expect.valid for every vector.',
+    vectors_version: '1.2.0',
+    description: 'Adversarial quorum vectors with real WebAuthn assertions. The EP-QUORUM-SIGNOFF-CHAIN-v1 profile binds each successor context to the domain-separated hash of its completed predecessor signoff, including signature bytes. Legacy context-only links cannot satisfy this profile. This establishes causal proof dependence, not trusted wall-clock time or human comprehension. Every member must be an approval: a signed decision other than approved, or a second authorization_instance or audience, invalidates the whole document. A conformant verifier MUST return expect.valid for every vector.',
     count: vectors.length,
     vectors,
 };

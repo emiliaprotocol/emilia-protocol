@@ -437,17 +437,6 @@ describe("EP-REVOCATION-v1 — must_reject vectors", () => {
     expect(r.checks.revoker_key_pinned).toBe(false);
   });
 
-  it("q_timestamp_over_precision -> revoked_at_present:false", () => {
-    const v = byId(VECTORS.must_reject, "q_timestamp_over_precision");
-    expect(v.expected.failing_check).toBe("revoked_at_present");
-    const stmt = reSign({
-      ...freshStatement(),
-      revoked_at: "2026-06-14T20:41:00.1234567890Z",
-    }, revokerKp);
-    const r = verifyRevocation(TARGET_A, stmt, { revokerKeys: pinnedKeys() });
-    expect(r.valid).toBe(false);
-    expect(r.checks.revoked_at_present).toBe(false);
-  });
 });
 
 // ── must_accept vectors (each asserted by id) ────────────────────────────────
@@ -524,6 +513,18 @@ describe("EP-REVOCATION-v1 — must_accept vectors", () => {
     expect(verifyRevocation(TARGET_A, stmt, {
       revokerKeys: { [REVOKER_ID]: { public_key: revokerKp.publicKeyB64u, key_id: "other" } },
     }).valid).toBe(false);
+  });
+});
+
+describe("EP-REVOCATION-v1 — precise clocks", () => {
+  it("z5_long_fraction_is_honored -> isRevoked true, compared at the millisecond", () => {
+    const v = byId(VECTORS.must_accept, "z5_long_fraction_is_honored");
+    expect(v.expected.valid).toBe(true);
+    const stmt = freshStatement(TARGET_A, { revoked_at: "2026-06-14T20:41:00.0601234567890Z" });
+    const revokedBy = (now) => isRevoked(TARGET_A, [stmt], { revokerKeys: pinnedKeys(), now });
+    expect(revokedBy(undefined)).toBe(true);
+    expect(revokedBy("2026-06-14T20:41:00.0600000000000Z")).toBe(true);
+    expect(revokedBy("2026-06-14T20:41:00.059Z")).toBe(false);
   });
 });
 
@@ -650,11 +651,11 @@ describe("EP-REVOCATION-v1 — catalogue parity", () => {
     "n_unsigned_proof_payload_injection",
     "o_empty_presented_key_with_valid_pinned_signature",
     "p_non_string_revoker_id",
-    "q_timestamp_over_precision",
     "z_well_formed_binding_revocation",
     "z2_is_revoked_true_among_unrelated",
     "z3_old_terminal_revocation_remains_valid",
     "z4_historical_v1_key_label_exact_pin",
+    "z5_long_fraction_is_honored",
   ]);
 
   it("every must_reject + must_accept vector id is asserted by name", () => {
@@ -690,13 +691,13 @@ describe("EP-REVOCATION-v1 — catalogue parity", () => {
       "n_unsigned_proof_payload_injection",
       "o_empty_presented_key_with_valid_pinned_signature",
       "p_non_string_revoker_id",
-      "q_timestamp_over_precision",
     ]);
     expect(VECTORS.must_accept.map((v) => v.id)).toEqual([
       "z_well_formed_binding_revocation",
       "z2_is_revoked_true_among_unrelated",
       "z3_old_terminal_revocation_remains_valid",
       "z4_historical_v1_key_label_exact_pin",
+      "z5_long_fraction_is_honored",
     ]);
   });
 });

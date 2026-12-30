@@ -92,7 +92,7 @@ function signA(digestHex, options) {
   return webauthnForDigest(approverA.privateKey, digestHex, options);
 }
 
-function buildQuorum(actionHash, { decisions = [] } = {}) {
+function buildQuorum(actionHash, { decisions = [], extraDecision } = {}) {
   const first = p256();
   const second = p256();
   const contexts = [
@@ -117,7 +117,7 @@ function buildQuorum(actionHash, { decisions = [] } = {}) {
       webauthn: webauthnForDigest(key.privateKey, sha256hex(canonicalize(context))),
     },
   });
-  return {
+  const quorum = {
     '@type': 'ep.quorum', action_hash: actionHash,
     policy: {
       mode: 'threshold', required: 2, distinct_humans: true, window_sec: 300,
@@ -128,6 +128,12 @@ function buildQuorum(actionHash, { decisions = [] } = {}) {
     },
     members: [member('controller', contexts[0], first), member('treasurer', contexts[1], second)],
   };
+  if (extraDecision !== undefined) {
+    const third = { ...contexts[1], nonce: 'q-3', approver: 'ep:approver:quorum-three', decision: extraDecision };
+    quorum.policy.approvers.push({ role: 'auditor', approver: third.approver });
+    quorum.members.push(member('auditor', third, p256()));
+  }
+  return quorum;
 }
 
 function pinQuorum(input, opts, options) {
@@ -956,6 +962,26 @@ describe('EP-RELIANCE-KERNEL-v1 unit invariants', () => {
       rely: false,
       checks: { assurance: false, authority: null },
     });
+  });
+
+  it.each([
+    ['approved', 'rely'],
+    ['denied', 'do_not_rely_quorum_unsatisfied'],
+    ['rejected', 'do_not_rely_quorum_unsatisfied'],
+    ['not sure', 'do_not_rely_quorum_unsatisfied'],
+  ])('judges a quorum as presented: a third member who answered %j beside two approvals gives %s', (extraDecision, verdict) => {
+    const { input, opts } = assemble('none');
+    input.quorum = pinQuorum(input, opts, { decisions: ['approved', 'approved'], extraDecision });
+    input.relying_party_profile.required_assurance = 'quorum';
+    input.authority_proof = signAuthorityProof({
+      ...baseAuthorityProofArgs(input.receipt), subject: 'ep:approver:quorum-one',
+    }, registryKey);
+
+    const r = evaluateReliance(input, opts);
+    expect(r.verdict).toBe(verdict);
+    if (verdict !== 'rely') {
+      expect(r.reasons.at(-1)).toBe('a satisfied EP-QUORUM-v1 bound to this action is required: quorum_decision_not_approved');
+    }
   });
 
   it('uses a valid quorum as the class_a_or_quorum fallback for a Class-B receipt', () => {

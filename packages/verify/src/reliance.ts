@@ -30,6 +30,7 @@
  */
 import crypto from 'node:crypto';
 import { verifyTrustReceipt, verifyQuorum, canonicalize } from './index.js';
+import { isApprovalContext } from './quorum.js';
 import { verifyRevocation } from './revocation.js';
 import { verifyConsumptionProof } from './consumption-proof.js';
 import { verifyAuthorityProof } from './authority-proof.js';
@@ -223,12 +224,6 @@ function decimalMaterial(candidates: any[]): { value: any; ambiguous: boolean } 
   if (present.length === 0) return { value: null, ambiguous: false };
   if (present.some((value) => parseNonNegativeDecimal(value) === null)) return { value: null, ambiguous: true };
   return { value: present[0], ambiguous: present.some((value) => decimalEqual(value, present[0]) !== true) };
-}
-
-function isApprovalContext(context: unknown): boolean {
-  const c = context as Obj | null;
-  return Boolean(c && typeof c === 'object'
-    && (c.decision === undefined || c.decision === 'approved'));
 }
 
 /** Extract authority/policy material only from bytes already covered by receipt verification. */
@@ -458,10 +453,11 @@ export function evaluateReliance(input: Obj = {}, opts: Obj = {}) {
   const boundQuorum = () => {
     if (quorumResult !== undefined) return quorumResult;
     const trustedPolicy = prof.quorum_policy;
+    // The whole document is judged as presented. A member that did not approve
+    // is never dropped first: verifyQuorum refuses the quorum it stands in.
     const members = Array.isArray(quorum?.members) ? quorum.members : [];
-    const approvalMembers = members.filter((member: any) => isApprovalContext(member?.signoff?.context));
     const pinnedEntries = (Object.values(approverKeys) as Obj[]).filter((entry: any) => entry && typeof entry === 'object');
-    const keysAnchored = approvalMembers.length > 0 && approvalMembers.every((member: any) => {
+    const keysAnchored = members.length > 0 && members.every((member: any) => {
       const approver = member?.signoff?.context?.approver;
       const fingerprint = spkiFingerprint(member?.approver_public_key);
       return fingerprint !== null && pinnedEntries.some((entry) => entry.approver_id === approver
@@ -470,12 +466,12 @@ export function evaluateReliance(input: Obj = {}, opts: Obj = {}) {
     });
     const policyPinned = validateQuorumPolicy(trustedPolicy).length === 0;
     const q = quorum && keysAnchored && policyPinned
-      ? verifyQuorum({ ...quorum, policy: trustedPolicy, members: approvalMembers }, opts)
+      ? verifyQuorum({ ...quorum, policy: trustedPolicy, members }, opts)
       : null;
     const ok = Boolean(q?.valid)
       && digestHex(quorum?.action_hash) !== null
       && digestHex(quorum?.action_hash) === receiptActionHash;
-    quorumResult = { q, ok, keysAnchored, policyPinned };
+    quorumResult = { q, ok, why: q?.reason ? `: ${q.reason}` : '', keysAnchored, policyPinned };
     return quorumResult;
   };
   if (requiredAssurance === 'class_a') {
@@ -484,9 +480,9 @@ export function evaluateReliance(input: Obj = {}, opts: Obj = {}) {
     if (!hasClassA) return deny('do_not_rely_no_class_a', 'a valid Class-A device-bound signoff is required and none is present');
     achievedAssurance = 'class_a';
   } else if (requiredAssurance === 'quorum') {
-    const { q, ok: quorumOk } = boundQuorum();
+    const { q, ok: quorumOk, why } = boundQuorum();
     checks.assurance = quorumOk ? 'quorum' : false;
-    if (!quorumOk) return deny('do_not_rely_quorum_unsatisfied', 'a satisfied EP-QUORUM-v1 bound to this action is required');
+    if (!quorumOk) return deny('do_not_rely_quorum_unsatisfied', `a satisfied EP-QUORUM-v1 bound to this action is required${why}`);
     quorumMembers = q.members.map((m: any) => m.approver);
     quorumContexts = quorumApprovalContexts(quorum);
     achievedAssurance = 'quorum';
@@ -495,8 +491,8 @@ export function evaluateReliance(input: Obj = {}, opts: Obj = {}) {
       checks.assurance = 'class_a';
       achievedAssurance = 'class_a';
     } else {
-      const { q, ok: quorumOk } = boundQuorum();
-      if (!quorumOk) return deny('do_not_rely_no_class_a', 'required evidence demands a valid Class-A signoff or quorum, but neither is present');
+      const { q, ok: quorumOk, why } = boundQuorum();
+      if (!quorumOk) return deny('do_not_rely_no_class_a', `required evidence demands a valid Class-A signoff or quorum, but neither is present${why}`);
       checks.assurance = 'quorum';
       quorumMembers = q.members.map((m: any) => m.approver);
       quorumContexts = quorumApprovalContexts(quorum);

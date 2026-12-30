@@ -473,7 +473,7 @@ export function receiptAssuranceTier(doc, opts = {}) {
                 }))
                 : [],
             refusal: !policy.ok ? policy.reason
-                : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? null)),
+                : (!membersTrusted ? 'quorum_member_key_unpinned' : (unboundMember?.reason ?? qr.reason ?? null)),
         };
         if (qr.valid && policy.ok && membersTrusted && membersBound) {
             detail.tier = 'quorum';

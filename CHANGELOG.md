@@ -11,7 +11,7 @@ Historical entries below retain the labels used when they were written.
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`
-  from 14 to 21 and `quorum.v1.json` from 24 to 30; the corpus now has 385
+  from 14 to 21 and `quorum.v1.json` from 24 to 39; the corpus now has 394
   vectors in the same 21 suites. Before, a verifier could leave out expiry, the
   named approver, the validity of a key, the approved action or policy,
   self-approval, the number of approvals, or user presence and still pass. Now
@@ -52,6 +52,41 @@ Historical entries below retain the labels used when they were written.
   the compromised case.
 - What to change: operators follow `docs/FEDERATION-REGISTRY.md` sections 1.2
   and 5 for keys that were stolen or retired.
+
+### Every member of a quorum must be an approval
+
+- The quorum verifiers in JavaScript, the browser, Python and Go read the decision
+  each member signed. One member that did not approve, or that names another
+  ceremony or audience than the rest, makes the whole document invalid; see the
+  changelogs of `packages/verify`, `packages/python-verify`, `packages/go-verify`
+  and `packages/gate`.
+- The hosted signing trail turns such a signer away before the signature is
+  stored, and the consume gate reads the signed answer as well as the record it
+  stands in.
+- `quorum.v1.json` has nine new vectors for these rules, two of them quorums that
+  must be accepted. The vectors published earlier are unchanged, byte for byte.
+- What to change: keep a signed denial as separate evidence, not as a member of a
+  quorum. If your contexts name an `authorization_instance` or an `audience`, give
+  every member of one quorum the same one.
+
+### Dates are read by one rule, and an unreadable date closes its window
+
+- `conformance/vectors/time-text.v1.json` lists which time texts are readable and
+  which millisecond each one means. The JavaScript, Python and Go verifiers and
+  the browser quorum check are tested against it.
+- `EP-REVOCATION-v1` no longer refuses a `revoked_at` with more than nine fraction
+  digits. The vector that said so keeps its signed bytes and is now called
+  `accept_timestamp_with_more_than_nine_fractional_digits`. The JSON Schemas of
+  revocations, outcome bindings and authority joins allow the same.
+- What to change: an implementation of `EP-REVOCATION-v1` must honor such a
+  statement. A key directory writes its dates in RFC 3339 form, with a time and an
+  offset, or leaves them out.
+
+### A malformed delegation chain is refused
+
+- `docs/EP-PROVENANCE-RECEIPT-SPEC.md` says when a `delegation_chain` is malformed,
+  how a value cap is written, and that a delegation without a `delegatee` cannot be
+  continued. The three verifiers and `lib/provenance` give the same answers.
 
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 

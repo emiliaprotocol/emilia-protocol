@@ -225,9 +225,6 @@ test('receipt anchor: a complete anchor is checked, including an empty proof', a
     await assertAnchorResult({ ...doc, anchor }, spki, true);
     const oneLeaf = { ...anchor, merkle_proof: [], merkle_root: anchor.leaf_hash };
     await assertAnchorResult({ ...doc, anchor: oneLeaf }, spki, true);
-    for (const member of ['leaf_hash', 'merkle_root']) {
-        await assertAnchorResult({ ...doc, anchor: { ...anchor, [member]: '' } }, spki, false);
-    }
 });
 test('receipt anchor: a complete legacy anchor verifies only under the opt-in', async () => {
     const { doc, spki, anchor } = makeAnchoredReceipt();
@@ -245,12 +242,12 @@ test('receipt anchor: any other value is refused with a reason', async () => {
         'x', '', [1], [], 1, 0, true, false,
         {}, { alg: 'EP-MERKLE-v2' },
         ...['leaf_hash', 'merkle_proof', 'merkle_root'].map((member) => without(anchor, member)),
-        ...[null, 5, 0, false, [], {}].map((leaf_hash) => ({ ...anchor, leaf_hash })),
+        ...[null, '', 5, 0, false, [], {}].map((leaf_hash) => ({ ...anchor, leaf_hash })),
         ...[null, 'x', '', 5, 0, false, {}].map((merkle_proof) => ({ ...anchor, merkle_proof })),
-        ...[null, 5, 0, false, [], {}].map((merkle_root) => ({ ...anchor, merkle_root })),
+        ...[null, '', 5, 0, false, [], {}].map((merkle_root) => ({ ...anchor, merkle_root })),
     ];
     for (const value of refused) {
-        await assertAnchorResult({ ...doc, anchor: value }, spki, false, 'Anchor must be an object with a string leaf_hash, an array merkle_proof, and a string merkle_root');
+        await assertAnchorResult({ ...doc, anchor: value }, spki, false, 'anchor_incomplete: an anchor must be an object with a string leaf_hash, an array merkle_proof and a string merkle_root');
     }
 });
 // ─── Merkle anchor ────────────────────────────────────────────────────────────

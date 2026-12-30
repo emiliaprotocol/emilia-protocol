@@ -34,6 +34,83 @@
 - What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
   to `null`. Both stay valid, and so does every complete anchor.
 
+### Security: every member of a quorum must be an approval
+
+- `VerifyQuorum`, `VerifyQuorumWithOrigins` and `VerifyQuorumWithPolicy` read
+  what each member signed. A context must say exactly `decision: "approved"`, or
+  carry no decision at all (contexts older than typed decisions). Any other value
+  makes the whole document invalid: `Checks["decisions_approved"]` is false and
+  `Reason` is `quorum_decision_not_approved`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `VerifyAuthorizationChain` follows.
+- `VerifyProvenanceOffline` takes the human signoff, the approvers a delegation
+  may hang on, and the root's time limit only from contexts that somebody signed
+  and that approve.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
+### Security: a validity date that cannot be read closes its window
+
+- `VerifyTrustReceipt` refuses a signature when the pinned key's `valid_from` or
+  `valid_to`, or the context's `issued_at` or `expires_at`, is present but cannot
+  be read. Such a date used to be ignored in this package, unlike in the
+  JavaScript and Python verifiers. Only a date that is missing or null sets no
+  limit. Provenance chains and evidence chains follow.
+- `VerifyTimeAttestation` refuses an attestation when `notBefore` or `notAfter`
+  was given but cannot be read. Such a bound used to be ignored.
+
+What to change: write the dates of your key directory in RFC 3339 form, with a
+time and an offset. Leave a date out, or set it to null, when there is no limit.
+
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- Every verifier in this package reads time text by one rule:
+  `YYYY-MM-DDThh:mm:ss`, an optional fraction of any length, and `Z` or `+hh:mm` /
+  `-hh:mm`. The date and time must exist. Times are compared in whole
+  milliseconds; what lies below is cut off.
+- One-digit hours, a comma before the fraction and offsets of 24 hours or
+  60 minutes are now refused, as in JavaScript and Python. Authority documents,
+  outcome bindings and resolution receipts compare milliseconds instead of
+  nanoseconds, and no longer stop at nine fraction digits.
+  `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
+
+### Security: a signed revocation is honored however precise its clock
+
+- `VerifyRevocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
+### Security: a misplaced value in a delegation chain is refused
+
+- `VerifyProvenanceOffline` refuses a `delegation_chain` that is present but is not
+  a list of objects in numeric `sequence`, and a `scope` that is not a list. Such a
+  chain used to count as no chain at all. Constraints that are not an object of
+  named limits must be repeated unchanged by the next delegation; they used to be
+  dropped.
+
+### Security: a delegation's cap, recipient and clock must be readable
+
+- `VerifyProvenanceOffline` reads `max_value_usd` as a number, or as a plain decimal
+  number written as text (`"1000.50"`). A cap that is there but is anything else
+  makes the delegation exceed its parent, whether or not the parent has a cap. A
+  cap written as text used to be ignored when the parent had none, and refused
+  otherwise.
+- A delegation that names no `delegatee` cannot be continued.
+- An `opts["now"]` that is given but is not a finite number refuses the document
+  instead of switching the expiry checks off or falling back to the local clock.
+  `int64` milliseconds are read as well.
+
+### Fixed
+
+- `VerifyProvenanceOffline` checks scope containment in time that follows the
+  length of the scopes, not their product. The answers are unchanged.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

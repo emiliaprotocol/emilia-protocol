@@ -208,7 +208,7 @@ test('rejects an empty presented key even when the signature verifies under the 
   assert.strictEqual(result.checks.revoker_key_pinned, false);
 });
 
-test('rejects a non-string revoker id and over-precise timestamp without throwing', () => {
+test('rejects a non-string revoker id without throwing', () => {
   const s = newSigner();
   const badId = buildStatement({ signer: s });
   badId.revoker_id = { tenant: 'ep:revoker:ig_okafor' };
@@ -216,24 +216,16 @@ test('rejects a non-string revoker id and over-precise timestamp without throwin
     revokerKeys: { 'ep:revoker:ig_okafor': { public_key: s.publicKeyB64u } },
   }));
   assert.strictEqual(verifyRevocation(TARGET, badId, { revokerKeys: {} }).valid, false);
-
-  const overPrecise = buildStatement({
-    signer: s,
-    revokedAt: '2026-06-20T12:00:00.1234567890Z',
-  });
-  const result = verifyRevocation(TARGET, overPrecise, {
-    revokerKeys: { 'ep:revoker:ig_okafor': { public_key: s.publicKeyB64u } },
-  });
-  assert.strictEqual(result.valid, false);
-  assert.strictEqual(result.checks.revoked_at_present, false);
 });
 
-test('accepts one through nine fractional-second digits and schema enforces the same bounds', () => {
+test('honors a revocation whatever the length of its fraction, and the schema admits the same', () => {
   const s = newSigner();
   const pin = { 'ep:revoker:ig_okafor': { public_key: s.publicKeyB64u } };
   for (const revokedAt of [
     '2026-06-20T12:00:00.1Z',
     '2026-06-20T12:00:00.123456789Z',
+    '2026-06-20T12:00:00.1234567890Z',
+    `2026-06-20T12:00:00.${'0'.repeat(60)}1Z`,
   ]) {
     const result = verifyRevocation(TARGET, buildStatement({ signer: s, revokedAt }), {
       revokerKeys: pin,
@@ -249,7 +241,12 @@ test('accepts one through nine fractional-second digits and schema enforces the 
   const revokedAtPattern = new RegExp(schema.properties.revoked_at.pattern);
   assert.match('2026-06-20T12:00:00.1Z', revokedAtPattern);
   assert.match('2026-06-20T12:00:00.123456789Z', revokedAtPattern);
-  assert.doesNotMatch('2026-06-20T12:00:00.1234567890Z', revokedAtPattern);
+  assert.match('2026-06-20T12:00:00.1234567890Z', revokedAtPattern);
+  for (const unreadable of ['2026-06-20T12:00:00.Z', '2026-06-20T12:00:00', '2026-06-20 12:00:00Z']) {
+    assert.doesNotMatch(unreadable, revokedAtPattern);
+    const { valid, checks } = verifyRevocation(TARGET, buildStatement({ signer: s, revokedAt: unreadable }), { revokerKeys: pin });
+    assert.deepStrictEqual([valid, checks.revoked_at_present], [false, false], unreadable);
+  }
   assert.doesNotMatch('', new RegExp(schema.properties.proof.properties.public_key.pattern));
 });
 

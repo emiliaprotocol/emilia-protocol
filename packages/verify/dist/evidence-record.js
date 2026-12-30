@@ -31,6 +31,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { verifyTimeAttestation, timeAttestationSignedBytes } from './time-attestation.js';
 import { AGILE_SIGNATURE_ALGORITHMS, signAgile, verifyAgileSignature, verifyAgileSignatureSet, } from './pq-signature-agility.js';
 export const EVIDENCE_RECORD_VERSION = 'EP-EVIDENCE-RECORD-v1';
@@ -115,8 +116,8 @@ function walkEvidenceRecord(record, opts, attestationValid) {
                 if (cur.hex !== expected)
                     fail('chain_linked', `renewal ${i} does not cover the previous attestation`);
             }
-            const time = typeof ta?.time === 'string' ? ta.time : '';
-            const t = Date.parse(time);
+            const time = ta?.time;
+            const t = parseInstant(time);
             if (Number.isNaN(t)) {
                 fail('monotonic_time', `archive timestamp ${i} has no parseable time`);
             }
@@ -124,7 +125,7 @@ function walkEvidenceRecord(record, opts, attestationValid) {
                 if (prevTime !== null && !(t > prevTime))
                     fail('monotonic_time', `renewal ${i} time is not after the previous`);
                 if (firstTime === null)
-                    firstTime = time;
+                    firstTime = time; // parseInstant reads nothing but strings
                 prevTime = t;
             }
         }
@@ -189,7 +190,7 @@ async function agileAttestationValid(att, opts) {
         return false;
     if (!pin || typeof pin !== 'object')
         return false;
-    if (typeof att.time !== 'string' || Number.isNaN(Date.parse(att.time)))
+    if (Number.isNaN(parseInstant(att.time)))
         return false;
     let messageBytes;
     try {
@@ -447,9 +448,7 @@ export async function verifyReattestationChain(recordBytes, entries, keys, opts 
     // Monotonic time across the chain (oldest to newest strictly increasing).
     let prevMs = null;
     for (let i = 0; i < entries.length; i++) {
-        const t = typeof entries[i]?.reattested_at === 'string'
-            ? Date.parse(entries[i].reattested_at)
-            : NaN;
+        const t = parseInstant(entries[i]?.reattested_at);
         const link = links.find((l) => l.index === i);
         if (Number.isNaN(t)) {
             fail(i, link, 'reattested_at is absent or not a well-formed instant');

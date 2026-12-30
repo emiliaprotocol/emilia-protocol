@@ -38,7 +38,6 @@ var outcomeNormalizedDigestPattern = regexp.MustCompile(`(?i)^sha256:[0-9a-f]{64
 var outcomeKeyIDPattern = regexp.MustCompile(`^ep:executor-key:sha256:[0-9a-f]{64}$`)
 var outcomeDecimalPattern = regexp.MustCompile(`^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$`)
 var outcomeCountPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
-var outcomeInstantPattern = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$`)
 
 var outcomeTopKeys = stringSet(
 	"@version", "receipt_id", "receipt_digest", "action_hash", "consumption_nonce",
@@ -691,19 +690,6 @@ func exactOutcomeKeys(value map[string]any, allowed map[string]bool) bool {
 	return true
 }
 
-func strictOutcomeInstant(value any) (time.Time, bool) {
-	text, ok := value.(string)
-	if !ok || !outcomeInstantPattern.MatchString(text) {
-		return time.Time{}, false
-	}
-	match := outcomeInstantPattern.FindStringSubmatch(text)
-	if match[9] != "" && (match[9] > "23" || match[10] > "59") {
-		return time.Time{}, false
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, text)
-	return parsed, err == nil
-}
-
 func executorOutcomeKeyID(publicKey string) string {
 	der, err := base64.RawURLEncoding.Strict().DecodeString(publicKey)
 	if err != nil || base64.RawURLEncoding.EncodeToString(der) != publicKey {
@@ -842,13 +828,13 @@ func VerifyOutcomeAttestation(attestation map[string]any, opts map[string]any) O
 	if !checks["signature"] {
 		errors = append(errors, "executor_signature_invalid")
 	}
-	executedAt, executedOK := strictOutcomeInstant(attestation["executed_at"])
-	now := time.Now()
+	executedAt, executedOK := instantOf(attestation["executed_at"])
+	now := time.Now().UnixMilli()
 	nowOK := true
 	if rawNow, present := opts["now"]; present {
-		now, nowOK = strictOutcomeInstant(rawNow)
+		now, nowOK = instantOf(rawNow)
 	}
-	checks["execution_time"] = executedOK && nowOK && !executedAt.After(now)
+	checks["execution_time"] = executedOK && nowOK && executedAt <= now
 	if !checks["execution_time"] {
 		errors = append(errors, "execution_time_invalid_or_future")
 	}

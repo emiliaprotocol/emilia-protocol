@@ -245,7 +245,9 @@ pinned SPKI remains the cryptographic identity; the local label adds no trust.
 ### 5.5 `revoked_at_present` and `effective_at_or_before_T`
 `revoked_at` MUST be present and a strict RFC 3339 instant (vector `h`). Invalid
 calendar dates such as 30 February are rejected rather than normalized by a
-permissive runtime parser. The instant MUST be at or before the verifier's
+permissive runtime parser. A fraction may have any number of digits, as RFC 3339
+allows, and is read to the millisecond: a signed revocation MUST NOT be ignored
+because its clock was more precise than the verifier (vector `z5`). The instant MUST be at or before the verifier's
 decision time `opts.now` (default: wall clock); a signed future revocation does
 not establish that the target is revoked yet (vector `i`).
 
@@ -286,8 +288,8 @@ rolled-back, or incomplete status evidence MUST NOT be interpreted as
 - `revoker_id` is unpinned, or a proof-carried key is not the pinned key.
 - `revoker_key_id` or a pinned key id matches neither the full SPKI digest nor
   the exact-pinned historical-v1 compatibility rule.
-- `revoker_id` is not a non-empty string, the proof key is empty or not an
-  Ed25519 SPKI, or `revoked_at` exceeds nine fractional digits.
+- `revoker_id` is not a non-empty string, or the proof key is empty or not an
+  Ed25519 SPKI.
 - `revoked_at` is absent or malformed.
 - The proof is absent, forged, or signs bytes other than the recomputed
   SIGNED_FIELDS.
@@ -325,11 +327,11 @@ that fails for an unrelated reason.
 | `n_unsigned_proof_payload_injection` | Second unsigned payload representation injected | reject | `structure` |
 | `o_empty_presented_key_with_valid_pinned_signature` | Empty proof key tries to borrow a signature verified under the pin | reject | `revoker_key_pinned` |
 | `p_non_string_revoker_id` | Structured `revoker_id` attempts map-key confusion or a crash | reject | `revoker_key_pinned` |
-| `q_timestamp_over_precision` | `revoked_at` has more than nine fractional digits | reject | `revoked_at_present` |
 | `z_well_formed_binding_revocation` | Pinned revoker, logical target binding, real proof | accept | — |
 | `z2_is_revoked_true_among_unrelated` | One valid binding statement among unrelated ones | accept | — |
 | `z3_old_terminal_revocation_remains_valid` | Old revocation presented with a legacy max-age option | accept | — |
 | `z4_historical_v1_key_label_exact_pin` | Historical local key label with the exact pinned SPKI | accept | — |
+| `z5_long_fraction_is_honored` | `revoked_at` has more than nine fractional digits | accept | — |
 
 Run: `npx vitest run tests/revocation.test.js`.
 

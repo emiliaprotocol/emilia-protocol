@@ -111,6 +111,93 @@ This package follows [Semantic Versioning](https://semver.org/).
   elsewhere signs the whole document; proofs signed over the commitment alone
   have to be signed again.
 
+### Security: every member of a quorum must be an approval
+
+- `verifyQuorum` reads what each member signed. A context must say exactly
+  `decision: "approved"`, or carry no decision at all (contexts older than typed
+  decisions). Any other value makes the whole document invalid with
+  `checks.decisions_approved: false` and `reason: "quorum_decision_not_approved"`,
+  and that member fills no seat in `threshold_met`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `verifyAuthorizationChain` and of
+  `createAuthorizationChainEvaluator` follows, and names the reason. In the
+  `ep-receipt` leg of the current evaluator, a signed denial that stands beside
+  enough approvals no longer adds a distinct subject.
+- `evaluateReliance` judges the quorum document as presented instead of leaving
+  out members that did not approve, and adds the reason to its refusal.
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` take the human
+  signoff, the approvers a delegation may hang on, and the root's time limit
+  only from contexts that somebody signed and that approve.
+- The command line prints the reason of a refused quorum.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
+### Security: a validity date that cannot be read closes its window
+
+- A date that is present but unreadable now always refuses, also when it is an
+  empty string or another empty value. Only a date that is missing or `null` sets
+  no limit. This covers `valid_from` and `valid_to` of a pinned key and the
+  `issued_at` and `expires_at` of a context in `verifyTrustReceipt`.
+- `verifyTimeAttestation` and `verifyTimeAttestationV2` refuse an attestation when
+  `notBefore` or `notAfter` was given but cannot be read (`within_bounds`). Such a
+  bound used to be ignored. Only `undefined` counts as not given.
+
+What to change: leave a date out, or set it to `null`, when there is no limit.
+
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- `verifyTrustReceipt`, `verifyQuorum`, `verifyProvenanceOffline` (v1 and v2),
+  `verifyTimeAttestation` (v1 and v2), evidence records, authorization evidence
+  chains, `evaluateCurrency`, outcome bindings, `verifyResolutionReceipt`, agent
+  bindings and consent grants read time text by one rule: `YYYY-MM-DDThh:mm:ss`,
+  an optional fraction of any length, and `Z` or `+hh:mm` / `-hh:mm`. The date and
+  time must exist, and what lies below a millisecond is cut off.
+- Quorums, provenance chains, time attestations and evidence records used to take
+  whatever the JavaScript engine could read. They now refuse a date alone, a time
+  without an offset, a space for the `T`, lower case, and dates such as
+  30 February.
+- Evidence chains, currency heads and outcome bindings no longer stop at nine
+  fraction digits, and a fraction longer than nine digits is read exactly.
+  `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
+
+What to change: write times as `Date.prototype.toISOString()` does.
+
+### Security: a signed revocation is honored however precise its clock
+
+- `verifyRevocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
+### Security: a misplaced value is refused, never thrown
+
+- `verifyProvenanceOffline`, `verifyProvenanceOfflineV2` and `verifyTrustReceipt`
+  used to throw when a presenter put an object without a text form where they
+  expect text. They now return a refusal. Values from the document go into
+  messages as they are when they are text and as JSON otherwise, each cut at
+  200 characters.
+- In `verifyTrustReceipt`, contexts and signoffs must be objects, and their ids,
+  digests and signatures must be text. A list holding one text is no longer read
+  as that text.
+- A `delegation_chain` that is present but is not a list of objects in numeric
+  `sequence` is refused; it used to count as no chain at all, or to throw.
+  Constraints that are not an object of named limits must be repeated unchanged by
+  the next delegation.
+
+### Security: a delegation's cap and recipient must be readable
+
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` read `max_value_usd` as
+  a number, or as a plain decimal number written as text (`"1000.50"`). A cap that
+  is there but is anything else, such as an empty string, `"1e3"` or `"0x10"`,
+  makes the delegation exceed its parent, whether or not the parent has a cap.
+- A delegation that names no `delegatee` cannot be continued. The link after it
+  was not checked against anything when the name was `null`.
+
 ## 8.0.1 (2026-12-30)
 
 Version type: patch.

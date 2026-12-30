@@ -804,6 +804,7 @@ packages/verify/fips-mode.test.js linguist-generated=true
 packages/verify/gate-qualification-promptfoo.test.js linguist-generated=true
 packages/verify/gate-qualification.test.js linguist-generated=true
 packages/verify/initiator-attestation.test.js linguist-generated=true
+packages/verify/instant.test.js linguist-generated=true
 packages/verify/no-symmetric.test.js linguist-generated=true
 packages/verify/oauth-rar-authorization-binding.test.js linguist-generated=true
 packages/verify/orprg.test.js linguist-generated=true

@@ -568,6 +568,18 @@ result MUST NOT be described as proof of threshold, roster order, or ordered
 chain linkage unless `verifyQuorum` also accepts the exact members and pinned
 policy.
 
+Every member of a quorum document must be an approval. A device signs whatever
+its person answered, so `verifyQuorum` reads the decision inside each signed
+context: it must be exactly `approved`, or absent in a context that predates
+typed decisions. One member with any other value makes the whole document
+invalid, even when enough others approved: `checks.decisions_approved` is false
+and `reason` is `quorum_decision_not_approved`. Keep a signed denial as evidence
+of the denial, not as a member of a quorum. If any member's context carries
+`authorization_instance` or `audience`, every member must carry the same
+non-empty value; otherwise `authorization_instance_shared` or `audience_shared`
+is false and the reason is `quorum_authorization_instance_mismatch` or
+`quorum_audience_mismatch`.
+
 The strong ordered profile is `EP-QUORUM-SIGNOFF-CHAIN-v1`. Set
 `ordered_chain: true`, pin that exact `ordered_chain_profile`, and pass the
 entire trusted policy as `verifyQuorum(document, { expectedPolicy, ...opts })`.
@@ -579,6 +591,18 @@ Legacy context-only chains cannot satisfy the new strong profile and require
 fresh signatures. The result proves dependency on completed prior proofs,
 not trusted wall-clock time or human comprehension. Unpinned verification
 establishes only internal consistency; a supplied policy is not its own authority.
+
+Dates and times are RFC 3339 text with an upper-case `T` and `Z` and an explicit
+offset, such as `2026-06-13T11:00:00Z` or `2026-06-13T13:00:00.25+02:00`. The date
+and the time must exist. A fraction may have any number of digits; what lies below
+a millisecond is cut off before two times are compared. The JavaScript, Python and
+Go verifiers are tested against one table of readable and unreadable texts,
+`conformance/vectors/time-text.v1.json`.
+
+A date that is missing or null sets no limit. A date that is present but cannot
+be read closes the window it bounds: a pinned key with such a `valid_to` signs
+nothing. The same holds for the `notBefore` and `notAfter` options of a time
+attestation, where only `undefined` counts as missing.
 
 `valid_from` / `valid_to` express ordinary issuance and rotation windows.
 `compromised_at` is different: its presence is a terminal relying-party directory

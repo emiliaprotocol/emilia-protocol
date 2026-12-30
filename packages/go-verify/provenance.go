@@ -5,8 +5,10 @@
 package emiliaverify
 
 import (
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,10 +40,34 @@ type ProvenanceResult struct {
 	Checks map[string]bool `json:"checks"`
 }
 
-func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) bool {
+// provApproval is one signoff that approves, with the context it signed.
+type provApproval struct{ signoff, context map[string]any }
+
+// provReceiptApprovals returns the signoffs of a receipt that approve. A receipt
+// can verify while it carries a signed denial beside enough approvals, or a
+// context nobody signed. Neither one authorizes anything here.
+func provReceiptApprovals(receipt map[string]any) []provApproval {
+	contexts := map[string]map[string]any{}
+	ctxs, _ := receipt["contexts"].([]any)
+	for _, c := range ctxs {
+		if ctx := getMap(c); contextAuthorizes(ctx) {
+			contexts[sha256HexOf(ctx)] = ctx
+		}
+	}
+	approvals := []provApproval{}
 	sos, _ := receipt["signoffs"].([]any)
 	for _, so := range sos {
-		if humanClasses[getStr(getMap(so), "key_class")] {
+		signoff := getMap(so)
+		if ctx, signed := contexts[hexStrip(signoff["context_hash"])]; signed {
+			approvals = append(approvals, provApproval{signoff, ctx})
+		}
+	}
+	return approvals
+}
+
+func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) bool {
+	for _, approval := range provReceiptApprovals(receipt) {
+		if humanClasses[getStr(approval.signoff, "key_class")] {
 			return true
 		}
 	}
@@ -50,37 +76,30 @@ func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) b
 
 func provReceiptApprovers(receipt map[string]any) map[string]bool {
 	ids := map[string]bool{}
-	if receipt == nil {
-		return ids
-	}
-	ctxs, _ := receipt["contexts"].([]any)
-	for _, c := range ctxs {
-		if a := getStr(getMap(c), "approver"); a != "" {
+	for _, approval := range provReceiptApprovals(receipt) {
+		if a := getStr(approval.context, "approver"); a != "" {
 			ids[a] = true
 		}
-	}
-	sos, _ := receipt["signoffs"].([]any)
-	for _, s := range sos {
-		if a := getStr(getMap(s), "approver_key_id"); a != "" {
+		if a := getStr(approval.signoff, "approver_key_id"); a != "" {
 			ids[a] = true
 		}
 	}
 	return ids
 }
 
-func provLatestContextExpiry(receipt map[string]any) (int64, bool) {
-	var mx int64
-	found := false
-	if receipt == nil {
-		return 0, false
-	}
-	ctxs, _ := receipt["contexts"].([]any)
-	for _, c := range ctxs {
-		if t, ok := parseMillis(getStr(getMap(c), "expires_at")); ok && (!found || t > mx) {
-			mx, found = t, true
+// provLatestApprovalExpiry is the latest expiry among the approvals, as signed:
+// the root's own time limit for the chain. It is empty when none is readable.
+func provLatestApprovalExpiry(receipt map[string]any) string {
+	latest := ""
+	for _, approval := range provReceiptApprovals(receipt) {
+		text := getStr(approval.context, "expires_at")
+		if t, ok := parseMillis(text); ok {
+			if previous, set := parseMillis(latest); !set || t > previous {
+				latest = text
+			}
 		}
 	}
-	return mx, found
+	return latest
 }
 
 func provWellFormedScopeToken(token string) bool {
@@ -94,72 +113,79 @@ func provWellFormedScopeToken(token string) bool {
 	return provenanceActionTypePattern.MatchString(candidate)
 }
 
-func provScopePermits(scope []any, actionType string) bool {
+// provScopeIndex holds the well-formed grants of a scope and the lengths of its
+// glob prefixes. A scope is presenter input. Indexing it once makes a containment
+// check cost the size of the token being checked, not the size of the scope it is
+// checked against. The answer is the same as testing the token against every grant.
+type provScopeIndex struct {
+	tokens            map[string]bool
+	globPrefixLengths map[int]bool
+}
+
+func provIndexScope(scope any) provScopeIndex {
+	index := provScopeIndex{tokens: map[string]bool{}, globPrefixLengths: map[int]bool{}}
+	grants, _ := scope.([]any)
+	for _, raw := range grants {
+		grant, isText := raw.(string)
+		if !isText || !provWellFormedScopeToken(grant) {
+			continue
+		}
+		index.tokens[grant] = true
+		if strings.HasSuffix(grant, ".*") {
+			index.globPrefixLengths[len(grant)-2] = true
+		}
+	}
+	return index
+}
+
+// permits reports whether the scope permits one action type: by the exact token,
+// by "*", or by a "prefix.*" glob.
+func (scope provScopeIndex) permits(actionType string) bool {
 	if !provenanceActionTypePattern.MatchString(actionType) {
 		return false
 	}
-	for _, g := range scope {
-		grant, _ := g.(string)
-		if !provWellFormedScopeToken(grant) {
-			continue
-		}
-		if grant == "*" || grant == actionType {
+	if scope.tokens["*"] || scope.tokens[actionType] {
+		return true
+	}
+	for length := range scope.globPrefixLengths {
+		if length <= len(actionType) && (length == len(actionType) || actionType[length] == '.') &&
+			scope.tokens[actionType[:length]+".*"] {
 			return true
-		}
-		if strings.HasSuffix(grant, ".*") {
-			prefix := grant[:len(grant)-2]
-			if actionType == prefix || strings.HasPrefix(actionType, prefix+".") {
-				return true
-			}
 		}
 	}
 	return false
 }
 
-func provScopeAsSlice(v any) []any {
-	s, _ := v.([]any)
-	return s
-}
-
 func provScopeContained(parent, child map[string]any) bool {
-	for _, token := range provScopeAsSlice(child["scope"]) {
-		probe, ok := token.(string)
-		if !ok || !provWellFormedScopeToken(probe) {
+	childScope, isList := child["scope"].([]any)
+	if child["scope"] != nil && !isList {
+		return false
+	}
+	parentScope := provIndexScope(parent["scope"])
+	for _, token := range childScope {
+		probe, isText := token.(string)
+		if !isText || !provWellFormedScopeToken(probe) {
 			return false
 		}
-		if probe == "*" {
-			parentPermitsAll := false
-			for _, parentToken := range provScopeAsSlice(parent["scope"]) {
-				if parentToken == "*" {
-					parentPermitsAll = true
-					break
-				}
-			}
-			if !parentPermitsAll {
-				return false
-			}
-			continue
+		// A child glob is contained exactly when its prefix is permitted.
+		contained := parentScope.tokens["*"]
+		if probe != "*" {
+			contained = parentScope.permits(strings.TrimSuffix(probe, ".*"))
 		}
-		if strings.HasSuffix(probe, ".*") {
-			probe = probe[:len(probe)-2]
-		}
-		if !provScopePermits(provScopeAsSlice(parent["scope"]), probe) {
+		if !contained {
 			return false
 		}
 	}
-	// Cap containment, fail-closed on a present-but-non-numeric child cap (parity
-	// with JS/Go). toFloat conflates "key absent" with "present but non-numeric"
-	// (both ok=false), so a non-numeric child cap was treated as absent and inherited
-	// the parent, passing containment — a fail-open. Distinguish key presence: a
-	// null/absent child inherits (OK); a present non-numeric child cap is a violation.
-	parentCap, parentHas := toFloat(parent["max_value_usd"])
-	if parentHas {
-		childRaw, keyThere := child["max_value_usd"]
-		if keyThere && childRaw != nil {
-			childCap, childNum := toFloat(childRaw)
-			if !childNum || childCap > parentCap {
-				return false
-			}
+	// Cap containment. A child without a cap inherits its parent's. A cap that is
+	// there but cannot be read is a violation, also below a parent without one: it
+	// must never turn into "no cap".
+	if rawCap := child["max_value_usd"]; rawCap != nil {
+		childCap, readable := provCap(rawCap)
+		if !readable {
+			return false
+		}
+		if parentCap, capped := provCap(parent["max_value_usd"]); capped && childCap > parentCap {
+			return false
 		}
 	}
 	if pExp, ok := parseMillis(getStr(parent, "expires_at")); ok {
@@ -173,7 +199,16 @@ func provScopeContained(parent, child map[string]any) bool {
 // constraintsMonotonic mirrors packages/verify/provenance.js: a child may add
 // constraints but never relax one its parent set (numeric ceilings tighten-only,
 // array allow-lists subset-only, other types unchanged, no dropping a key).
-func constraintsMonotonic(parentC, childC map[string]any) bool {
+func constraintsMonotonic(parent, child any) bool {
+	if provConstrainsNothing(parent) {
+		return true
+	}
+	parentC, childC := getMap(parent), getMap(child)
+	if parentC == nil || childC == nil {
+		// Without named keys there is nothing to compare one by one: the child
+		// repeats the parent's constraints unchanged.
+		return Canonicalize(parent) == Canonicalize(child)
+	}
 	for k, pv := range parentC {
 		cv, ok := childC[k]
 		if !ok {
@@ -204,11 +239,44 @@ func constraintsMonotonic(parentC, childC map[string]any) bool {
 	return true
 }
 
+// provConstrainsNothing reports whether constraints are absent or empty.
+func provConstrainsNothing(constraints any) bool {
+	switch value := constraints.(type) {
+	case nil:
+		return true
+	case bool:
+		return !value
+	case string:
+		return value == ""
+	case []any:
+		return len(value) == 0
+	case map[string]any:
+		return len(value) == 0
+	default:
+		number, isNumber := toFloat(value)
+		return isNumber && number == 0
+	}
+}
+
+var provDecimalText = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+// provCap reads a value cap: a number, or a plain decimal number as text.
+func provCap(v any) (float64, bool) {
+	amount, readable := toFloat(v)
+	if text, isText := v.(string); isText && provDecimalText.MatchString(text) {
+		parsed, err := strconv.ParseFloat(text, 64)
+		amount, readable = parsed, err == nil
+	}
+	return amount, readable && !math.IsNaN(amount) && !math.IsInf(amount, 0)
+}
+
 func toFloat(v any) (float64, bool) {
 	switch n := v.(type) {
 	case float64:
 		return n, true
 	case int:
+		return float64(n), true
+	case int64:
 		return float64(n), true
 	case interface{ Float64() (float64, error) }: // json.Number from the package's UseNumber decode path
 		f, err := n.Float64()
@@ -246,6 +314,33 @@ func provDelegationProofBytes(link map[string]any) string {
 	return Canonicalize(subset)
 }
 
+// provDelegationLinks returns the delegation links in the order they name. The
+// chain is not well formed unless it is a list of objects whose sequence is a
+// number or missing.
+func provDelegationLinks(presented any) ([]map[string]any, bool) {
+	entries, isList := presented.([]any)
+	if presented != nil && !isList {
+		return nil, false
+	}
+	chain := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		link := getMap(entry)
+		if link == nil {
+			return nil, false
+		}
+		if _, isNumber := toFloat(link["sequence"]); link["sequence"] != nil && !isNumber {
+			return nil, false
+		}
+		chain = append(chain, link)
+	}
+	sort.SliceStable(chain, func(i, j int) bool {
+		first, _ := toFloat(chain[i]["sequence"])
+		second, _ := toFloat(chain[j]["sequence"])
+		return first < second
+	})
+	return chain, true
+}
+
 // VerifyProvenanceOffline verifies an EP-PROVENANCE-CHAIN-v1 document. opts keys:
 // humanKeyClasses ([]any), delegationKeys (map), rootVerification (map),
 // actionVerification (map), now (milliseconds), allowUnsignedDelegations
@@ -260,6 +355,21 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		"scope_containment": true, "constraints_monotonic": true, "leaf_permits_action": true, "temporal_containment": true,
 	}
 	fail := func(k string) { checks[k] = false }
+
+	// Parity with JS (opts.now ?? Date.now()) and Python: when the caller omits
+	// `now`, expiry is enforced against wall-clock, never skipped. A clock that was
+	// given but is not a finite number refuses. toFloat also accepts json.Number
+	// from the UseNumber decode path, so the expiry gate is never silently disabled
+	// just because `now` arrived as json.Number (the fail-open class of 0623bf8).
+	now := float64(time.Now().UnixMilli())
+	if given := opts["now"]; given != nil {
+		nowMs, isNumber := toFloat(given)
+		if !isNumber || math.IsNaN(nowMs) || math.IsInf(nowMs, 0) {
+			fail("delegations_not_expired")
+			return ProvenanceResult{false, checks}
+		}
+		now = nowMs
+	}
 
 	if doc == nil || getStr(doc, "@version") != ProvenanceVersion {
 		return ProvenanceResult{false, checks}
@@ -277,15 +387,6 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	}
 	allowUnsigned, _ := opts["allowUnsignedDelegations"].(bool)
 	requireAlways, _ := opts["requireActionApprovalAlways"].(bool)
-	// Parity with JS (opts.now ?? Date.now()) and Python (opts["now"] or
-	// time.time()*1000): when the caller omits `now`, expiry is enforced against
-	// wall-clock, never skipped. toFloat also accepts json.Number from the
-	// UseNumber decode path, so the expiry gate is never silently disabled just
-	// because `now` arrived as json.Number (the fail-open class of 0623bf8).
-	now := float64(time.Now().UnixMilli())
-	if nowMs, ok := toFloat(opts["now"]); ok {
-		now = nowMs
-	}
 
 	root := getMap(doc["root_signoff"])
 	rootVerification := getMap(opts["rootVerification"])
@@ -340,16 +441,11 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		checks["execution_binding"] = hexStrip(exec["action_hash"]) == hexStrip(ar["action_hash"])
 	}
 
-	chainAny, _ := doc["delegation_chain"].([]any)
-	chain := make([]map[string]any, 0, len(chainAny))
-	for _, c := range chainAny {
-		chain = append(chain, getMap(c))
+	chain, wellFormed := provDelegationLinks(doc["delegation_chain"])
+	if !wellFormed {
+		fail("chain_links_bound")
+		return ProvenanceResult{false, checks}
 	}
-	sort.SliceStable(chain, func(i, j int) bool {
-		si, _ := toFloat(chain[i]["sequence"])
-		sj, _ := toFloat(chain[j]["sequence"])
-		return si < sj
-	})
 	delegationKeys := getMap(opts["delegationKeys"])
 	rootApprovers := provReceiptApprovers(getMap(root["receipt"]))
 	rootScope := []any{}
@@ -357,8 +453,8 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		rootScope = []any{at}
 	}
 	parent := map[string]any{"scope": rootScope, "max_value_usd": nil}
-	if rExp, ok := provLatestContextExpiry(getMap(root["receipt"])); ok {
-		parent["expires_at"] = time.UnixMilli(rExp).UTC().Format("2006-01-02T15:04:05.000Z")
+	if expiry := provLatestApprovalExpiry(getMap(root["receipt"])); expiry != "" {
+		parent["expires_at"] = expiry
 	}
 
 	if len(chain) > 0 {
@@ -369,12 +465,12 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	}
 
 	prevDelegatee := ""
-	havePrev := false
-	for _, link := range chain {
-		if havePrev {
-			if getStr(link, "parent_ref") != prevDelegatee || getStr(link, "delegator") != prevDelegatee {
-				fail("chain_links_bound")
-			}
+	for position, link := range chain {
+		// Every link after the head continues from the one its predecessor names. A
+		// predecessor that names nobody is continued by nobody.
+		if position > 0 && (prevDelegatee == "" ||
+			getStr(link, "parent_ref") != prevDelegatee || getStr(link, "delegator") != prevDelegatee) {
+			fail("chain_links_bound")
 		}
 		if exp, ok := parseMillis(getStr(link, "expires_at")); !ok || float64(exp) < now {
 			fail("delegations_not_expired")
@@ -397,21 +493,15 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		if !provScopeContained(parent, link) {
 			fail("scope_containment")
 		}
-		if !constraintsMonotonic(getMap(parent["constraints"]), getMap(link["constraints"])) {
+		if !constraintsMonotonic(parent["constraints"], link["constraints"]) {
 			fail("constraints_monotonic")
 		}
 		// narrow effective cap forward
-		linkCap, linkHas := toFloat(link["max_value_usd"])
-		parentCap, parentHas := toFloat(parent["max_value_usd"])
-		var eff any
-		if !linkHas {
-			eff = parent["max_value_usd"]
-		} else if !parentHas {
-			eff = linkCap
-		} else if linkCap < parentCap {
-			eff = linkCap
-		} else {
-			eff = parentCap
+		eff := parent["max_value_usd"]
+		if linkCap, readable := provCap(link["max_value_usd"]); readable {
+			if parentCap, capped := provCap(eff); !capped || linkCap < parentCap {
+				eff = linkCap
+			}
 		}
 		next := map[string]any{}
 		for k, v := range link {
@@ -420,13 +510,12 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		next["max_value_usd"] = eff
 		parent = next
 		prevDelegatee = getStr(link, "delegatee")
-		havePrev = true
 	}
 
 	actionType := getStr(getMap(getMap(approval["receipt"])["action"]), "action_type")
 	if actionType == "" {
 		fail("leaf_permits_action")
-	} else if !provScopePermits(provScopeAsSlice(parent["scope"]), actionType) {
+	} else if !provIndexScope(parent["scope"]).permits(actionType) {
 		fail("leaf_permits_action")
 	}
 

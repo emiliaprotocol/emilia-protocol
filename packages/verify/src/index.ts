@@ -21,6 +21,7 @@ import {
   mldsaRawPublicKeyFromSpki,
   type AgilityOptions,
 } from './pq-signature-agility.js';
+import { parseInstant } from './instant.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 
@@ -1099,31 +1100,17 @@ export function auditApproverKeyDirectoryTransition(
   return { valid: errors.length === 0, errors, transitions };
 }
 
-// Canonical EP timestamp profile: RFC 3339 with an explicit UTC offset ("Z" or
-// ±hh:mm). No-timezone ("2026-07-01T12:00:00") and date-only ("2026-07-01")
-// forms are REJECTED — they are ambiguous (UTC vs local) and must never satisfy
-// a validity window. This is the single profile JS, Python, and Go all parse
-// identically and reject identically (fail-closed). Returns epoch ms or NaN.
-const RFC3339_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
-function parseInstant(value: any): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_OFFSET);
-  if (!match) return NaN;
-  const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
-  calendar.setUTCHours(Number(hour), Number(minute), Number(second), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${year}-${month}-${day}T${hour}:${minute}:${second}`) return NaN;
-  if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59)) return NaN;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : NaN;
-}
-
+/**
+ * Whether `t` lies inside [from, to]. A bound that is missing or null does not
+ * limit the window. A bound that is there but cannot be read closes it: a date
+ * nobody can read must never turn into "no limit". The comparisons are written
+ * so that an unreadable value (NaN) fails them.
+ */
 function withinWindow(t: any, from: any, to: any): boolean {
   const ts = parseInstant(t);
   if (Number.isNaN(ts)) return false;
-  if (from) { const f = parseInstant(from); if (Number.isNaN(f) || ts < f) return false; }
-  if (to) { const g = parseInstant(to); if (Number.isNaN(g) || ts > g) return false; }
+  if (from !== undefined && from !== null && !(ts >= parseInstant(from))) return false;
+  if (to !== undefined && to !== null && !(ts <= parseInstant(to))) return false;
   return true;
 }
 
@@ -1452,7 +1439,7 @@ function buildAttestationReport(contexts: any[]): Obj {
   // Per-attestation §1 malformations (SHOULD-flag).
   for (const ctx of withAtt) {
     const att = ctx.initiator_attestation;
-    const who = ctx.approver || 'unknown approver';
+    const who = typeof ctx.approver === 'string' && ctx.approver ? ctx.approver : 'unknown approver';
     if (!att || typeof att !== 'object' || Array.isArray(att)) {
       issues.push(`initiator_attestation for ${who} is not an object`);
       continue;
@@ -1463,7 +1450,8 @@ function buildAttestationReport(contexts: any[]): Obj {
       }
     }
     if (!ATTESTATION_TRIGGERS.has(att.escalation_trigger)) {
-      issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${att.escalation_trigger}"`);
+      const trigger = typeof att.escalation_trigger === 'string' ? att.escalation_trigger : typeof att.escalation_trigger;
+      issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${trigger}"`);
     }
     if (att.escalation_trigger === 'policy_rule' && !att.policy_basis) {
       issues.push(`initiator_attestation for ${who} uses escalation_trigger "policy_rule" without policy_basis (PIP-007 §1)`);
@@ -1474,6 +1462,22 @@ function buildAttestationReport(contexts: any[]): Obj {
   }
 
   return { present: true, consistent, issues };
+}
+
+/**
+ * Whether every context and signoff is an object, and every member that
+ * verifyTrustReceipt looks up, compares or puts into a message is text or absent.
+ * A presenter may send an object there instead, whose conversion to text throws,
+ * or a list that converts to the text of its only entry.
+ */
+function identifiersAreText(receipt: any, contexts: any[], signoffs: any[]): boolean {
+  if (![...contexts, ...signoffs].every((entry) => entry && typeof entry === 'object')) return false;
+  const { leaf_hash, checkpoint } = receipt.log_proof ?? {};
+  return [
+    receipt.action_hash, leaf_hash, checkpoint?.root_hash, checkpoint?.log_signature,
+    ...contexts.flatMap((context) => [context.action_hash, context.policy_hash, context.approver]),
+    ...signoffs.flatMap((signoff) => [signoff.context_hash, signoff.approver_key_id]),
+  ].every((value) => value === undefined || value === null || typeof value === 'string');
 }
 
 function trustReceiptCanonicalProfileError(receipt: any): string | null {
@@ -1749,6 +1753,9 @@ export function verifyTrustReceipt(receipt: any, opts: Obj = {}): Obj {
       && (Object.hasOwn(context, 'prev_context_hash') || Object.hasOwn(context, 'prev_signoff_hash')));
   if (!receipt.action || !receipt.action_hash) return fail('Missing action or action_hash');
   if (contexts.length === 0 || signoffs.length === 0) return fail('Missing contexts or signoffs');
+  if (!identifiersAreText(receipt, contexts, signoffs)) {
+    return fail('contexts and signoffs must be objects, and their ids, digests and signatures must be text');
+  }
 
   // I-JSON canonicalization gate (fail-closed) — identical guard to verifyReceipt.
   // Every field folded into a signed digest below (action, contexts, leaf content)

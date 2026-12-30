@@ -31,6 +31,85 @@
 - What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
   to `null`. Both stay valid, and so does every complete anchor.
 
+### Security: every member of a quorum must be an approval
+
+- `verify_quorum` reads what each member signed. A context must say exactly
+  `decision: "approved"`, or carry no decision at all (contexts older than typed
+  decisions). Any other value makes the whole document invalid:
+  `checks["decisions_approved"]` is false and `reason` is
+  `quorum_decision_not_approved`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `verify_authorization_chain` follows.
+- `verify_provenance_offline` takes the human signoff, the approvers a
+  delegation may hang on, and the root's time limit only from contexts that
+  somebody signed and that approve.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
+### Security: a validity date that cannot be read closes its window
+
+- A date that is present but unreadable now always refuses, also when it is an
+  empty string or another empty value. Only a date that is missing or `None` sets
+  no limit. This covers `valid_from` and `valid_to` of a pinned key and the
+  `issued_at` and `expires_at` of a context in `verify_trust_receipt`.
+- `verify_time_attestation` refuses an attestation when `notBefore` or `notAfter`
+  was given but cannot be read. Such a bound used to be ignored.
+
+What to change: leave a date out, or set it to `None`, when there is no limit.
+
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- Every verifier in this package reads time text by one rule:
+  `YYYY-MM-DDThh:mm:ss`, an optional fraction of any length, and `Z` or `+hh:mm` /
+  `-hh:mm`. The date and time must exist. Times are compared in whole
+  milliseconds; what lies below is cut off.
+- Trust receipts, time attestations, provenance chains, evidence chains, authority
+  documents and outcome bindings no longer refuse more than nine fraction digits.
+- `verify_quorum` and `evaluate_agent_binding` used to take whatever the Python
+  version could read. They now refuse a date alone, a time without an offset, a
+  space for the `T` and lower case. A trailing newline and digits other than 0 to
+  9 are refused everywhere.
+- The result no longer depends on the Python version, and the year 0000 is read
+  as in the other languages. `EP-RESOLUTION-BME04-v1` keeps the narrower form its
+  contract states.
+
+### Security: a signed revocation is honored however precise its clock
+
+- `verify_revocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
+### Security: a misplaced value is refused, never raised
+
+- `verify_provenance_offline` and `verify_trust_receipt` return a refusal for a
+  value of the wrong kind anywhere in the document. They used to raise.
+- A `delegation_chain` that is present but is not a list of objects in numeric
+  `sequence`, and a `scope` that is not a list, are refused by name. Constraints
+  that are not an object of named limits must be repeated unchanged by the next
+  delegation.
+
+### Security: a delegation's cap, recipient and clock must be readable
+
+- `verify_provenance_offline` reads `max_value_usd` as a number, or as a plain
+  decimal number written as text (`"1000.50"`). A cap that is there but is anything
+  else makes the delegation exceed its parent, whether or not the parent has a
+  cap. It used to count as no cap when the parent had none.
+- A delegation that names no `delegatee` cannot be continued. The link after it
+  used not to be checked against anything.
+- An `opts["now"]` that is given but is not a finite number refuses the document
+  instead of switching the expiry checks off or falling back to the local clock.
+
+### Fixed
+
+- `verify_provenance_offline` checks scope containment in time that follows the
+  length of the scopes, not their product. The answers are unchanged.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

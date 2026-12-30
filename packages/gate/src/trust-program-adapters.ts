@@ -425,6 +425,14 @@ export interface QuorumTrustProgramAdapterOptions {
   verifyQuorum?: (quorum: any, options?: any) => any;
 }
 
+/**
+ * Whether a signed context is an approval: it says exactly `approved`, or it
+ * predates typed decisions and carries none.
+ */
+function contextApproves(context: RecordLike): boolean {
+  return context.decision === undefined || context.decision === 'approved';
+}
+
 /** Compose Trust Program with the repository's Quorum verifier. */
 export function createQuorumTrustProgramAdapter(options: QuorumTrustProgramAdapterOptions) {
   const policy = snapshotPinned(options.policy);
@@ -457,6 +465,9 @@ export function createQuorumTrustProgramAdapter(options: QuorumTrustProgramAdapt
           slot.role === member.role && slot.approver === approver);
         const publicKey = publicKeyValue(approverKeys[approver]);
         if (!admitted || !publicKey) return refusal('quorum_member_not_pinned');
+        // Every member is reported as a subject that approved, so its decision
+        // is read here too, whichever quorum verifier this adapter was given.
+        if (!contextApproves(member.signoff.context)) return refusal('quorum_decision_not_approved');
         members.push({
           role: member.role,
           approver_public_key: publicKey,
@@ -474,7 +485,11 @@ export function createQuorumTrustProgramAdapter(options: QuorumTrustProgramAdapt
       } catch {
         return refusal('quorum_verification_failed');
       }
-      if (!isDataRecord(result) || result.valid !== true) return refusal('quorum_verification_failed');
+      if (!isDataRecord(result) || result.valid !== true) {
+        const named = isDataRecord(result) && typeof result.reason === 'string'
+          && /^quorum_[a-z_]{1,64}$/.test(result.reason);
+        return refusal(named ? result.reason : 'quorum_verification_failed');
+      }
       const issued = members.map((member) => canonicalInstant(member.signoff.context.issued_at));
       const expires = members.map((member) => canonicalInstant(member.signoff.context.expires_at));
       if (issued.some((entry) => entry === null) || expires.some((entry) => entry === null)) {

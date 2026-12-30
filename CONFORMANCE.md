@@ -48,7 +48,7 @@ node conformance/run.mjs
 EP-RECEIPT-v1                   — 21 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-SIGNOFF-v1                   — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-RESOLUTION-v1                — 33 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-QUORUM-v1                    — 30 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-QUORUM-v1                    — 39 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-REVOCATION-v1               — 19 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 semantic — 35 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 real-crypto — 10 vectors JavaScript ✓   Python ✓   Go ✓
@@ -67,7 +67,7 @@ EP-SMT-CONSUME-v1              —  6 vectors   JavaScript ✓   Python ✓   Go
 EP-WITNESS-v1                  —  6 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIMESTAMP-PROOF-v1          — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 
-✅ 385 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
+✅ 394 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
    (One team's three-language ports in one repository: a consistency check,
     not independent reimplementations.)
 ```
@@ -112,8 +112,8 @@ strict intake; prose cannot promote it.
 The three cross-language verifiers agree across the core artifact surface:
 not only Ed25519 authorization **receipts**, but Class-A WebAuthn device
 **signoffs**, **EP-QUORUM-v1 multi-party approval** (M-of-N / ordered — the
-"two-person rule," with a strong cryptographic ordering chain and distinct-key
-checks, fail-closed), portable **revocation** statements, typed semantic and
+"two-person rule," with a strong cryptographic ordering chain, distinct-key checks
+and every member a signed approval, fail-closed), portable **revocation** statements, typed semantic and
 real-crypto **Outcome Binding** (see the scope note below), document-anchored **Authority Proof issuer
 joins**, **trusted-time
 attestations**, the full **§6.2 Trust Receipt** (signoff signatures + Merkle
@@ -265,7 +265,7 @@ each file speaks for its own format only.
 | [`receipts.v1.json`](conformance/vectors/receipts.v1.json) (EP-RECEIPT-v1) | tells a receipt signed by the given key from one that was changed, signed by another key, labelled with another algorithm, or anchored wrongly | Whether anybody approved anything. The format is a signed envelope; it has no rule about approvals, expiry, self-approval or counting people. |
 | [`signoffs.v1.json`](conformance/vectors/signoffs.v1.json) (EP-SIGNOFF-v1) | tells one genuine passkey approval of an exact context from a changed, misdirected or unattended one | Whether that one approval is enough, was still valid, or had been used before. |
 | [`trust-receipt.exec.v1.json`](conformance/vectors/trust-receipt.exec.v1.json) (§6.2 Trust Receipt) | refuses a receipt that breaks one of the rules in the next table | Whether the receipt was used before, whether a key was withdrawn later, in which order people signed, and whether they signed before the action was committed. The additional rules for receipts made from an authorization bundle have no vector. |
-| [`quorum.v1.json`](conformance/vectors/quorum.v1.json) (EP-QUORUM-v1) | refuses a quorum with a signature that is not genuine, a member who signed another action, one person or one key in two seats, the requester as a member, somebody who is not on the roster, too few approvals, a wrong order or chain, an exceeded window, or a missing required algorithm | Whether roster and policy are the right ones. No vector covers a member who signed a refusal, or members who come from different ceremonies. |
+| [`quorum.v1.json`](conformance/vectors/quorum.v1.json) (EP-QUORUM-v1) | refuses a quorum with a signature that is not genuine, a member who signed another action or a refusal, members from different ceremonies or for different relying parties, one person or one key in two seats, the requester as a member, somebody who is not on the roster, too few approvals, a wrong order or chain, an exceeded window, or a missing required algorithm | Whether roster and policy are the right ones. |
 
 These rules of the §6.2 Trust Receipt have a vector, by step of the verification
 algorithm (draft-schrock-ep-authorization-receipts, Section 7.3):
