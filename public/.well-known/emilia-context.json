@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-28T17:52:26.207Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "3debd9e05814830e96d3a0fc37a64d41e14e52f71610f7d1b50d89b64d064b4e",
+    "input_digest_sha256": "57998a234349525a8f7f2581e7c20f4ec9078a27496421cda4c8b9968de35db4",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -27,7 +27,7 @@
       },
       {
         "path": "conformance/conformance-manifest.json",
-        "sha256": "b890c4f940ae2f99e8704ca593d24bb82d91904a6cdc4b7fae48b6b26fe3bb67",
+        "sha256": "5acb5e7dc49a1c6145abafc76666f282c64f53cb7adcdda4a9efa294297fee9e",
         "bytes": 7296
       },
       {
@@ -369,7 +369,7 @@
       "implementations": 3,
       "relationship": "same_team_ports",
       "claim_scope": "current same-team cross-language consistency; not independent implementation evidence",
-      "manifest_sha256": "3356e9965c3e55dfedbe30d608e71fae2bceaf3a0ed5a24ec02105063b4ddfa0",
+      "manifest_sha256": "768a5902f148a22dc3bbbc31b618152471e1d0d476a35aed2a780ecd227eca16",
       "vector_bundle_sha256": "bd3d62e7bd186976d04acbdfb45aba1091398799ee500beb3d85b8d679a9f8df"
     },
     "formal": {
