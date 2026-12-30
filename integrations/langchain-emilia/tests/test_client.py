@@ -9,8 +9,12 @@ ACTION_HASH = "sha256:" + "a" * 64
 CANONICAL_ACTION = {"action_type": "ai_agent_payment_action", "target_resource_id": "tool#digest"}
 
 
-def mint(receipt_id, *, signoff_required=False, decision="allow"):
+OURS = "ep:org:acme:production"
+
+
+def mint(receipt_id, *, signoff_required=False, decision="allow", **members):
     return {
+        **members,
         "decision": decision,
         "signoff_required": signoff_required,
         "receipt_id": receipt_id,
@@ -48,6 +52,46 @@ def test_policy_allow_no_signoff():
     assert r.decision == "allow" and r.receipt_id == "tr_abc" and not r.approved_by_human
     assert r.consumed and r.action_hash == ACTION_HASH and r.canonical_action == CANONICAL_ACTION
     assert c.calls[-1][0] == "/api/v1/trust-receipts/tr_abc/consume"
+
+
+@pytest.mark.parametrize("setting, named, reason", [
+    (OURS, {"audience": OURS}, None),
+    (["ep:org:acme:staging", OURS], {"audience": OURS}, None),
+    (OURS, {"audience": "ep:org:mallory:production"}, "audience_mismatch"),
+    (OURS, {"audience": "ep:org:acme:staging"}, "audience_mismatch"),
+    (OURS, {"audience": [OURS]}, "audience_mismatch"),
+    (OURS, {"audience": None}, "audience_missing"),
+    (OURS, {}, "audience_missing"),
+    (None, {"audience": "ep:org:mallory:production"}, None),
+    (None, {}, None),
+])
+def test_a_key_of_somebody_else_is_noticed_before_anybody_is_asked(monkeypatch, setting, named, reason):
+    monkeypatch.delenv("EP_RECEIPT_AUDIENCE", raising=False)
+    for signoff_required in (False, True):
+        c = ScriptedClient([
+            mint("tr_abc", signoff_required=signoff_required, **named),
+            {"signoff_id": "sig_now"} if signoff_required else consumed("tr_abc"),
+        ], audience=setting)
+        r = c.gate("ai_agent_payment_action", "t#1", wait_for_approval=False)
+        if reason:
+            assert r.decision == "deny" and r.reasons[0].startswith(reason)
+            assert len(c.calls) == 1, "nobody was asked and nothing was consumed"
+        else:
+            assert r.decision == ("pending" if signoff_required else "allow")
+
+
+def test_the_audience_can_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", f"ep:org:acme:staging, {OURS}")
+    assert ScriptedClient([]).audience == {"ep:org:acme:staging", OURS}
+    assert ScriptedClient([], audience=OURS).audience == {OURS}
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", "  ")
+    assert ScriptedClient([]).audience is None
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", ",")
+    with pytest.raises(EmiliaConfigError):
+        ScriptedClient([])
+    for broken in ("", [], [OURS, None], 7):
+        with pytest.raises(EmiliaConfigError):
+            ScriptedClient([], audience=broken)
 
 
 def test_policy_deny():
