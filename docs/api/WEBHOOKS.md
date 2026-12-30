@@ -191,7 +191,7 @@ A failed delivery is sent again, up to five times:
 | 4 | 2 hours |
 | 5 | 12 hours |
 
-A scheduled job sends the retries. It runs every five minutes, so a retry can come a few minutes later than the table says. The last one comes about 15 hours after the first attempt. If it fails too, the delivery is marked as permanently `failed`.
+A scheduled job sends the retries. It runs every five minutes, so a retry can come a few minutes later than the table says, and later still when many deliveries wait for an endpoint that answers slowly. The last one comes about 15 hours after the first attempt. If it fails too, the delivery is marked as permanently `failed`.
 
 A delivery is also marked `failed`, without another attempt, when:
 - The endpoint is not `active` when a retry is due
@@ -203,7 +203,13 @@ On your own deployment, retries need the scheduled job `/api/cron/webhook-retry`
 
 ## Failure Handling
 
-The system tracks consecutive failures per endpoint. After **10 consecutive failures**, the endpoint is automatically **disabled** to prevent unnecessary load. Every failed attempt counts, retries included, and a success resets the counter. An endpoint that is down is therefore disabled sooner when several deliveries wait for it: after about 40 minutes with three, at once with ten.
+An endpoint that stays down is automatically **disabled**. All of this must be true:
+
+- An event has not arrived for more than 24 hours, and no delivery has succeeded since it was created.
+- At least **10 attempts in a row** have failed. Retries count, and a success sets the count back to zero.
+- A delivery runs out of retries: its last attempt fails, or an attempt fails after the time that all retries take (14 hours 36 minutes).
+
+An outage of a few hours therefore does not disable your endpoint, and the deliveries that wait for it get their retries.
 
 A disabled endpoint gets no new events, and a delivery that waits for it is marked `failed` when its retry is due. Re-enable the endpoint before that to keep the delivery.
 
@@ -252,4 +258,4 @@ Query parameters:
 2. **Respond quickly** — Return a 2xx status within 15 seconds. Process events asynchronously if needed.
 3. **Handle duplicates** — Use the `X-EP-Delivery` header to deduplicate. The same event may be delivered more than once during retries.
 4. **Use a public HTTPS address** — `http://` URLs and private or internal addresses are refused, also for development.
-5. **Monitor your endpoint** — Check delivery history regularly and address failures before auto-disable kicks in. Nothing notifies you when a delivery is given up.
+5. **Monitor your endpoint** — Check delivery history regularly and address failures before auto-disable kicks in. Nothing notifies you when a delivery is given up or an endpoint is disabled.

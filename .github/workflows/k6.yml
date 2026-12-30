@@ -105,15 +105,15 @@ jobs:
         #
         # continue-on-error: true because the test as currently designed
         # cannot pass against production. 500 VUs × write iterations
-        # vastly exceeds the 60/min protocol_write rate limit per API key
-        # (lib/rate-limit.js), producing ~99.8% 429s and uninterpretable
+        # vastly exceeds the 60/min protocol_write rate limit per client IP
+        # address (lib/rate-limit.ts), producing ~99.8% 429s and uninterpretable
         # latency numbers (see 5/17 nightly: error_rate_pct=99.83%). The
         # data is still useful as an observability snapshot of how the
         # rate limiter behaves under burst, so we keep the run + upload
         # the artifacts but don't block CI on it. Redesign tracked
         # separately — likely path is to split staircase into a reads-
-        # only scaling test plus a writes test that respects the per-key
-        # rate budget.
+        # only scaling test plus a writes test that stays within that
+        # rate limit.
         if: >-
           (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 0') ||
           (github.event_name == 'workflow_dispatch' && inputs.test_type == 'staircase')

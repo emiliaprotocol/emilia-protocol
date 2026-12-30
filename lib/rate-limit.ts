@@ -26,24 +26,26 @@ export interface RateLimitResult {
 }
 
 /**
- * Rate limit configuration per endpoint category.
+ * Rate limit configuration per endpoint category. The middleware counts each
+ * category per client IP address, also for requests that carry an API key. A
+ * route can count again by something else after it has checked the credential.
  */
 export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   register:      { window: 3600, max: 10 },    // 10 registrations per hour per IP
-  submit:        { window: 60, max: 30 },       // 30 receipt submissions per minute per key
+  submit:        { window: 60, max: 30 },       // 30 receipt submissions per minute per IP
   trust_desk_triage: { window: 3600, max: 10 }, // 10 unauthenticated questionnaire scans per hour per IP
-  protocol_write: { window: 60, max: 60 },      // 60 handshake/signoff writes per minute per key
+  protocol_write: { window: 60, max: 60 },      // 60 handshake/signoff writes per minute per IP
   protocol_read:  { window: 60, max: 120 },     // 120 protocol reads per minute per IP
   read:          { window: 60, max: 120 },      // 120 reads per minute per IP
   anchor:        { window: 21600, max: 1 },     // 1 anchor per 6 hours (cron only)
   waitlist:      { window: 3600, max: 5 },      // 5 waitlist signups per hour per IP
   pilot_request: { window: 3600, max: 5 },      // 5 public pilot requests per hour per IP
   pilot_sandbox_provision: { window: 3600, max: 5 }, // 5 durable sandbox identities per hour per IP
-  dispute_write: { window: 3600, max: 5 },      // 5 dispute actions per hour per key — sensitive write
+  dispute_write: { window: 3600, max: 5 },      // 5 dispute actions per hour per IP — sensitive write
   report_write:  { window: 3600, max: 3 },      // 3 human reports per hour per IP — abuse prevention
-  cloud_read:    { window: 60, max: 100 },      // 100 cloud dashboard reads per minute per key
-  cloud_write:   { window: 60, max: 30 },       // 30 cloud writes per minute per key
-  cloud_admin:   { window: 60, max: 10 },       // 10 cloud admin actions per minute per key
+  cloud_read:    { window: 60, max: 100 },      // 100 cloud dashboard reads per minute per IP
+  cloud_write:   { window: 60, max: 30 },       // 30 cloud writes per minute per IP; POST /api/v1/approvals also per key
+  cloud_admin:   { window: 60, max: 10 },       // 10 cloud admin actions per minute per IP
   mobile_pairing: { window: 60, max: 10 },      // 10 native pairing attempts per minute per IP
   mobile_runtime_ip: { window: 60, max: 120 },  // Bound unauthenticated work before token lookup
   mobile_write: { window: 60, max: 60 },        // Bound ceremonies/attestation per paired session

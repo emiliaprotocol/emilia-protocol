@@ -798,7 +798,7 @@
       <div>
         <div class="apply-form">
           <h3>Apply to review disputes</h3>
-          <p style="font-size:14px;color:var(--muted);margin-bottom:8px;">Applications are reviewed within 7 days. We'll respond to every application.</p>
+          <p style="font-size:14px;color:var(--muted);margin-bottom:8px;">Applications are reviewed within 5 business days. We'll respond to every application.</p>
 
           <div class="form-field">
             <label>Your name or handle</label>
@@ -956,7 +956,7 @@
       if (res.ok) {
         btn.textContent = '✓ Application submitted';
         btn.style.background = 'var(--green)';
-        document.querySelector('.form-note').textContent = 'We\'ll respond within 7 days. Thank you for your interest in making trust accountable.';
+        document.querySelector('.form-note').textContent = 'We\'ll respond within 5 business days. Thank you for your interest in making trust accountable.';
       } else {
         const err = await res.json().catch(() => ({}));
         btn.textContent = 'Submit Application →';
