@@ -50,11 +50,23 @@ export const isPersonRule = (value: unknown): value is PersonRule => value === '
   || (plain(value) && only(value, ['over']) && isMoney(value.over));
 
 /**
+ * Where a company is paid. A person approves every one of these, whatever the
+ * two companies chose: what a request costs says nothing about where later
+ * payments go. In a request that a company signs itself, an agent cannot say it
+ * at all: see ./commitment.
+ */
+export const ALWAYS_A_PERSON: readonly string[] = Object.freeze(['supplier.bank_account.change']);
+
+/** The rule that counts for this action, of the one a company chose and our own. The stricter one does. */
+export const countingRule = (action: string, chosen: PersonRule): PersonRule => (ALWAYS_A_PERSON.includes(action) ? 'always' : chosen);
+
+/**
  * A limit is compared with the total the agent signed, and with every other
  * amount in the details. What the receiving company calls a field, or which type
  * it gives it, makes no difference. No total means the person is needed.
  */
-export function needsPerson(rule: PersonRule, { total, details }: { total: Money | null; details: Record<string, unknown> }): boolean {
+export function needsPerson(chosen: PersonRule, { action, total, details }: { action: string; total: Money | null; details: Record<string, unknown> }): boolean {
+  const rule = countingRule(action, chosen);
   if (typeof rule === 'string') return rule !== 'never';
   return !total || ![total, ...Object.values(details).filter(isMoney)].every((sum) => within(sum, rule.over));
 }

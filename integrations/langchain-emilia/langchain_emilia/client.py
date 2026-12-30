@@ -223,6 +223,8 @@ class EmiliaGateClient:
         mint = self._request("/api/v1/trust-receipts", {
             "organization_id": self.org_id,
             "action_type": action_type,
+            # Named, as the MCP server does, so that a server on an earlier policy asks a person as well.
+            **({"target_changed_fields": ["bank_account"]} if action_type == "vendor_bank_account_change" else {}),
             "target_resource_id": target[:200],
             "amount": amount,
             "currency": "USD",

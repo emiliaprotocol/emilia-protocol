@@ -67,4 +67,12 @@ Compared with the plugin:
 Verify any receipt offline — no account, no network trust:
 `npx @emilia-protocol/verify <receipt.json>`.
 
+## Tools that change where money goes
+
+Held as well is every `mcp__*` tool whose name says that it changes a bank account,
+an IBAN, a routing number, a payee, or the record of a vendor or supplier, such as
+`update_vendor` or `change_bank_details`. A tool whose name says that it only reads
+one, such as `get_vendor`, passes. The guard goes by the name: a general tool such as
+`update_record` does not say that it was handed bank details.
+
 Apache-2.0 · [emiliaprotocol.ai](https://www.emiliaprotocol.ai)

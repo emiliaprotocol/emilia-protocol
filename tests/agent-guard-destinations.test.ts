@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A tool that changes where money goes waits for a person in every agent guard.
+ *
+ * One table of tool names is put to the Claude Code plugin's hook and to the Agent
+ * SDK guard, both run the way they are shipped. langchain-emilia's own tests read
+ * the same table. It stands in that folder because CI runs those tests from a copy
+ * of that folder alone.
+ */
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const root = process.cwd();
+const plugin = path.join(root, 'integrations/claude-code-plugin/hooks/guard.mjs');
+const agentSdk = path.join(root, 'integrations/claude-agent-sdk/guard_hook.py');
+const langchain = path.join(root, 'integrations/langchain-emilia/langchain_emilia/guard.py');
+const { holds, passes }: { holds: string[]; passes: string[] } = JSON.parse(
+  readFileSync(path.join(root, 'integrations/langchain-emilia/tests/destination_tools.json'), 'utf8'),
+);
+
+// Loads the guard file as it is and puts every name on stdin to it, one after the other.
+const ASK_AGENT_SDK = `
+import asyncio, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("guard_hook", sys.argv[1])
+guard = importlib.util.module_from_spec(spec); spec.loader.exec_module(guard)
+ask = lambda name: asyncio.run(guard.emilia_pretooluse({"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": {}}, None, None))
+print(json.dumps([ask(name).get("hookSpecificOutput", {}).get("permissionDecision", "passes") for name in json.load(sys.stdin)]))
+`;
+
+function run(command: string, args: string[], input: string, env: Record<string, string> = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: root, env: { ...process.env, EP_API_KEY: '', EP_ORG_ID: '', EP_GUARD_PATTERNS: '', ...env } });
+    let out = ''; let err = '';
+    child.stdout.on('data', (part) => { out += part; });
+    child.stderr.on('data', (part) => { err += part; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${path.basename(command)} ended with ${code}: ${err}`))));
+    child.stdin.end(input);
+  });
+}
+
+async function askPlugin(name: string, env?: Record<string, string>): Promise<string> {
+  const said = await run(process.execPath, [plugin], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: name, tool_input: {} }), env);
+  return said === '' ? 'passes' : JSON.parse(said).hookSpecificOutput.permissionDecision;
+}
+const askAgentSdk = async (names: string[], env?: Record<string, string>): Promise<string[]> =>
+  JSON.parse(await run('python3', ['-B', '-c', ASK_AGENT_SDK, agentSdk], JSON.stringify(names), env));
+
+/** The plugin's hook is one process for each call. Eight at a time. */
+async function askPluginAll(names: string[]): Promise<string[]> {
+  const said: string[] = [];
+  for (let at = 0; at < names.length; at += 8) said.push(...await Promise.all(names.slice(at, at + 8).map((name) => askPlugin(name))));
+  return said;
+}
+const answers = (names: string[], said: string[]) => Object.fromEntries(names.map((name, index) => [name, said[index]]));
+const all = (names: string[], decision: string) => Object.fromEntries(names.map((name) => [name, decision]));
+
+describe('a tool that changes where money goes', () => {
+  it('waits for a person in the Claude Code plugin, and a tool that only reads does not', async () => {
+    expect(answers(holds, await askPluginAll(holds))).toEqual(all(holds, 'ask'));
+    expect(answers(passes, await askPluginAll(passes))).toEqual(all(passes, 'passes'));
+  }, 60_000);
+
+  it('waits for a person in the Agent SDK guard, and a tool that only reads does not', async () => {
+    const said = await askAgentSdk([...holds, ...passes]);
+    expect(answers([...holds, ...passes], said)).toEqual({ ...all(holds, 'ask'), ...all(passes, 'passes') });
+  }, 60_000);
+
+  it('is recognized by the same words in all three guards', () => {
+    const source = readFileSync(plugin.replace(/\.mjs$/, '.mts'), 'utf8');
+    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
+    expect(Object.keys(words)).toHaveLength(4);
+    for (const guard of [agentSdk, langchain]) {
+      const text = readFileSync(guard, 'utf8');
+      const written = (name: string) => {
+        const [, parts] = new RegExp(`^_${name} = re\\.compile\\(((?:\\s*r"[^"]+")+)\\)$`, 'm').exec(text) ?? [];
+        return [...(parts ?? '').matchAll(/r"([^"]+)"/g)].map(([, part]) => part).join('');
+      };
+      expect(Object.fromEntries(Object.keys(words).map((name) => [name, written(name)])), path.basename(path.dirname(guard))).toEqual(words);
+    }
+  });
+
+  describe('is reported to EMILIA as a vendor bank change that names its field', () => {
+    let server: http.Server; let env: Record<string, string>; const minted: any[] = [];
+    beforeAll(async () => {
+      server = http.createServer((request, response) => {
+        let text = '';
+        request.on('data', (part) => { text += part; });
+        request.on('end', () => {
+          minted.push(JSON.parse(text));
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ decision: 'deny', reasons: ['test'], receipt_id: 'tr_test' }));
+        });
+      });
+      await new Promise<void>((ready) => { server.listen(0, '127.0.0.1', ready); });
+      env = { EP_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, EP_API_KEY: 'ep_test', EP_ORG_ID: 'org_test' };
+    });
+    afterAll(() => new Promise((done) => { server.close(done); }));
+
+    it.each([
+      ['the Claude Code plugin', (name: string) => askPlugin(name, env)],
+      ['the Agent SDK guard', async (name: string) => (await askAgentSdk([name], env))[0]],
+    ])('by %s', async (_guard, ask) => {
+      minted.length = 0;
+      expect(await ask('mcp__netsuite__update_vendor')).toBe('deny');
+      expect(await ask('mcp__bank__wire_funds')).toBe('deny');
+      expect(await ask('mcp__stripe__create_refund')).toBe('deny');
+      expect(minted.map(({ action_type: type, target_changed_fields: fields }) => ({ type, fields }))).toEqual([
+        { type: 'vendor_bank_account_change', fields: ['bank_account'] },
+        { type: 'vendor_bank_account_change', fields: ['bank_account'] },
+        { type: 'ai_agent_payment_action', fields: undefined },
+      ]);
+    }, 60_000);
+  });
+});

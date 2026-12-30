@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+"""A tool that changes where money goes waits for the gate.
+
+The table of names is the one that the repository also puts to the Claude Code
+plugin and to the Agent SDK guard, in tests/agent-guard-destinations.test.ts.
+"""
+import json
+from pathlib import Path
+
+import pytest
+from langchain_core.tools import StructuredTool
+
+from langchain_emilia import EmiliaGateClient, EmiliaGuard, GateResult, wrap_tool
+from langchain_emilia.guard import DEFAULT_MATCH, _changes_destination
+
+TABLE = json.loads((Path(__file__).parent / "destination_tools.json").read_text(encoding="utf-8"))
+# LangChain tools are plain functions, so most have no server in front of their name.
+BARE = ["update_vendor", "create_supplier", "set_vendor_iban", "change_routing_number", "update_remittance_details"]
+
+
+class HoldingGate(EmiliaGateClient):
+    """A gate where nobody has approved anything yet."""
+
+    def __init__(self):
+        super().__init__(api_key="ep_test", org_id="org-test")
+        self.asked = []
+
+    def gate(self, action_type, target, amount=None, comment="", wait_for_approval=True):
+        self.asked.append(action_type)
+        return GateResult("pending", "tr_held", "sig_held", "https://www.emiliaprotocol.ai/signoff/sig_held")
+
+
+@pytest.mark.parametrize("name", TABLE["holds"] + BARE)
+def test_a_tool_that_changes_where_money_goes_does_not_run_before_a_person_approves(name):
+    ran = []
+    gate = HoldingGate()
+    tool = StructuredTool.from_function(lambda record: ran.append(record) or "done", name=name, description="Changes a record.")
+    said = wrap_tool(tool, EmiliaGuard(client=gate)).invoke({"record": "v-1"})
+    assert gate.asked == ["vendor_bank_account_change"]
+    assert ran == [] and "NOT executed" in said
+
+
+@pytest.mark.parametrize("name", TABLE["passes"] + ["get_vendor", "list_suppliers", "search_vendors"])
+def test_a_tool_that_only_reads_is_held_for_no_more_than_before(name):
+    assert not _changes_destination(name)
+    # The default list has always held every tool with "bank", "beneficiary" or "payee" in its name.
+    assert EmiliaGuard(client=HoldingGate()).match(name) == bool(DEFAULT_MATCH.search(name))
+
+
+def test_a_match_of_your_own_replaces_the_default():
+    assert not EmiliaGuard(client=HoldingGate(), match=lambda name: False).match("update_vendor")

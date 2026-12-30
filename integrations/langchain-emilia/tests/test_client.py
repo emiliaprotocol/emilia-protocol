@@ -50,6 +50,18 @@ def test_policy_allow_no_signoff():
     assert c.calls[-1][0] == "/api/v1/trust-receipts/tr_abc/consume"
 
 
+def test_a_vendor_bank_change_names_its_field():
+    c = ScriptedClient([mint("tr_v", signoff_required=True), {"signoff_id": "sig_v"}])
+    c.gate("vendor_bank_account_change", "update_vendor#1", wait_for_approval=False)
+    assert c.calls[0][1]["target_changed_fields"] == ["bank_account"]
+
+
+def test_other_actions_name_no_field():
+    c = ScriptedClient([mint("tr_o", signoff_required=True), {"signoff_id": "sig_o"}])
+    c.gate("ai_agent_payment_action", "wire_transfer#1", wait_for_approval=False)
+    assert "target_changed_fields" not in c.calls[0][1]
+
+
 def test_policy_deny():
     c = ScriptedClient([{"decision": "deny", "reasons": ["amount over threshold"], "receipt_id": "tr_d"}])
     r = c.gate("large_payment_release", "t#1")

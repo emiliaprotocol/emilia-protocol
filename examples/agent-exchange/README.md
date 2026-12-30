@@ -36,6 +36,9 @@ runs this example against the real service.
 
 - The seller names the buyer from its own customer records, never from the
   message.
+- An agent never changes the bank account a company is paid into on its own. Its
+  person approves every `supplier.bank_account.change` with a passkey, whatever
+  the terms of either company say.
 - Anything other than a clear yes means do not write the order. When EMILIA
   cannot find out, it says so, and nothing is taken.
 - A clearing is for one job, once, within five minutes. If the answer gets lost,

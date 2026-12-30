@@ -43,6 +43,40 @@ DEFAULT_MATCH = re.compile(
 _BANKISH = re.compile(r"bank|account|payee|beneficiary|remittance", re.I)
 _AMOUNT_KEYS = ("amount", "value", "total", "amount_usd")
 
+# A tool that changes where money goes: a bank account, or the record of somebody who
+# gets paid. It is held unless its name says that it only reads, so a verb that nobody
+# listed is held too. The two Claude guards use the same words, and one table of names
+# in tests/destination_tools.json tests all three.
+_DESTINATION = re.compile(
+    r"bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier"
+    r"|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?"
+    r"|account_numbers?|routing_(?:numbers?|codes?|details?|info))_")
+_OTHER_BANKS = re.compile(r"(?:memory|knowledge|question)_?banks?")
+_READS = re.compile(
+    r"_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list"
+    r"|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary"
+    r"|transactions?|view)_")
+_CHANGES = re.compile(
+    r"_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert"
+    r"|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify"
+    r"|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute"
+    r"|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload"
+    r"|upsert|write)_")
+
+
+def _spelled(name: str) -> str:
+    """The name in lower case, with _ around every word."""
+    name = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
+    return "_" + re.sub(r"[^a-z0-9]+", "_", name.lower()) + "_"
+
+
+def _changes_destination(name: str) -> bool:
+    words = _OTHER_BANKS.sub("", _spelled(name))
+    if not _DESTINATION.search(words):
+        return False
+    # Whether it reads is up to the tool's own name, not the name of its server.
+    return bool(_CHANGES.search(words)) or not _READS.search(_spelled(re.sub(r"^mcp__.*?__", "", name)))
+
 
 class EmiliaDenied(ToolException):
     """The action was blocked — by policy or by the named human approver."""
@@ -86,7 +120,7 @@ class EmiliaGuard:
             raise ValueError("mode must be 'enforce' or 'observe'")
         self.mode = mode
         self.client = client or (EmiliaGateClient() if mode == "enforce" else None)
-        self.match = match or (lambda name: bool(DEFAULT_MATCH.search(name)))
+        self.match = match or (lambda name: bool(DEFAULT_MATCH.search(name)) or _changes_destination(name))
         self.action_types = dict(action_types or {})
         self.wait_for_approval = wait_for_approval
         # When True (default), denials/holds are returned to the model as the
@@ -111,7 +145,7 @@ class EmiliaGuard:
     def _action_type_for(self, tool_name: str) -> str:
         if tool_name in self.action_types:
             return self.action_types[tool_name]
-        if _BANKISH.search(tool_name):
+        if _BANKISH.search(tool_name) or _changes_destination(tool_name):
             return "vendor_bank_account_change"
         return "ai_agent_payment_action"
 
