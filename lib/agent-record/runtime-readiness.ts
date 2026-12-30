@@ -24,13 +24,35 @@ export type AgentRecordRuntimeReadiness = Readonly<{
 }>;
 
 const READINESS_CACHE_MS = 30_000;
+// One limit for the whole check. A slow database must yield "not ready", not a
+// growing number of open requests.
+const PROBE_TIMEOUT_MS = 3_000;
 let cachedReadiness: Readonly<{
   expiresAt: number;
   result: AgentRecordRuntimeReadiness;
 }> | null = null;
 let inFlightReadiness: Promise<AgentRecordRuntimeReadiness> | null = null;
 
-const RPC_PROBES = Object.freeze([
+type RpcProbe = Readonly<{
+  name: string;
+  expectedCode: string;
+  args: Readonly<Record<string, string>>;
+}>;
+
+const REVOKE_PROBE: RpcProbe = Object.freeze({
+  name: 'revoke_agent_record',
+  expectedCode: '22023',
+  args: Object.freeze({
+    p_record_id: 'agent_record_readiness_probe',
+    p_owner_token: 'readiness_probe',
+    p_revocation_nonce: 'readiness_probe',
+  }),
+});
+
+// Used only while a database lacks check_agent_record_readers, which makes the
+// same three calls. The Data API answers P0002 with HTTP 500, so each of these
+// is recorded as a server error although it is the healthy answer.
+const DIRECT_READER_PROBES: readonly RpcProbe[] = Object.freeze([
   Object.freeze({
     name: 'read_agent_adoption_session',
     expectedCode: 'P0002',
@@ -53,23 +75,15 @@ const RPC_PROBES = Object.freeze([
     expectedCode: 'P0002',
     args: Object.freeze({ p_record_id: 'agent_record_readiness_probe' }),
   }),
-  Object.freeze({
-    name: 'revoke_agent_record',
-    expectedCode: '22023',
-    args: Object.freeze({
-      p_record_id: 'agent_record_readiness_probe',
-      p_owner_token: 'readiness_probe',
-      p_revocation_nonce: 'readiness_probe',
-    }),
-  }),
 ]);
 
 async function probeRpc(
   client: RpcClient,
-  probe: (typeof RPC_PROBES)[number],
+  probe: RpcProbe,
+  signal: AbortSignal,
 ): Promise<boolean> {
   try {
-    const result = await client.rpc(probe.name, probe.args);
+    const result = await client.rpc(probe.name, probe.args).abortSignal(signal);
     return result?.error?.code === probe.expectedCode;
   } catch {
     return false;
@@ -79,29 +93,48 @@ async function probeRpc(
 async function probeCreationAuthorization(
   client: RpcClient,
   creationCapability: string,
+  signal: AbortSignal,
 ): Promise<boolean> {
   try {
     const result = await client.rpc('check_agent_record_creation_capability', {
       p_creation_capability: creationCapability,
-    });
+    }).abortSignal(signal);
     return result?.error == null && result?.data === true;
   } catch {
     return false;
   }
 }
 
-async function probeStorageContract(client: RpcClient): Promise<boolean> {
+async function probeStorageContract(client: RpcClient, signal: AbortSignal): Promise<boolean> {
   try {
-    const result = await client.rpc('check_agent_record_storage_contract', {});
+    const result = await client.rpc('check_agent_record_storage_contract', {}).abortSignal(signal);
     return result?.error == null && result?.data === true;
   } catch {
     return false;
   }
+}
+
+async function probeReaders(client: RpcClient, signal: AbortSignal): Promise<boolean> {
+  try {
+    const result = await client.rpc('check_agent_record_readers', {}).abortSignal(signal);
+    if (result?.error == null) return result?.data === true;
+    // PGRST202: the Data API knows no such function, so this deployment is
+    // ahead of its database migration. Every other error is a real failure; a
+    // missing reader, for one, is 42883.
+    if (result.error.code !== 'PGRST202') return false;
+  } catch {
+    return false;
+  }
+  const direct = await Promise.all(
+    DIRECT_READER_PROBES.map((probe) => probeRpc(client, probe, signal)),
+  );
+  return direct.every(Boolean);
 }
 
 async function probeCreationRpc(
   client: RpcClient,
   creationCapability: string,
+  signal: AbortSignal,
 ): Promise<boolean> {
   try {
     const result = await client.rpc('create_agent_record_with_capability', {
@@ -126,7 +159,7 @@ async function probeCreationRpc(
       p_observed_at: null,
       p_retention_expires_at: null,
       p_public_projection: null,
-    });
+    }).abortSignal(signal);
     return result?.error?.code === '22023';
   } catch {
     return false;
@@ -157,16 +190,22 @@ function withRpcReadiness(
   });
 }
 
-async function probeRuntime(client: RpcClient, creationCapability: string) {
-  const [databaseCreationAuthorization, storageContract, creationRpc, ...otherRpcs] = await Promise.all([
-    probeCreationAuthorization(client, creationCapability),
-    probeStorageContract(client),
-    probeCreationRpc(client, creationCapability),
-    ...RPC_PROBES.map((probe) => probeRpc(client, probe)),
+async function probeRuntime(
+  client: RpcClient,
+  creationCapability: string,
+  probeTimeoutMs: number,
+) {
+  const signal = AbortSignal.timeout(probeTimeoutMs);
+  const [databaseCreationAuthorization, ...databaseRpcs] = await Promise.all([
+    probeCreationAuthorization(client, creationCapability, signal),
+    probeStorageContract(client, signal),
+    probeReaders(client, signal),
+    probeCreationRpc(client, creationCapability, signal),
+    probeRpc(client, REVOKE_PROBE, signal),
   ]);
   return Object.freeze({
     databaseCreationAuthorization,
-    databaseRpcs: storageContract && creationRpc && otherRpcs.every(Boolean),
+    databaseRpcs: databaseRpcs.every(Boolean),
   });
 }
 
@@ -174,18 +213,21 @@ async function probeRuntime(client: RpcClient, creationCapability: string) {
  * Production Agent Record gate. It validates secret presence without returning
  * values, verifies the independent database creation capability, then exercises
  * each deployed RPC entry point and each creation dependency with inputs that
- * cannot mutate state. Results are briefly cached per process.
+ * cannot mutate state. A healthy check draws no server error from the Data API.
+ * Results are briefly cached per process.
  */
 export async function getAgentRecordRuntimeReadiness({
   environment = process.env,
   client,
   now = Date.now(),
   useCache = client === undefined,
+  probeTimeoutMs = PROBE_TIMEOUT_MS,
 }: {
   environment?: RuntimeEnvironment;
   client?: RpcClient;
   now?: number;
   useCache?: boolean;
+  probeTimeoutMs?: number;
 } = {}): Promise<AgentRecordRuntimeReadiness> {
   const configuration = getAgentRecordConfigurationReadiness(environment);
   if (!configuration.enforced) {
@@ -209,6 +251,7 @@ export async function getAgentRecordRuntimeReadiness({
       const probed = await probeRuntime(
         client ?? getServiceClient(),
         environment.EP_AGENT_RECORD_CREATION_CAPABILITY as string,
+        probeTimeoutMs,
       );
       databaseCreationAuthorization = probed.databaseCreationAuthorization;
       databaseRpcs = probed.databaseRpcs;

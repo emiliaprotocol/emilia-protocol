@@ -142,18 +142,24 @@ ready:
   lowercase-hex shape and matches the one-way capability configured in the
   private database store; and
 - the service role can execute `check_agent_record_creation_capability`,
-  `check_agent_record_storage_contract`, `bind_agent_record_trial_source`,
-  `create_agent_record_with_capability`, `read_agent_adoption_session`,
-  `read_agent_record_refusal_source`, `read_agent_record_public`, and
-  `revoke_agent_record` with the deployed signatures.
+  `check_agent_record_storage_contract`, `check_agent_record_readers`,
+  `bind_agent_record_trial_source`, `create_agent_record_with_capability`,
+  `read_agent_adoption_session`, `read_agent_record_refusal_source`,
+  `read_agent_record_public`, and `revoke_agent_record` with the deployed
+  signatures.
 
 The live authorization check confirms only whether the server-held creation
 capability matches the private database configuration. The creation probe uses
 that capability with null business inputs, which the base creator rejects in
-its first validation block before any mutation. The dependency, read, and revoke
-probes use valid-shaped but nonexistent, non-secret identifiers. The storage
-contract probe also checks the forced-RLS policies, private ACLs, Arena source
-reader policies, and immutable-table triggers. Probe results are cached briefly;
+its first validation block before any mutation. The revoke probe sends a
+malformed credential, which is refused the same way.
+`check_agent_record_readers` runs the adoption-session, refusal-source, and
+public readers as the service role with valid-shaped but nonexistent, non-secret
+identifiers and returns `true` when each reports not found. It makes these calls
+inside the database because the Data API would answer each of them with HTTP 500.
+The storage contract probe also checks the forced-RLS policies, private ACLs,
+Arena source reader policies, and immutable-table triggers. All probes share one
+three-second limit, and their results are cached briefly;
 no capability, key, token, URL, or database error detail is returned to a public
 caller. An unavailable dependency produces one generic
 `503 agent_record_unavailable` response, and `/adopt` keeps the synthetic

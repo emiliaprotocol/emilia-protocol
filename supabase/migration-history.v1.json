@@ -1,6 +1,6 @@
 {
   "schema_version": "EP-MIGRATION-HISTORY-v1",
-  "as_of": "2026-12-25",
+  "as_of": "2026-12-30",
   "remote_head": "20261225101000",
   "private_remote_versions": [
     "20260723192504",
@@ -24,8 +24,12 @@
     "20260930090000"
   ],
   "retroactive_pending_versions": [],
-  "forward_pending_versions": [],
-  "deployment_sequence": [],
+  "forward_pending_versions": [
+    "20261230050000"
+  ],
+  "deployment_sequence": [
+    "20261230050000"
+  ],
   "requires_include_all": false,
   "remote_versions": [
     "001",
@@ -490,6 +494,7 @@
     "20261223001000_exchange_orders_fortress_db_security_invariants.sql": "3be69454a2deca441e8f5343fe7eaf000bcad60a68c299c51855ab0f31f0080a",
     "20261223100000_exchange_commitments.sql": "2ef42f88f5d65c2c5af24a30c240efd577db6e54e9a9fba5e79c9efa20add74e",
     "20261225100000_clearing_entries.sql": "eac05c1dea520aa659661d9d4e4830b4816839a5b4fd5abac201455170772ae8",
-    "20261225101000_clearing_entries_fortress_db_security_invariants.sql": "60972d2e9e7bab10b08466f2dab58735eb00e2b3c643460b16f2004cda45b2ea"
+    "20261225101000_clearing_entries_fortress_db_security_invariants.sql": "60972d2e9e7bab10b08466f2dab58735eb00e2b3c643460b16f2004cda45b2ea",
+    "20261230050000_agent_record_reader_check.sql": "b39a92cc279c230ad4a8df764094a4572632de6ca5236b30ae54c2af69f6f251"
   }
 }
