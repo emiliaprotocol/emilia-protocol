@@ -152,9 +152,9 @@ function signedAttestation(
 }
 
 describe('current-bundle clean-room v2', () => {
-  it('pins the exact current 21-suite/394-vector manifest and rich Authority companion', () => {
+  it('pins the exact current 21-suite/397-vector manifest and rich Authority companion', () => {
     const kit = loadPinnedKitV2();
-    expect(kit.bundle.totals).toEqual({ suites: 21, vectors: 394 });
+    expect(kit.bundle.totals).toEqual({ suites: 21, vectors: 397 });
     expect(kit.sourceManifestSha256)
       .toBe(sha256V2(fs.readFileSync('conformance/conformance-manifest.json')));
     expect(kit.sourceManifestClaimSha256)
@@ -362,7 +362,7 @@ describe('current-bundle clean-room v2', () => {
       expect(report.conformance).toMatchObject({
         status: 'pass',
         suites: 21,
-        vectors: 394,
+        vectors: 397,
       });
       expect(report.acceptance).toMatchObject({
         accepted: true,

@@ -791,8 +791,8 @@ export function verifyCleanRoomSubmissionV3({
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
-  if (suites.length !== 21 || vectorCount !== 394) {
-    throw new Error('external clean-room evaluation did not complete all 21 suites and 394 vectors');
+  if (suites.length !== 21 || vectorCount !== 397) {
+    throw new Error('external clean-room evaluation did not complete all 21 suites and 397 vectors');
   }
 
   const report: JsonObject = {
