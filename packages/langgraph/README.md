@@ -75,6 +75,12 @@ action needs authority.
 Any other spelling, such as `Class-A`, throws when the adapter is built. `assurance_class`
 is an accepted alias.
 
+A receipt whose outcome is `allow_with_signoff` counts only with its approval: recorded
+by the issuer in `authorization.status`, or carried as a Class-A signoff that verifies
+against `approverKeys`. See the
+[`@emilia-protocol/require-receipt` README](https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/require-receipt#readme)
+for the states that count and for `allowUnrecordedApproval`.
+
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.
 

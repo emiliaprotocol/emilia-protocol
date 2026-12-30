@@ -37,6 +37,12 @@ await releasePayment({
 Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
 is an accepted alias.
 
+A receipt whose outcome is `allow_with_signoff` counts only with its approval: recorded
+by the issuer in `authorization.status`, or carried as a Class-A signoff that verifies
+against `approverKeys`. See the
+[`@emilia-protocol/require-receipt` README](https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/require-receipt#readme)
+for the states that count and for `allowUnrecordedApproval`.
+
 The action is ALWAYS argument-bound. Whatever base action you give, the wrapper
 appends a digest of the tool name and the exact arguments that will execute:
 
