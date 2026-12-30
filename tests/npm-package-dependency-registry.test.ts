@@ -67,7 +67,7 @@ describe('npm internal dependency registry guard', () => {
           },
           {
             spec: '@emilia-protocol/verify@8.0.1',
-            sha256: 'a9b63b12b74b42d81cbd092b395894a58ead9ea46c790a1edc32bcd9d0585b28',
+            sha256: '8a945d8e3da30ccabbc1ab6eb77e96922c2388279c79f3d8f0d4bc4101876e8a',
           },
         ],
       },
@@ -110,7 +110,7 @@ describe('npm internal dependency registry guard', () => {
         version: '0.4.1',
         expectedPins: [{
           spec: '@emilia-protocol/verify@8.0.1',
-          sha256: 'a9b63b12b74b42d81cbd092b395894a58ead9ea46c790a1edc32bcd9d0585b28',
+          sha256: '8a945d8e3da30ccabbc1ab6eb77e96922c2388279c79f3d8f0d4bc4101876e8a',
         }],
       },
       {
