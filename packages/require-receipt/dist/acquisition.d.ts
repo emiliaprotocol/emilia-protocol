@@ -6,6 +6,31 @@ export declare const APPROVAL_REQUEST_ID_PATTERN: RegExp;
 export declare const APPROVAL_POLL_TOKEN_PATTERN: RegExp;
 export declare const APPROVAL_IDEMPOTENCY_KEY_PATTERN: RegExp;
 export declare const APPROVAL_STATUSES: readonly ["pending", "indeterminate", "approved", "denied", "expired", "cancelled"];
+/**
+ * Why this signed payload does not record a given approval, or null.
+ *
+ * Refuses a payload that records its approval as open, refused or still
+ * required, and an `allow_with_signoff` payload that records no approval at
+ * all. The payload is application-defined, so an `authorization` block in
+ * another vocabulary records nothing here.
+ *
+ * Null means the issuer signed that the approval was given, or that none was
+ * needed. That is the issuer's statement. Only Class-A or quorum evidence
+ * proves the person's own answer.
+ *
+ * `allowUnrecordedApproval: true` accepts `allow_with_signoff` without a record.
+ * Use it when the approval is verified separately, or when the issuer is known
+ * to sign only after the person has approved. It never waives a recorded refusal.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export declare function recordedApprovalRefusal(payload: unknown, { allowUnrecordedApproval }?: {
+    allowUnrecordedApproval?: boolean;
+}): {
+    reason: string;
+    detail: string;
+} | null;
 export declare function approvalActionHash(action: unknown): string;
 export declare function validateApprovalAuthorization(input: unknown): {
     ok: true;

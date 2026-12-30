@@ -45,7 +45,7 @@ Missing receipt?
         +-- no  -> Verify receipt offline:
                    - Ed25519 canonical JSON signature
                    - exact action binding
-                   - acceptable outcome
+                   - acceptable outcome, with the approval it asks for
                    - freshness
                    - one-time consumption
                    - trusted issuer keys in production

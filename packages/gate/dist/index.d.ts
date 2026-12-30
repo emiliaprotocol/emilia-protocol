@@ -305,6 +305,10 @@ export declare function verifyBusinessAuthorization({ requirement, receipt, assu
  * @param {boolean} [opts.allowEphemeralStore=false] explicit test/demo opt-in for in-memory consumption or capability state
  * @param {object} [opts.log]           evidence log (default in-memory, hash-chained)
  * @param {boolean} [opts.allowInlineKey=false] accept the receipt's own key (integrity, NOT trust)
+ * @param {boolean} [opts.allowUnrecordedApproval=false] at the software tier, accept
+ *   `allow_with_signoff` on the issuer's word. By default the receipt must record
+ *   that the approval was given, or carry evidence of it that this gate verifies.
+ *   Has no effect at Class A and quorum, and never waives a recorded refusal.
  * @param {object} [opts.keyRegistry] a key registry (createKeyRegistry) for rotation + revocation;
  *   if given it supersedes trustedKeys — a receipt is verified only against keys valid (and not
  *   revoked) at its issuance time.
@@ -343,6 +347,7 @@ interface CreateGateOptions {
     capabilityTrustedIssuerKeys?: string[];
     capabilityCaidResolver?: ((...args: any[]) => any) | null;
     allowInlineKey?: boolean;
+    allowUnrecordedApproval?: boolean;
     allowEphemeralStore?: boolean;
     strictEvidence?: boolean;
     now?: number | (() => number);
@@ -367,7 +372,7 @@ interface CreateGateOptions {
     runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
     providerEntryGuard?: ProviderEntryGuard | null;
 }
-export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
+export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
     check: ({ selector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }?: {
         selector?: any;
         receipt?: any;

@@ -31,7 +31,8 @@ loads an envelope only when:
 - the gate is not halted (see "Halt" below). A halted gate refuses every receipt with `gate_halted`
   before reading it;
 - the receipt verifies under `trustedKeys` (Ed25519, via `packages/require-receipt`), its outcome is
-  `allow` or `allow_with_signoff`, and its `action_type` is `physical.envelope`. Verification uses
+  `allow`, or `allow_with_signoff` with the approval recorded as given (`authorization.status`), and
+  its `action_type` is `physical.envelope`. Verification uses
   the gate's own clock (`now`), the same one `permit` uses, never the host clock separately; a
   signed `expires_at` that has already passed on that clock is refused;
 - `receipt_id` is a non-empty string that this gate instance has not revoked;
@@ -54,7 +55,7 @@ exception, including for hostile receipt objects:
 | Receipt shape | `envelope_malformed_receipt` (not an object), `envelope_receipt_non_plain_object` (Proxy, class instance, Map, Date, array subclass, sparse array), `envelope_receipt_accessor_field`, `envelope_receipt_symbol_field`, `envelope_receipt_non_data_value` (undefined, function, bigint, NaN, ±Infinity), `envelope_receipt_too_deep` (deeper than 64 levels, more than 100,000 values, or cyclic), `envelope_receipt_unreadable` |
 | Gate state | `gate_halted` (a halt is latched; only `clearHalt()` lifts it) |
 | Clock | `envelope_clock_unavailable` (the gate clock is not a finite number or throws), `envelope_clock_regressed` (the gate clock reads below a value this gate already used) |
-| Signature and receipt | `envelope_` + the `packages/require-receipt` verifier reason, e.g. `envelope_untrusted_or_invalid_signature`, `envelope_receipt_expired`, `envelope_outcome_not_accepted`; `not_an_envelope`, `envelope_malformed_receipt_id`, `envelope_revoked` |
+| Signature and receipt | `envelope_` + the `packages/require-receipt` verifier reason, e.g. `envelope_untrusted_or_invalid_signature`, `envelope_receipt_expired`, `envelope_outcome_not_accepted`, `envelope_approval_not_recorded`; `not_an_envelope`, `envelope_malformed_receipt_id`, `envelope_revoked` |
 | Scope | `envelope_malformed_scope`, `envelope_unsupported_constraint`, `envelope_malformed_effect_class`, `envelope_malformed_allowed_actions`, `envelope_malformed_target_set`, `envelope_malformed_bounds`, `envelope_unsupported_bound`, `envelope_malformed_window`, `envelope_malformed_allowed_command_fields` |
 | Backstop | `envelope_internal_error` (an unexpected exception inside the gate, refused rather than thrown) |
 

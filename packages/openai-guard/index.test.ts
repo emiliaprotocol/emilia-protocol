@@ -53,6 +53,7 @@ function receipt(action) {
     subject: 'ep:approver:alice',
     created_at: new Date().toISOString(),
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'ep:approver:alice' },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:alice' },
   };
   return {
     '@version': 'EP-RECEIPT-v1',

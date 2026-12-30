@@ -44,6 +44,7 @@ function mintReceipt({ action, subject = 'alice@futureenterprises.example', appr
       outcome: 'allow_with_signoff',
       approver,
     },
+    authorization: { status: 'approved', signoff_required: true, approver_id: approver },
   };
   const sig = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey);
   return {

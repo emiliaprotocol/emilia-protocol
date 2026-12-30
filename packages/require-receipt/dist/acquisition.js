@@ -18,6 +18,19 @@ export const APPROVAL_STATUSES = Object.freeze([
     'expired',
     'cancelled',
 ]);
+// How an issuer records the state of the human approval in the signed
+// `payload.authorization` block (docs/EP-ENFORCEMENT-POINT-SPEC.md, section 4).
+// `signoff_required` stays true after the approval is given, and one granted
+// state is spelled `approved_pending_consume`, so neither the flag nor the word
+// "pending" means anything on its own.
+const APPROVAL_GRANTED_STATES = new Set([
+    'approved', 'approved_pending_consume', 'consumed',
+]);
+const APPROVAL_NOT_GRANTED_STATES = new Set([
+    'pending', 'pending_signoff', 'challenge_issued', 'challenge_viewed',
+    'denied', 'rejected', 'declined', 'amended', 'expired', 'revoked', 'cancelled',
+    'indeterminate', 'observed',
+]);
 const MAX_APPROVAL_RESPONSE_BYTES = 1024 * 1024;
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0-9]*:[a-z0-9]+(?:-[a-z0-9]+)*:[A-Za-z0-9_-]{43}$/;
@@ -99,6 +112,62 @@ function canonicalizeApprovalAction(value, path = '$', depth = 0, ancestors = ne
     finally {
         ancestors.delete(value);
     }
+}
+/**
+ * Why this signed payload does not record a given approval, or null.
+ *
+ * Refuses a payload that records its approval as open, refused or still
+ * required, and an `allow_with_signoff` payload that records no approval at
+ * all. The payload is application-defined, so an `authorization` block in
+ * another vocabulary records nothing here.
+ *
+ * Null means the issuer signed that the approval was given, or that none was
+ * needed. That is the issuer's statement. Only Class-A or quorum evidence
+ * proves the person's own answer.
+ *
+ * `allowUnrecordedApproval: true` accepts `allow_with_signoff` without a record.
+ * Use it when the approval is verified separately, or when the issuer is known
+ * to sign only after the person has approved. It never waives a recorded refusal.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export function recordedApprovalRefusal(payload, { allowUnrecordedApproval = false } = {}) {
+    // Read any object, plain or not: one skipped here could hide a refusal.
+    const isRecord = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value));
+    if (!isRecord(payload))
+        return { reason: 'approval_not_recorded', detail: 'the payload is not an object' };
+    const claim = isRecord(payload.claim) ? payload.claim : {};
+    const record = payload.authorization;
+    let granted = false;
+    if (isRecord(record)) {
+        const status = typeof record.status === 'string' ? record.status.toLowerCase() : record.status ?? null;
+        if (APPROVAL_NOT_GRANTED_STATES.has(status)) {
+            return { reason: 'approval_not_granted', detail: `authorization.status is "${status}"` };
+        }
+        const required = ![undefined, null, false].includes(record.signoff_required);
+        granted = APPROVAL_GRANTED_STATES.has(status)
+            || (status === null && [record.approver_id, record.approved_at]
+                .every((member) => typeof member === 'string' && member.length > 0));
+        if (required && !granted) {
+            return { reason: 'approval_not_granted', detail: 'authorization.signoff_required is set and no approval is recorded' };
+        }
+    }
+    // An embedded human signoff states its own decision. One that states none
+    // predates the member and records nothing.
+    for (const signoff of [payload.signoff, claim.signoff]) {
+        const context = isRecord(signoff) ? signoff.context : null;
+        if (!isRecord(context) || !Object.hasOwn(context, 'decision'))
+            continue;
+        if (context.decision !== 'approved') {
+            return { reason: 'assurance_decision_not_approved', detail: 'the embedded signoff records a decision other than "approved"' };
+        }
+        granted = true;
+    }
+    if (claim.outcome === 'allow_with_signoff' && !granted && allowUnrecordedApproval !== true) {
+        return { reason: 'approval_not_recorded', detail: 'the outcome is "allow_with_signoff" and the payload records no approval' };
+    }
+    return null;
 }
 export function approvalActionHash(action) {
     return `sha256:${crypto.createHash('sha256').update(canonicalizeApprovalAction(action), 'utf8').digest('hex')}`;

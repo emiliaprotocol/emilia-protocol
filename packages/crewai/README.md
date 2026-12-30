@@ -23,6 +23,17 @@ never replaces — your tool's own checks.
 > `verify_assurance` must return an EXPLICIT affirmative: `{"ok": True, "tier": ...}`
 > or the literal `True`. Anything else, a bare tier string included, is refused.
 
+`allow_with_signoff` says that a person has to sign off, not that they did. The gate
+therefore accepts it only when the signed payload records that the approval was
+given: `authorization.status` is `approved`, `approved_pending_consume` or
+`consumed`, or an embedded signoff's decision is `approved`. A receipt that records
+nothing is refused as `approval_not_recorded`, and one that records an open, refused
+or still required approval as `approval_not_granted` (or
+`assurance_decision_not_approved` for an embedded signoff).
+`allow_unrecorded_approval=True` takes the issuer's word for a receipt that records
+nothing. The record is the issuer's statement: use `assurance_class="class_a"` to
+require the approval itself.
+
 A signed `expires_at` on the receipt payload is an absolute validity boundary.
 It is enforced independently of `max_age_sec`, so setting `max_age_sec=None`
 does not revive a receipt past its own expiry, and an unparseable `expires_at`

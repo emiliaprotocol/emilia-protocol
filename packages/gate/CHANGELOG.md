@@ -4,6 +4,27 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Breaking: `allow_with_signoff` needs its approval at the software tier
+
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
+then move this package's pin to it.
+
+- A software-tier action accepted a receipt that says `allow_with_signoff` on the
+  issuer's word. The receipt must now record that the approval was given, or
+  carry evidence of it that this gate verifies. Otherwise it is refused as
+  `receipt_rejected:approval_not_recorded`. `allowUnrecordedApproval: true` keeps
+  the old behavior at that tier.
+- At Class A and quorum no record is needed: the approval itself is verified
+  there, and a receipt without it is still `assurance_too_low`.
+- A receipt that records its approval as open or refused is refused at every
+  tier, as `receipt_rejected:approval_not_granted`, or as
+  `receipt_rejected:assurance_decision_not_approved` for an embedded signoff. An
+  embedded denial was `assurance_too_low` at Class A and quorum before.
+- Re-performance does not re-judge an unrecorded approval, just as it does not
+  re-judge freshness. Both were the relying party's policy at decision time.
+
 ## 0.30.3
 
 - Pin `@emilia-protocol/verify` 8.0.1 and `@emilia-protocol/require-receipt`

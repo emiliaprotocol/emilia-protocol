@@ -24,6 +24,7 @@ function envelope(privateKey, { not_after = nowSec + 60, scope = undefined, rece
             control_mode: 'on_the_loop',
             authorization_scope,
         },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:sup' },
     };
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url') } };
 }
@@ -259,15 +260,30 @@ test('loaded envelope is a copy: mutating the receipt afterwards does not widen 
 // Envelope-level bypasses: every signed time bound is enforced on every
 // command through one clock, and the receipt is read exactly once.
 // ---------------------------------------------------------------------------
-function signEnvelope(privateKey, { scope = baseScope(), expires_at = undefined, receipt_id = 'env_x' } = {}) {
+const APPROVED = { status: 'approved', signoff_required: true, approver_id: 'ep:approver:sup' };
+function signEnvelope(privateKey, { scope = baseScope(), expires_at = undefined, receipt_id = 'env_x', authorization = APPROVED } = {}) {
     const payload = {
         receipt_id, subject: 'agent:test', issuer: 'ep:org:test', created_at: new Date().toISOString(),
         claim: { action_type: 'physical.envelope', outcome: 'allow_with_signoff', approver: 'ep:approver:sup', control_mode: 'on_the_loop', authorization_scope: scope },
+        ...(authorization ? { authorization } : {}),
     };
     if (expires_at !== undefined)
         payload.expires_at = expires_at;
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url') } };
 }
+test('an envelope whose signoff was not given, or is not recorded, does not load', () => {
+    const { pub, privateKey } = makeKey();
+    for (const [authorization, reason] of [
+        [null, 'envelope_approval_not_recorded'],
+        [{ status: 'pending_signoff', signoff_required: true }, 'envelope_approval_not_granted'],
+    ]) {
+        const gate = new EdgeActuatorGate({ trustedKeys: [pub] });
+        const auth = gate.authorizeEnvelope(signEnvelope(privateKey, { authorization }));
+        assert.equal(auth.ok, false);
+        assert.equal(auth.reason, reason);
+        refuses(gate, { action: 'arm.move', target: 'arm-1', reach_cm: 1 }, 'no_envelope');
+    }
+});
 test('signed expires_at is enforced by permit, not only at authorization', () => {
     const { pub, privateKey } = makeKey();
     let clock = Date.now();

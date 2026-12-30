@@ -18,7 +18,8 @@ function manifest(assurance) {
     return {
         '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
         actions: [{
-                id: 'w', match: SELECTOR, action_type: 'payment.release', receipt_required: true, risk: 'critical',
+                id: 'w', match: SELECTOR, action_type: 'payment.release', receipt_required: true,
+                risk: assurance === 'software' ? 'high' : 'critical',
                 assurance_class: assurance, execution_binding: { required_fields: ['amount', 'destination'] },
             }],
     };
@@ -54,7 +55,6 @@ test('an approval of the exact action runs', async () => {
     assert.equal(out.effects, 1);
 });
 const refusals = [
-    ['a DENIED signoff for this exact action', () => single(hash(WIRE), { decision: 'denied' }), 'assurance_decision_not_approved'],
     ['an approval of an unrelated action', () => single('0'.repeat(64)), 'assurance_action_mismatch'],
     ['an unrelated approval named as the source digest',
         () => single('0'.repeat(64), {}, { source_receipt_action_hash: `sha256:${'0'.repeat(64)}` }), 'assurance_action_mismatch'],
@@ -77,6 +77,60 @@ for (const [name, build, refusal] of refusals) {
         }
     });
 }
+// The receipt itself carries the refusal, so it is not a receipt of a lower
+// tier: it is refused before the tier check, whatever tier the action needs.
+test('REGRESSION: a DENIED signoff for this exact action is refused at every tier', async () => {
+    const { doc, options } = single(hash(WIRE), { decision: 'denied' });
+    for (const assurance of ['software', 'class_a']) {
+        const out = await run(structuredClone(doc), options, assurance);
+        assert.equal(out.ok, false, assurance);
+        assert.equal(out.effects, 0, assurance);
+        assert.equal(out.authorization.reason, 'receipt_rejected:assurance_decision_not_approved');
+    }
+});
+test('REGRESSION: a receipt that records its signoff as pending is refused at every tier', async () => {
+    const pending = { authorization: { status: 'pending_signoff', signoff_required: true } };
+    const { doc, options } = single(hash(WIRE));
+    for (const [assurance, evidence] of [
+        ['software', {}],
+        ['class_a', { signoff: doc.payload.signoff, approver_public_key: doc.payload.approver_public_key, approver_key_id: 'k1' }],
+    ]) {
+        const out = await run(receipt({ ...evidence, ...pending }), options, assurance);
+        assert.equal(out.ok, false, assurance);
+        assert.equal(out.effects, 0, assurance);
+        assert.equal(out.authorization.reason, 'receipt_rejected:approval_not_granted');
+    }
+});
+test('an unrecorded approval is refused at the software tier, unless this gate verified it or opted out', async () => {
+    const { options } = single(hash(WIRE));
+    // Neither says that anyone approved: nothing at all, and an approver without an answer.
+    for (const members of [{}, { authorization: { approver_id: 'alice' } }]) {
+        const out = await run(receipt(members), options, 'software');
+        assert.equal(out.ok, false);
+        assert.equal(out.effects, 0);
+        assert.equal(out.authorization.reason, 'receipt_rejected:approval_not_recorded');
+    }
+    const recorded = await run(receipt({ authorization: { status: 'approved', signoff_required: true } }), options, 'software');
+    assert.equal(recorded.ok, true, recorded.authorization?.reason);
+    const optedOut = await run(receipt({}), { ...options, allowUnrecordedApproval: true }, 'software');
+    assert.equal(optedOut.ok, true, optedOut.authorization?.reason);
+    // A quorum document is evidence, not the issuer's record. It counts once the
+    // members' own signatures verify against the pinned roster, and not before.
+    const q = quorum(hash(WIRE));
+    const verified = await run(q.doc, q.options, 'software');
+    assert.equal(verified.ok, true, verified.authorization?.reason);
+    assert.equal(verified.authorization.evidence.allow, true);
+    const unpinned = await run(quorum(hash(WIRE)).doc, { quorumPolicy: q.options.quorumPolicy }, 'software');
+    assert.equal(unpinned.authorization.reason, 'receipt_rejected:approval_not_recorded');
+});
+test('above the software tier an unrecorded approval is still judged by its evidence', async () => {
+    for (const assurance of ['class_a', 'quorum']) {
+        const out = await run(receipt({}), { quorumPolicy: quorum(hash(WIRE)).options.quorumPolicy }, assurance);
+        assert.equal(out.ok, false);
+        assert.equal(out.effects, 0);
+        assert.equal(out.authorization.reason, 'assurance_too_low', assurance);
+    }
+});
 function quorum(actionHash, issuedAtMs = Date.now()) {
     const q = mintQuorumEvidence({ actionHash, threshold: 2, issuedAtMs });
     return {

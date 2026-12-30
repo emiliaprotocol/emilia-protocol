@@ -45,7 +45,7 @@ function mintSoftware(action) {
 // A receipt that SELF-ASSERTS a signoff/quorum in its claim but carries no
 // verifiable assurance_proof — this is the exact attack: a software-tier receipt
 // dressed up to look authorized. Must still be refused.
-function mintSelfAssertedSignoff(action) {
+function mintSelfAssertedSignoff(action, members = {}) {
   const payload = {
     receipt_id: `rcpt_selfassert_${crypto.randomBytes(6).toString('hex')}`,
     subject: 'agent:test',
@@ -56,6 +56,7 @@ function mintSelfAssertedSignoff(action) {
       approver: 'ep:approver:i-say-so',
       quorum: { threshold: 2, signers: ['ep:approver:a', 'ep:approver:b'] },
     },
+    ...members,
   };
   const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
@@ -174,5 +175,26 @@ describe('/api/v1/guarded assurance-tier enforcement', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.allowed).toBe(true);
+  });
+
+  it('REFUSES allow_with_signoff for a pass-through action unless the receipt records the approval', async () => {
+    const POST = await setupWith();
+    for (const [members, status, reason] of [
+      [{}, 402, 'approval_not_recorded'],
+      [{ authorization: { status: 'pending_signoff', signoff_required: true } }, 402, 'approval_not_granted'],
+      [{ authorization: { status: 'approved', signoff_required: true } }, 200, undefined],
+    ] as const) {
+      const res = await POST(guardedRequest(mintSelfAssertedSignoff(PASS_THROUGH, members), PASS_THROUGH));
+      expect(res.status).toBe(status);
+      expect((await res.json()).rejected?.reason).toBe(reason);
+    }
+  });
+
+  it('a recorded approval does not stand in for the proof a higher tier needs', async () => {
+    const POST = await setupWith();
+    const doc = mintSelfAssertedSignoff(CLASS_A_ACTION, { authorization: { status: 'approved', signoff_required: true } });
+    const res = await POST(guardedRequest(doc, CLASS_A_ACTION));
+    expect(res.status).toBe(428);
+    expect((await res.json()).rejected).toMatchObject({ need_tier: 'class_a', have_tier: 'software' });
   });
 });

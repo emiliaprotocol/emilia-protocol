@@ -1455,7 +1455,10 @@ challenge. The Gate composes that and adds the lifecycle controls a firewall nee
   In the lightweight EP-RECEIPT-v1 gate, the tier is an issuer-attested claim
   inside a receipt signed by a pinned issuer key. For independent verification
   of every embedded device/quorum signature, use the EP §6.2 trust-receipt
-  verifier in `@emilia-protocol/verify`.
+  verifier in `@emilia-protocol/verify`. At `software`, a receipt that says
+  `allow_with_signoff` must at least record that the approval was given
+  (`receipt_rejected:approval_not_recorded` otherwise). `allowUnrecordedApproval: true`
+  takes the issuer's word instead.
 - **One-time consumption** — a receipt authorizes one action, once. Replays are refused
   (`replay_refused`). Gate construction requires a durable, ownership-fenced, permanent store.
   The process-local store is available only through explicit `allowEphemeralStore:true` for tests

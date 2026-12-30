@@ -33,6 +33,8 @@ function mint(actionType, { outcome = 'allow_with_signoff', quorum = null, omitI
             approver: 'jane@yourco.example',
             ...(quorum ? { quorum } : {}),
         },
+        ...(outcome === 'allow_with_signoff'
+            ? { authorization: { status: 'approved', signoff_required: true, approver_id: 'jane@yourco.example' } } : {}),
     };
     const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value }, public_key: pub };

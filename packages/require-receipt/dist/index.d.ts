@@ -1,4 +1,4 @@
-export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
+export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
 type AnyRecord = Record<string, any>;
 type AssuranceTier = 'software' | 'class_a' | 'quorum';
 type AssuranceOptions = AnyRecord;
@@ -87,6 +87,21 @@ export declare function evaluateReceiptAssurance(doc: AnyRecord, required: strin
 export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. A
+ * receipt that says `allow_with_signoff` is accepted only with the approval it
+ * asks for. Either the signed payload records that it was given
+ * (`authorization.status`, or an embedded signoff whose decision is `approved`),
+ * or the receipt carries Class-A or quorum evidence that verifies against the
+ * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
+ * when nothing is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open, refused or
+ * still required approval.
+ *
+ * A recorded approval is the issuer's statement. To require the person's own
+ * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
+ * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
@@ -94,7 +109,11 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   without a recorded or verified approval, on the issuer's word. It never waives
+ *   a recorded refusal.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {

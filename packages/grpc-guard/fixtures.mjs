@@ -73,6 +73,8 @@ export function mintReceipt(boundAction, canonicalAction, {
         action_hash: approvalActionHash(canonicalAction),
       }),
     },
+    ...(outcome === 'allow_with_signoff'
+      ? { authorization: { status: 'approved', signoff_required: true, approver_id: approver } } : {}),
   };
   const value = crypto
     .sign(null, Buffer.from(canonicalizeStrictJson(payload), 'utf8'), privateKey)

@@ -44,7 +44,13 @@ PUBLIC_KEY = b64u(
 
 
 def mint(
-    action, *, key=KEY, created_at=None, expires_at=None, outcome="allow_with_signoff"
+    action,
+    *,
+    key=KEY,
+    created_at=None,
+    expires_at=None,
+    outcome="allow_with_signoff",
+    approval="approved",
 ):
     payload = {
         "receipt_id": f"receipt_{uuid.uuid4().hex}",
@@ -52,6 +58,8 @@ def mint(
         "subject": "demo-operator@example.invalid",
         "claim": {"action_type": action, "outcome": outcome},
     }
+    if approval is not None:
+        payload["authorization"] = {"status": approval, "signoff_required": True}
     if expires_at is not None:
         payload["expires_at"] = expires_at
     return {
@@ -207,7 +215,16 @@ def test_receipt_cannot_move_to_changed_arguments_or_omitted_default_digest():
 
 @pytest.mark.parametrize(
     "mutation",
-    ["forged", "untrusted", "expired_age", "expired_signed", "deny", "future"],
+    [
+        "forged",
+        "untrusted",
+        "expired_age",
+        "expired_signed",
+        "deny",
+        "future",
+        "approval_pending",
+        "approval_not_recorded",
+    ],
 )
 def test_invalid_authority_refuses_before_provider_entry(mutation):
     raw = RefundTool()
@@ -235,6 +252,10 @@ def test_invalid_authority_refuses_before_provider_entry(mutation):
             action,
             created_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
         )
+    elif mutation == "approval_pending":
+        receipt = mint(action, approval="pending_signoff")
+    elif mutation == "approval_not_recorded":
+        receipt = mint(action, approval=None)
     with using_receipt(receipt), pytest.raises(ReceiptRequired):
         guarded(**ARGS)
     assert raw.calls == []

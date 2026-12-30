@@ -26,6 +26,7 @@ function mint(action: string, privKey: crypto.KeyObject, { outcome = 'allow_with
     issuer: 'ep_agent_gate',
     subject: 'agent:invoice-bot',
     claim: { action_type: action, outcome, context: { reasons: ['AI-agent financial action requires human accountability.'] } },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:cfo' },
     created_at: new Date(Date.now() - ageSec * 1000).toISOString(),
     protocol_version: 'EP-CORE-v1.0',
   };

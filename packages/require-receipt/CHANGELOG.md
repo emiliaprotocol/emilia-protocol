@@ -3,6 +3,35 @@
 
 All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
+## Unreleased
+
+### Breaking: `allow_with_signoff` needs its approval
+
+This changes a default, so the next release is 0.10.0. Packages that depend on
+`^0.9.1` do not move to it on their own.
+
+- `verifyEmiliaReceipt`, `requireEmiliaReceipt` and `makeReceiptGate` accepted a
+  receipt that says `allow_with_signoff` on the issuer's word, even when the same
+  signed payload recorded that the approval was open or refused. They now accept
+  it only when the payload records that the approval was given
+  (`authorization.status`, or an embedded signoff whose decision is `approved`),
+  or when Class-A or quorum evidence in the receipt verifies against the pinned
+  `approverKeys`.
+- New refusal reasons. `approval_not_recorded`: nothing is recorded or proven.
+  `approval_not_granted`: the approval is recorded as open, refused, lapsed, or
+  required but not given. `assurance_decision_not_approved`, now also at the
+  software tier: an embedded signoff's decision is anything but `approved`. The
+  last two apply to `allow` as well. `allowedOutcomes` waives none of them, and a
+  caller that asks for `deny` or `observe` receipts can still read them.
+- Migration: have the issuer sign `authorization: { status: 'approved', ... }`
+  once the person has approved. The hosted EMILIA issuer already does.
+  `allowUnrecordedApproval: true` keeps accepting receipts that record nothing.
+  It does not waive a recorded refusal.
+- Unchanged: a receipt that records nothing and says `allow`, or is judged at
+  Class A or quorum. There the approval itself is verified.
+- Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
+  also exported from `./edge`, whose handler now passes the reasons through.
+
 ## 0.9.2
 
 ### Security: unsigned receipt fields are validated before they are decoded

@@ -4,9 +4,9 @@
 Re-runs all six adversarial vectors the red-team found, plus the genuine
 happy-path control, against the OFFLINE verification gate (`_verify_evidence_offline`
 and the `EmiliaGuard.verify_receipt_offline` path). NO network, NO Supabase, NO
-prod: the genuine fixture is the JS-signed receipt the cross-language conformance
-suite uses, and attacker keys are generated locally with `cryptography` exactly as
-packages/python-verify/tests/test_verify.py does.
+prod: the operator's own JavaScript signer signed the genuine fixture
+(scripts/gen-operator-fixture.mts), and attacker keys are generated locally with
+`cryptography` exactly as packages/python-verify/tests/test_verify.py does.
 
     # direct (mirrors test_verify.py):
     PYTHONPATH=packages/python-verify python3 examples/tests/test_executor_approval_gate_redteam.py
@@ -52,15 +52,15 @@ from examples.executor_approval_gate import (  # noqa: E402
     load_trusted_signer_keys,
 )
 
-FIX = os.path.join(_REPO, "packages", "python-verify", "tests", "fixtures")
+FIX = os.path.join(_THIS, "fixtures")
 
 
 # ── Fixtures + helpers ───────────────────────────────────────────────────────
 def _load_fixture():
     """The genuine JS-signed EP-RECEIPT-v1 + its base64url SPKI public key."""
-    with open(os.path.join(FIX, "receipt.json")) as f:
+    with open(os.path.join(FIX, "operator-receipt.json")) as f:
         doc = json.load(f)
-    with open(os.path.join(FIX, "pubkey.txt")) as f:
+    with open(os.path.join(FIX, "operator-pubkey.txt")) as f:
         pub = f.read().strip()
     return doc, pub
 
@@ -77,7 +77,7 @@ def _evidence(doc, pub):
 
 # The request the agent actually made — must match the genuine fixture's claim.
 # Field paths: receipt_id=payload.receipt_id, amount/currency/destination=
-# payload.claim.context.*, approver=payload.claim.approver.
+# payload.claim.canonical_action.*, approver=payload.authorization.approver_id.
 GENUINE_ARGS = {
     "action_type": "large_payment_release",
     "amount": 50000,
@@ -157,7 +157,7 @@ def test_vector1_tampered_action_signature_invalid():
     even reaches the binding/pinning checks)."""
     doc, pub = _load_fixture()
     tampered = copy.deepcopy(doc)
-    tampered["payload"]["claim"]["context"]["amount"] = 82000  # tamper
+    tampered["payload"]["claim"]["canonical_action"]["amount"] = 82000  # tamper
     pinned = load_trusted_signer_keys([pub])
     r = _verify_evidence_offline(
         _evidence(tampered, pub),
@@ -179,7 +179,7 @@ def test_vector2_attacker_key_untrusted_signer():
     priv_atk, pub_atk = _attacker_keypair()
     # Attacker forges an $82k release that otherwise looks legitimate.
     payload = copy.deepcopy(doc["payload"])
-    payload["claim"]["context"]["amount"] = 82000
+    payload["claim"]["canonical_action"]["amount"] = 82000
     forged = _sign_doc(payload, priv_atk)
     pinned = load_trusted_signer_keys([pub])  # attacker key NOT pinned
     r = _verify_evidence_offline(
@@ -270,19 +270,19 @@ def test_vector3d_missing_material_fields_and_action_substitution_fail_closed():
     cases = []
 
     missing_currency = copy.deepcopy(fixture["payload"])
-    del missing_currency["claim"]["context"]["currency"]
+    del missing_currency["claim"]["canonical_action"]["currency"]
     cases.append((missing_currency, "currency mismatch"))
 
     missing_destination = copy.deepcopy(fixture["payload"])
-    del missing_destination["claim"]["context"]["destination"]
+    del missing_destination["claim"]["canonical_action"]["target_resource_id"]
     cases.append((missing_destination, "destination mismatch"))
 
     missing_approver = copy.deepcopy(fixture["payload"])
-    del missing_approver["claim"]["approver"]
+    del missing_approver["authorization"]["approver_id"]
     cases.append((missing_approver, "approver mismatch"))
 
     wrong_action = copy.deepcopy(fixture["payload"])
-    wrong_action["claim"]["action"] = "database.delete"
+    wrong_action["claim"]["action_type"] = "database.delete"
     cases.append((wrong_action, "action_type mismatch"))
 
     for payload, expected_detail in cases:
@@ -303,7 +303,7 @@ def test_vector3e_amount_comparison_does_not_round_through_float():
     """Adjacent integers above binary-float precision cannot compare equal."""
     fixture, _fixture_pub = _load_fixture()
     payload = copy.deepcopy(fixture["payload"])
-    payload["claim"]["context"]["amount"] = "9007199254740993"
+    payload["claim"]["canonical_action"]["amount"] = "9007199254740993"
     private_key, public_key = _attacker_keypair()
     signed = _sign_doc(payload, private_key)
     expected = {**GENUINE_EXPECTED, "amount": "9007199254740992"}
@@ -320,7 +320,7 @@ def test_vector3e_amount_comparison_does_not_round_through_float():
 
 # ── Vector 4: signed approval freshness ─────────────────────────────────────
 def test_vector4_fresh_signed_receipt_proceeds_under_relying_party_window():
-    """The relying party may impose a short lifetime over signed issued_at."""
+    """The relying party may impose a short lifetime over signed created_at."""
     doc, pub = _load_fixture()
     result = _verify_evidence_offline(
         _evidence(doc, pub),
@@ -478,6 +478,38 @@ def test_vector5b_consumed_status_blocked():
     assert "consumed" in CONSUMED_STATUSES
     assert "consumed" in TERMINAL_STATUSES
     assert "approved_pending_consume" in APPROVED_STATUSES
+
+    # The same partition over the state the operator SIGNED. A pinned signature
+    # over a payload that records no approval is not an approval.
+    genuine, _pub = _load_fixture()
+    key, pub = _attacker_keypair()  # any key works: the test pins this one
+    for authorization, expected_status in (
+        ({"status": "approved_pending_consume"}, "verified"),
+        ({"status": "approved"}, "verified"),
+        ({"status": "consumed"}, "already_consumed"),
+        ({"status": "pending_signoff"}, "approval_not_granted"),
+        ({"status": "denied"}, "approval_not_granted"),
+        ({"status": "expired"}, "approval_not_granted"),
+        ({"status": {"value": "approved"}}, "approval_not_granted"),
+        ({"status": None}, "approval_not_recorded"),
+        ({}, "approval_not_recorded"),
+        (None, "approval_not_recorded"),
+    ):
+        payload = copy.deepcopy(genuine["payload"])
+        approver = {"approver_id": GENUINE_EXPECTED["approver_id"]}
+        payload["authorization"] = None if authorization is None else {**approver, **authorization}
+        expected = {**GENUINE_EXPECTED, **({"approver_id": None} if authorization is None else {})}
+        store = InMemoryReplayStore()
+        r = _verify_evidence_offline(
+            _evidence(_sign_doc(payload, key), pub),
+            expected=expected,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=store,
+        )
+        assert r.status == expected_status, (authorization, r)
+        assert r.verified is (expected_status == "verified"), (authorization, r)
+        if not r.verified:
+            assert store.seen(GENUINE_EXPECTED["receipt_id"]) is False, "a refused receipt must not be spent"
 
 
 # ── Vector 6: hostile evidence bodies never raise ────────────────────────────

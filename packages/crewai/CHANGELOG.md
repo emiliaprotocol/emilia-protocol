@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Breaking: `allow_with_signoff` needs its approval
+
+This changes a default, so the next release is 0.4.0. `emilia-smolagents` depends
+on `<0.4` and does not move to it on its own.
+
+- The gate accepted a receipt that says `allow_with_signoff` on the issuer's word,
+  even when the same signed payload recorded that the approval was open or
+  refused. The payload must now record that the approval was given. Otherwise the
+  receipt is refused as `approval_not_recorded`, `approval_not_granted`, or
+  `assurance_decision_not_approved` for an embedded signoff. This mirrors
+  `verifyEmiliaReceipt` in `packages/require-receipt`.
+- `allow_unrecorded_approval=True` on `ReceiptGate`, `require_receipt` and
+  `guard_crewai_tool` keeps accepting receipts that record nothing. It does not
+  waive a recorded refusal.
+- Unchanged: a receipt that records nothing and says `allow`, or is judged above
+  the software tier. There `verify_assurance` decides.
+
 ## 0.3.5 (2026-09-05)
 
 - Require `emilia-verify>=2.8.5,<3`, including its packaging correction and

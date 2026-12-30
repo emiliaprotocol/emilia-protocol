@@ -402,6 +402,15 @@ export function withMcpLoopBreaker(handler: (...args: any[]) => any, options: An
 }
 
 /**
+ * At Class A and quorum the caller verifies the approval itself, right after the
+ * receipt. Below that, the receipt must record the approval it relies on.
+ */
+function receiptPolicy(verifyOpts: AnyRecord, action: string, requiredTier: string): AnyRecord {
+  const verifiesApproval = requiredTier === 'class_a' || requiredTier === 'quorum';
+  return { ...verifyOpts, action, ...(verifiesApproval ? { allowUnrecordedApproval: true } : {}) };
+}
+
+/**
  * Verify "no irreversible tool call without a valid receipt".
  *
  * Verifies the presented receipt OFFLINE via require-receipt (pinned issuer
@@ -426,14 +435,14 @@ export function demandReceipt({ action, args = {}, meta = {}, verifyOpts = {} }:
   if (!doc) {
     return { ok: false, refusal: refusal(action, 'No EMILIA receipt presented.') };
   }
-  const v = verifyEmiliaReceipt(doc, { ...verifyOpts, action });
+  const requiredTier = verifyOpts.assuranceClass || verifyOpts.assurance_class || 'software';
+  const v = verifyEmiliaReceipt(doc, receiptPolicy(verifyOpts, action, requiredTier));
   if (!v.ok) {
     return {
       ok: false,
       refusal: refusal(action, `Receipt rejected: ${v.reason}.`, { rejected: v }),
     };
   }
-  const requiredTier = verifyOpts.assuranceClass || verifyOpts.assurance_class || 'software';
   const assurance = evaluateReceiptAssurance(doc, requiredTier, verifyOpts);
   if (!assurance.ok) {
     return {
@@ -739,6 +748,8 @@ export class ProvenanceLedger {
  *   Offline verifier policy. Class-A requires pinned rpId + allowedOrigins;
  *   quorum requires a relying-party-pinned quorumPolicy and approver keys.
  *   Passed to require-receipt: { trustedKeys, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   For a tool below Class A, `allow_with_signoff` also needs an approval that
+ *   the issuer recorded, unless allowUnrecordedApproval is true.
  * @property {(ctx:object)=>Promise<{approved:boolean, reason?:string, by?:string}>} [requestConsent]
  *   ADAPTER. Obtain end-user/operator consent for an irreversible action.
  *   No-op default REFUSES (fail closed) unless requireSignoff is false.
@@ -955,7 +966,7 @@ export function withMcpGuard(handler: (...args: any[]) => any, options: AnyRecor
     // 4) Verify what we just issued, offline, via the SAME demand hook. No new
     //    trust: even our own issuer must produce a receipt that verifies. Fail
     //    closed if it doesn't (e.g. issuer misconfigured, wrong action binding).
-    const selfCheck = verifyEmiliaReceipt(doc, { ...verifyOpts, action });
+    const selfCheck = verifyEmiliaReceipt(doc, receiptPolicy(verifyOpts, action, requiredTier));
     if (!selfCheck.ok) {
       return refusal(action, `Issued receipt failed self-verification: ${selfCheck.reason}.`, {
         stage: 'issue',

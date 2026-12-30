@@ -100,7 +100,7 @@ Each action entry has:
 | `action_type` | Canonical EP action bound into the receipt. |
 | `risk` | `low`, `medium`, `high`, or `critical`. |
 | `receipt_required` | Boolean gate. |
-| `assurance_class` | `software`, `class_a`, or `quorum`. |
+| `assurance_class` | `software`, `class_a`, or `quorum`. At `software`, a receipt that says `allow_with_signoff` must record that the approval was given; above it, the approval itself is verified. |
 | `max_age_sec` | Maximum accepted receipt age. |
 | `quorum` | Optional quorum requirement for high-stakes actions. |
 | `control.authorization` | Optional closed `{ authorization_endpoint, flow }` acquisition descriptor. |

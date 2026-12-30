@@ -33,6 +33,7 @@ function mintReceipt(action) {
     subject: 'cfo@example.com',
     created_at: new Date().toISOString(),
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'cfo@example.com' },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'cfo@example.com' },
   };
   return {
     '@version': 'EP-RECEIPT-v1',

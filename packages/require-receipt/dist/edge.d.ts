@@ -1,3 +1,4 @@
+export { recordedApprovalRefusal } from './acquisition.js';
 type JsonObject = Record<string, unknown>;
 type HeaderValue = string | string[] | undefined;
 type HeaderSource = Headers | Iterable<[string, string]> | Record<string, HeaderValue>;
@@ -101,5 +102,4 @@ export type ReceiptRequiredEdgeOptions = {
  * one-use irreversible consequence boundary.
  */
 export declare function createReceiptRequiredEdgeHandler(options: ReceiptRequiredEdgeOptions): (request: EdgeRequestLike) => Promise<EdgeDecision>;
-export {};
 //# sourceMappingURL=edge.d.ts.map

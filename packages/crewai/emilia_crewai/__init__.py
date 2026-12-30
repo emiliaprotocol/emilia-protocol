@@ -17,6 +17,10 @@ This mirrors, in Python, the canonical @emilia-protocol/require-receipt
 ``makeReceiptGate`` + ``verifyEmiliaReceipt`` semantics:
   * TARGET BINDING   — a receipt binds the exact action ("action" or "action:target").
   * AGE / OUTCOME    — reject stale receipts and non-allow outcomes.
+  * APPROVAL STATE   — ``allow_with_signoff`` needs an approval that the signed
+                       payload records as given. An approval recorded as open,
+                       refused or still required is always rejected. The record
+                       is the issuer's; use assurance_class to require proof.
   * REPLAY SAFETY    — reserve before execution; commit after any execution attempt.
   * SANITIZED REASON — refusals expose only a reason code, never signer detail.
 
@@ -56,6 +60,17 @@ __all__ = [
 DEFAULT_MAX_AGE_SEC = 900
 DEFAULT_ALLOWED_OUTCOMES = ("allow", "allow_with_signoff")
 RECEIPT_VERSION = "EP-RECEIPT-v1"
+# How an issuer records the state of the human approval in the signed
+# ``payload.authorization`` block. Mirrors recordedApprovalRefusal in
+# packages/require-receipt. ``signoff_required`` stays true after the approval is
+# given, and one granted state is spelled ``approved_pending_consume``, so neither
+# the flag nor the word "pending" means anything on its own.
+_APPROVAL_GRANTED_STATES = frozenset({"approved", "approved_pending_consume", "consumed"})
+_APPROVAL_NOT_GRANTED_STATES = frozenset({
+    "pending", "pending_signoff", "challenge_issued", "challenge_viewed",
+    "denied", "rejected", "declined", "amended", "expired", "revoked", "cancelled",
+    "indeterminate", "observed",
+})
 _RFC3339_INSTANT = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
 )
@@ -151,6 +166,45 @@ def _now() -> float:
     return datetime.now(timezone.utc).timestamp()
 
 
+def _recorded_approval_refusal(payload: dict, allow_unrecorded: bool = False) -> Optional[str]:
+    """Why this signed payload does not record a given approval, or None.
+
+    None means the issuer signed that the approval was given, or that none was
+    needed. That is the issuer's statement, not proof of the person's answer.
+    The payload is application-defined, so an ``authorization`` block in another
+    vocabulary records nothing here. ``allow_unrecorded`` accepts
+    ``allow_with_signoff`` without a record. It never waives a recorded refusal.
+    """
+    claim = payload.get("claim")
+    claim = claim if isinstance(claim, dict) else {}
+    record = payload.get("authorization")
+    granted = False
+    if isinstance(record, dict):
+        state = record.get("status")
+        status = state.lower() if isinstance(state, str) else ""
+        granted = status in _APPROVAL_GRANTED_STATES or (state is None and all(
+            isinstance(record.get(member), str) and record[member]
+            for member in ("approver_id", "approved_at")
+        ))
+        required = record.get("signoff_required")
+        required = required is not None and required is not False
+        if status in _APPROVAL_NOT_GRANTED_STATES or (required and not granted):
+            return "approval_not_granted"
+    # An embedded human signoff states its own decision. One that states none
+    # predates the member and records nothing.
+    for holder in (payload, claim):
+        signoff = holder.get("signoff")
+        context = signoff.get("context") if isinstance(signoff, dict) else None
+        if not isinstance(context, dict) or "decision" not in context:
+            continue
+        if context["decision"] != "approved":
+            return "assurance_decision_not_approved"
+        granted = True
+    if claim.get("outcome") == "allow_with_signoff" and not granted and not allow_unrecorded:
+        return "approval_not_recorded"
+    return None
+
+
 def bind_call_action(
     base_action: str,
     tool_name: str,
@@ -222,6 +276,9 @@ class ReceiptGate:
     run -> commit after any invocation attempt so a caller cannot get the
     ordering wrong. Use the lower-level ``check``/``commit``/``release`` only
     when the caller can prove whether execution began.
+
+    A receipt that says ``allow_with_signoff`` must record the approval it asks
+    for. ``allow_unrecorded_approval=True`` takes the issuer's word instead.
     """
 
     def __init__(
@@ -235,6 +292,7 @@ class ReceiptGate:
         assurance_class: str = "software",
         verify_assurance: Optional[Callable[[Any, str], Any]] = None,
         max_future_skew_sec: int = 60,
+        allow_unrecorded_approval: bool = False,
     ):
         if not action:
             raise ValueError("ReceiptGate: `action` is required")
@@ -260,6 +318,9 @@ class ReceiptGate:
                 )
         self._assurance_class = assurance_class
         self._verify_assurance = verify_assurance
+        # Above the software tier the approval itself is verified, so no record
+        # is needed. Below it, only an explicit True takes the issuer's word.
+        self._allow_unrecorded = assurance_class != "software" or allow_unrecorded_approval is True
 
     def bound_action_for(self, target: Any = None) -> str:
         if callable(self._action):
@@ -311,6 +372,13 @@ class ReceiptGate:
 
         if self._outcomes and claim.get("outcome") not in self._outcomes:
             return (False, "outcome_not_accepted", None)
+
+        # ``deny`` and ``observe`` never authorize: a caller that accepts one is
+        # reading a record, not relying on an approval.
+        if claim.get("outcome") not in ("deny", "observe"):
+            refusal = _recorded_approval_refusal(payload, self._allow_unrecorded)
+            if refusal is not None:
+                return (False, refusal, None)
 
         if self._assurance_class != "software":
             if not callable(self._verify_assurance):
@@ -448,6 +516,7 @@ def require_receipt(
     assurance_class: str = "software",
     verify_assurance: Optional[Callable[[Any, str], Any]] = None,
     max_future_skew_sec: int = 60,
+    allow_unrecorded_approval: bool = False,
 ):
     """Decorator: gate a tool function behind an offline EMILIA receipt.
 
@@ -467,6 +536,7 @@ def require_receipt(
             assurance_class=assurance_class,
             verify_assurance=verify_assurance,
             max_future_skew_sec=max_future_skew_sec,
+            allow_unrecorded_approval=allow_unrecorded_approval,
         )
 
         @functools.wraps(fn)
@@ -500,6 +570,7 @@ def guard_crewai_tool(
     assurance_class: str = "software",
     verify_assurance: Optional[Callable[[Any, str], Any]] = None,
     max_future_skew_sec: int = 60,
+    allow_unrecorded_approval: bool = False,
 ):
     """Wrap a CrewAI BaseTool *instance* so its ``_run`` requires a receipt.
 
@@ -520,6 +591,7 @@ def guard_crewai_tool(
         assurance_class=assurance_class,
         verify_assurance=verify_assurance,
         max_future_skew_sec=max_future_skew_sec,
+        allow_unrecorded_approval=allow_unrecorded_approval,
     )
 
     @functools.wraps(original)

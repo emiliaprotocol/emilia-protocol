@@ -117,7 +117,11 @@ export { receiptAssuranceTier };
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']]
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   on the issuer's word. By default the receipt must record the approval or
+ *   carry evidence of it that verifies; see verifyEmiliaReceipt. Has no effect at
+ *   Class A and quorum, where the approval itself is verified.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
  * @param {string} [opts.assuranceClass]
@@ -149,6 +153,7 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     allowInlineKey = false,
     maxAgeSec = 900,
     allowedOutcomes,
+    allowUnrecordedApproval = false,
     statusCode = RECEIPT_REQUIRED_STATUS,
     manifestUrl,
     assuranceClass,
@@ -250,6 +255,9 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
       actionHash: observedHash,
       requiredFields: pinnedRequiredFields,
       caidSelector: pinnedCaidSelector,
+      // Above the software tier, the approval itself is verified below.
+      allowUnrecordedApproval: requiredTier !== 'software' || allowUnrecordedApproval,
+      approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy,
     });
     if (!v.ok) return refuse(boundAction, v.reason || 'receipt_invalid', observedHash); // sanitized: reason code only
 

@@ -15,6 +15,8 @@ liability* — and the thing that makes agents adopt EMILIA on their own.
 > middleware configured with only `action` proves only that the trusted issuer
 > signed that action type. Use `@emilia-protocol/gate` or the edge handler below
 > for the full reserve-before-effect and one-use consequence boundary.
+> A receipt that says `allow_with_signoff` must also carry its approval; see
+> [What `allow_with_signoff` needs](#what-allow_with_signoff-needs).
 
 ```bash
 npm install @emilia-protocol/require-receipt
@@ -48,6 +50,53 @@ app.post(
   },
 );
 ```
+
+## What `allow_with_signoff` needs
+
+`claim.outcome` is the issuer's policy decision. `allow_with_signoff` says that
+the action is allowed once a named human signs off. It does not say that the
+human did. `verifyEmiliaReceipt`, `requireEmiliaReceipt` and `makeReceiptGate`
+therefore accept it only together with the approval, in one of two forms:
+
+- **Recorded.** The signed payload says that the approval was given:
+  `authorization.status` is `approved`, `approved_pending_consume` or `consumed`,
+  or an embedded `signoff` has the signed decision `approved`. A record with no
+  `status` needs both `approver_id` and `approved_at`.
+- **Verified.** The receipt carries Class-A or quorum evidence, and it verifies
+  against the `approverKeys` you pinned.
+
+```js
+// The payload an issuer signs once the person has approved
+{
+  receipt_id: 'rcpt_...',
+  created_at: '2026-06-04T00:00:30Z',
+  claim: { action_type: 'payment.release', outcome: 'allow_with_signoff', approver: 'ep:approver:cfo' },
+  authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:cfo', approved_at: '2026-06-04T00:00:20Z' },
+}
+```
+
+| The signed payload | Refused as |
+|---|---|
+| says `allow_with_signoff` and records no approval | `approval_not_recorded` |
+| records the approval as open, refused or lapsed: `pending`, `pending_signoff`, `denied`, `rejected`, `expired`, `revoked`, `cancelled`, … | `approval_not_granted` |
+| sets `authorization.signoff_required` and does not record that it was given | `approval_not_granted` |
+| embeds a `signoff` whose signed `context.decision` is anything but `approved` | `assurance_decision_not_approved` |
+
+The last three apply to `allow` as well, and `allowedOutcomes` waives none of them.
+
+**A recorded approval is the issuer's statement.** To require the person's own
+signature over the exact action, set `assuranceClass: 'class_a'` or `'quorum'` in
+`makeReceiptGate` or `requireEmiliaReceipt`, with pinned `approverKeys`, `rpId`
+and `allowedOrigins` (and a `quorumPolicy` for `'quorum'`).
+
+**Upgrading from 0.9.** Until 0.10.0, a receipt that recorded nothing was accepted
+on the issuer's word. Have your issuer add the record. If it cannot yet,
+`allowUnrecordedApproval: true` restores the old behavior. Set it only for an
+issuer that signs after the person has approved, never before. It does not waive
+a recorded refusal.
+
+A custom verifier, such as an edge `verifyReceipt`, applies the same rules with
+`recordedApprovalRefusal(payload)` after it has checked the signature.
 
 ## Receipt Required loop (why agents self-adopt)
 
@@ -175,8 +224,12 @@ const v = verifyEmiliaReceipt(receiptDoc, {
   action: 'payment.release',
   maxAgeSec: 900,
 });
-// { ok, reason?, outcome?, subject?, receipt_id?, signer? }
+// { ok, reason?, detail?, outcome?, subject?, receipt_id?, signer? }
 ```
+
+`ok: true` with `outcome: 'allow_with_signoff'` means that the issuer recorded the
+approval, or that evidence of it verified. See
+[What `allow_with_signoff` needs](#what-allow_with_signoff-needs).
 
 Offline Ed25519 over canonical JSON — same shape as
 [`@emilia-protocol/verify`](https://www.npmjs.com/package/@emilia-protocol/verify).

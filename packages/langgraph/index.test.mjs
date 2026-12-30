@@ -33,6 +33,7 @@ function mintReceipt(action, { keypair = issuer, publicKey = TRUSTED_KEY } = {})
       outcome: 'allow_with_signoff',
       approver: 'approver@example.com',
     },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'approver@example.com' },
   };
   const signature = crypto.sign(
     null,
