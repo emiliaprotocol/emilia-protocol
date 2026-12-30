@@ -87,6 +87,16 @@ Historical entries below retain the labels used when they were written.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
 
+### An entity can confirm a receipt about it
+
+- `POST /api/receipts/confirm` answered every request with `503` where the database answers
+  through a PostgREST before 14.4, as in the air-gapped bundle (12.2.3) and on a hosted
+  Supabase with such a version. PostgREST applied the condition on the deadline to the
+  updated row as well and did not find the column there. The condition is written so that
+  every version understands it.
+- A receipt that does not exist gets `404` instead of `503`.
+- What to change: nothing.
+
 ### No failed database request behind every receipt
 
 - After each receipt, dispute and report the service tried to store a second event with

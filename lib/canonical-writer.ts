@@ -276,7 +276,7 @@ export async function canonicalBilateralConfirm(
     .from('receipts')
     .select('receipt_id, entity_id, submitted_by, bilateral_status, confirmation_deadline')
     .eq('receipt_id', receiptId)
-    .single();
+    .maybeSingle();
 
   if (receiptError) return { error: 'Could not load bilateral receipt state', status: 503 };
   if (!receipt) return { error: 'Receipt not found', status: 404 };
@@ -326,11 +326,15 @@ export async function canonicalBilateralConfirm(
     .eq('receipt_id', receiptId)
     .eq('entity_id', confirmingEntityId)
     .neq('submitted_by', confirmingEntityId)
-    .eq('bilateral_status', 'pending_confirmation')
-    .or(`confirmation_deadline.is.null,confirmation_deadline.gte.${now}`)
+    .eq('bilateral_status', 'pending_confirmation');
+  // One plain condition on the deadline read above, not or(): PostgREST before
+  // 14.4 applies an or() to the updated row as well, does not find the column
+  // there and refuses the update.
+  const { data: committed, error: transitionError } = await (deadlineMs === null
+    ? transition.is('confirmation_deadline', null)
+    : transition.gte('confirmation_deadline', now))
     .select('receipt_id, bilateral_status, provenance_tier')
     .maybeSingle();
-  const { data: committed, error: transitionError } = await transition;
   if (transitionError) return { error: 'Could not persist bilateral receipt transition', status: 503 };
   if (!committed) return { error: 'Receipt state changed and is no longer pending confirmation', status: 409 };
 

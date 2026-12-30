@@ -14,6 +14,7 @@ import { POST as fileDispute } from '../app/api/disputes/file/route.js';
 import { POST as respond } from '../app/api/disputes/respond/route.js';
 import { POST as fileReport } from '../app/api/disputes/report/route.js';
 import { POST as withdraw } from '../app/api/disputes/withdraw/route.js';
+import { POST as confirmReceipt } from '../app/api/receipts/confirm/route.js';
 import { POST as submitReceipt } from '../app/api/receipts/submit/route.js';
 import { POST as initiate } from '../app/api/handshake/route.js';
 import { POST as present } from '../app/api/handshake/[handshakeId]/present/route.js';
@@ -298,6 +299,39 @@ suite('routes that write', () => {
       expect([status, body.type.split('/').at(-1)]).toEqual([429, 'abuse_detected']);
       expect(body.detail).toContain('dispute_flooding');
       expect((await dispute(await receipt(subject, submitter), submitter)).status).toBe(201);
+    });
+  });
+
+  describe('POST /api/receipts/confirm', () => {
+    /** A receipt that waits for the entity it is about. */
+    async function pending(subject: Entity, submitter: Entity, deadline: string | null): Promise<string> {
+      const receiptId = await receipt(subject, submitter);
+      await sql(
+        `UPDATE receipts SET bilateral_status = 'pending_confirmation',
+                             confirmation_deadline = now() + $2::interval WHERE receipt_id = $1`, [receiptId, deadline]);
+      return receiptId;
+    }
+    const stored = async (receiptId: string) => (await sql(
+      'SELECT bilateral_status, provenance_tier FROM receipts WHERE receipt_id = $1', [receiptId]))[0];
+
+    it.each([['before its deadline', '1 hour'], ['without a deadline', null]])('accepts an answer %s', async (_when, deadline) => {
+      const [subject, submitter] = [await entity(), await entity()];
+      const [first, second] = [await pending(subject, submitter, deadline), await pending(subject, submitter, deadline)];
+
+      expect((await send(confirmReceipt, { receipt_id: first, confirm: true }, subject)).status).toBe(200);
+      expect(await stored(first)).toEqual({ bilateral_status: 'confirmed', provenance_tier: 'bilateral' });
+      expect((await send(confirmReceipt, { receipt_id: second, confirm: false }, subject)).status).toBe(200);
+      expect(await stored(second)).toEqual({ bilateral_status: 'disputed', provenance_tier: 'self_attested' });
+    });
+
+    it('refuses an answer that is late, from somebody else or about no receipt', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+      const [late, open] = [await pending(subject, submitter, '-1 hour'), await pending(subject, submitter, '1 hour')];
+
+      expect((await send(confirmReceipt, { receipt_id: late, confirm: true }, subject)).status).toBe(410);
+      expect((await send(confirmReceipt, { receipt_id: open, confirm: true }, submitter)).status).toBe(403);
+      expect((await send(confirmReceipt, { receipt_id: 'ep_rcpt_none', confirm: true }, subject)).status).toBe(404);
+      expect([(await stored(late)).bilateral_status, (await stored(open)).bilateral_status]).toEqual(['expired', 'pending_confirmation']);
     });
   });
 
