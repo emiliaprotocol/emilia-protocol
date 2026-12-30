@@ -3,9 +3,8 @@
 // A receipt that needs more than one person, through the real routes: create,
 // ask, first approval, second approval, consume. After every step the test asks
 // all the places that state an approval (status, evidence, consume, the Cloud
-// list, the public page), because they once disagreed: consume knew that two
-// people were required, and the others called the receipt approved, and signed
-// it, after the first.
+// list, the public page), because every one of them must give the answer that
+// consume gives.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -185,6 +184,9 @@ describe('a payment that needs two people', () => {
     expect(signed).toMatchObject({ signed: true, signoff: { recorded_decision: 'approved', approver_id: ada.approverId } });
     const { authorization } = signed.document.payload;
     const [adaEvent, benEvent] = db.events('guard.signoff.approved');
+    // What each device signed says so as well: this is one of two signatures.
+    expect(adaEvent.after_state.context).toMatchObject({ approver_index: 1, required_approvals: 2 });
+    expect(benEvent.after_state.context).toMatchObject({ approver_index: 2, required_approvals: 2 });
     expect(authorization).toMatchObject({
       status: 'approved_pending_consume',
       // The members that existed before describe the first approval.
@@ -308,6 +310,24 @@ describe('a payment that needs two people', () => {
     expect((await evidence(id)).document.payload.authorization.approvals).toHaveLength(2);
   });
 
+  it('finds the authority of each person, however many grants the other one holds', async () => {
+    // One new grant a day for Ada, each valid for a few hours; Ben has one old one.
+    const day = 24 * 3_600_000;
+    const { authority_id: _id, valid_from: _from, valid_to: _to, ...grant } = ada.authority;
+    db.insert('authorities', Array.from({ length: 300 }, (_, i) => ({
+      ...grant,
+      authority_id: `daily:${i}`,
+      valid_from: new Date(Date.now() - i * day - 3_600_000).toISOString(),
+      valid_to: new Date(Date.now() - i * day + 3_600_000).toISOString(),
+    })));
+    const { receipt, id, signoffs: [first, second] } = await askBoth();
+    await sign(ada, first);
+    await sign(ben, second);
+    expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_counted: 2 });
+    expect((await dashboard()).receipts).toMatchObject([{ status: 'approved_pending_consume', approvals_counted: 2 }]);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
   it.each(['approver_credentials', 'authorities'])('claims nothing while the registry (%s) cannot be read', async (table) => {
     const { receipt, id, signoffs: [first, second] } = await askBoth();
     await sign(ada, first);
@@ -333,6 +353,8 @@ describe('EP_TIER_QUORUM_ENFORCE=false', () => {
     const asked = await ask(id, { approver_id: ada.approverId });
     expect(asked).toMatchObject({ status: 'pending', approver_id: ada.approverId });
     await sign(ada, asked.signoff_id);
+    // The only person asked is still one of two, and that is what is signed.
+    expect(db.events('guard.signoff.approved')[0].after_state.context).toMatchObject({ approver_index: 1, required_approvals: 2 });
     expect(await status(id)).toMatchObject({ receipt_status: 'pending_signoff', approvals_required: 2, approvals_counted: 1 });
     expect(await evidence(id)).toMatchObject({ signed: false, signoff: { approvals_required: 2, approvals_counted: 1 } });
 
@@ -379,6 +401,9 @@ describe('a quorum', () => {
       expect((await sign(person, signoffs[index].signoff_id)).status).toBe(200);
     }
     expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_counted: 3 });
+    expect(db.events('guard.signoff.approved').map(({ after_state: { context } }) => context)).toMatchObject(
+      [1, 2, 3].map((place) => ({ approver_index: place, required_approvals: 3 })),
+    );
     const signed = await evidence(id);
     expect(signed.document.payload.authorization).toMatchObject({
       approver_id: ada.approverId,
@@ -413,6 +438,47 @@ describe('a quorum', () => {
   });
 });
 
+describe('a quorum for an amount that needs two different people', () => {
+  const roster = (...names: string[]) => ({
+    mode: 'threshold', required: 2, approvers: names.map((approver) => ({ role: 'approver', approver })),
+  });
+
+  it.each([
+    ['one person in two spellings', ['approver:ada', 'Approver:ADA']],
+    ['one of three people in two spellings', ['approver:ada', 'approver:ben', 'APPROVER:ada']],
+    ['the creator in another spelling', ['approver:ada', 'approver:ben', 'Agent:Treasury']],
+  ])('is refused when its roster names %s', async (_label, names) => {
+    const refused = await create({ quorum_policy: roster(...names) });
+    expect(refused.status).toBe(422);
+    expect(refused.type).toContain('approvers_not_distinct');
+    expect(db.events('guard.trust_receipt.created')).toEqual([]);
+  });
+
+  it('still takes a standing roster with the creator on it, and smaller amounts as before', async () => {
+    const standing = await create({ quorum_policy: roster('approver:ada', 'approver:ben', AGENT) });
+    expect(standing.status).toBe(201);
+    const { signoffs } = await ask(standing.receipt_id, {});
+    await sign(ada, signoffs[0].signoff_id);
+    await sign(ben, signoffs[1].signoff_id);
+    expect(await consume(standing)).toMatchObject({ status: 'consumed' });
+    expect(await create({ amount: 82_000, quorum_policy: roster('approver:ada', 'Approver:ADA') })).toMatchObject({ status: 201 });
+  });
+
+  it('does not count one person twice for a receipt that already names them twice', async () => {
+    const secondEnrolment = enrollApprover(db, 'org_acme', 'Approver:ADA');
+    const receipt = await create({ quorum_policy: roster('approver:ada', 'approver:ben') });
+    const stored = db.events('guard.trust_receipt.created')[0].after_state;
+    stored.quorum_policy = roster('approver:ada', 'Approver:ADA');
+    const { signoffs } = await ask(receipt.receipt_id, {});
+    await sign(ada, signoffs[0].signoff_id);
+    await sign(secondEnrolment, signoffs[1].signoff_id);
+    expect(await status(receipt.receipt_id)).toMatchObject({
+      receipt_status: 'pending_signoff', approvals_required: 2, approvals_counted: 1, approval_refusal: 'dual_authorization_required',
+    });
+    expect(await evidence(receipt.receipt_id)).toMatchObject({ signed: false });
+  });
+});
+
 describe('a receipt that needs one person', () => {
   it('works as before and says one of one', async () => {
     const receipt = await create({ amount: 82_000 });
@@ -426,6 +492,7 @@ describe('a receipt that needs one person', () => {
     expect(await reviewPage(asked.signoff_id)).toContain('A named human must sign this exact action before it can proceed.');
 
     await sign(ada, asked.signoff_id);
+    expect(db.events('guard.signoff.approved')[0].after_state.context).toMatchObject({ approver_index: 1, required_approvals: 1 });
     expect(await status(id)).toMatchObject({ receipt_status: 'approved_pending_consume', approvals_required: 1, approvals_counted: 1, signoff_key_class: 'A' });
     const signed = await evidence(id);
     expect(signed.signoff).toMatchObject({ recorded_decision: 'approved', decision: 'approved', approver_id: ada.approverId });

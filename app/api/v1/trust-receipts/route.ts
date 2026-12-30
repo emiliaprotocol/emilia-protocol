@@ -42,6 +42,7 @@ import {
   authorityEnforcementMode,
 } from '@/lib/env.js';
 import { requiredApprovalsForTier } from '@/lib/guard-tier.js';
+import { normalizeUserName } from '@/lib/scim/core.js';
 import { supabaseAuthorityStore, resolveAuthority } from '@/lib/authority/store.js';
 import { authorityBinding } from '@/lib/authority/resolver.js';
 import { applyAuthorityEnforcement } from '@/lib/authority/enforcement.js';
@@ -528,13 +529,29 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // could name a quorum of one. Observe mode blocks nothing: its receipts are
     // telemetry that can be neither consumed nor signed.
     const tierFloor = requiredApprovalsForTier(decision.signoffTier);
-    if (body.quorum_policy && tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE
-        && !(Number.isInteger(body.quorum_policy.required) && body.quorum_policy.required >= tierFloor)) {
-      return epProblem(
-        422,
-        'quorum_policy_below_tier',
-        `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
-      );
+    if (body.quorum_policy && tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE) {
+      const { required, approvers } = body.quorum_policy;
+      if (!(Number.isInteger(required) && required >= tierFloor)) {
+        return epProblem(
+          422,
+          'quorum_policy_below_tier',
+          `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
+        );
+      }
+      // Two spellings of one name are one person here, as in approver_ids. The
+      // creator may stand on the roster, where the quorum never counts them, but
+      // not under another spelling, where it would.
+      const names = new Set<string>([
+        actor_id,
+        ...(Array.isArray(approvers) ? approvers.map((entry: any) => entry?.approver) : []),
+      ].filter((name) => typeof name === 'string'));
+      if (new Set([...names].map(normalizeUserName)).size < names.size) {
+        return epProblem(
+          422,
+          'approvers_not_distinct',
+          'quorum_policy.approvers names one person in two spellings; different people must approve',
+        );
+      }
     }
 
     // ── EP-AUTHORITY-REGISTRY-v1: staged enforcement (server-pinned) ─────────

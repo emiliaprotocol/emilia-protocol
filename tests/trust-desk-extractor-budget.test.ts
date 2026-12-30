@@ -11,6 +11,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
@@ -493,6 +494,27 @@ describe('Trust Desk parsers: a small file cannot take the server with it', () =
     expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
   });
 
+  it('goes on when the server has no file descriptor left for a process', async () => {
+    // What Node returns then: a child without pipes, which reports the error a
+    // moment later. An error that nobody listens to would end the server.
+    vi.mocked(spawn).mockImplementationOnce((() => {
+      const child = Object.assign(new EventEmitter(), { kill: () => false });
+      setImmediate(() => {
+        child.emit('error', new Error('spawn node EMFILE'));
+        child.emit('close', -24, null);
+      });
+      return child;
+    }) as unknown as typeof spawn);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      expect(await refusal(workbook(), 'q.xlsx')).toMatch(/could not start: spawn node EMFILE/);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
+  });
+
   it('gives the parser process a memory ceiling and none of the server secrets', async () => {
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'a-secret-of-the-server');
     vi.stubEnv('TZ', 'UTC');
@@ -528,6 +550,42 @@ describe('Trust Desk plain text', () => {
     expect((await extractQuestions({ content: 'null', filename: 'q.json' })).total_questions).toBe(0);
     const result = await extractQuestions({ content: '[null, {"question": "Do you encrypt it?"}]', filename: 'q.json' });
     expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt it?']);
+  });
+});
+
+// These formats are read in the server itself, so nothing but their shape bounds
+// what they cost.
+describe('Trust Desk text formats: rows, lines, items, and text are bounded', () => {
+  const QUESTION = 'Do you encrypt customer data at rest?';
+
+  it('reads a file that is padded with millions of blank rows without keeping them', async () => {
+    for (const [filename, blank] of [['q.csv', ' ,'], ['q.tsv', ' \t'], ['q.txt', ' ']]) {
+      const content = `Question\n${'\n'.repeat(2_500_000)}${`${blank}\r\n`.repeat(500_000)}${QUESTION}\n`;
+      const before = process.memoryUsage.rss();
+      const result = await extractQuestions({ content, filename });
+      expect(process.memoryUsage.rss() - before).toBeLessThan(250 * 1024 * 1024);
+      expect(result.questions.map((q) => q.text)).toEqual([QUESTION]);
+    }
+  }, 60_000);
+
+  it.each([
+    ['csv', (count: number) => `Question\n${`${QUESTION}\n`.repeat(count - 1)}`],
+    ['tsv', (count: number) => `Question\n${`${QUESTION}\n`.repeat(count - 1)}`],
+    ['txt', (count: number) => `${QUESTION}\n`.repeat(count)],
+    ['json', (count: number) => JSON.stringify(Array.from({ length: count }, () => QUESTION))],
+  ])('sends a .%s file with more than 100,000 of them to the reviewer', async (extension, build) => {
+    const filename = `q.${extension}`;
+    expect((await extract(Buffer.from(build(100_000)), filename)).total_questions).toBeGreaterThanOrEqual(99_999);
+    expect(await refusal(Buffer.from(build(100_001)), filename)).toMatch(/more than 100000 rows, lines, or items/);
+  }, 60_000);
+
+  it('sends a row with more than 4,096 fields, or more than 8 million characters, to the reviewer', async () => {
+    const row = (fields: number) => Buffer.from(`${'x,'.repeat(fields - 1)}x\n`);
+    expect((await extract(row(4_096), 'q.csv')).total_questions).toBe(0);
+    expect(await refusal(row(4_097), 'q.csv')).toMatch(/more than 4096 fields/);
+    for (const extension of ['csv', 'txt', 'json']) {
+      expect(await refusal(Buffer.alloc(8 * 1024 * 1024 + 1, 0x20), `q.${extension}`)).toMatch(/characters of text/);
+    }
   });
 });
 

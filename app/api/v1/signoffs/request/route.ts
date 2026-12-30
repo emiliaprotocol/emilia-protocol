@@ -180,7 +180,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return epProblem(422, 'invalid_quorum_policy', 'quorum_policy.approvers must be a non-empty roster');
       }
       const signoffs = roster.map((a) => ({ signoff_id: `sig_${crypto.randomBytes(16).toString('hex')}`, role: a.role, approver_id: a.approver }));
-      const rows = signoffs.map((s) => ({
+      const rows = signoffs.map((s, index) => ({
         event_type: 'guard.signoff.requested',
         actor_id: initiatorEntityId,
         actor_type: 'principal',
@@ -190,6 +190,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         before_state: null,
         after_state: {
           signoff_id: s.signoff_id,
+          approver_index: index + 1,
           initiator_id: initiatorEntityId,
           action_hash: created.after_state.action_hash,
           expires_at: expiresAt,
@@ -268,6 +269,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         before_state: null,
         after_state: {
           ...signoff,
+          approver_index: index + 1,
           initiator_id: initiatorEntityId,
           action_hash: created.after_state.action_hash,
           expires_at: expiresAt,

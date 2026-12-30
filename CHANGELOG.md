@@ -104,9 +104,8 @@ Historical entries below retain the labels used when they were written.
 ### Guard policy: a request cannot talk its way out of a signoff
 
 - A vendor bank-account change (`vendor_bank_account_change`) always waits for
-  a named person with a passkey, on `POST /api/v1/trust-receipts` and on every
-  FinGuard and GovGuard adapter. The list of changed fields in the request no
-  longer plays a part in that decision.
+  a named person with a passkey, whatever the request says about the change, on
+  `POST /api/v1/trust-receipts` and on every FinGuard and GovGuard adapter.
 - A benefit address change (`benefit_address_change`) passes without a person
   only when the request names at least one changed field, every field it names
   is cosmetic (today that is `display_name`), and neither the before/after
@@ -182,7 +181,10 @@ Historical entries below retain the labels used when they were written.
 - `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
   of their own, one after the other. It may take 10 seconds and 384 MB of
   memory and return 8 million characters, and it receives no secrets.
-- One pasted line with a long run of question marks no longer takes minutes.
+- Pasted text and `.csv`, `.tsv`, `.json`, `.md`, and `.txt` files are read in the
+  server itself. They may hold 100,000 rows, lines, or list items with text,
+  4,096 fields in a row, and 8 million characters. Blank rows and lines do not
+  count.
 - Whatever goes over a limit or cannot be read gets the existing answer: a
   reviewer looks at it (`extraction_unsupported:<format>`), and
   `POST /api/trust-desk/triage` returns 415. A file that a parser rejected used
@@ -214,9 +216,7 @@ Historical entries below retain the labels used when they were written.
 
 - A receipt that needs two people (`signoff_tier: dual`, payments of 1,000,000
   and above) or a quorum is signed by `GET /api/v1/trust-receipts/{id}/evidence`
-  only when everyone who must approve has. Before, one approval was enough for
-  the signature, and for a quorum on an otherwise allowed action not even that,
-  while the consume step already asked for everyone. This holds with
+  only when everyone who must approve has. This holds with
   `EP_TIER_QUORUM_ENFORCE=false` too: that switch only decides what consume
   accepts and whether one person may be asked.
 - Every place that states an approval now uses the decision consume uses
@@ -228,6 +228,9 @@ Historical entries below retain the labels used when they were written.
   counted approval in `approvals` (who, when, key class) and the
   `quorum_policy` if there is one. `approver_id`, `approved_at` and
   `approver_key_class` still describe the first approval.
+- The text each approver's device signs states how many people the receipt
+  requires (`required_approvals`) and which of those asked the signer is
+  (`approver_index`). For a receipt that needs one person it is unchanged.
 - A `dual` receipt can get its second approval: `POST /api/v1/signoffs/request`
   takes both people in `approver_ids` and records both requests together.
   `POST /api/cloud/approvals` takes the second person in `second_approver_id`
@@ -244,7 +247,8 @@ What you have to change:
   approver only. A receipt that already asked one person has to be created
   again.
 - A `quorum_policy` may not ask for fewer people than the amount requires
-  (`quorum_policy_below_tier`).
+  (`quorum_policy_below_tier`), and for these amounts its roster may not name one
+  person, or the creator, in two spellings (`approvers_not_distinct`).
 - A receipt signed before this change does not say how many people were
   required. For amounts that need two people, and for quorums, fetch the
   evidence again: it is unsigned if somebody is missing.

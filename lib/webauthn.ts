@@ -60,6 +60,10 @@ export interface AuthorizationContextParams {
   decision?: 'approved' | 'denied' | null;
   displayHash?: string | null;
   ceremony?: SignoffCeremonyBinding | null;
+  /** This approver's place among the people who were asked, from 1. */
+  approverIndex?: number;
+  /** How many different people the receipt requires. */
+  requiredApprovals?: number;
 }
 
 export interface AuthorizationContext {
@@ -97,9 +101,14 @@ export function buildAuthorizationContext({
   decision = null,
   displayHash = null,
   ceremony = null,
+  approverIndex = 1,
+  requiredApprovals = 1,
 }: AuthorizationContextParams): AuthorizationContext {
   if (decision !== null && decision !== 'approved' && decision !== 'denied') {
     throw new TypeError('decision must be approved, denied, or null');
+  }
+  if (![approverIndex, requiredApprovals].every((count) => Number.isSafeInteger(count) && count > 0)) {
+    throw new TypeError('approverIndex and requiredApprovals must be positive integers');
   }
   const ctx: AuthorizationContext = {
     ep_version: '1.0',
@@ -109,8 +118,10 @@ export function buildAuthorizationContext({
     policy_hash: policyHash || null,
     initiator: initiatorId,
     approver: approverId,
-    approver_index: 1,
-    required_approvals: 1,
+    // Signed, so that one of several signatures never reads as the only one
+    // needed (EP draft §9).
+    approver_index: approverIndex,
+    required_approvals: requiredApprovals,
     nonce: signoffId,
     issued_at: issuedAt,
     expires_at: expiresAt,

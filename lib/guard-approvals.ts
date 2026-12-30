@@ -31,6 +31,7 @@ import {
 } from './guard-signoff-binding.js';
 import { deriveSignoffUserVerification } from './guard-signoff-uv.js';
 import { requiredApprovalsForTier } from './guard-tier.js';
+import { normalizeUserName } from './scim/core.js';
 import { decisionsToMembers } from './signoff/attestation-members.js';
 import { quorumGate } from './signoff/quorum-session.js';
 import { getRpConfig } from './webauthn.js';
@@ -90,7 +91,7 @@ export const NO_APPROVAL_FACTS: ApprovalFacts = Object.freeze({
 const CREDENTIAL_COLUMNS = 'organization_id, approver_id, credential_id, public_key_spki, key_class, valid_from, valid_to, revoked_at';
 // The database API takes the ids in the address of the request, and returns at
 // most 1000 rows without saying when it stops early. One credential id is one
-// row; one person can hold many grants, of which the newest 100 are read.
+// row; one person can hold many grants, of which the newest 100 decide.
 const CREDENTIALS_PER_QUERY = 50;
 const GRANTS_PER_PERSON = 100;
 const PEOPLE_PER_QUERY = 10;
@@ -131,11 +132,32 @@ function approverNames({ actor_id: actorId, after_state: decision }: GuardAuditE
   return [decision?.approver_id, decision?.context?.approver, actorId];
 }
 
+type RegistryAnswer = { data: Row[] | null; error: unknown };
+
+/**
+ * One person's grants must not push another person's out of a shared page. A
+ * full page may have stopped before somebody's grants, so it is read again one
+ * person at a time, as many rows for each of them as decide.
+ */
+async function readGrants(
+  people: string[],
+  query: (page: string[], limit: number) => PromiseLike<RegistryAnswer>,
+): Promise<RegistryAnswer> {
+  const limit = GRANTS_PER_PERSON * people.length;
+  const shared = await query(people, limit);
+  if (shared.error || people.length < 2 || (shared.data || []).length < limit) return shared;
+  const each = await Promise.all(people.map((person) => query([person], GRANTS_PER_PERSON)));
+  return {
+    data: each.flatMap((answer) => answer.data || []),
+    error: each.find((answer) => answer.error)?.error || null,
+  };
+}
+
 async function readByIds(
   label: string,
   ids: string[],
   idsPerQuery: number,
-  query: (page: string[]) => PromiseLike<{ data: Row[] | null; error: unknown }>,
+  query: (page: string[]) => PromiseLike<RegistryAnswer>,
 ): Promise<RegistryRead> {
   const pages: string[][] = [];
   for (let start = 0; start < ids.length; start += idsPerQuery) {
@@ -171,14 +193,14 @@ export async function loadApprovalFacts(
       .select(CREDENTIAL_COLUMNS)
       .eq('organization_id', organizationId)
       .in('credential_id', ids)),
-    readByIds('authority', people, PEOPLE_PER_QUERY, (ids) => supabase
+    readByIds('authority', people, PEOPLE_PER_QUERY, (ids) => readGrants(ids, (page, limit) => supabase
       .from('authorities')
       .select(AUTHORITY_COLUMNS)
       .eq('subject_type', 'human_approver')
       .eq('organization_id', organizationId)
-      .in('subject_ref', ids)
+      .in('subject_ref', page)
       .order('valid_from', { ascending: false })
-      .limit(GRANTS_PER_PERSON * ids.length)),
+      .limit(limit))),
   ]);
 
   const quorumTemplates: ApprovalFacts['quorumTemplates'] = new Map();
@@ -296,6 +318,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     return decideGuardAuthority(
       facts.authorities.rows
         .filter((row) => row.subject_ref === approverId)
+        .slice(0, GRANTS_PER_PERSON)
         .map((row) => (row.revoked_at && revokedLater(row)
           ? { ...row, revoked_at: null, status: row.status === 'revoked' ? 'active' : row.status }
           : row)),
@@ -382,7 +405,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     const gate = quorumGate(quorumPolicy, base.action_hash, seats.map((seat) => seat.member), relyingParty);
     const counted = onePerPerson(seats.filter((seat, index) => (
       gate.members[index]?.valid === true && seat.member.signoff.context.action_hash === base.action_hash
-    )));
+    )), twoPeople);
     if (!gate.satisfied) {
       const failed = Object.entries(gate.checks || {}).filter(([, ok]) => ok === false).map(([name]) => name);
       return refuse(
@@ -526,10 +549,18 @@ function missingPeople(present: number, required: number): [number, string, stri
   ];
 }
 
-function onePerPerson(seats: { event: GuardAuditEvent; approverId: string }[]): GuardAuditEvent[] {
+/**
+ * One approval for each person. Where the value tier asks for two different
+ * people, two spellings of one name ("Alice@corp", "alice@corp") are one.
+ */
+function onePerPerson(
+  seats: { event: GuardAuditEvent; approverId: string }[],
+  spellingsAreOne: boolean,
+): GuardAuditEvent[] {
   const byPerson = new Map<string, GuardAuditEvent>();
   for (const { event, approverId } of seats) {
-    if (!byPerson.has(approverId)) byPerson.set(approverId, event);
+    const person = spellingsAreOne ? normalizeUserName(approverId) : approverId;
+    if (!byPerson.has(person)) byPerson.set(person, event);
   }
   return [...byPerson.values()];
 }
