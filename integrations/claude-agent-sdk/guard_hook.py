@@ -113,7 +113,8 @@ _DESTRUCTIVE = re.compile("|".join((
     # curl … | sh, at the first pipe after the download, but not curl … | sha256sum
     _command_with(r"\b(?:curl|wget)\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh\b", gap=r"[^|]"),
     r"\bchmod\s+-R\s+777", r"\bnpm\s+publish\b",
-    rf"\bterraform(?:{_SPACE}+--?chdir={_WORD})?{_SPACE}+(?:apply|destroy)",
+    # The value of -chdir=`pwd` is gone in the texts without ` `.
+    rf"\bterraform(?:{_SPACE}+--?chdir=(?:{_WORD})?)?{_SPACE}+(?:apply|destroy)",
     rf"\bkubectl{_OPTIONS}{_SPACE}+delete",
     # aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
     rf"\baws{_OPTIONS}{_SPACE}+[^\s;&|]+{_OPTIONS}{_SPACE}+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",

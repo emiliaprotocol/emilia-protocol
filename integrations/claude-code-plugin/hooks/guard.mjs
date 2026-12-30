@@ -133,7 +133,8 @@ const DESTRUCTIVE_SHELL = [
     // curl … | sh, at the first pipe after the download, but not curl … | sha256sum
     commandWith(re `\b(?:curl|wget)\b`, [re `\|\s*(?:sudo\s+)?(?:ba)?sh\b`], '[^|]'),
     /\bchmod\s+-R\s+777/i, /\bnpm\s+publish\b/i,
-    new RegExp(re `\bterraform(?:${SPACE}+--?chdir=${WORD})?${SPACE}+(?:apply|destroy)`, 'i'),
+    // The value of -chdir=`pwd` is gone in the texts without ` `.
+    new RegExp(re `\bterraform(?:${SPACE}+--?chdir=(?:${WORD})?)?${SPACE}+(?:apply|destroy)`, 'i'),
     new RegExp(re `\bkubectl${OPTIONS}${SPACE}+delete`, 'i'),
     // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
     new RegExp(re `\baws${OPTIONS}${SPACE}+[^\s;&|]+${OPTIONS}${SPACE}+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b`, 'i'),
