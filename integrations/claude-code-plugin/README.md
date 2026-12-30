@@ -32,14 +32,22 @@ is held for an explicit human prompt. Zero account required.
 
 ## Upgrade to signed receipts (EMILIA mode)
 
-Set two env vars and high-risk financial/external actions get minted against
-EMILIA's formally-verified policy engine, then routed to a real approver's
-device:
+Set three env vars and high-risk financial/external actions get minted against
+EMILIA's formally-verified policy engine, then opened for a named approver to
+sign on their own device:
 
 ```bash
 export EP_API_KEY="ep_live_…"     # from emiliaprotocol.ai
 export EP_ORG_ID="your-org-id"
+export EP_APPROVER_ID="ep:approver:jchen-controller"   # who has to approve
 ```
+
+`EP_APPROVER_ID` is the ID the approver's passkey is enrolled under: 3-128 letters,
+digits or `: _ . @ -`. Someone whose API key may enroll approvers does that at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the
+approver's own device. Nobody else can decide, and the identity behind
+`EP_API_KEY` cannot be its own approver. Without the setting, these calls are held
+for a local prompt and EMILIA is not contacted.
 
 Money/external MCP calls go to the policy engine; purely local risk
 (destructive shell, secret files) stays a local human prompt — it never
@@ -47,16 +55,21 @@ pollutes the financial audit trail. When Claude (via an MCP tool, e.g. a
 payments or email server) tries to move money or send something, the hook:
 
 1. **mints** a pre-action Trust Receipt (server-side policy engine decides),
-2. **opens a signoff** for a named human,
+2. **opens a signoff** for the person named in `EP_APPROVER_ID`,
 3. **blocks briefly** while they approve on their device (up to
    `EP_SIGNOFF_TIMEOUT_S`, default 30s and capped at 60s),
 4. returns `ask` with the receipt reference so the operator reviews the exact
    native command before proceeding. Verify the receipt offline with
    `npx @emilia-protocol/verify`.
 
+The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
+does not send them this link. The hook shows it only once the time to decide is
+over, in its prompt, and a repeated call opens a new signoff.
+
 ## Proven against production
 
-This exact flow ran end-to-end against the live API (2026-06-10): a simulated
+This flow ran end-to-end against the live API on 2026-06-10, before the service
+required a signoff request to name its approver: a simulated
 `mcp__payments__create_wire_transfer` for **$82,000** was intercepted, a Trust
 Receipt was minted by the formally-verified policy engine, a real signoff
 opened, the hook polled, no human approved, and it returned:

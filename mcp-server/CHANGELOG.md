@@ -1,6 +1,18 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+- `ep_guard_action` names the approver in its signoff request. The service has
+  required that since 2026-06-23, so the tool could not get a signoff. Set
+  `EP_APPROVER_ID` in the server config, or let the agent pass `approver_id`; the
+  setting wins. With neither, the tool holds the action and does not contact EMILIA.
+- The answer of `ep_guard_action` names the approver and has the link where they
+  decide, as `approve_at`.
+- Errors pass on the reason the service gives. Most showed only the HTTP status.
+- Documentation: use `https://www.emiliaprotocol.ai` as `EP_BASE_URL`. The host
+  without `www.` redirects, and the server does not follow redirects.
+
 ## 2.1.4 (2026-10-04)
 
 - Publish the rebuilt bundle with fast-uri 3.1.8 port validation and IP-literal

@@ -8,6 +8,7 @@ account and no EMILIA server.
 ```bash
 pip install langchain-emilia
 export EP_API_KEY=ep_live_...  EP_ORG_ID=your-org
+export EP_APPROVER_ID=ep:approver:jchen-controller   # who has to approve
 ```
 
 ```python
@@ -22,9 +23,9 @@ When the agent calls `transfer_funds(amount=82000, beneficiary="Northwind")`:
 
 1. **Gate** — the call is held pre-execution; EP policy returns `allow`,
    `require_signoff`, or `deny`.
-2. **Signoff** — on `require_signoff`, a named human approves on their own
-   device. The approval is cryptographically bound to the exact action
-   parameters — change one digit and it is invalid.
+2. **Signoff** — on `require_signoff`, the person named in `EP_APPROVER_ID`
+   approves on their own device. The approval is cryptographically bound to the
+   exact action parameters — change one digit and it is invalid.
 3. **Consume** — the exact receipt is atomically consumed before the tool body;
    an already-consumed receipt cannot authorize another executor.
 4. **Attest** — after the tool returns, the adapter reports executor-observed
@@ -38,6 +39,21 @@ Denials and pending holds are returned to the model as the tool's output
 (`"EMILIA — BLOCKED … transfer_funds was NOT executed."`), so the agent loop
 explains itself instead of crashing. The tool body **never runs** unless the
 gate allows it.
+
+## Name the approver
+
+`EP_APPROVER_ID`, or `EmiliaGateClient(approver_id=...)`, is the ID the approver's
+passkey is enrolled under, such as `ep:approver:jchen-controller`: 3-128 letters,
+digits or `: _ . @ -`. Someone whose API key may enroll approvers does that at
+[/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the
+approver's own device. Nobody else can decide, and the identity behind `EP_API_KEY`
+cannot be its own approver. The service consumes an approval only while the approver
+holds an active authority in your organization's registry.
+
+The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
+does not send them this link. The guard gives it in the tool's output once the time to
+decide is over, or at once with `wait_for_approval=False`. A repeated call opens a new
+signoff, so only an approval given while the guard waits lets the tool run.
 
 ## Why this is an executor-side precondition, not an "approval tool"
 
@@ -67,20 +83,21 @@ for r in guard.records:
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
 | `match` | money/external-action regex | `Callable[[str], bool]` — which tool names are gated |
 | `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`) |
-| `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = surface the signoff URL immediately |
+| `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
 | `on_event` | `None` | callback for `observed/allowed/executed/denied/pending/unreachable/indeterminate` events (SIEM hook) |
 
-`EmiliaGateClient(api_key, org_id, base_url, signoff_timeout_s=280, poll_interval_s=3)`
-reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` from the environment by default.
+`EmiliaGateClient(api_key, org_id, base_url, signoff_timeout_s=280, poll_interval_s=3, approver_id=None)`
+reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` / `EP_APPROVER_ID` from the environment by default.
 
 ## Fail-closed semantics
 
 | Situation | What happens |
 |---|---|
+| No approver is named | Tool **not executed**; EMILIA is not contacted, and the model is told which setting is missing |
 | Policy denies | Tool **not executed**; model told why |
 | Human rejects on device | Tool **not executed**; receipt records the rejection |
-| Signoff window times out | Tool **not executed**; signoff URL surfaced for retry |
+| Signoff window times out | Tool **not executed**; signoff URL surfaced, and a repeated call opens a new signoff |
 | EMILIA unreachable / network error | Tool **not executed** — never fail open |
 | Consume is not confirmed | Tool **not executed** — never fail open |
 | Tool returns but execution attestation fails | Tool may have executed; `INDETERMINATE`, **do not retry** |
