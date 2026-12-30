@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Give every database two things that only the hosted one has.
+-- Give every database three things that only the hosted one has.
 --
 -- The hosted database was changed outside the migrations, and the application
 -- relies on the result. A database built from the migrations, such as an
@@ -9,6 +9,9 @@
 --      others, while the handshake and signoff functions that came later write
 --      these two, so every handshake was refused with 23514.
 --   2. created_at on the signoff tables, by which the signoff queue sorts.
+--   3. The lock on resolve_authenticated_actor. The migration that locks such
+--      functions came before the one that creates this function, so a request
+--      without a token could still call it.
 --
 -- On the hosted database this changes nothing. The constraint takes no lock
 -- there, because it is compared first.
@@ -44,3 +47,6 @@ ALTER TABLE public.signoff_challenges
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now();
 ALTER TABLE public.signoff_attestations
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now();
+
+REVOKE EXECUTE ON FUNCTION public.resolve_authenticated_actor(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_authenticated_actor(TEXT) TO service_role;
