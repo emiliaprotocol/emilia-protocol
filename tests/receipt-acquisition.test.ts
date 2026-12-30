@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   EP_APPROVAL_FLOW,
   approvalActionHash,
@@ -16,10 +17,18 @@ import {
   pollReceiptApproval,
 } from '../packages/require-receipt/src/acquisition.ts';
 import * as publishedRequireReceipt from '../packages/require-receipt/index.js';
+import { createReceiptRequiredEdgeHandler } from '../packages/require-receipt/dist/edge.js';
 import {
   createDefaultActionControlManifest,
   createGate,
 } from '../packages/gate/index.js';
+import { gateMcpTool } from '../packages/gate/mcp.js';
+import { demandReceipt } from '../packages/mcp-guard/index.js';
+import {
+  APPROVAL_REQUIRED_FIELDS,
+  buildPaymentReleaseActionIdentity,
+  parseApprovalCreateRequest,
+} from '../lib/approval-acquisition/contract.ts';
 
 const authorization = Object.freeze({
   authorization_endpoint: 'https://authorize.example.test/v1/approvals',
@@ -490,6 +499,102 @@ describe('EP-APPROVAL-v1 acquisition client', () => {
       requesterAuthorization: 'Bearer challenge-discovered-secret',
     })).rejects.toThrow('requester_authorization_invalid');
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('EP-APPROVAL-v1: the hosted route takes what the client makes of an answer 428', () => {
+  const material = {
+    action_type: 'payment.release',
+    amount_usd: 200,
+    currency: 'USD',
+    payment_instruction_id: 'payment:bike:0001',
+    beneficiary_account_hash: `sha256:${'a'.repeat(64)}`,
+    counterparty_name: 'Bicycle Shop',
+  };
+  const identity = buildPaymentReleaseActionIdentity(material);
+  if (!identity.ok) throw new Error(identity.detail);
+  const payment = { ...material, action_caid: identity.actionCaid };
+  // The manifest that the hosted service publishes.
+  const manifest = JSON.parse(readFileSync(new URL('../public/.well-known/agent-action-control.json', import.meta.url), 'utf8'));
+  const advertised = manifest.actions.filter((entry) => entry.control?.authorization);
+  const hosted = {
+    action: 'payment.release',
+    authorization: advertised[0].control.authorization,
+    requiredFields: [...APPROVAL_REQUIRED_FIELDS],
+    caidSelector: { field: 'action_caid' },
+  };
+
+  /** Hand `required` to the client. Answers with what it would send, or why it sends nothing. */
+  async function request(required, options = {}) {
+    let sent = null;
+    try {
+      await publishedRequireReceipt.beginReceiptApproval({
+        authorization: hosted.authorization,
+        trustedAuthorization: hosted.authorization,
+        challenge: JSON.parse(JSON.stringify(required)),
+        action: payment,
+        approver_id: 'approver@example.test',
+        idempotency_key: 'idem_0123456789abcdef',
+        requesterAuthorization,
+        fetchImpl: async (_url, init) => {
+          sent = JSON.parse(String(init.body));
+          return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+        },
+        ...options,
+      });
+    } catch (error) {
+      return { sent, reason: error.message };
+    }
+    throw new Error('the stand-in service answers 503');
+  }
+
+  const answers: [string, () => Promise<any>][] = [
+    ['the middleware (HTTP)', async () => {
+      let body: any;
+      const response = { setHeader() {}, status: () => ({ json(answer) { body = answer; } }) };
+      publishedRequireReceipt.requireEmiliaReceipt({ ...hosted, statusCode: 428, maxAgeSec: 900 })(
+        { headers: {}, body: {} }, response, () => { throw new Error('the route must not open'); },
+      );
+      return body;
+    }],
+    ['makeReceiptGate', async () => (await makeReceiptGate(hosted).check(null, { observedAction: payment })).body],
+    ['the edge handler (HTTP)', async () => (await createReceiptRequiredEdgeHandler({
+      ...hosted, projectAction: () => payment, verifyReceipt: () => ({ ok: false }),
+    } as any)({ method: 'POST', url: 'https://pay.example.test/release', headers: {} }) as any).body],
+    ...advertised.map((entry): [string, () => Promise<any>] => [
+      `Gate, manifest entry ${entry.id} (${entry.match.protocol})`,
+      async () => (await createGate({ manifest, allowEphemeralStore: true }).check({
+        selector: entry.match, observedAction: payment,
+      })).challenge,
+    ]),
+    ['Gate in front of an MCP tool', async () => (await gateMcpTool(
+      createGate({ manifest, allowEphemeralStore: true }), { tool: 'release_payment' }, () => { throw new Error('the tool must not run'); },
+    )(payment))._emilia.challenge],
+  ];
+
+  it('covers the MCP and the HTTP entry that advertise the hosted service', () => {
+    expect(advertised.map((entry) => entry.match.protocol).sort()).toEqual(['http', 'mcp']);
+  });
+
+  it.each(answers)('%s', async (_name, answer) => {
+    const { sent, reason } = await request((await answer()).required);
+    expect(reason).toBe('approval_request_failed:503'); // it was sent; the stand-in does not take it
+    const checked = parseApprovalCreateRequest(sent);
+    expect(checked).toMatchObject({ ok: true });
+    if (!checked.ok) return;
+    expect(checked.value.action).toEqual(payment);
+    expect(checked.value.actionHash).toBe(approvalActionHash(payment));
+  });
+
+  it('sends nothing for another payment than the one the answer names', async () => {
+    const { required } = (await makeReceiptGate(hosted).check(null, { observedAction: payment })).body;
+    expect(await request(required, { action: { ...payment, amount_usd: 201 } })).toEqual({ sent: null, reason: 'action_hash_mismatch' });
+  });
+
+  it('sends nothing for a refusal of the MCP guard, which names no fields to approve', async () => {
+    const { required } = demandReceipt({ action: 'payment.release', args: payment }).refusal;
+    expect(required.retry_with).toBeTypeOf('string');
+    expect(await request(required)).toEqual({ sent: null, reason: 'required_fields_invalid' });
   });
 });
 

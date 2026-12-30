@@ -95,6 +95,15 @@ export declare function validateCaidSelector(input: unknown): {
     ok: false;
     reason: string;
 };
+/**
+ * Ask the pinned authorization service for a human approval of exactly this action.
+ *
+ * `challenge` is the `required` object of the answer 428, as it came. `action`,
+ * `action_hash`, `required_fields` and `caid_selector` are taken from it. When it names no
+ * digest, the digest is computed from `action`. When it names one that does not fit
+ * `action`, nothing is sent (`action_hash_mismatch`). A member under a name that no answer
+ * has is refused (`challenge_not_closed`).
+ */
 export declare function beginReceiptApproval({ authorization, trustedAuthorization, challenge, action, approver_id, idempotency_key, requesterAuthorization, fetchImpl, }: {
     authorization: unknown;
     trustedAuthorization: unknown;

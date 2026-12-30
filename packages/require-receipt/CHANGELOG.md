@@ -115,6 +115,19 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - What to change: give every entry in `approverKeys` a non-empty name. Plain
   objects and parsed JSON work as before.
 
+### `beginReceiptApproval` takes the answer 428 as it came
+
+- Pass `required` from the answer as `challenge`, as the README shows. The function takes
+  `action`, `action_hash`, `required_fields` and `caid_selector` from it and sends nothing
+  else from it. The README's example was refused with `challenge_not_closed` before.
+- The digest is now always sent, because the EMILIA hosted service asks for it. It is
+  computed from your action. When the answer names one that does not fit your action,
+  nothing is sent (`action_hash_mismatch`), as before.
+- Refused before anything is sent: a member under a name that no answer has
+  (`challenge_not_closed`), and an answer that names another approval endpoint than the one
+  you pinned (`authorization_endpoint_not_pinned`).
+- What to change: nothing. If you pick the four members yourself, that works as before.
+
 ## 0.9.2
 
 ### Security: unsigned receipt fields are validated before they are decoded
