@@ -2373,6 +2373,7 @@ jobs:
           tests/release-lock-postgres.test.ts
           tests/protocol-event-types-postgres.test.ts
           tests/write-routes-postgres.test.ts
+          tests/approver-passkey-routes-postgres.test.ts
           tests/policy-rollout-decimals.test.ts
           tests/live-state-postgres.test.ts
           tests/consequence-actuator-provider-record-postgres.test.ts

@@ -245,6 +245,13 @@ describe('an approver who never had one', () => {
     expect(db.events('approver.passkey.vouched').at(-1)!.after_state).toMatchObject({ by: 'colleague', confirmed_by: CFO, confirming_credential_id: own.passkey.credentialId, assertion: confirmation });
   });
 
+  it('is confirmed by an approver whatever their grant is for, and up to whatever amount: nothing is approved here', async () => {
+    const own = await first();
+    Object.assign(db.table('authorities').find((entry) => entry.subject_ref === CFO)!, { max_amount_usd: 100, currency: 'USD', action_scopes: ['large_payment_release'] });
+    const theirs = await enrollment(NEW);
+    expect(await theirs.send({ confirmation: await theirs.confirmedBy(own.passkey) })).toMatchObject({ status: 201, vouched_by: 'colleague', counts_from: null });
+  });
+
   it('or waits 72 hours, counts for nothing until then, and from then on is somebody who has one', async () => {
     const own = await first();
     const theirs = await waiting(NEW);

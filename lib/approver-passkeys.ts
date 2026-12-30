@@ -30,7 +30,7 @@
  */
 import crypto from 'node:crypto';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
-import { resolveGuardAuthority } from './guard-authority.js';
+import { AUTHORITY_COLUMNS, decideGuardAuthority } from './guard-authority.js';
 import { logger } from './logger.js';
 import { getRpConfig } from './webauthn.js';
 import { assertSameOriginWebAuthnResponse } from './webauthn-client-data.js';
@@ -174,6 +174,20 @@ async function signedBy(supabase: any, organizationId: string, passkey: Passkey,
   }
 }
 
+/**
+ * Whether the registry lets this approver approve anything at all: a grant of Class A
+ * that is in force. Which actions it is for and up to which amount are questions about
+ * an approval, and here nothing is approved. Null when the registry cannot be read.
+ */
+async function holdsAuthority(supabase: any, organizationId: string, approverId: string, now: Date): Promise<boolean | null> {
+  const { data, error } = await supabase.from('authorities').select(AUTHORITY_COLUMNS)
+    .eq('subject_type', 'human_approver').eq('subject_ref', approverId).eq('organization_id', organizationId)
+    .order('valid_from', { ascending: false }).limit(100);
+  if (error) return null;
+  const grants = (data ?? []).map((grant: Record<string, unknown>) => ({ ...grant, max_amount_usd: null }));
+  return decideGuardAuthority(grants, { organizationId, approverId, requiredAssurance: 'A', at: now.toISOString() }).authorized;
+}
+
 /** Decides what stands behind this new passkey, or what is still missing. Stores nothing. */
 export async function vouchForPasskey(
   supabase: any,
@@ -216,9 +230,9 @@ export async function vouchForPasskey(
   if (!passkey || !await signedBy(supabase, organizationId, passkey, challenge, confirmation)) return { refusal: CANNOT_CONFIRM };
   if (confirming.by === 'colleague' && !confirming.beforeDirectory) {
     // A passkey proves who somebody is, the registry that they may approve anything at all.
-    const authority = await resolveGuardAuthority(supabase, { organizationId, approverId: passkey.approver_id, requiredAssurance: 'A', at: now.toISOString() });
-    if (authority.reason === 'authority_lookup_failed') return { refusal: UNAVAILABLE };
-    if (!authority.authorized) return { refusal: CANNOT_CONFIRM };
+    const holds = await holdsAuthority(supabase, organizationId, passkey.approver_id, now);
+    if (holds === null) return { refusal: UNAVAILABLE };
+    if (!holds) return { refusal: CANNOT_CONFIRM };
   }
   const by: VouchedBy = confirming.by === 'colleague' && confirming.beforeDirectory ? 'before_directory' : confirming.by;
   return { vouched: { by, counts_from: null, confirmed_by: passkey.approver_id, confirming_credential_id: passkey.credential_id, assertion: confirmation } };
