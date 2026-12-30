@@ -71,6 +71,12 @@ services:
       # Seals the secrets the app stores, such as an account's signing key. In
       # production the app does not store one without it.
       EP_SECRET_KEY: ${EP_SECRET_KEY:?missing in .env.airgap, see README.md}
+      # The address people open in their browser. While these are empty, the app names
+      # emiliaprotocol.ai, and a browser refuses to use a passkey on another domain.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
+      EP_PUBLIC_BASE_URL: ${EP_PUBLIC_BASE_URL:-}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
       # The hosted service counts requests in Upstash, which needs egress.
       EP_RATE_LIMIT_BACKEND: postgres
       # Which header carries the client address, once your own proxy sets it.

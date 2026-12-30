@@ -95,6 +95,23 @@ $compose up -d --wait app              # closes registration again
 
 The answer contains the key (`api_key`) once. Store it.
 
+### Let a person approve
+
+A browser uses a passkey only on an `https` page, and only
+for the domain of that page. Give your reverse proxy a name and a certificate that
+your people's browsers trust, and let it pass everything on to
+`http://172.30.250.10:3000`. Then set these four lines in `.env.airgap` (they are
+there, behind a `#`) and run `./install.sh` again:
+
+```bash
+WEBAUTHN_ORIGIN=https://ep.enclave.example
+WEBAUTHN_RP_ID=ep.enclave.example
+EP_PUBLIC_BASE_URL=https://ep.enclave.example
+NEXT_PUBLIC_APP_URL=https://ep.enclave.example
+```
+
+Passkeys belong to this name. If you change it later, every approver enrolls again.
+
 ### Later
 
 - **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run its
@@ -118,6 +135,20 @@ The answer contains the key (`api_key`) once. Store it.
   `node scripts/airgap-keys.mjs` prints a new seed as `EP_COMMIT_SIGNING_KEY`. The
   variables go into `.env.airgap`, the JSON in single quotes, and each of the two
   deployments is one run of `install.sh`.
+
+## What does not work here
+
+- **Without the four address lines:** approvals. The app then names
+  `emiliaprotocol.ai`, and a browser refuses to use a passkey for another domain than
+  the one it shows. `/.well-known/ep-keys.json` also sends people there to check a
+  receipt.
+- **Not in this install, because it needs a service outside or settings that the
+  bundle does not pass on:** single sign-on, e-mail, Trust Desk, anchoring on the Base
+  chain, and per-operator tokens with the actions that ask for one, such as deciding a
+  dispute or revoking a signing key.
+- **Webhooks** go to public addresses only, which this network cannot reach.
+- The app contains the public website. Its texts, its links and
+  `/.well-known/ep-trust.json` name `emiliaprotocol.ai`.
 
 ## The air-gap guarantee
 

@@ -91,6 +91,15 @@ describe('the air-gapped install', () => {
     }
   });
 
+  it('hands the app the address of the enclave, which the template and the README name', () => {
+    const names = ['WEBAUTHN_ORIGIN', 'WEBAUTHN_RP_ID', 'EP_PUBLIC_BASE_URL', 'NEXT_PUBLIC_APP_URL'];
+    for (const name of names) {
+      const line = template.match(new RegExp(`^# (${name}=.+)$`, 'm'))![1];
+      expect(readme, line).toContain(`\n${line}\n`);
+      expect(compose.services.app.environment[name], name).toBe(`\${${name}:-}`);
+    }
+  });
+
   it('generates, asks for and checks the same secrets', () => {
     expect(Object.keys(generated).sort()).toEqual([...placeholders].sort());
     for (const name of placeholders) expect(readme, name).toMatch(new RegExp(`^\\|.*\`${name}\`.*\\|`, 'm'));

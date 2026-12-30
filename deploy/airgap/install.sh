@@ -35,7 +35,7 @@ fi
 set -a; . ./.env.airgap; set +a
 require() {
   [[ "${!1:-}" =~ $2 ]] || {
-    echo "✗ $1 in .env.airgap is missing or malformed. See 'The secrets' in README.md."; exit 1;
+    echo "✗ $1 in .env.airgap is missing or malformed. See '${3:-The secrets}' in README.md."; exit 1;
   }
 }
 require POSTGRES_USER '^[a-z_][a-z0-9_]*$'
@@ -48,6 +48,18 @@ require SUPABASE_ANON_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require EP_COMMIT_SIGNING_KEY '^[A-Za-z0-9+/]{43}=$'
 require EP_SECRET_KEY '^[0-9a-f]{64}$'
 require EP_AGENT_RECORD_CREATION_CAPABILITY '^earc1_[0-9a-f]{64}$'
+# The address for browsers: all four settings or none. A mistake here would show only
+# when somebody's browser refuses the passkey.
+if [ -n "${WEBAUTHN_ORIGIN:-}${WEBAUTHN_RP_ID:-}${EP_PUBLIC_BASE_URL:-}${NEXT_PUBLIC_APP_URL:-}" ]; then
+  for name in WEBAUTHN_ORIGIN EP_PUBLIC_BASE_URL NEXT_PUBLIC_APP_URL; do
+    require "$name" '^https?://[a-z0-9.-]+(:[0-9]+)?$' 'Let a person approve'
+  done
+  require WEBAUTHN_RP_ID '^[a-z0-9.-]*[a-z][a-z0-9.-]*$' 'Let a person approve'
+  host="${WEBAUTHN_ORIGIN#*://}"
+  [[ ".${host%%:*}" == *".$WEBAUTHN_RP_ID" ]] || {
+    echo "✗ WEBAUTHN_RP_ID in .env.airgap has to be the host name in WEBAUTHN_ORIGIN, or a domain above it."; exit 1;
+  }
+fi
 
 echo "▸ Loading images (offline)…"
 docker load -i images.tar

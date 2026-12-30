@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getGuardedClient } from '@/lib/write-guard';
+import { getPublicBaseUrl } from '@/lib/env';
 import { getOperatorVerificationKeys } from '@/lib/guard-evidence-receipt';
 import { readSigningKeyRevocations } from '@/lib/signing-key-revocations';
 
@@ -36,7 +37,6 @@ import { readSigningKeyRevocations } from '@/lib/signing-key-revocations';
  */
 
 const OPERATOR_ID = 'ep_operator_emilia_primary';
-const BASE = 'https://www.emiliaprotocol.ai';
 // Keep discovery cheap, but bound key-rotation propagation tightly. A stale
 // verifier should not keep using an old registry view for five minutes after a
 // rotation or revocation event.
@@ -88,7 +88,8 @@ export async function GET(): Promise<NextResponse> {
     cache_ttl_seconds: CACHE_TTL_SECONDS,
     // Where a relying party confirms a receipt is well-formed, signed by a key
     // advertised here, and not revoked (PIP-006 §"Federation contract" item 3).
-    verify_url_template: `${BASE}/api/verify/{receipt_id}`,
+    // Another deployment names its own address here (EP_PUBLIC_BASE_URL).
+    verify_url_template: `${getPublicBaseUrl()}/api/verify/{receipt_id}`,
     operator_signing_keys,
   };
 
