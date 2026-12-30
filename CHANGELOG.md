@@ -22,6 +22,11 @@ Historical entries below retain the labels used when they were written.
   bodies are proposals carrying action objects, refuse a byte order mark and
   a noncharacter in any JSON body as `json_invalid`.
 
+### Approver page
+
+- `/signoff/<id>` opens. It answered "Signoff not found" to every link, because
+  it did not load the type of the event that it checked.
+
 ### CAID conformance corpora and fuzz for draft -04
 
 - The core conformance corpus moves to version 5 (616 vectors). Every compute
