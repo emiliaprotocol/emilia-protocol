@@ -3,6 +3,8 @@ import { parseReceiptCarrier, receiptChallenge } from '@/packages/require-receip
 import {
   verifyReceiptForProduction,
   assertGovVerifierReady,
+  isListedAction,
+  pinnedQuorumPolicy,
   requiredAssuranceForAction,
   enforceReceiptAssuranceForProduction,
 } from '@/lib/gov-receipt-verifier.js';
@@ -68,6 +70,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }, { status: 400 });
   }
   const action = requestedAction || DEFAULT_ACTION;
+  // An action that is not in the table demands the strongest tier, and that tier
+  // needs a quorum policy pinned for exactly this name. Without one no receipt can
+  // satisfy it, so say what is wrong: most often the name is misspelled.
+  if (!isListedAction(action) && !pinnedQuorumPolicy(action)) {
+    return NextResponse.json({
+      ...receiptChallenge(DEFAULT_ACTION, 'Receipt rejected: action_not_listed.'),
+      rejected: {
+        ok: false,
+        reason: 'action_not_listed',
+        detail: 'this endpoint does not know the action, so no receipt authorizes it here; check the spelling of the name',
+      },
+    }, { status: 400 });
+  }
   // readLimitedJson's inferred parameter/return types don't yet reflect its
   // documented contract (JSDoc @returns above its definition in
   // lib/http/body-limit.ts) — cast at this call site rather than fight the

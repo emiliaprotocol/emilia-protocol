@@ -8,6 +8,17 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
+
+- What an action demands there follows from its exact name. The action types of the
+  guard policy (`vendor_bank_account_change`, `large_payment_release`, the `gov.*` types
+  and the others in `lib/guard-policies.ts`) need the approver's own proof (Class A), as
+  `payment.release` does. A signed "allow" alone gets `428`.
+- A name that is not in the table, for example a misspelled one, is refused with
+  `400 action_not_listed`, with or without a receipt.
+- What to change: if you run this endpoint for an action of your own, pin a quorum policy
+  for exactly that name in `EP_QUORUM_POLICIES`.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`
