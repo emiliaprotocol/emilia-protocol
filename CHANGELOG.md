@@ -34,8 +34,8 @@ Historical entries below retain the labels used when they were written.
 
 What you have to change:
 
-- For payments of 1,000,000 and above, name two different people. Requests that
-  name one are refused before anything is created or asked:
+- For payments and disbursements of 1,000,000 and above, name two different
+  people. Requests that name one are refused before anything is created or asked:
   `two_approvers_required` at `/api/v1/signoffs/request`,
   `second_approver_required` at `/api/cloud/approvals` and at
   `POST /api/v1/approvals`, whose EP-APPROVAL-v1 request has room for one
@@ -46,12 +46,15 @@ What you have to change:
 - A receipt signed before this change does not say how many people were
   required. For amounts that need two people, and for quorums, fetch the
   evidence again: it is unsigned if somebody is missing.
+- With `EP_TIER_QUORUM_ENFORCE=false`, a payment that needs two people and was
+  approved by one can still be consumed, but has no signed receipt.
 - The approver of a one-person receipt, too, must hold a valid authority and
   key before the receipt is called approved or signed, as consume has always
   required. Enrolling a passkey does not grant an authority; check that every
-  approver has one. If the approver registry cannot be read, the status is pending with
-  `approver_registry_unavailable`, the evidence is unsigned, and the Cloud lists
-  answer with an error.
+  approver has one.
+- While the approver registry cannot be read, the status is pending with
+  `approver_registry_unavailable`, the evidence is unsigned, and the Cloud
+  lists answer with an error.
 
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
