@@ -166,6 +166,21 @@ export function createGitHubIssueSelector({
   });
 }
 
+/** What the Gate takes from EMILIA_CONSEQUENCE_GATE_TRUST_JSON. */
+export function pinnedGateTrust(trust: Record<string, any>) {
+  return {
+    trustedKeys: trust.trustedKeys,
+    // Whom a receipt has to be for. An issuer that signs for many customers with one key
+    // names the one it means; while this is not set, every such receipt is refused.
+    audience: trust.audience,
+    keyRegistry: trust.keyRegistry,
+    approverKeys: trust.approverKeys,
+    rpId: trust.rpId,
+    allowedOrigins: trust.allowedOrigins,
+    maxAgeSec: trust.maxAgeSec ?? 900,
+  };
+}
+
 export function createGitHubIssueControlManifest({
   owner,
   repo,
@@ -547,12 +562,7 @@ export async function createProductionConsequenceControlConfig({
       issueNumber: githubIssueNumber,
     }),
     store: createAebGateConsumptionAdapter(receiptStore),
-    trustedKeys: trust.trustedKeys,
-    keyRegistry: trust.keyRegistry,
-    approverKeys: trust.approverKeys,
-    rpId: trust.rpId,
-    allowedOrigins: trust.allowedOrigins,
-    maxAgeSec: trust.maxAgeSec ?? 900,
+    ...pinnedGateTrust(trust),
   });
 
   const profile = (id: string) => ({

@@ -48,6 +48,12 @@ Production values are supplied through a secret manager. Do not place database
 passwords, API tokens, evaluator private keys, revoker private keys, or GitHub
 App private keys in either repository.
 
+`EMILIA_CONSEQUENCE_GATE_TRUST_JSON` takes `audience` next to `trustedKeys`: your own value,
+or a list of values, in receipts, `ep:org:<organization id>:<environment>`. Set it when an
+issuer you pin signs for others too, like the EMILIA hosted service. Without it every receipt
+that names an audience is refused ([where to find your
+value](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
+
 ## Claim boundary
 
 This app is the reference managed-service profile and the candidate for the

@@ -153,7 +153,7 @@ function copyConnectorArgs(args) {
     delete copy.signal;
     return structuredClone(copy);
 }
-export async function createServiceFixture(testContext, { harnessAction = OBSERVED_ACTION, repository = REPOSITORY, deleteImpl = null, logger = null, readiness = async () => ({ ok: true }), readinessTimeoutMs = 100, authorizeAction = async () => true, authorizeEvidence = async (principal, _operation, tenantId, gateId) => (principal.id === TEST_PRINCIPAL.id && tenantId === TEST_TENANT_ID && gateId === TEST_GATE_ID), authenticateRequest = async (request) => {
+export async function createServiceFixture(testContext, { harnessAction = OBSERVED_ACTION, repository = REPOSITORY, deleteImpl = null, logger = null, readiness = async () => ({ ok: true }), readinessTimeoutMs = 100, audience = undefined, issuers = [], authorizeAction = async () => true, authorizeEvidence = async (principal, _operation, tenantId, gateId) => (principal.id === TEST_PRINCIPAL.id && tenantId === TEST_TENANT_ID && gateId === TEST_GATE_ID), authenticateRequest = async (request) => {
     if (request.headers?.authorization === `Bearer ${TEST_API_TOKEN}`)
         return TEST_PRINCIPAL;
     if (request.headers?.authorization === `Bearer ${SECOND_API_TOKEN}`)
@@ -194,7 +194,8 @@ export async function createServiceFixture(testContext, { harnessAction = OBSERV
         gateId: TEST_GATE_ID,
         readiness,
         readinessTimeoutMs,
-        trustedKeys: [harness.publicKey],
+        trustedKeys: [harness.publicKey, ...issuers],
+        audience,
         approverKeys: harness.approverKeys,
         rpId: harness.rpId,
         allowedOrigins: harness.allowedOrigins,

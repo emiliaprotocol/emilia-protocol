@@ -11,6 +11,7 @@ import {
   createGitHubIssueControlManifest,
   createGitHubIssueSelector,
   parseStrictEnvironmentJson,
+  pinnedGateTrust,
   verifyDatabasePrincipalSeparation,
 } from '../src/production-config.js';
 
@@ -143,18 +144,22 @@ test('production GitHub control manifest guards and exactly binds the configured
     body: 'Exact action body',
   };
   const harness = createEg1Harness({ action, idPrefix: 'consequence-service' });
-  const gate = createTrustedActionFirewall({
+  const gateFor = (audience) => createTrustedActionFirewall({
     manifest: createGitHubIssueControlManifest({
       owner: action.owner,
       repo: action.repo,
       issueNumber: action.issue_number,
     }),
-    trustedKeys: [harness.publicKey],
-    approverKeys: harness.approverKeys,
-    rpId: harness.rpId,
-    allowedOrigins: harness.allowedOrigins,
+    ...pinnedGateTrust({
+      trustedKeys: [harness.publicKey],
+      audience,
+      approverKeys: harness.approverKeys,
+      rpId: harness.rpId,
+      allowedOrigins: harness.allowedOrigins,
+    }),
     allowEphemeralStore: true,
   });
+  const gate = gateFor(undefined);
   const selector = createGitHubIssueSelector({
     owner: action.owner,
     repo: action.repo,
@@ -175,6 +180,15 @@ test('production GitHub control manifest guards and exactly binds the configured
   });
   assert.equal(allowed.allow, true, allowed.reason);
   assert.equal(allowed.requirement?.receipt_required, true);
+
+  // The same receipt names nobody, so it is refused once the service says who it is.
+  const named = await gateFor('ep:org:acme:production').check({
+    selector,
+    receipt: receipt(),
+    observedAction: action,
+    consumptionMode: 'none',
+  });
+  assert.equal(named.reason, 'receipt_rejected:audience_missing');
 
   const drifted = await gate.check({
     selector,

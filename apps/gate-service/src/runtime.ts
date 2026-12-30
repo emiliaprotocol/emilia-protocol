@@ -393,6 +393,7 @@ export function createGateRuntime(inputConfig: any) {
   const gate = createTrustedActionFirewall({
     manifest: GITHUB_REPOSITORY_DELETE_MANIFEST,
     trustedKeys: config.trustedKeys,
+    audience: config.audience,
     keyRegistry: config.keyRegistry,
     approverKeys: config.approverKeys,
     verifyAssurance: config.verifyAssurance,

@@ -20,6 +20,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
     'gateId',
     'readiness',
     'trustedKeys',
+    'audience',
     'keyRegistry',
     'approverKeys',
     'verifyAssurance',
@@ -140,6 +141,14 @@ export function validateGateServiceConfig(input) {
         && typeof keyRegistry?.keysValidAt !== 'function') {
         errors.push('trusted_issuer_keys_required');
     }
+    // Whom a receipt has to be for. An issuer that signs for many customers with one key
+    // names the one it means; while this is not set, every such receipt is refused.
+    const audience = input.audience ?? null;
+    const audiences = Array.isArray(audience) ? audience : [audience];
+    if (audience !== null && (audiences.length === 0
+        || audiences.some((value) => typeof value !== 'string' || value.trim() === ''))) {
+        errors.push('audience_invalid');
+    }
     const verifyAssurance = input.verifyAssurance ?? null;
     const approverKeys = input.approverKeys ?? {};
     const allowedOrigins = input.allowedOrigins ?? [];
@@ -205,6 +214,7 @@ export function validateGateServiceConfig(input) {
         gateId,
         readiness: input.readiness,
         trustedKeys: Object.freeze([...trustedKeys]),
+        audience: audience === null ? null : Object.freeze([...audiences]),
         keyRegistry,
         approverKeys: snapshotMap(approverKeys),
         verifyAssurance,
