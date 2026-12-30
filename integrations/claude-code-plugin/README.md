@@ -33,7 +33,7 @@ is held for an explicit human prompt. Zero account required.
 ## Upgrade to signed receipts (EMILIA mode)
 
 Set three env vars and high-risk financial/external actions get minted against
-EMILIA's formally-verified policy engine, then opened for a named approver to
+EMILIA's policy engine, then opened for a named approver to
 sign on their own device:
 
 ```bash
@@ -73,7 +73,7 @@ This flow ran end-to-end against the live API on 2026-06-10, before the service
 required a signoff request to name its approver, and with a hook that waited for
 the decision: a simulated
 `mcp__payments__create_wire_transfer` for **$82,000** was intercepted, a Trust
-Receipt was minted by the formally-verified policy engine, a real signoff
+Receipt was minted by the policy engine, a real signoff
 opened, the hook polled, no human approved, and it returned:
 
 ```json

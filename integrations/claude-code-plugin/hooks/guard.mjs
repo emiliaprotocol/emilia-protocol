@@ -14,7 +14,7 @@
  *   • Local mode (no account): a high-risk call returns `ask`, forcing a human
  *     permission prompt. Zero config, works offline. A free safety net.
  *   • EMILIA mode (EP_API_KEY + EP_ORG_ID + EP_APPROVER_ID set): the call is
- *     minted against EMILIA's formally-verified policy engine; if policy
+ *     minted against EMILIA's policy engine; if policy
  *     requires signoff, the human named in EP_APPROVER_ID can give it, on their
  *     own device (Face ID / passkey).
  *

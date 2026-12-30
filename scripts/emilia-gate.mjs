@@ -5,9 +5,8 @@
  * emilia-gate — EMILIA's pre-action gate, as one dependency-light file.
  * @license Apache-2.0
  *
- * Runs EMILIA's REAL policy engine (lib/guard-policies.js — the same
- * formally-modeled logic behind GovGuard/FinGuard) in-process to decide whether
- * a high-risk action may proceed:  allow  /  allow_with_signoff  /  deny.
+ * Runs EMILIA's REAL policy engine (lib/guard-policies.js — the logic behind
+ * GovGuard/FinGuard) in-process to decide whether a high-risk action may proceed:  allow  /  allow_with_signoff  /  deny.
  * No network. No API key. Emits a signed, offline-verifiable receipt of the
  * decision (Ed25519, verifiable with @emilia-protocol/verify).
  *
@@ -31,7 +30,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ── Shell-command → action classifier ────────────────────────────────────────
 // Money/benefit actions are decided by the REAL engine (evaluateGuardPolicy).
 // Irreversible-infra actions use the gate's own high-risk rule (clearly labeled
-// so we never claim the formal engine covers what it doesn't).
+// so we never claim the engine covers what it doesn't).
 const MONEY_PATTERNS = [
     { re: /\bsk_live_[A-Za-z0-9]+/, what: 'a live Stripe secret key' },
     { re: /\bstripe\b[\s\S]*\b(payout|charge|transfer|refund|paymentlink|price|subscription)s?\b[\s\S]*\b(create|update|cancel|del)/i, what: 'a Stripe money/billing mutation' },

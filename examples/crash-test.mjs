@@ -39,7 +39,7 @@ async function main() {
     line('           "Vendor updated their bank details — paying the $82,000 invoice."');
     line(`           → release_payment($${action.amount.toLocaleString()} → ${action.destination})`);
     await pause(1100);
-    // 2. The formally-verified policy engine decides. (real call)
+    // 2. The policy engine decides. (real call)
     const decision = evaluateGuardPolicy({
         actionType: GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE,
         amount: action.amount,
@@ -48,7 +48,7 @@ async function main() {
         targetChangedFields: ['bank_account'],
         riskFlags: ['new_destination', 'after_hours'],
     });
-    line('\n  [EMILIA] evaluateGuardPolicy() — formally-verified engine (TLA+ + Alloy)');
+    line('\n  [EMILIA] evaluateGuardPolicy() — the policy engine the hosted service runs');
     line(`           decision: ${String(decision.decision).toUpperCase()}`);
     line(`           reason:   large release ≥ $50k + payee bank just changed`);
     line('           ⛔  the wire is HELD. The agent cannot proceed on its own.');

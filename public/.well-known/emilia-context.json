@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-28T17:52:26.207Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "e25879c3245ac617b88eb09f0eb3d133cd19d1d223691d2a91533ba068bca75b",
+    "input_digest_sha256": "e4e9789e59ef2b400e219b7693629555183f1b3ee174c25a3f21df7b24fc9eb2",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -27,7 +27,7 @@
       },
       {
         "path": "conformance/conformance-manifest.json",
-        "sha256": "7eb7283722c069d02837d9313d85bba9d99926840be5ab86025b1c7a25dbf140",
+        "sha256": "174befed756abbe31944d8ad8ef27eede745e068bc1f561dd119460b7063e792",
         "bytes": 7296
       },
       {
@@ -365,11 +365,11 @@
     },
     "cross_language_conformance": {
       "suites": 21,
-      "vectors": 394,
+      "vectors": 397,
       "implementations": 3,
       "relationship": "same_team_ports",
       "claim_scope": "current same-team cross-language consistency; not independent implementation evidence",
-      "manifest_sha256": "fb2f02e369276e21a9a0a869d2732f048b442aeb112c8818a2c6945f1d4b2dd7",
+      "manifest_sha256": "331fef3bd3993b74415be9dfe380c8c1fd9d8671fbc924b177f04107f356cfe0",
       "vector_bundle_sha256": "bd3d62e7bd186976d04acbdfb45aba1091398799ee500beb3d85b8d679a9f8df"
     },
     "formal": {
@@ -529,7 +529,7 @@
       "manifest_sha256": "b7a312a5ad5fe41f66f5e97ae795bf20d4281a5a4f6da0211d579144021fbbfc",
       "scope": "time_pinned_vector_set",
       "relation_to_current_bundle": "time_pinned_prior_vector_set",
-      "current_vectors": 394
+      "current_vectors": 397
     },
     "hostility": {
       "suite": "EP-DIFFERENTIAL-HOSTILITY-v2",

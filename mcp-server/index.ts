@@ -890,7 +890,7 @@ async function handleTool(name, args) {
           'Set EP_APPROVER_ID in MCP server config to the ID your approver enrolled with ' +
           '(3-128 letters, digits or : _ . @ -), or pass it as approver_id.\nDo not execute this action.';
       }
-      // 1. Mint a pre-action trust receipt — runs the formally-verified policy engine server-side.
+      // 1. Mint a pre-action trust receipt — runs the policy engine server-side.
       const mint = await epFetch('/api/v1/trust-receipts', {
         method: 'POST', auth: true,
         body: {

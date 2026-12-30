@@ -3,8 +3,8 @@
 **One file that puts an AI agent's irreversible actions behind EMILIA's real
 policy engine — locally, with no network and no API key.**
 
-`scripts/emilia-gate.mjs` runs `lib/guard-policies.js` (the same formally-modeled
-decision logic behind GovGuard/FinGuard) in-process and answers one question
+`scripts/emilia-gate.mjs` runs `lib/guard-policies.js` (the same decision logic
+as behind GovGuard/FinGuard) in-process and answers one question
 about any action: **allow / allow-with-signoff / deny.** Every decision is a
 signed, offline-verifiable receipt.
 
@@ -70,17 +70,18 @@ try it once: rename the script for a moment, and a command must be refused.
 
 | Pattern | Decision | Decided by |
 |---|---|---|
-| Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real, formally-modeled one) |
+| Live Stripe key / payment mutation | `allow_with_signoff` | **guard-policies engine** (the real one) |
 | `--action` with a hard-deny risk flag (impossible travel, compromised device) | `deny` | **guard-policies engine** |
 | `--action` with an action type the engine does not know, a misspelled one included | refused, exit 2, with the known types | agent-gate |
 | `rm -rf` of `/`, `~`, `*`, `.git`; force-push; `DROP TABLE`; destructive Supabase | `allow_with_signoff` | agent-gate high-risk rule |
 | A command on the read-only list (`ls`, `cat`, `git status`, …) | `allow` | agent-gate |
 | Any other command | `allow_with_signoff` | agent-gate (not recognized) |
 
-**Honesty note:** money/benefit decisions come from the formally-modeled engine
+**Honesty note:** money/benefit decisions come from the policy engine
 (`evaluateGuardPolicy`). Irreversible-infrastructure decisions come from the
-gate's own clearly-labeled rule — we don't claim the formal proofs cover
-`rm -rf`. The receipt records which engine decided.
+gate's own clearly-labeled rule. Both are tested; neither is covered by the formal
+proofs, which describe the protocol around them. The receipt records which engine
+decided.
 
 ## The receipt
 Every decision emits an `EP-RECEIPT-v1`, Ed25519-signed by a stable local
