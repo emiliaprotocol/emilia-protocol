@@ -118,6 +118,7 @@ jobs:
           "$TEST_ROOT/venv/bin/python" -m pip install \
             --no-deps --force-reinstall "${{ steps.build.outputs.wheel }}"
           cp -R integrations/langchain-emilia/tests "$TEST_ROOT/tests"
+          cp integrations/langchain-emilia/README.md "$TEST_ROOT/README.md"
           "$TEST_ROOT/venv/bin/python" - <<'PY'
           import os
           from pathlib import Path

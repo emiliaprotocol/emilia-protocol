@@ -1595,6 +1595,8 @@ jobs:
             cp -R "$GITHUB_WORKSPACE/app/api/v1/signoffs/request" "$STAGE/app/api/v1/signoffs/request"
             mkdir -p "$STAGE/app/api/v1"
             cp -R "$GITHUB_WORKSPACE/app/api/v1/trust-receipts" "$STAGE/app/api/v1/trust-receipts"
+          elif [[ "$DISTRIBUTION" == "langchain-emilia" ]]; then
+            cp "$GITHUB_WORKSPACE/integrations/langchain-emilia/README.md" "$STAGE/integrations/langchain-emilia/"
           fi
       - name: Prove import origin and run installed-wheel tests
         env:
@@ -2037,6 +2039,7 @@ jobs:
           STAGE="$RUNNER_TEMP/langchain-emilia-tests"
           mkdir -p "$STAGE/integrations/langchain-emilia"
           cp -R integrations/langchain-emilia/tests "$STAGE/integrations/langchain-emilia/tests"
+          cp integrations/langchain-emilia/README.md "$STAGE/integrations/langchain-emilia/"
           cd "$STAGE"
           MODULE_FILE=$("$RUNNER_TEMP/langchain-emilia-venv/bin/python" -c \
             'import langchain_emilia; print(langchain_emilia.__file__)')

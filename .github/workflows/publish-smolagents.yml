@@ -130,6 +130,7 @@ jobs:
           "$TEST_ROOT/venv/bin/python" -m pip check
           mkdir -p "$TEST_ROOT/repository/packages/smolagents" "$TEST_ROOT/repository/packages/crewai"
           cp -R packages/smolagents/tests "$TEST_ROOT/repository/packages/smolagents/tests"
+          cp packages/smolagents/README.md packages/smolagents/CHANGELOG.md "$TEST_ROOT/repository/packages/smolagents/"
           cp -R packages/crewai/tests "$TEST_ROOT/repository/packages/crewai/tests"
           cp -R conformance "$TEST_ROOT/repository/conformance"
           "$TEST_ROOT/venv/bin/python" - <<'PY'
