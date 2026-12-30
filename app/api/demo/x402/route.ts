@@ -27,6 +27,8 @@ export const runtime = 'nodejs';
 
 const SAMPLE_ACTION = 'demo.delete_production_database';
 const MAX_X402_DEMO_BYTES = 256 * 1024;
+// A long chain can fail in thousands of places. The first few say why.
+const MAX_REPORTED_ERRORS = 20;
 
 function challenge(request: NextRequest) {
   return x402ReceiptChallenge({
@@ -67,7 +69,7 @@ export async function POST(request: NextRequest) {
 
   if (!v.valid) {
     return NextResponse.json(
-      { ...challenge(request), rejected: { reason: v.reason, detail: v.detail, errors: v.errors } },
+      { ...challenge(request), rejected: { reason: v.reason, detail: v.detail, errors: v.errors?.slice(0, MAX_REPORTED_ERRORS) } },
       { status: 402, headers: { 'WWW-Authenticate': `x402 scheme="emilia-receipt", action="${SAMPLE_ACTION}"` } },
     );
   }
