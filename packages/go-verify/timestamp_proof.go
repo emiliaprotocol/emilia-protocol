@@ -39,6 +39,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const TimestampProofAlg = "RFC3161"
@@ -63,6 +64,12 @@ var tspDigestOIDToName = map[string]string{
 	tspOidSHA256: "sha256",
 	tspOidSHA384: "sha384",
 	tspOidSHA512: "sha512",
+}
+
+var tspECDSAOIDToDigestName = map[string]string{
+	tspOidECDSASHA256: "sha256",
+	tspOidECDSASHA384: "sha384",
+	tspOidECDSASHA512: "sha512",
 }
 
 // TimestampProofResult mirrors the JS { verified, tsa_key_id, gen_time, reason }
@@ -172,7 +179,9 @@ func tspReadTLV(buf []byte, offset int) (*tspNode, error) {
 }
 
 // tspChildren iterates the child TLVs of a constructed node. On a malformed child
-// it returns the error via the second return value.
+// it returns the error via the second return value. tspReadTLV only keeps a child
+// inside the token, so its end is checked against the parent here: otherwise the
+// last element of a signed attribute could take in the unsigned octets after it.
 func tspChildren(node *tspNode) ([]*tspNode, error) {
 	out := []*tspNode{}
 	p := node.contentStart
@@ -180,6 +189,9 @@ func tspChildren(node *tspNode) ([]*tspNode, error) {
 		child, err := tspReadTLV(node.buf, p)
 		if err != nil {
 			return nil, err
+		}
+		if child.contentEnd > node.contentEnd {
+			return nil, &tspDerError{"element runs past its parent"}
 		}
 		out = append(out, child)
 		p = child.contentEnd
@@ -242,6 +254,15 @@ var (
 	tspUTCTimeRe = regexp.MustCompile(`^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$`)
 )
 
+// tspUTCInstant returns an RFC 3339 UTC string that is a real date and time of
+// day, else "". Second 60 is refused. Mirrors utcInstant.
+func tspUTCInstant(iso string) string {
+	if _, err := time.Parse(time.RFC3339, iso); err != nil {
+		return ""
+	}
+	return iso
+}
+
 // tspDecodeGeneralizedTime -> RFC 3339 UTC iso string, or "" (fail-closed) on any
 // non-conforming form. Mirrors decodeGeneralizedTime.
 func tspDecodeGeneralizedTime(node *tspNode) string {
@@ -249,7 +270,7 @@ func tspDecodeGeneralizedTime(node *tspNode) string {
 	if node.tag == 0x18 {
 		if m := tspGenTimeRe.FindStringSubmatch(s); m != nil {
 			frac := m[7]
-			return m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + frac + "Z"
+			return tspUTCInstant(m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + frac + "Z")
 		}
 	}
 	if node.tag == 0x17 {
@@ -259,7 +280,7 @@ func tspDecodeGeneralizedTime(node *tspNode) string {
 			if yy < 50 {
 				year = 2000 + yy
 			}
-			return itoaTsp(year) + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + "Z"
+			return tspUTCInstant(itoaTsp(year) + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + "Z")
 		}
 	}
 	return ""
@@ -416,6 +437,14 @@ func tspParseTstInfo(der []byte) (*tspTstInfo, string) {
 	}
 	miKids, err := tspChildren(mi)
 	if err != nil || len(miKids) < 2 {
+		return nil, "unparseable_token"
+	}
+	// hashAlgorithm is read only to refuse a malformed one, as parseTstInfo does.
+	haKids, err := tspChildren(miKids[0])
+	if err != nil || len(haKids) == 0 {
+		return nil, "unparseable_token"
+	}
+	if _, err := tspDecodeOID(haKids[0]); err != nil {
 		return nil, "unparseable_token"
 	}
 	hashedMessage := miKids[1]
@@ -717,7 +746,7 @@ func tspVerifyOne(pub crypto.PublicKey, sigAlgOid, digestName string, signedByte
 		return false
 	}
 	digest := tspHashDigest(digestName, signedBytes)
-	ecdsaOid := sigAlgOid == tspOidECDSASHA256 || sigAlgOid == tspOidECDSASHA384 || sigAlgOid == tspOidECDSASHA512
+	ecdsaDigestName, ecdsaOid := tspECDSAOIDToDigestName[sigAlgOid]
 	switch key := pub.(type) {
 	case *rsa.PublicKey:
 		// Always PKCS #1 v1.5 over the digestAlgorithm hash. As in the JS
@@ -725,7 +754,10 @@ func tspVerifyOne(pub crypto.PublicKey, sigAlgOid, digestName string, signedByte
 		// that also names the digest, such as sha256WithRSAEncryption.
 		return !ecdsaOid && rsa.VerifyPKCS1v15(key, ch, digest, signature) == nil
 	case *ecdsa.PublicKey:
-		return ecdsaOid && ecdsa.VerifyASN1(key, digest, signature)
+		// signatureAlgorithm MUST name the digestAlgorithm hash (RFC 5753 §2.1.1).
+		// Neither field is signed and, unlike an RSA signature, an ECDSA signature
+		// does not record its hash, so a mismatch refuses.
+		return ecdsaDigestName == digestName && ecdsa.VerifyASN1(key, digest, signature)
 	}
 	return false
 }

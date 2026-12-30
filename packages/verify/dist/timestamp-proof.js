@@ -60,6 +60,11 @@ const DIGEST_OID_TO_NAME = {
     [OID_SHA384]: 'sha384',
     [OID_SHA512]: 'sha512',
 };
+const ECDSA_OID_TO_DIGEST_NAME = {
+    [OID_ECDSA_WITH_SHA256]: 'sha256',
+    [OID_ECDSA_WITH_SHA384]: 'sha384',
+    [OID_ECDSA_WITH_SHA512]: 'sha512',
+};
 // ── Minimal DER reader. Returns typed TLV nodes; throws on malformed length. ──
 // A node = { cls, constructed, tag, headerLen, contentStart, contentEnd, buf }.
 // Every accessor validates bounds so a truncated/over-long field throws (caught
@@ -108,11 +113,15 @@ function readTLV(buf, offset) {
         throw new DerError('content exceeds buffer');
     return { cls, constructed, tag, headerLen: contentStart - offset, contentStart, contentEnd, buf };
 }
-// Iterate the children TLVs of a constructed node.
+// Iterate the children TLVs of a constructed node. readTLV only keeps a child
+// inside the token, so its end is checked against the parent here: otherwise the
+// last element of a signed attribute could take in the unsigned octets after it.
 function* children(node) {
     let p = node.contentStart;
     while (p < node.contentEnd) {
         const child = readTLV(node.buf, p);
+        if (child.contentEnd > node.contentEnd)
+            throw new DerError('element runs past its parent');
         yield child;
         p = child.contentEnd;
     }
@@ -146,6 +155,17 @@ function decodeOID(node) {
     }
     return parts.join('.');
 }
+// { iso, ms } for an RFC 3339 UTC string that is a real date and time of day, else
+// null. Date.parse alone rolls 30 February over into March and reads hour 24 as
+// the next day. It cannot read second 60, and neither can Python's datetime or
+// Go's time.Parse, so a leap second is refused as in EP's other time profiles: a
+// caller could not compare that gen_time with a bound.
+function utcInstant(iso) {
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== iso.slice(0, 19))
+        return null;
+    return { iso, ms };
+}
 // GeneralizedTime / UTCTime -> RFC 3339 UTC instant (epoch ms too). RFC 3161
 // genTime is GeneralizedTime in Z (RFC 3161 §2.4.2); we also accept UTCTime for
 // robustness. Returns { iso, ms } or null on any non-conforming form (fail-closed
@@ -156,18 +176,14 @@ function decodeGeneralizedTime(node) {
     let m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d+)?Z$/.exec(s);
     if (node.tag === 0x18 && m) {
         const frac = m[7] ? m[7] : '';
-        const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${frac}Z`;
-        const ms = Date.parse(iso);
-        return Number.isNaN(ms) ? null : { iso, ms };
+        return utcInstant(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${frac}Z`);
     }
     // UTCTime: YYMMDDHHMMSSZ (tag 0x17). Pivot per RFC 5280: 00-49 => 20xx, 50-99 => 19xx.
     m = /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/.exec(s);
     if (node.tag === 0x17 && m) {
         const yy = parseInt(m[1], 10);
         const year = yy < 50 ? 2000 + yy : 1900 + yy;
-        const iso = `${year}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`;
-        const ms = Date.parse(iso);
-        return Number.isNaN(ms) ? null : { iso, ms };
+        return utcInstant(`${year}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
     }
     return null;
 }
@@ -213,12 +229,11 @@ function resolveSignatureAlg(sigAlgOid, digestName, keyType) {
         // unsupported here (would carry an id-RSASSA-PSS OID + params we do not read).
         return digestName ? { hash: digestName } : null;
     }
-    if (sigAlgOid === OID_ECDSA_WITH_SHA256)
-        return { hash: 'sha256', dsaEncoding: 'der' };
-    if (sigAlgOid === OID_ECDSA_WITH_SHA384)
-        return { hash: 'sha384', dsaEncoding: 'der' };
-    if (sigAlgOid === OID_ECDSA_WITH_SHA512)
-        return { hash: 'sha512', dsaEncoding: 'der' };
+    // ECDSA: signatureAlgorithm MUST name the digestAlgorithm hash (RFC 5753 §2.1.1).
+    // Neither field is signed and, unlike an RSA signature, an ECDSA signature does
+    // not record its hash, so a mismatch refuses.
+    if (digestName && ECDSA_OID_TO_DIGEST_NAME[sigAlgOid] === digestName)
+        return { hash: digestName, dsaEncoding: 'der' };
     return null;
 }
 /**

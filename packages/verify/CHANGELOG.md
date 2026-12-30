@@ -9,6 +9,19 @@ This package follows [Semantic Versioning](https://semver.org/).
   not in the package. Releasing it means adding its `./resolution-bme04` export
   and files back to `package.json`.
 
+### Fixed
+
+- `timestamp-proof`: an ECDSA token whose `signatureAlgorithm` and
+  `digestAlgorithm` name different hashes is refused as `bad_signature`, as RFC
+  5753 requires them to match. One signed over the `signatureAlgorithm` hash used
+  to verify.
+- `timestamp-proof`: a `genTime` that is not a real UTC date and time of day,
+  such as 30 February or hour 24, is refused as `unparseable_token`. It used to
+  verify. A leap second is still refused.
+- `timestamp-proof`: a DER element that runs past the end of its parent is
+  refused as `unparseable_token`. It used to verify when it stayed inside the
+  token.
+
 ## 8.0.1 (2026-12-30)
 
 Version type: patch.
