@@ -43,6 +43,7 @@ import {
   extractGuardActionDetails,
   resolveGuardChangedFields,
   resolveGuardEnforcementMode,
+  undeclaredGuardChangedFields,
   validateGuardActionInput,
 } from './guard-action-inputs.js';
 
@@ -238,6 +239,7 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
       actorRole: body.actor_role || spec.actorRole || 'unknown',
       actionType: spec.actionType,
       targetChangedFields: changedFields,
+      undeclaredChangedFields: undeclaredGuardChangedFields(body, changedFields),
       amount: body.amount,
       currency: body.currency,
       riskFlags: body.risk_flags || [],

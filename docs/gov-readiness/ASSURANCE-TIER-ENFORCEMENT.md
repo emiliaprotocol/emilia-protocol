@@ -12,7 +12,9 @@ policy or require the second Class-A approval before consume.
 ## What already exists (do NOT rebuild)
 - **Value tiers** (`lib/guard-policies.js`): payment release ≥ $50k → `single`,
   ≥ $1M → `dual`. Score-independent (`evaluateGuardPolicy` takes no trust score;
-  locked by `tests/guard-policies.test.ts`).
+  locked by `tests/guard-policies.test.ts`). The tier depends on the action type
+  and the amount only: a release that also names a money-destination field keeps
+  its tier.
 - **Revocation-at-execution** (`consume/route.js`, single-signoff branch): the
   approver's authority is resolved via `resolveGuardAuthority(...)`, which checks
   **in-org, in-role, in-window, not revoked, sufficient assurance** at consume

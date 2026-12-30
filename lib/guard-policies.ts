@@ -44,6 +44,12 @@ export interface GuardPolicyInput {
   actorRole?: string;
   actionType: string;
   targetChangedFields?: string[];
+  /**
+   * Fields the same request shows to be changing although targetChangedFields
+   * does not name them. See undeclaredGuardChangedFields() in
+   * lib/guard-action-inputs.ts.
+   */
+  undeclaredChangedFields?: string[];
   amount?: number;
   currency?: string;
   riskFlags?: string[];
@@ -134,8 +140,8 @@ const MONEY_DESTINATION_FIELDS = Object.freeze([
 /**
  * Benefit/contact fields that can redirect notices, credentials, eligibility
  * evidence, or downstream disbursement routing without touching a bank-field
- * directly. GovGuard treats these as Class-A signoff fields; cosmetic fields
- * such as display_name can still default-allow.
+ * directly. GovGuard treats these as Class-A signoff fields; only the cosmetic
+ * fields listed below can still default-allow.
  */
 const BENEFIT_IDENTITY_ROUTING_FIELDS = Object.freeze([
   'mailing_address',
@@ -152,6 +158,14 @@ const BENEFIT_IDENTITY_ROUTING_FIELDS = Object.freeze([
   'identity_document_hash',
   'identity_status',
 ]);
+
+/**
+ * The only fields a benefit_address_change may name and still pass without a
+ * person. The list is closed on purpose: a request that names no field, or a
+ * name that is not listed here, does not say where notices or money will go
+ * next, so a person decides.
+ */
+const BENEFIT_COSMETIC_FIELDS = Object.freeze(['display_name']);
 
 /**
  * Risk flags that fail closed (deny outright, no signoff path).
@@ -175,6 +189,22 @@ function paymentSignoffTier(amount: number | undefined): 'single' | 'dual' | nul
   if (typeof amount !== 'number' || Number.isNaN(amount)) return null;
   if (amount >= DUAL_AUTH_THRESHOLD_USD) return 'dual';
   if (amount >= SIGNOFF_THRESHOLD_USD) return 'single';
+  return null;
+}
+
+/**
+ * Value tier of a release of money, or null for every other action type. The
+ * tier belongs to the amount, not to the rule that happens to match first, so
+ * every branch of basePolicy() that can decide a release reads it from here.
+ */
+function releaseSignoffTier(input: GuardPolicyInput): 'single' | 'dual' | null {
+  if (input.actionType === GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE) {
+    return paymentSignoffTier(input.amount);
+  }
+  if (input.actionType === GUARD_ACTION_TYPES.GOV_DISBURSEMENT_RELEASE
+    || input.actionType === GUARD_ACTION_TYPES.GOV_GRANT_DISBURSEMENT) {
+    return paymentSignoffTier(input.amount) || 'single';
+  }
   return null;
 }
 
@@ -234,21 +264,28 @@ function stampAssurance(decision: GuardPolicyDecision, input: GuardPolicyInput):
  * did not happen to name a money-destination changed field (or, for a payment
  * release, supplied an amount below the $50k threshold or omitted it):
  *   - benefit_bank_account_change  (no explicit basePolicy branch)
+ *   - vendor_bank_account_change   (no explicit basePolicy branch)
  *   - beneficiary_creation         (no explicit basePolicy branch)
  *   - large_payment_release        (amount < $50k, or amount omitted)
  *
  * This set is DELIBERATELY NARROWER than CLASS_A_ACTIONS: it excludes
  * benefit_address_change, whose criticality is field-conditional by design (a
- * cosmetic display_name change is meant to default-allow; only identity/routing
- * fields escalate, handled in basePolicy). We floor only the action types that
- * are critical no matter which fields change: releasing money and moving where
- * money goes. The other CLASS_A_ACTIONS (caseworker_override, the gov.* family,
- * ai_agent_payment_action, and any money-destination field change) already
- * escalate to signoff in basePolicy, so this floor never sees them as a bare
- * ALLOW.
+ * change that names only cosmetic fields such as display_name is meant to
+ * default-allow; basePolicy sends every other one to a person, including one
+ * that names no field at all). We floor only the action types that are critical
+ * no matter which fields change: releasing money and moving where money goes.
+ * The other CLASS_A_ACTIONS (caseworker_override, the gov.* family,
+ * ai_agent_payment_action, policy_rollout) have an unconditional signoff branch
+ * of their own in basePolicy, so this floor never sees them as a bare ALLOW.
+ *
+ * An action type that basePolicy recognizes ONLY by the field names a request
+ * lists must be in this set: a request that lists none, or a name the engine
+ * does not know, would otherwise pass. tests/guard-policies.test.ts pins the
+ * outcome of every action type for a missing, empty, and unknown list.
  */
 const MINT_CRITICAL_FLOOR_ACTIONS: readonly string[] = Object.freeze([
   GUARD_ACTION_TYPES.BENEFIT_BANK_ACCOUNT_CHANGE,
+  GUARD_ACTION_TYPES.VENDOR_BANK_ACCOUNT_CHANGE,
   GUARD_ACTION_TYPES.BENEFICIARY_CREATION,
   GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE,
 ]);
@@ -287,15 +324,22 @@ function applyCriticalKeyClassFloor(decision: GuardPolicyDecision, input: GuardP
  * into the receipt's policy_hash so a verifier detects a change to the rules in
  * effect — not just the policy_id/version label. Bump `policy_engine` when the
  * rule material changes meaningfully.
+ *
+ * v3: vendor_bank_account_change always needs a person, a benefit_address_change
+ * passes only on the closed cosmetic list, and the value tier survives a named
+ * money-destination field. The two lists that decide this are part of the
+ * content from v3 on.
  */
 export const GUARD_POLICY_CONTENT = Object.freeze({
-  policy_engine: 'EP-GUARD-POLICY-v2',
+  policy_engine: 'EP-GUARD-POLICY-v3',
   money_destination_fields: [...MONEY_DESTINATION_FIELDS],
   benefit_identity_routing_fields: [...BENEFIT_IDENTITY_ROUTING_FIELDS],
+  benefit_cosmetic_fields: [...BENEFIT_COSMETIC_FIELDS],
   hard_deny_flags: [...HARD_DENY_FLAGS],
   signoff_threshold_usd: SIGNOFF_THRESHOLD_USD,
   dual_auth_threshold_usd: DUAL_AUTH_THRESHOLD_USD,
   class_a_actions: [...CLASS_A_ACTIONS],
+  mint_critical_floor_actions: [...MINT_CRITICAL_FLOOR_ACTIONS],
 });
 
 /** SHA-256 of the canonical guard policy content (hex). */
@@ -375,20 +419,37 @@ function basePolicy(input: GuardPolicyInput): GuardPolicyDecision {
   );
   if (touchesMoneyDestination) {
     reasons.push('Money destination change requires accountable signoff.');
+    // This rule answers before the amount rules below, so it has to carry the
+    // value tier itself: naming a destination field must never turn a dual
+    // authorization into a single one.
+    const tier = releaseSignoffTier(input);
+    if (tier === 'dual') {
+      reasons.push(
+        `Release of $${input.amount} >= $${DUAL_AUTH_THRESHOLD_USD} requires dual authorization (a second, senior approver).`,
+      );
+    }
     return {
       decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF,
       reasons,
       signoffRequired: true,
+      ...(tier ? { signoffTier: tier } : {}),
     };
   }
 
   // ── Layer 3: action-type-specific gates ────────────────────────────────
   if (input.actionType === GUARD_ACTION_TYPES.BENEFIT_ADDRESS_CHANGE) {
-    const touchesBenefitIdentityRouting = (input.targetChangedFields || []).some((f) =>
-      BENEFIT_IDENTITY_ROUTING_FIELDS.includes(f),
-    );
-    if (touchesBenefitIdentityRouting) {
-      reasons.push('Benefit address/contact/identity routing change requires accountable signoff.');
+    const named = input.targetChangedFields || [];
+    const changing = [...named, ...(input.undeclaredChangedFields || [])];
+    const onlyCosmetic = named.length > 0
+      && changing.every((f) => BENEFIT_COSMETIC_FIELDS.includes(f));
+    if (!onlyCosmetic) {
+      if (changing.some((f) => BENEFIT_IDENTITY_ROUTING_FIELDS.includes(f))) {
+        reasons.push('Benefit address/contact/identity routing change requires accountable signoff.');
+      } else if (named.length === 0) {
+        reasons.push('The request names no changed field; a benefit address change that does not say what it changes requires accountable signoff.');
+      } else {
+        reasons.push('The request changes a field outside the list of cosmetic benefit fields; that requires accountable signoff.');
+      }
       return {
         decision: GUARD_DECISIONS.ALLOW_WITH_SIGNOFF,
         reasons,
@@ -408,7 +469,7 @@ function basePolicy(input: GuardPolicyInput): GuardPolicyDecision {
 
   if (input.actionType === GUARD_ACTION_TYPES.GOV_DISBURSEMENT_RELEASE
     || input.actionType === GUARD_ACTION_TYPES.GOV_GRANT_DISBURSEMENT) {
-    const tier = paymentSignoffTier(input.amount) || 'single';
+    const tier = releaseSignoffTier(input) || 'single';
     if (tier === 'dual') {
       reasons.push(
         `Government disbursement of $${input.amount} >= $${DUAL_AUTH_THRESHOLD_USD} requires dual authorization.`,
@@ -443,7 +504,7 @@ function basePolicy(input: GuardPolicyInput): GuardPolicyDecision {
   }
 
   if (input.actionType === GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE) {
-    const tier = paymentSignoffTier(input.amount);
+    const tier = releaseSignoffTier(input);
     if (tier === 'dual') {
       reasons.push(
         `Payment release of $${input.amount} >= $${DUAL_AUTH_THRESHOLD_USD} requires dual authorization (a second, senior approver).`,

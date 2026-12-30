@@ -49,6 +49,7 @@ import {
   extractGuardActionDetails,
   resolveGuardChangedFields,
   resolveGuardEnforcementMode,
+  undeclaredGuardChangedFields,
   validateGuardActionInput,
 } from '@/lib/guard-action-inputs';
 import { computeCaid } from '@/caid/impl/js/caid.mjs';
@@ -490,6 +491,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // validateGuardActionInput() above (with its own early-return on failure)
       // already confirmed changedFields is a real string array at runtime.
       targetChangedFields: changedFields as string[],
+      undeclaredChangedFields: undeclaredGuardChangedFields(body, changedFields),
       amount: body.amount,
       currency: body.currency,
       riskFlags: body.risk_flags || [],

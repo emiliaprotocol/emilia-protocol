@@ -3,9 +3,11 @@
 
 import {
   GUARD_ACTION_TYPES,
+  GUARD_POLICY_CONTENT,
   ENFORCEMENT_MODES,
   hashCanonicalAction,
 } from './guard-policies.js';
+import { canonicalizeFinite } from './canonical-json.js';
 import { hostileRenderedFieldRefusal } from './wysiwys/neutralize.js';
 
 type GuardActionType = (typeof GUARD_ACTION_TYPES)[keyof typeof GUARD_ACTION_TYPES];
@@ -134,6 +136,42 @@ export function resolveGuardChangedFields(body: GuardActionBody = {}, defaults: 
   return defaults;
 }
 
+/** Fields that say where money, notices, or identity evidence go next. */
+const ROUTING_FIELDS: readonly string[] = Object.freeze([
+  ...GUARD_POLICY_CONTENT.money_destination_fields,
+  ...GUARD_POLICY_CONTENT.benefit_identity_routing_fields,
+]);
+
+/** Top-level members that differ between the two states of one request. */
+function changedStateMembers(before: unknown, after: unknown): string[] {
+  const left = before ?? {};
+  const right = after ?? {};
+  if (!isPlainObject(left) || !isPlainObject(right)) {
+    // A state without named members cannot show which field changes.
+    return canonicalizeFinite(left) === canonicalizeFinite(right) ? [] : ['after_state'];
+  }
+  const member = (state: object, name: string) => (
+    Object.prototype.hasOwnProperty.call(state, name) ? canonicalizeFinite(state[name]) : undefined
+  );
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .filter((name) => member(left, name) !== member(right, name));
+}
+
+/**
+ * Fields a request shows to be changing although its own list does not name
+ * them: members that differ between before_state and after_state, and routing
+ * or destination fields the request carries itself (those are bound into the
+ * signed action). The list is only the caller's description of the change, so
+ * the policy must not read less out of it than the rest of the request says.
+ */
+export function undeclaredGuardChangedFields(body: GuardActionBody = {}, changedFields: unknown = []): string[] {
+  const declared = new Set(Array.isArray(changedFields) ? changedFields : []);
+  return [...new Set([
+    ...changedStateMembers(body.before_state, body.after_state),
+    ...ROUTING_FIELDS.filter((field) => body[field] !== undefined && body[field] !== null),
+  ])].filter((field) => !declared.has(field));
+}
+
 // Returns whatever the caller supplied (unvalidated) or `fallback` verbatim —
 // callers are expected to check the result against ENFORCEMENT_MODES themselves.
 export function resolveGuardEnforcementMode(body: GuardActionBody = {}, fallback: string = ENFORCEMENT_MODES.ENFORCE): string {
@@ -155,6 +193,18 @@ export function validateGuardActionInput(
       status: 400,
       code: 'invalid_target_changed_fields',
       detail: 'target_changed_fields/changed_fields must be an array of strings',
+    };
+  }
+
+  // changed_fields is the older name of target_changed_fields. When a request
+  // carries both, only one can be read; two different lists are a contradiction
+  // about what changes, so neither is believed.
+  if (body.target_changed_fields !== undefined && body.changed_fields !== undefined
+      && JSON.stringify(body.target_changed_fields) !== JSON.stringify(body.changed_fields)) {
+    return {
+      status: 400,
+      code: 'ambiguous_changed_fields',
+      detail: 'target_changed_fields and changed_fields must be identical when both are supplied',
     };
   }
 
@@ -424,6 +474,7 @@ export function extractGuardActionDetails(body: GuardActionBody = {}, changedFie
 
 const guardActionInputs = {
   resolveGuardChangedFields,
+  undeclaredGuardChangedFields,
   resolveGuardEnforcementMode,
   validateGuardActionInput,
   extractGuardActionDetails,

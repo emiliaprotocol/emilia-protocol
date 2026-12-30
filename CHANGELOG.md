@@ -8,6 +8,32 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Guard policy: a request cannot talk its way out of a signoff
+
+- A vendor bank-account change (`vendor_bank_account_change`) always waits for
+  a named person with a passkey, on `POST /api/v1/trust-receipts` and on every
+  FinGuard and GovGuard adapter. The list of changed fields in the request no
+  longer plays a part in that decision.
+- A benefit address change (`benefit_address_change`) passes without a person
+  only when the request names at least one changed field, every field it names
+  is cosmetic (today that is `display_name`), and neither the before/after
+  states nor a routing field in the same request shows another change. A
+  request that names no field, or a field the policy does not know, waits for
+  a person.
+- The dual-authorization tier (≥ $1M) depends on the action type and the
+  amount only. A release that also names a money-destination field keeps it.
+- A request that carries both `target_changed_fields` and its older name
+  `changed_fields` with different contents is refused with
+  `400 ambiguous_changed_fields`.
+- The hashed policy content is now `EP-GUARD-POLICY-v3`, so `policy_hash`
+  changes for every policy id. Receipts issued earlier keep the terms they
+  were issued with until they expire, at most 24 hours later.
+- What to change: handle `pending_signoff` for these two actions if your
+  integration treated them as automatic. If an authority registry entry pins a
+  `policy_hash`, pin the new value; until then its requests are refused as a
+  policy mismatch. Leave bookkeeping members such as `updated_at` out of the
+  two states if a cosmetic benefit change should keep passing on its own.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

@@ -91,6 +91,7 @@ Field rules:
 - `action_type` (string) is **REQUIRED** and MUST be a value from `GUARD_ACTION_TYPES` in `lib/guard-policies.js` (e.g. `large_payment_release`, `vendor_bank_account_change`, `ai_agent_payment_action`, `caseworker_override`, `benefit_bank_account_change`).
 - `before_state` and `after_state` (objects) are **REQUIRED** — they are the pre- and post-action state hashed into the receipt.
 - `actor_role`, `target_changed_fields` (string[]), `amount` (number), `currency` (string), `risk_flags` (string[]) are OPTIONAL.
+- `target_changed_fields` can add a signoff, never remove one. Every action type except `benefit_address_change` returns `allow_with_signoff` whatever the list says, including when it is missing or empty. `benefit_address_change` returns `allow` only when the list is not empty, names only cosmetic fields (`display_name`), and neither `before_state`/`after_state` nor a routing field in the same request shows another change. The older name `changed_fields` is still read; both together MUST be identical (`400 ambiguous_changed_fields`).
 - `enforcement_mode` is OPTIONAL; default `enforce`. One of `observe` / `warn` / `enforce`.
 - AML context is OPTIONAL: `counterparty_name` (aliases `beneficiary_name`, `payee_name`), `counterparty_country` (alias `beneficiary_country`), `recent_amounts` (number[]). When supplied, the PDP delegates to `screenAml()` in `lib/aml/screening.js`.
 
