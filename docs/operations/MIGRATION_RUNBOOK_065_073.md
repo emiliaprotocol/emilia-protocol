@@ -249,6 +249,7 @@ WHERE column_name = 'tenant_id'
 ### 073 — Present Authority Recheck (FOR UPDATE on authorities)
 
 **File**: `073_present_authority_recheck.sql`
+**Later change**: `20260826170000_identity_runtime_residual_closure.sql` replaced this function. A current database records `authority_not_active_at_write` where this section names `authority_revoked_at_write` or `authority_expired_at_write`.
 **What it does**: Rewrites `present_handshake_writes` RPC to re-check issuer authority status under `SELECT ... FOR UPDATE` when `p_verified = TRUE`. Overrides `p_verified` to `FALSE` and sets `issuer_status` to `'authority_revoked_at_write'` or `'authority_expired_at_write'` if the authority was revoked or expired between the JS check and the RPC write.
 **Risk level**: **Medium.** `CREATE OR REPLACE FUNCTION`. If the authority row doesn't exist (no authority for this issuer), the SELECT returns no rows and the function proceeds without modification — safe fallback.
 
@@ -300,7 +301,7 @@ Then run the smoke test sequence:
 1. Create a handshake → verify `policy_version_number` is set in DB
 2. Attempt concurrent verify on same binding → verify only 1 succeeds
 3. Attempt verify on expired binding → verify `binding_expired` is returned
-4. Attempt presentation with revoked authority → verify `authority_revoked_at_write` is set
+4. Attempt presentation with revoked authority → verify `authority_revoked_at_write` is set (see the later change noted under 073)
 5. Check `OBSERVABILITY.md` §10 alert baseline values against actual logs for first hour
 
 ---
