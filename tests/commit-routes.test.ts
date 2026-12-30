@@ -299,6 +299,20 @@ describe('POST /api/commit/issue — response shape', () => {
     expect(data.commit.decision).toBe('deny');
   });
 
+  it('writes context.gate_ref itself, and only for the decision it used up', async () => {
+    issueCommit.mockResolvedValue(MOCK_COMMIT);
+
+    await issueRoute(makeRequest({ action_type: 'transact', entity_id: 'test-entity', gate_ref: 'epc_gate_allow' }));
+    expect(issueCommit.mock.calls.at(-1)[0].context).toEqual({ gate_ref: 'epc_gate_allow' });
+
+    // A commit that only names a decision did not use it up, in either spelling.
+    for (const named of [{ context: { gate_ref: 'epc_gate_allow', note: 'kept' } }, { gate_ref: 'epc_gate_allow' }]) {
+      const res = await issueRoute(makeRequest({ action_type: 'install', entity_id: 'test-entity', ...named }));
+      expect(res.status).toBe(201);
+      expect(issueCommit.mock.calls.at(-1)[0].context).toEqual('context' in named ? { note: 'kept' } : {});
+    }
+  });
+
   it('refuses a REPLAYED gate_ref — one-time consumption (gate-bypass-via-replay fix)', async () => {
     issueCommit.mockResolvedValue(MOCK_COMMIT);
     routeDbState.consumeError = { code: '23505', message: 'duplicate key' };

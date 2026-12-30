@@ -172,6 +172,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // `context.gate_ref` names the gate decision that was used up for this
+    // commit, and revoking a gate decision looks for it. So it is written here
+    // only, after the decision was claimed above, and never taken from the caller.
+    const callerContext: Record<string, unknown> = { ...body.context };
+    delete callerContext.gate_ref;
+    const usedGateRef = GATE_REQUIRED_ACTIONS.has(body.action_type) && body.gate_ref ? body.gate_ref : null;
+
     // === ISSUE COMMIT (via protocolWrite) ===
     const issueInput = Object.fromEntries(Object.entries({
       action_type: body.action_type,
@@ -182,8 +189,8 @@ export async function POST(request: NextRequest) {
       scope: body.scope,
       max_value_usd: body.max_value_usd,
       context: {
-        ...body.context,
-        ...(body.gate_ref ? { gate_ref: body.gate_ref } : {}),
+        ...callerContext,
+        ...(usedGateRef ? { gate_ref: usedGateRef } : {}),
       },
       policy: body.policy,
     }).filter(([, value]) => value !== undefined));

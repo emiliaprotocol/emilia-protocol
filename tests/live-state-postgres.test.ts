@@ -210,6 +210,23 @@ suite('the revocation of a commit', () => {
     expect(await revoke(commit_ref, by)).toMatchObject({ http: 200, status: 'revoked' });
     expect(await useGate(commit_ref, by)).toMatchObject({ http: 403 });
   });
+
+  it('ends a gate decision that another commit only names', async () => {
+    const by = await caller('payer');
+    await history(by, 'good');
+    const { commit_ref } = await askGate(by);
+
+    // Only the commit that used the decision up carries its id. A caller cannot write it.
+    for (const named of [{ context: { gate_ref: commit_ref, note: 'kept' } }, { gate_ref: commit_ref }]) {
+      const made = await post(issueCommit, { action_type: 'install', entity_id: by.entity_id, policy: 'permissive', ...named }, by);
+      expect(made).toMatchObject({ http: 201 });
+      expect(await sql('SELECT context FROM commits WHERE commit_id = $1', [made.commit.commit_id]))
+        .toEqual([{ context: 'context' in named ? { note: 'kept' } : {} }]);
+    }
+
+    expect(await revoke(commit_ref, by)).toMatchObject({ http: 200, status: 'revoked' });
+    expect(await useGate(commit_ref, by)).toMatchObject({ http: 403 });
+  });
 });
 
 // ── Handshakes ──────────────────────────────────────────────────────────────

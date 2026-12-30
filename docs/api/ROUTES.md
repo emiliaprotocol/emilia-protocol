@@ -285,9 +285,9 @@ Issue a signed pre-action authorization token.
 | `delegation_id` | string | No | Delegation reference |
 | `scope` | object | No | Additional scope constraints |
 | `max_value_usd` | number | No | Transaction value cap |
-| `context` | object | No | Additional context |
+| `context` | object | No | Additional context. A member `gate_ref` in it is not stored: the service writes it itself |
 | `policy` | string | No | Policy name |
-| `gate_ref` | string | Conditional | Required for `transact` and `connect` actions -- must reference a prior gate `allow` commit |
+| `gate_ref` | string | Conditional | Required for `transact` and `connect` actions -- must reference a prior gate `allow` commit. The commit then carries it as `context.gate_ref`. Other actions ignore it |
 
 **Response** (201):
 
