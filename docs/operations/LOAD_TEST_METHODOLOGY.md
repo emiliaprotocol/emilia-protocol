@@ -4,6 +4,16 @@
 **Target:** Production (www.emiliaprotocol.ai)
 **Auth:** Dual API keys (initiator + responder entities)
 
+> This is the method of the load tests of 28 and 29 March 2026. Two things have
+> changed since:
+>
+> - Handshake writes are limited to 60 requests per minute per client IP address.
+>   A run from one machine gets mostly `429`. To measure capacity, test your own
+>   deployment with a higher `protocol_write` limit in `lib/rate-limit.ts`.
+> - Nothing returns `503` because it is busy any more, so the `503` criteria below
+>   do not apply to a new run. Count timeouts as failures. See
+>   [OVERLOAD_BEHAVIOR.md](OVERLOAD_BEHAVIOR.md).
+
 ---
 
 ## Fixture Strategy
@@ -113,4 +123,4 @@ A test step is in the **overload band** when:
 - p95 exceeds 10x the supported-band p50
 - Request rate drops below 50% of peak due to queueing
 
-The system is designed to enter overload gracefully — fast 503 rejection replaces timeout-based failure.
+In March 2026 an overload guard answered these requests with a fast `503` instead of a timeout.

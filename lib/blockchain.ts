@@ -287,8 +287,12 @@ export async function anchorToBase(batchId, merkleRoot, { v2 = false } = {}) {
       data: hexData as `0x${string}`,
     } as any);
 
-    // Wait for confirmation
+    // Wait for confirmation. viem also resolves for a reverted transaction, and
+    // with the receipt of another one that took its place. Neither carries the root.
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success' || receipt.transactionHash !== hash) {
+      throw new Error(`transaction ${hash} was not confirmed`);
+    }
 
     return {
       transactionHash: hash,
@@ -309,18 +313,71 @@ export async function anchorToBase(batchId, merkleRoot, { v2 = false } = {}) {
 // BATCH PROCESSING
 // =============================================================================
 
+interface AnchorBatch {
+  batch_id: string;
+  merkle_root: string;
+  merkle_alg: string;
+  leaf_count: number;
+}
+
 /**
- * Run the full anchor pipeline:
- * 1. Collect unanchored receipt hashes from Supabase
- * 2. Build Merkle tree
- * 3. Store tree + proofs in DB
- * 4. Anchor root to Base L2
- * 5. Update receipts with batch reference
+ * One anchor run:
+ * 1. Publish the oldest batch that an earlier run left unconfirmed
+ * 2. Put new receipts into a batch and publish that
+ *
+ * A failed on-chain step leaves its batch without a transaction hash, and its
+ * receipts stay assigned to it. The next run publishes the same root again. If
+ * the first transaction did arrive and only its answer was lost, the root is on
+ * chain twice, which is harmless. If this attempt fails too, the run ends here,
+ * so an outage never leaves more than one batch waiting.
  *
  * @param {Object} supabase - Supabase service client
  * @returns {Promise<Object>} batch summary
  */
 async function runAnchorBatchUnderLease(supabase) {
+  const unconfirmed = await findUnconfirmedBatch(supabase);
+  const retried = unconfirmed ? await publishBatch(supabase, unconfirmed) : null;
+  if (retried) logger.info(`Anchor batch ${retried.batch_id} published by a later run`);
+
+  const result = await anchorNewReceipts(supabase);
+  return retried ? { ...result, retried } : result;
+}
+
+/**
+ * Whether every leaf of a batch is a receipt assigned to that batch. Only such a
+ * batch is published. A receipt is assigned to one batch at most, so it can never
+ * be in two confirmed ones, even if an assignment was lost or cut short.
+ */
+async function ownsItsReceipts(supabase, batch: AnchorBatch): Promise<boolean> {
+  const { count, error } = await supabase
+    .from('receipts')
+    .select('receipt_id', { count: 'exact', head: true })
+    .eq('anchor_batch_id', batch.batch_id);
+  if (error) throw new Error(`Failed to count the receipts of ${batch.batch_id}: ${error.message}`);
+  return count > 0 && count === batch.leaf_count;
+}
+
+/**
+ * The oldest batch with receipts and no transaction hash. Batches skipped outside
+ * production are finished, and a batch that never got its receipts stays unused.
+ */
+async function findUnconfirmedBatch(supabase): Promise<AnchorBatch | null> {
+  const { data, error } = await supabase
+    .from('anchor_batches')
+    .select('batch_id, merkle_root, merkle_alg, leaf_count')
+    .is('transaction_hash', null)
+    .not('skipped_onchain', 'is', true)
+    .eq('merkle_alg', MERKLE_V2_ALG)
+    .order('created_at', { ascending: true })
+    .limit(100);
+  if (error) throw new Error(`Failed to fetch unconfirmed anchor batches: ${error.message}`);
+  for (const batch of data || []) {
+    if (await ownsItsReceipts(supabase, batch)) return batch;
+  }
+  return null;
+}
+
+async function anchorNewReceipts(supabase) {
   // 1. Collect unanchored receipt hashes
   const { data: unanchored, error: fetchErr } = await supabase
     .from('receipts')
@@ -373,8 +430,7 @@ async function runAnchorBatchUnderLease(supabase) {
   // 5. Claim every receipt for this persisted batch BEFORE the irreversible
   // chain operation. If the worker crashes or its lease expires after the
   // transaction is submitted, a successor will not select these receipts as
-  // unanchored and publish the same set again. A pending batch is recoverable;
-  // a duplicate external effect is not.
+  // unanchored and put them into another batch.
   const updates = proofs.map(p => ({
     receipt_id:        p.receipt_id,
     anchor_batch_id:   batchId,
@@ -390,10 +446,25 @@ async function runAnchorBatchUnderLease(supabase) {
     throw new Error(`Receipt anchor claim failed: ${receiptErr.message}`);
   }
 
-  // 6. Anchor to Base L2 (the irreversible step). Tag calldata EP:v2:.
-  const anchorResult = await anchorToBase(batchId, tree.root, { v2: tree.alg === MERKLE_V2_ALG });
+  // The claim skips receipts that another batch already holds and reports no error.
+  const batch: AnchorBatch = {
+    batch_id: batchId,
+    merkle_root: tree.root as string,
+    merkle_alg: tree.alg,
+    leaf_count: tree.leafCount,
+  };
+  if (!(await ownsItsReceipts(supabase, batch))) {
+    throw new Error(`Receipt anchor claim incomplete: ${batchId} does not hold all its receipts; no on-chain tx attempted`);
+  }
 
-  // 7. Confirm the batch row with the on-chain details.
+  return { status: 'anchored', ...(await publishBatch(supabase, batch)) };
+}
+
+/** Anchor a batch's root on Base L2, then record the transaction on its row. */
+async function publishBatch(supabase, batch: AnchorBatch) {
+  // The irreversible step. Tag calldata EP:v2:. It throws unless the root is confirmed.
+  const anchorResult = await anchorToBase(batch.batch_id, batch.merkle_root, { v2: batch.merkle_alg === MERKLE_V2_ALG });
+
   const { error: confirmErr } = await supabase
     .from('anchor_batches')
     .update({
@@ -402,15 +473,17 @@ async function runAnchorBatchUnderLease(supabase) {
       block_number: anchorResult.blockNumber || null,
       explorer_url: anchorResult.explorerUrl,
       skipped_onchain: anchorResult.skipped || false,
+      // Published as anchored_at. The batch may be days older than its anchor;
+      // batch_id keeps the time it was made.
+      created_at: new Date().toISOString(),
     })
-    .eq('batch_id', batchId);
+    .eq('batch_id', batch.batch_id);
 
   if (confirmErr) {
-    // The tx is on chain, the batch row exists, and its receipts remain claimed.
-    // A successor therefore cannot duplicate the publication. Operations can
-    // reconcile the transaction metadata by matching the persisted Merkle root.
+    // The tx is on chain, but the row does not say so. A later run publishes the
+    // same root again and records that transaction.
     logger.error(
-      `Anchor batch on-chain (txHash: ${anchorResult.transactionHash}) but DB confirm failed — batch and receipt claims remain pending (merkle_root: ${tree.root}); reconcilable.`,
+      `Anchor batch on-chain (txHash: ${anchorResult.transactionHash}) but DB confirm failed — batch and receipt claims remain pending (merkle_root: ${batch.merkle_root}).`,
       confirmErr,
     );
     throw new Error(
@@ -419,10 +492,9 @@ async function runAnchorBatchUnderLease(supabase) {
   }
 
   return {
-    status: 'anchored',
-    batch_id: batchId,
-    receipts_anchored: unanchored.length,
-    merkle_root: tree.root,
+    batch_id: batch.batch_id,
+    receipts_anchored: batch.leaf_count,
+    merkle_root: batch.merkle_root,
     transaction_hash: anchorResult.transactionHash,
     explorer_url: anchorResult.explorerUrl,
     skipped_onchain: anchorResult.skipped || false,

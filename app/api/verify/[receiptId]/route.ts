@@ -157,7 +157,7 @@ export async function GET(
           chain_id: batch.chain_id,
           block_number: batch.block_number,
           explorer_url: batch.explorer_url,
-          anchored_at: batch.created_at,
+          anchored_at: batch.transaction_hash ? batch.created_at : null,
         };
       }
     }

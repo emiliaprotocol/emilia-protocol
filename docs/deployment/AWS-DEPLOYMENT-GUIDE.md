@@ -1,8 +1,20 @@
 # EP on AWS — Deployment Guide
 
-**Deploy a fully conformant EP operator on AWS infrastructure.**
+> **Status: a design, not a working deployment.** `infrastructure/aws/template.yaml`
+> cannot be deployed as it is:
+>
+> - Its Lambda functions have no code, which CloudFormation requires. The
+>   `deploy-lambdas.sh` script of step 3 and the two handlers are not in this
+>   repository.
+> - The application reaches its database through PostgREST
+>   (`NEXT_PUBLIC_SUPABASE_URL`). The template sets up Aurora only.
+> - The template has no store for rate limits that the application can use; see
+>   [Rate limiting](#rate-limiting).
+>
+> For a self-hosted install that CI builds and tests, use
+> [`deploy/airgap`](../../deploy/airgap/README.md).
 
-This guide covers deploying EP Core as a second federation operator using AWS services. This is the reference architecture for organizations that need AWS-native deployment (compliance, data residency, existing AWS footprint).
+This guide describes how EP Core would run on AWS services as a second federation operator, for organizations that need AWS-native deployment (compliance, data residency, existing AWS footprint).
 
 ---
 
@@ -36,7 +48,7 @@ This guide covers deploying EP Core as a second federation operator using AWS se
                                    │
                     ┌──────────────▼──────────────────┐
                     │    ElastiCache (Redis)           │
-                    │    Rate limiting backend         │
+                    │    Not used by the application   │
                     └─────────────────────────────────┘
 ```
 
@@ -65,12 +77,11 @@ aws cloudformation deploy \
     DBMasterPassword=$(openssl rand -hex 32)
 ```
 
-This creates:
-- Aurora Serverless v2 (PostgreSQL 16) with EP schema
-- Lambda functions for API, cron, and auth
-- API Gateway with WAF rules
-- CloudFront distribution
-- ElastiCache Redis cluster
+The template describes:
+- Aurora Serverless v2 (PostgreSQL 16)
+- Lambda functions for API and cron, without code
+- API Gateway (HTTP API), without WAF rules or a CloudFront distribution
+- ElastiCache Redis cluster, which the application does not use
 - Secrets Manager for credentials
 - EventBridge rules for cron tasks
 
@@ -169,6 +180,23 @@ node conformance/ep-conformance-test.js https://ep.your-org.com
 
 ---
 
+## Rate limiting
+
+The application counts requests in Upstash Redis or in its own database
+(`lib/rate-limit.ts`). It cannot use ElastiCache, because it reaches Redis only
+through the Upstash REST API.
+
+| Store | Settings | What it needs |
+|---|---|---|
+| Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | A route from the functions to the internet |
+| Postgres | `EP_RATE_LIMIT_BACKEND=postgres` | PostgREST in front of the database, and the table and function that `deploy/airgap/sql/rate-limit.sql` creates |
+
+The template provides neither. In production, without one of them, almost every
+write route returns `429`. The anchor job needs Upstash Redis in either case, for
+the lease that keeps two runs from overlapping.
+
+---
+
 ## Cost Estimate
 
 | Service | Monthly Cost (estimated) |
@@ -188,9 +216,9 @@ node conformance/ep-conformance-test.js https://ep.your-org.com
 - All secrets stored in AWS Secrets Manager (never in env files)
 - Aurora encryption at rest (AES-256) and in transit (TLS 1.3)
 - Lambda runs in VPC with private subnets
-- WAF rules block common attack patterns
+- WAF rules are not in the template yet
 - API Gateway throttling as first-line rate limiting
-- ElastiCache for application-level rate limiting (fail-closed)
+- Application-level rate limits need a store first (see [Rate limiting](#rate-limiting))
 - CloudWatch alarms for anomaly detection
 
 ---

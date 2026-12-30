@@ -197,17 +197,18 @@ vercel logs [deployment-url] --since 1h
 2. **Find failed batches:**
    A failed batch has a Merkle root but no `transaction_hash`:
    ```sql
-   SELECT batch_id, merkle_root, created_at
+   SELECT batch_id, merkle_root, leaf_count, created_at
    FROM anchor_batches
    WHERE transaction_hash IS NULL
      AND skipped_onchain = false
    ORDER BY created_at;
    ```
-   Re-running the anchor cron (`POST /api/blockchain/anchor` with cron auth) does not retry these batches: it only takes receipts that are not in a batch yet. This repository has no tool that retries a failed batch.
+   Each run of the anchor cron first publishes the oldest failed batch again, with the same root, and then takes new receipts. To do this sooner, call `POST /api/blockchain/anchor` with cron auth, once for each failed batch. The response names the batch under `retried`.
+
+   If the first transaction did arrive and only its answer was lost, the root is on chain twice. That is harmless: the batch records the confirmed one. A batch that does not hold all the receipts in its `leaf_count` is not published.
 
 3. **If Base L2 is down:**
-   Receipts continue to be issued and Merkle trees continue to be built.
-   New receipts are anchored again when Base L2 recovers. Batches that failed during the outage stay unanchored.
+   Receipts continue to be issued. The anchor cron tries the same failed batch on every run, and new receipts wait until it succeeds.
    The `anchor_batch` DB record is the source of truth — Base L2 is the tamper-evidence layer.
 
 ---

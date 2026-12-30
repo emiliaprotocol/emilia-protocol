@@ -43,8 +43,8 @@ Government fraud and unauthorized action often occur inside approved-looking wor
 - Database: 46 EP-only tables, zero foreign artifacts
 - 27 CI quality gates across 12 automated workflows; all GitHub Actions SHA-pinned for supply chain security
 - Production observability: structured JSON logging with correlation IDs, Sentry error reporting on client/server/edge runtimes, graceful shutdown, Kubernetes liveness/readiness probe documentation
-- Explicit supported-band and overload-band operating envelopes published
-- Fast 503 backpressure under overload — no timeout collapse, no silent failures
+- Operating envelope from the March 2026 load test published
+- Rate limits per endpoint category: a request over the limit gets HTTP 429 with the time to wait, and almost every write endpoint refuses requests while the limiter is down
 
 ## 30-day pilot outcome
 - One payment destination change workflow protected
