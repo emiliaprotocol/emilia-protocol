@@ -49,7 +49,7 @@ Maps each protocol invariant to its enforcement in code, test coverage, and form
 |---|-----------|----------|--------|-----------------|-----------------|--------|
 | D1 | **Binding hash uniqueness**: each binding has a unique hash derived from canonical fields | Yes -- `invariants.js` CANONICAL_BINDING_FIELDS + `binding.js` hashBinding() | Yes -- `conformance.test.js` (#8, #9, #10) | Implicit in model (distinct bindings) | Yes -- `UniqueBindingHash` | Complete |
 | D2 | **Unique nonce per binding**: 32-byte random nonce prevents replay | Yes -- `invariants.js` newNonce() | Yes -- `handshake-invariants.test.js` (`checkBindingValid`) | Implicit (bindings per handshake) | Yes -- `UniqueNonce` | Complete |
-| D3 | **Unique idempotency key**: each protocolWrite command has a deterministic idempotency key | Yes -- `protocol-write.js` | Yes -- `conformance.test.js` (#16) | Not modeled (write-layer concern) | Yes -- `UniqueIdempotencyKey` | Partial -- no TLA+ |
+| D3 | **Unique idempotency key**: each replayable protocolWrite command has a deterministic idempotency key | Yes -- `protocol-write.js` | Yes -- `conformance.test.js` (#16) | Not modeled (write-layer concern) | Yes -- `UniqueIdempotencyKey` | Partial -- no TLA+ |
 | D4 | **One party per role per handshake**: no duplicate role assignments | Yes -- DB unique constraint (handshake_id, party_role) | Yes -- `handshake.test.js` | Not modeled (relational concern) | Yes -- `UniquePartyRole` | Partial -- no TLA+ |
 | D5 | **Consumption binding hash integrity**: consumption record references correct binding | Yes -- `consume.js` binding_hash parameter | Yes -- `handshake-attack.test.js` | Not modeled (data-level concern) | Yes -- `ConsumptionBindingIntegrity` | Partial -- no TLA+ |
 
