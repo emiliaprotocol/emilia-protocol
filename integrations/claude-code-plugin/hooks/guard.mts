@@ -63,6 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ep(path: string, { method = 'GET', body }: any = {}): Promise<any> {
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
+    redirect: 'manual', // refused below; 'error' would say only "fetch failed"
     headers: {
       'Content-Type': 'application/json',
       ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
@@ -70,8 +71,23 @@ async function ep(path: string, { method = 'GET', body }: any = {}): Promise<any
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if ([301, 302, 303, 307, 308].includes(res.status)) {
+    throw new Error(`redirected to ${redirectTarget(res)}; set EP_BASE_URL to the address that serves the API`);
+  }
   if (!res.ok) throw new Error(data.detail || data.title || `HTTP ${res.status}`);
   return data;
+}
+
+// The origin only: the rest of a redirect's target can hold secrets.
+function redirectTarget(res: any): string {
+  const location = res.headers.get('location');
+  if (location) {
+    try {
+      const { origin } = new URL(location, res.url);
+      if (origin !== 'null') return origin;
+    } catch { /* not a URL */ }
+  }
+  return 'another address';
 }
 
 // ── read the hook event ──────────────────────────────────────────────────────

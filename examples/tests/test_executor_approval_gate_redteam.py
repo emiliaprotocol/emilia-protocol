@@ -28,12 +28,14 @@ The vectors (red-team finding -> expected verdict after hardening):
 Plus CONTROL: genuine fixture + matching expected + fixture key pinned + the
 fixture's audience set (+ anchor) -> verified/proceed True.
 """
+import asyncio
 import base64
 import copy
 import json
 import os
 import sys
 import time
+from types import SimpleNamespace
 
 # Put the pure-Python verifier and the examples/ package on the path so this
 # runs both directly and under pytest, from the repo root.
@@ -51,9 +53,12 @@ from emilia_verify import canonicalize  # noqa: E402
 
 from examples.executor_approval_gate import (  # noqa: E402
     AsyncEmiliaGuard,
+    EmiliaAPIError,
     EmiliaGuard,
     InMemoryReplayStore,
     VerifiedReceipt,
+    _ahttp,
+    _http,
     expected_from_args,
     fetch_well_known_signer_keys,
     load_audience,
@@ -62,6 +67,7 @@ from examples.executor_approval_gate import (  # noqa: E402
 from examples.executor_approval_gate import (  # noqa: E402
     _verify_evidence_offline as _verify_evidence_offline_for,
 )
+from examples.tests.redirecting_hosts import REDIRECTS, redirecting_hosts  # noqa: E402
 
 FIX = os.path.join(_THIS, "fixtures")
 
@@ -652,7 +658,7 @@ def test_vector7_withdrawn_keys_are_not_pinned():
 
     def pinned(**doc):
         body = io.BytesIO(json.dumps(doc).encode("utf-8"))
-        with mock.patch("urllib.request.urlopen", return_value=body):
+        with mock.patch("urllib.request.OpenerDirector.open", return_value=body):
             return fetch_well_known_signer_keys("https://operator.example")
 
     good = {
@@ -775,6 +781,47 @@ def test_vector8_a_setting_that_names_nobody_is_an_error_not_a_missing_setting()
         raise AssertionError(f"a setting that names nobody was taken as {accepted!r}")
 
 
+# ── Redirects ────────────────────────────────────────────────────────────────
+
+def test_redirect_is_refused_and_its_target_gets_nothing():
+    approval = {"receipt_id": "tr_1", "decision": "allow", "keys": {"x": {"public_key": "k"}}}
+    with redirecting_hosts(json.dumps(approval).encode()) as hosts:
+        for hosts.status in REDIRECTS:
+            for method, body in (("GET", None), ("POST", {"amount": 1})):
+                hosts.received.clear()
+                result = _http(method, "https://configured.example/api", "key", body)
+                assert result == (hosts.status, {"error": "redirect_refused"}), result
+                assert hosts.received == [("configured.example", method, "Bearer key")], hosts.received
+
+            hosts.received.clear()
+            try:
+                keys = fetch_well_known_signer_keys("https://configured.example")
+            except EmiliaAPIError:
+                keys = None
+            assert keys is None, "took signer keys from a redirect: %r" % (keys,)
+            assert hosts.received == [("configured.example", "GET", None)], hosts.received
+
+        guard = EmiliaGuard(base_url="https://configured.example", api_key="key")
+        result = guard.guard("large_payment_release", "invoice", "org")
+        assert result.allowed is False and "redirect_refused" in result.reason, result
+
+        # The target would have approved, so its silence above counts.
+        assert _http("GET", "https://other.example/api", "key")[1]["decision"] == "allow"
+
+
+def test_async_redirect_is_refused_even_if_the_client_would_follow():
+    sent = {}
+
+    class Client:
+        async def request(self, method, url, **options):
+            sent.update(options)
+            return SimpleNamespace(status_code=302, content=b"{}", json=lambda: {"decision": "allow"})
+
+    result = asyncio.run(_ahttp(Client(), "GET", "https://configured.example/api", "key"))
+    assert result == (302, {"error": "redirect_refused"}), result
+    assert sent["follow_redirects"] is False, sent
+
+
 # ── Direct runner (mirrors packages/python-verify/tests/test_verify.py) ──────
 def _run_all():
     tests = [
@@ -804,6 +851,8 @@ def _run_all():
         ("Vector 8: receipt for somebody else -> refused", test_vector8_receipt_for_somebody_else_is_refused),
         ("Vector 8: both guards ask for their audience", test_vector8_both_guards_ask_for_the_audience_they_were_built_with),
         ("Vector 8: a setting that names nobody -> error", test_vector8_a_setting_that_names_nobody_is_an_error_not_a_missing_setting),
+        ("Redirect -> refused, target gets nothing", test_redirect_is_refused_and_its_target_gets_nothing),
+        ("Redirect (async) -> refused", test_async_redirect_is_refused_even_if_the_client_would_follow),
     ]
     failures = 0
     for name, fn in tests:

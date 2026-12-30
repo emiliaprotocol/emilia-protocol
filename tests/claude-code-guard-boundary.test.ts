@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { startRedirectingHost } from './helpers/production-hosts.mjs';
 
 const root = process.cwd();
 const sourcePath = path.join(root, 'integrations/claude-code-plugin/hooks/guard.mts');
@@ -39,6 +41,19 @@ function decisionOn(command: string): string {
   return output === '' ? 'passes' : JSON.parse(output).hookSpecificOutput.permissionDecision;
 }
 
+/** Run the hook connected to this address, on a call it sends to the policy engine. */
+async function runConnectedHook(baseUrl: string): Promise<{ permissionDecision: string; permissionDecisionReason: string }> {
+  const run = promisify(execFile)(process.execPath, [runtimePath], {
+    cwd: root,
+    env: {
+      ...process.env, EP_BASE_URL: baseUrl, EP_API_KEY: 'secret', EP_ORG_ID: 'org', EP_GUARD_PATTERNS: '',
+      EP_APPROVER_ID: 'approver-1', EP_SIGNOFF_TIMEOUT_S: '10',
+    },
+  });
+  run.child.stdin!.end(JSON.stringify({ tool_name: 'mcp__payments__create_wire_transfer', tool_input: { amount: 82000 } }));
+  return JSON.parse((await run).stdout).hookSpecificOutput;
+}
+
 describe('Claude Code heuristic guard boundary', () => {
   it('never emits allow and caps the blocking window', () => {
     const source = fs.readFileSync(sourcePath, 'utf8');
@@ -70,6 +85,30 @@ describe('Claude Code heuristic guard boundary', () => {
     }
     expect(runHook({ tool_name: 'Bash', tool_input: { command: 'ls' } })).toBe('');
   });
+
+  it('refuses a redirect: its target gets nothing and decides nothing', async () => {
+    const reply = {
+      receipt_id: 'tr_1', decision: 'allow_with_signoff', signoff_required: true, signoff_id: 'sig_1', receipt_status: 'approved',
+    };
+    const redirectOnlyReads = ({ method }: { method: string }) => method === 'GET';
+    for (const [status, redirects, methods] of [
+      ...[301, 302, 303, 307, 308].map((code) => [code, undefined, ['POST']] as const),
+      // The poll for the approval, after the hook minted and asked for it.
+      [302, redirectOnlyReads, ['POST', 'POST', 'GET']],
+    ] as const) {
+      const hosts = await startRedirectingHost({ status, reply, redirects });
+      try {
+        const { permissionDecision, permissionDecisionReason } = await runConnectedHook(hosts.origin);
+        expect(permissionDecision).toBe('ask');
+        expect(permissionDecisionReason).toContain(`redirected to ${hosts.target}; set EP_BASE_URL`);
+        expect(hosts.received.map(({ method, headers }) => [method, headers.authorization]))
+          .toEqual(methods.map((method) => [method, 'Bearer secret']));
+        expect(hosts.elsewhere).toEqual([]);
+      } finally {
+        await hosts.close();
+      }
+    }
+  }, 30_000);
 
   it('documents exact enforcement at the credential-owning boundary', () => {
     const readme = fs.readFileSync(readmePath, 'utf8');

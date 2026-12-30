@@ -14,6 +14,7 @@
 import { bindToolAction, isCanonicalizable, pinnedAudience, requiredAssuranceClass } from '../../require-receipt/index.js';
 import { makeReceiptGate } from '../../require-receipt/gate.js';
 import { strictJsonGate } from '../../require-receipt/strict-json.js';
+import { redirectTarget } from './redirect.js';
 
 type AnyRecord = Record<string, any>;
 type ToolFunction = (...args: any[]) => any;
@@ -115,6 +116,7 @@ export async function guardAction({
     res = await doFetch(endpoint, {
       method: 'POST',
       headers,
+      redirect: 'manual',
       body: JSON.stringify({
         entity_id,
         action,
@@ -125,6 +127,7 @@ export async function guardAction({
   } catch {
     return denyResult('gate_unavailable');
   }
+  if (redirectTarget(res, endpoint)) return denyResult('redirect_refused');
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return denyResult('malformed_gate_response');
 
   const decision = String(raw.decision || raw.verdict || '');

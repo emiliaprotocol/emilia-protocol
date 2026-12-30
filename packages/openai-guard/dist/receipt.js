@@ -19,6 +19,7 @@
  *
  * Every call needs an EP API key (Authorization: Bearer …).
  */
+import { redirectTarget } from './redirect.js';
 const DEFAULT_BASE = 'https://www.emiliaprotocol.ai';
 function normalizeBase(base, allowInsecureHttp = false) {
     const value = new URL(base);
@@ -42,11 +43,16 @@ async function epPost(base, pathname, apiKey, body, fetchImpl, allowInsecureHttp
     const res = await doFetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        redirect: 'manual',
         body: JSON.stringify(body || {}),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        const err = (new Error(`EMILIA ${pathname} ${res.status}: ${data.detail || data.title || JSON.stringify(data).slice(0, 160)}`));
+        const target = redirectTarget(res, endpoint);
+        const detail = target
+            ? `redirected to ${target}; redirects are refused. Set base to the address that serves the API.`
+            : data.detail || data.title || JSON.stringify(data).slice(0, 160);
+        const err = (new Error(`EMILIA ${pathname} ${res.status}: ${detail}`));
         err.status = res.status;
         err.body = data;
         throw err;

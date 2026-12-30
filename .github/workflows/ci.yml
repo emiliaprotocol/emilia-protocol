@@ -2071,6 +2071,8 @@ jobs:
         env:
           PYTHONPATH: packages/python-verify
         run: python examples/tests/test_executor_approval_gate_redteam.py
+      - name: Epic on FHIR sandbox client
+        run: python examples/epic-fhir/test_epic_sandbox_client.py
 
   # ── Job 12: OpenAPI spec linting ─────────────────────────────────
   openapi-lint:

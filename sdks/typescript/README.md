@@ -740,6 +740,7 @@ try {
     // err.status === 429 → rate limited
     // err.code === 'timeout' → request timed out
     // err.code === 'network_error' → network failure
+    // err.code === 'redirect_refused' → set baseUrl to the address that serves the API
   } else {
     throw err; // unexpected error — re-throw
   }

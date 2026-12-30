@@ -60,6 +60,13 @@ then raise the dependency.
 - `runToolCalls` rejects before it runs any tool when its options name an unknown
   level.
 
+## 0.5.6
+
+- Refuse every redirect from the hosted gate and the `/receipt` endpoints.
+  `guardAction` denies with reason `redirect_refused`, so `withGuard` does not run
+  the tool. The `/receipt` functions throw, naming the host the redirect points
+  to. Set `gateUrl` or `base` to the address that serves the API.
+
 ## 0.5.5
 
 - Security: pin `@emilia-protocol/require-receipt` 0.9.2, which checks the type

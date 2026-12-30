@@ -8,9 +8,10 @@ import { readFileSync } from 'node:fs';
 import { _resetConsumed, guardAction, requireReceiptForOpenAITool, runToolCalls, withGuard, } from './index.js';
 import { approveSignoff as hostedApproveSignoff, mintReceipt as hostedMintReceipt, rejectSignoff as hostedRejectSignoff, requestSignoff as hostedRequestSignoff, verifyReceipt as offlineVerifyReceipt, } from './receipt.js';
 import { bindToolAction } from '../require-receipt/index.js';
+import { startRedirectingHost } from '../../tests/helpers/production-hosts.mjs';
 test('package metadata supports compatible verifier lines and verifies signed receipts', async () => {
     const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-    assert.equal(packageJson.version, '0.5.5');
+    assert.equal(packageJson.version, '0.5.6');
     assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '0.9.2');
     assert.equal(packageJson.peerDependencies['@emilia-protocol/verify'], '^3.21.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0');
     const doc = receipt('payment.release');
@@ -87,6 +88,38 @@ test('hosted gate never sends a credential without an authenticated endpoint bou
     assert.equal((await guardAction({ actor: 'agent', action: 'x', fetchImpl })).reason, 'api_key_required');
     assert.equal((await guardAction({ actor: 'agent', action: 'x', apiKey: 'k', gateUrl: 'http://remote.example/gate', fetchImpl })).reason, 'insecure_gate_url');
     assert.equal(calls, 0);
+});
+test('a redirect is refused: its target gets nothing and no tool runs', async () => {
+    for (const status of [301, 302, 303, 307, 308]) {
+        const hosts = await startRedirectingHost({
+            status, reply: { decision: 'allow', commit_ref: 'commit_123', receipt_id: 'tr_1' },
+        });
+        try {
+            const common = {
+                actor: 'agent', action: 'payment.release', apiKey: 'secret', gateUrl: `${hosts.origin}/api/trust/gate`,
+            };
+            const decision = await guardAction(common);
+            assert.deepEqual([decision.allow, decision.deny, decision.reason], [false, true, 'redirect_refused']);
+            let runs = 0;
+            await assert.rejects(withGuard(async () => { runs += 1; }, common)({}), /redirect_refused/);
+            assert.equal(runs, 0);
+            await assert.rejects(hostedMintReceipt({
+                apiKey: 'secret',
+                base: hosts.origin,
+                organization_id: 'org',
+                action_type: 'large_payment_release',
+                target_resource_id: 'invoice',
+            }), (error) => error.status === status && error.message.includes(`redirected to ${hosts.target};`));
+            assert.deepEqual(hosts.received.map(({ headers }) => headers.authorization), Array(3).fill('Bearer secret'));
+            assert.deepEqual(hosts.elsewhere, []);
+            // The target would have allowed the action.
+            const answer = await (await fetch(hosts.target)).json();
+            assert.equal(answer.decision, 'allow');
+        }
+        finally {
+            await hosts.close();
+        }
+    }
 });
 test('legacy signoff callback requires an explicit approved result', async () => {
     let runs = 0;

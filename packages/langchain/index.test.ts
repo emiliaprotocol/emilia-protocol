@@ -22,10 +22,11 @@ import {
   _resetConsumed,
 } from './index.js';
 import { bindToolAction } from '../require-receipt/index.js';
+import { startRedirectingHost } from '../../tests/helpers/production-hosts.mjs';
 
 test('package metadata pins the current receipt gate release line', () => {
   const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  assert.equal(packageJson.version, '0.4.2');
+  assert.equal(packageJson.version, '0.4.3');
   assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.9.1');
   assert.ok(packageJson.files.includes('CHANGELOG.md'));
 });
@@ -256,6 +257,23 @@ test('legacy hosted guard allows only an explicit successful allow verdict', asy
   });
   assert.equal(review.allow, false);
   assert.equal(review.signoffRequired, true);
+});
+
+test('legacy hosted guard refuses a redirect and sends its target nothing', async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    const hosts = await startRedirectingHost({ status, reply: { decision: 'allow' } });
+    try {
+      const result = await guardAction({ action: 'payment.release', gateUrl: `${hosts.origin}/api/trust/gate` });
+      assert.deepEqual([result.allow, result.deny, result.reason], [false, true, 'redirect_refused']);
+      assert.equal(hosts.received.length, 1);
+      assert.deepEqual(hosts.elsewhere, []);
+      // The target would have allowed the action.
+      const answer: any = await (await fetch(hosts.target)).json();
+      assert.equal(answer.decision, 'allow');
+    } finally {
+      await hosts.close();
+    }
+  }
 });
 
 test('legacy withGuard callbacks and hosted allow verdicts cannot authorize execution', async () => {

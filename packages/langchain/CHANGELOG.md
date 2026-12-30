@@ -60,6 +60,11 @@ then raise the dependency (`^0.9.1` does not reach it).
 - Spread caller gate options FIRST so the derived exact action and the
   consumption store are not caller-overridable.
 
+## 0.4.3
+
+- `guardAction` refuses every redirect from the hosted gate and denies with
+  reason `redirect_refused`. Set `gateUrl` to the address that serves the API.
+
 ## 0.4.1 (2026-08-30)
 
 - Rebaseline the executor-action boundary on
