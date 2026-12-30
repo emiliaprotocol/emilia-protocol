@@ -23,7 +23,7 @@ Historical entries below retain the labels used when they were written.
   `audience_mismatch`, or as `audience_unpinned` when none is set. Once a value is set, a
   receipt that names nobody is `audience_missing`.
 - New members in answers: `audience` when a receipt is created and with its evidence,
-  `receipt_audience` when an API key is issued. The signup page shows it next to the key.
+  `receipt_audience` when an API key is issued.
 - The GitHub and consequence-control Gate services take `audience` in their trust settings
   (`EMILIA_GATE_TRUST_JSON`, `EMILIA_CONSEQUENCE_GATE_TRUST_JSON`). The `verify-receipt`
   GitHub Action has an optional input `audience`: with it only a receipt for that value
@@ -232,6 +232,14 @@ Historical entries below retain the labels used when they were written.
   `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. In
   the guards, expect a question before tools such as `update_vendor`.
 
+### The sign-up page hands out a key that works
+
+- `/signup` gives out a pilot key: it watches and reports, and it can approve or stop
+  nothing. The page shows the first action and the report as two commands. It used to ask
+  for an entity registration, which the hosted service keeps closed.
+- The link that an approver gets opens the sign-off again. The page behind it said
+  "Signoff not found" for every link.
+
 ### Approval page: payee, destination, and hidden characters
 
 - The approval page prints payee and destination as labelled lines next to
@@ -351,6 +359,10 @@ What you have to change:
 - While the approver registry cannot be read, the status is pending with
   `approver_registry_unavailable`, the evidence is unsigned, and the Cloud
   lists answer with an error.
+- In a supplied `quorum_policy`, two spellings of one name are one person for every amount
+  (`approvers_not_distinct`), one person never fills two places, and an approver id that
+  cannot open a sign-off is refused when the receipt is created (`invalid_quorum_policy`).
+- `risk_flags` that are not a list of names answer 400 `invalid_risk_flags`.
 
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
