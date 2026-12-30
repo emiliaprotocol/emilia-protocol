@@ -78,42 +78,69 @@ function committedAtMs(receipt) {
     const t = Date.parse(receipt?.consumption?.committed_at);
     return Number.isNaN(t) ? null : t;
 }
-function scopePermits(scope, actionType) {
-    // Reject malformed action types (empty/leading/trailing/double-dot segments)
-    // BEFORE any prefix match, so a crafted "a..b" can't bypass "a.*" containment.
-    if (!Array.isArray(scope) || !isWellFormedActionType(actionType))
-        return false;
-    for (const grant of scope) {
+// A scope is presenter input. Indexing it once makes a containment check cost the
+// size of the token being checked, not the size of the scope it is checked
+// against, and a refusal quotes a bounded part of it. The verdict is the same as
+// testing the token against every grant.
+const MAX_REPORTED_SCOPE_VIOLATIONS = 5;
+const MAX_QUOTED_SCOPE_CHARS = 200;
+function indexScope(scope) {
+    const tokens = new Set();
+    const lengths = new Set();
+    for (const grant of Array.isArray(scope) ? scope : []) {
         if (!isWellFormedScopeToken(grant))
             continue;
-        if (grant === '*' || grant === actionType)
-            return true;
-        if (typeof grant === 'string' && grant.endsWith('.*')) {
-            const prefix = grant.slice(0, -2);
-            if (actionType === prefix || actionType.startsWith(prefix + '.'))
-                return true;
-        }
+        tokens.add(grant);
+        if (grant.endsWith('.*'))
+            lengths.add(grant.length - 2);
     }
-    return false;
+    return { tokens, globPrefixLengths: [...lengths] };
 }
-function scopeContainmentViolations(parent, child) {
+/**
+ * One action-type token is permitted by a scope. Supports exact match, '*'
+ * (any), and 'prefix.*' globs (e.g. 'payment.*' permits 'payment.release').
+ * Malformed action types (empty, leading, trailing or double-dot segments) are
+ * refused before any prefix match, so "a..b" cannot pass as part of "a.*".
+ */
+function scopePermits({ tokens, globPrefixLengths }, actionType) {
+    if (!isWellFormedActionType(actionType))
+        return false;
+    if (tokens.has('*') || tokens.has(actionType))
+        return true;
+    return globPrefixLengths.some((length) => (length === actionType.length || actionType[length] === '.')
+        && tokens.has(`${actionType.slice(0, length)}.*`));
+}
+function quoteScope(scope) {
+    const text = Array.isArray(scope) ? scope.join(', ') : '';
+    return `[${text.length > MAX_QUOTED_SCOPE_CHARS ? `${text.slice(0, MAX_QUOTED_SCOPE_CHARS)}…` : text}]`;
+}
+function scopeViolations(parentScope, childScope) {
+    if (childScope === undefined || childScope === null)
+        return [];
+    if (!Array.isArray(childScope))
+        return ['child scope is not a list of tokens'];
+    const parent = indexScope(parentScope);
+    const quoted = quoteScope(parentScope);
     const violations = [];
-    for (const token of child.scope || []) {
+    for (const token of childScope) {
         if (!isWellFormedScopeToken(token)) {
             violations.push(`child scope token ${JSON.stringify(token)} is malformed`);
             continue;
         }
-        if (token === '*') {
-            if (!Array.isArray(parent.scope) || !parent.scope.includes('*')) {
-                violations.push(`child scope "*" exceeds parent scope [${(parent.scope || []).join(', ')}]`);
-            }
-            continue;
-        }
-        const probe = typeof token === 'string' && token.endsWith('.*') ? token.slice(0, -2) : token;
-        if (!scopePermits(parent.scope, probe)) {
-            violations.push(`child scope "${token}" exceeds parent scope [${(parent.scope || []).join(', ')}]`);
-        }
+        // a child glob is contained iff its prefix is permitted by the parent
+        const contained = token === '*'
+            ? parent.tokens.has('*')
+            : scopePermits(parent, token.endsWith('.*') ? token.slice(0, -2) : token);
+        if (!contained)
+            violations.push(`child scope "${token}" exceeds parent scope ${quoted}`);
     }
+    const unreported = violations.length - MAX_REPORTED_SCOPE_VIOLATIONS;
+    return unreported > 0
+        ? [...violations.slice(0, MAX_REPORTED_SCOPE_VIOLATIONS), `${unreported} more child scope tokens are not contained`]
+        : violations;
+}
+function scopeContainmentViolations(parent, child) {
+    const violations = scopeViolations(parent.scope, child.scope);
     // Cap containment, fail-closed on a non-numeric child cap. When the parent has a
     // finite cap, the child must be absent/null (inherits) OR a finite number <= parent.
     // A present-but-non-numeric child cap (e.g. "abc", {}, true) previously coerced to
@@ -416,10 +443,10 @@ export function verifyProvenanceOffline(doc, opts = {}) {
         checks.leaf_permits_action = false;
         errors.push('cannot determine executed action_type from action_approval (no per-action approval present)');
     }
-    else if (!scopePermits(parent.scope, actionType)) {
+    else if (!scopePermits(indexScope(parent.scope), actionType)) {
         checks.leaf_permits_action = false;
         const where = chain.length > 0 ? 'leaf delegation' : 'root authority';
-        errors.push(`${where} scope [${(parent.scope || []).join(', ')}] does not permit executed action "${actionType}"`);
+        errors.push(`${where} scope ${quoteScope(parent.scope)} does not permit executed action "${actionType}"`);
     }
     {
         const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
@@ -769,10 +796,10 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
         checks.leaf_permits_action = false;
         errors.push('cannot determine executed action_type from action_approval (no per-action approval present)');
     }
-    else if (!scopePermits(parent.scope, actionType)) {
+    else if (!scopePermits(indexScope(parent.scope), actionType)) {
         checks.leaf_permits_action = false;
         const where = chain.length > 0 ? 'leaf delegation' : 'root authority';
-        errors.push(`${where} scope [${(parent.scope || []).join(', ')}] does not permit executed action "${actionType}"`);
+        errors.push(`${where} scope ${quoteScope(parent.scope)} does not permit executed action "${actionType}"`);
     }
     {
         const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;

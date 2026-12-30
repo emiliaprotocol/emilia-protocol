@@ -571,6 +571,15 @@ function preflightAssertionResponse(
   return { counter };
 }
 
+/**
+ * Options as the browser receives them. The library returns undefined for
+ * members the caller did not set (extensions, transports), and the canonical
+ * JSON the service seals a ceremony with refuses undefined.
+ */
+function jsonOptions(options: unknown): unknown {
+  return JSON.parse(JSON.stringify(options));
+}
+
 function freezeCeremony<T extends Record<string, unknown>>(ceremony: T): T {
   return Object.freeze({ ...ceremony, context: Object.freeze({ ...ceremony.context as object }) });
 }
@@ -608,13 +617,14 @@ export async function createAgentAdoptionRegistrationOptions({
   const challenge = agentAdoptionWebAuthnChallenge(context);
   let options: any;
   try {
-    options = await generateRegistrationOptions({
+    options = jsonOptions(await generateRegistrationOptions({
       rpName,
       rpID: context.rp_id,
       userID: Buffer.from(context.candidate_digest.slice('sha256:'.length), 'hex'),
       userName: context.adoption_id,
       userDisplayName: context.adoption_id,
-      challenge,
+      // Bytes, because the library reads a string as UTF-8 and encodes it again.
+      challenge: Buffer.from(challenge, 'base64url'),
       attestationType: 'none',
       authenticatorSelection: {
         residentKey: 'preferred',
@@ -622,7 +632,7 @@ export async function createAgentAdoptionRegistrationOptions({
       },
       supportedAlgorithmIDs: [-7],
       excludeCredentials: excluded,
-    });
+    }));
   } catch (cause) {
     throw refusal('registration_options_failed', 'Registration options could not be generated.', cause);
   }
@@ -733,15 +743,16 @@ export async function createAgentAdoptionAssertionOptions({
   const credentialTransports = transports(credential.transports) ?? undefined;
   let options: any;
   try {
-    options = await generateAuthenticationOptions({
+    options = jsonOptions(await generateAuthenticationOptions({
       rpID: context.rp_id,
-      challenge,
+      // Bytes, because the library reads a string as UTF-8 and encodes it again.
+      challenge: Buffer.from(challenge, 'base64url'),
       allowCredentials: [{
         id: credential.credential_id,
         transports: credentialTransports,
       }],
       userVerification: 'required',
-    });
+    }));
   } catch (cause) {
     throw refusal('assertion_options_failed', 'Assertion options could not be generated.', cause);
   }

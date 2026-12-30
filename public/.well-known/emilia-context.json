@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-28T17:52:26.207Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "57998a234349525a8f7f2581e7c20f4ec9078a27496421cda4c8b9968de35db4",
+    "input_digest_sha256": "31dba1a891d3ab1d9b1bd3e3175694a0267d78d3afc66a308317602355735ed7",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -22,12 +22,12 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "5beff9624fdd523c8ed5d74eb466bb272333e20927c194ab9c0e2eb37a55eab9",
+        "sha256": "d8d70a59871405fd9d5928203b66b6603df2ff19632c1174874251adb3d35820",
         "bytes": 4299
       },
       {
         "path": "conformance/conformance-manifest.json",
-        "sha256": "5acb5e7dc49a1c6145abafc76666f282c64f53cb7adcdda4a9efa294297fee9e",
+        "sha256": "9ba37283dd699d60cf660e01f27be391a6372e17d4fa1cf0f1b220380a0038e8",
         "bytes": 7296
       },
       {
@@ -42,7 +42,7 @@
       },
       {
         "path": "security/security-case.json",
-        "sha256": "66ab777d2b545a990d47aed69adff3bbd90399f0e5599f7dae85ffaed7751ce2",
+        "sha256": "e66e856ad132a048e190cd82a6cf99b57ae48cdfabd59143650e221389c9f8d3",
         "bytes": 391520
       },
       {
@@ -369,7 +369,7 @@
       "implementations": 3,
       "relationship": "same_team_ports",
       "claim_scope": "current same-team cross-language consistency; not independent implementation evidence",
-      "manifest_sha256": "768a5902f148a22dc3bbbc31b618152471e1d0d476a35aed2a780ecd227eca16",
+      "manifest_sha256": "1d31a1dcdf51bdcc8f348d60e14bcacfaac25a14a2c862cb892b7ae1e34e2014",
       "vector_bundle_sha256": "bd3d62e7bd186976d04acbdfb45aba1091398799ee500beb3d85b8d679a9f8df"
     },
     "formal": {
@@ -401,7 +401,7 @@
         "coveredModelActions": 28,
         "actionCompleteModels": 1,
         "formalMutationOperators": 51,
-        "evidenceSha256": "3e11d9b7fdb08de042801f09b03eb4d5f7fa4e33d5c0822e872efad2e907b96b",
+        "evidenceSha256": "6c3c1840b01ac1600ffbd555f8697d1666bfed0984cabaebf73913d9a8966ff6",
         "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
       },
       "evidence_taxonomy": {
@@ -471,7 +471,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "8dbffb1a4eb1ba551c0f22467894aacee11020a4ea96c650c0f1cd66d05baf5c"
+      "evidence_bundle_sha256": "04f6ec9e85ab2ec33374a13d9e0c6b2674ae0236744cd004aae83152a0183bf4"
     },
     "caid": {
       "core_vectors": 616,
