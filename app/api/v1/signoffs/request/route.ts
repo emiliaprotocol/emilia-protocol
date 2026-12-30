@@ -4,6 +4,12 @@
 // Records a signoff request against an existing trust receipt. The
 // receipt must (a) exist, (b) have signoff_required=true. The signoff_id
 // is the binding key for /approve and /reject calls.
+//
+// Who is asked depends on what the receipt requires:
+//   - one person (approver_id);
+//   - two different people for the two-person tier, signoff_tier "dual", in one
+//     call (approver_ids);
+//   - everyone on the roster of a quorum_policy, whatever the caller names.
 
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
@@ -14,6 +20,9 @@ import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { APPROVER_ID_PATTERN } from '@/lib/webauthn';
 import { readLimitedJson } from '@/lib/http/body-limit';
+import { isTierQuorumEnforced } from '@/lib/env';
+import { requiredApprovalsForTier } from '@/lib/guard-tier.js';
+import { normalizeUserName } from '@/lib/scim/core.js';
 
 // Approval window — per MD §5.2 approvals must expire. 4 hours is a
 // reasonable default for high-risk financial / government workflows;
@@ -204,6 +213,82 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         initiator_id: initiatorEntityId,
         expires_at: expiresAt,
         quorum: { mode: quorumPolicy.mode || 'threshold', required: quorumPolicy.required, count: signoffs.length },
+        signoffs,
+        status: 'pending',
+      }, { status: 201 });
+    }
+
+    // ── Two people (signoff_tier "dual") ─────────────────────────────────────
+    // Both are asked in one call and recorded in one insert. Asking one person
+    // for a receipt that needs two would leave it impossible to consume, so it
+    // is refused unless the deployment opted out of the two-person rule.
+    const twoPeople = requiredApprovalsForTier(created.after_state.signoff_tier) > 1;
+    if (body.approver_ids !== undefined || (twoPeople && isTierQuorumEnforced())) {
+      const people = body.approver_ids ?? [body.approver_id].filter(Boolean);
+      if (!twoPeople) {
+        return epProblem(422, 'one_approver_required', 'This receipt needs one approver: name that person in approver_id');
+      }
+      if (body.approver_ids !== undefined && body.approver_id !== undefined) {
+        return epProblem(400, 'ambiguous_approvers', 'Send approver_ids for a receipt that needs two people, not approver_id as well');
+      }
+      if (!Array.isArray(people) || !people.every((id) => typeof id === 'string' && APPROVER_ID_PATTERN.test(id))) {
+        return epProblem(400, 'invalid_approver_ids', 'approver_ids must be two approver ids (3-128 chars of [A-Za-z0-9:_.@-])');
+      }
+      if (people.length !== 2) {
+        return epProblem(
+          422,
+          'two_approvers_required',
+          `This receipt requires two different people to approve: name exactly two in approver_ids (${people.length} named)`,
+        );
+      }
+      // The directory treats "Alice@corp" and "alice@corp" as one person.
+      const [first, second, initiator] = [...people, initiatorEntityId].map(normalizeUserName);
+      if (first === second) {
+        return epProblem(422, 'approvers_not_distinct', 'approver_ids names the same person twice; two different people must approve');
+      }
+      if (first === initiator || second === initiator) {
+        return epProblem(422, 'self_approval_forbidden', 'The entity that created this receipt cannot be one of its two approvers');
+      }
+
+      const signoffs = people.map((approverId) => ({
+        signoff_id: `sig_${crypto.randomBytes(16).toString('hex')}`,
+        approver_id: approverId,
+      }));
+      // guard_signoff_request_once allows one request per receipt and quorum
+      // approver, and one without a quorum approver. The first row stays without
+      // one, so two concurrent calls collide whatever people they name; the
+      // second names its approver there and is admitted beside the first.
+      const { error: insertErr } = await supabase.from('audit_events').insert(signoffs.map((signoff, index) => ({
+        event_type: 'guard.signoff.requested',
+        actor_id: initiatorEntityId,
+        actor_type: 'principal',
+        target_type: 'trust_receipt',
+        target_id: body.receipt_id,
+        action: 'request_signoff',
+        before_state: null,
+        after_state: {
+          ...signoff,
+          initiator_id: initiatorEntityId,
+          action_hash: created.after_state.action_hash,
+          expires_at: expiresAt,
+          comment,
+          required_assurance: created.after_state.required_assurance || null,
+          quorum: { required: people.length, ...(index > 0 ? { approver_id: signoff.approver_id } : {}) },
+        },
+      })));
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          return epProblem(409, 'signoff_already_requested', 'Signoff already requested for this receipt');
+        }
+        logger.error('[guard] signoff request (two people): audit insert failed:', insertErr);
+        return epProblem(500, 'internal_error', 'Failed to record the two signoff requests');
+      }
+      return NextResponse.json({
+        receipt_id: body.receipt_id,
+        action_hash: created.after_state.action_hash,
+        initiator_id: initiatorEntityId,
+        expires_at: expiresAt,
+        approvals_required: people.length,
         signoffs,
         status: 'pending',
       }, { status: 201 });

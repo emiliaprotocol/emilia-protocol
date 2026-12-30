@@ -35,7 +35,13 @@ import {
 } from '@/lib/guard-policies';
 import { evaluateAction as evaluateRulesEngineV0 } from '@/lib/rules-engine.js';
 import { logger } from '@/lib/logger.js';
-import { isRulesEngineV0Enabled, isQuorumTemplateRequired, authorityEnforcementMode } from '@/lib/env.js';
+import {
+  isRulesEngineV0Enabled,
+  isQuorumTemplateRequired,
+  isTierQuorumEnforced,
+  authorityEnforcementMode,
+} from '@/lib/env.js';
+import { requiredApprovalsForTier } from '@/lib/guard-tier.js';
 import { supabaseAuthorityStore, resolveAuthority } from '@/lib/authority/store.js';
 import { authorityBinding } from '@/lib/authority/resolver.js';
 import { applyAuthorityEnforcement } from '@/lib/authority/enforcement.js';
@@ -311,6 +317,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           nonce: state.canonical_action.nonce,
           expires_at: state.expires_at,
           signoff_required: state.signoff_required,
+          signoff_tier: state.signoff_tier ?? null,
           required_assurance: state.required_assurance,
           signoff_request_id: null,
           risk_flags: state.risk_flags || [],
@@ -512,6 +519,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       observed_decision?: string;
       aml_signals?: string[];
     } = applyEnforcementMode(baseDecision, mode);
+
+    // The value tier is a floor under a quorum the caller declares, like the
+    // organization template above: quorum_policy may ask for more people than
+    // the tier, never for fewer. Otherwise the creator of a two-person payment
+    // could name a quorum of one. Observe mode blocks nothing: its receipts are
+    // telemetry that can be neither consumed nor signed.
+    const tierFloor = requiredApprovalsForTier(decision.signoffTier);
+    if (body.quorum_policy && tierFloor > 1 && isTierQuorumEnforced() && mode !== ENFORCEMENT_MODES.OBSERVE
+        && !(Number.isInteger(body.quorum_policy.required) && body.quorum_policy.required >= tierFloor)) {
+      return epProblem(
+        422,
+        'quorum_policy_below_tier',
+        `This action requires ${tierFloor} different people to approve; quorum_policy.required must be at least ${tierFloor}`,
+      );
+    }
 
     // ── EP-AUTHORITY-REGISTRY-v1: staged enforcement (server-pinned) ─────────
     // The guard enforcement `mode` above is caller-selected and can downgrade a
@@ -797,6 +819,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         nonce,
         expires_at: expiresAt.toISOString(),
         signoff_required: decision.signoffRequired,
+        // 'dual': two different people must approve; name both when asking.
+        signoff_tier: decision.signoffTier ?? null,
         required_assurance: decision.requiredAssurance ?? null,
         signoff_request_id: null, // populated when /signoffs/request is called
         risk_flags: body.risk_flags || [],
