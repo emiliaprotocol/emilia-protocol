@@ -364,7 +364,8 @@ export const adoptApiClient: AdoptApiClient = {
       authorized(assertedSession),
     );
     window.localStorage.removeItem(credentialKey);
-    return { ...assertedSession, ...trial };
+    // Neither response repeats expires_at, so start from the session that has it.
+    return { ...activeSession, ...assertedSession, ...trial };
   },
 
   runAttempt(session, templateId) {
