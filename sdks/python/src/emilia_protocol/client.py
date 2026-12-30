@@ -9,8 +9,9 @@ import re
 import urllib.error
 import urllib.request
 from copy import deepcopy
-from typing import Any, Callable, Dict, List, Mapping, Optional, Union
-from urllib.parse import quote, urlsplit
+from functools import cache
+from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Union
+from urllib.parse import quote, urljoin, urlsplit
 
 from ._version import __version__
 from .types import (
@@ -40,7 +41,7 @@ from .types import (
 )
 
 
-# The bare domain redirects to www, and urllib refuses a redirected POST.
+# The bare domain redirects to www, and this client refuses redirects.
 DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _RECEIPT_ID = re.compile(r"^tr_[a-f0-9]{32}$")
 _ACTION_HASH = re.compile(r"^sha256:[a-f0-9]{64}$")
@@ -92,6 +93,41 @@ def _normalize_base_url(base_url: str, allow_insecure_http: bool) -> str:
             )
 
     return candidate
+
+
+def _redirect_origin(request_url: str, location: Optional[str]) -> str:
+    """Name a redirect's scheme, host and port; the rest of it can hold secrets."""
+    try:
+        target = urlsplit(urljoin(request_url, location) if location else "")
+    except ValueError:
+        target = urlsplit("")
+    host = target.netloc.rpartition("@")[2]
+    return "{0}://{1}".format(target.scheme, host) if host else "an invalid address"
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Raises instead of following, so only the configured host gets the API key."""
+
+    def http_error_302(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any
+    ) -> NoReturn:
+        fp.close()
+        raise EPError(
+            "EP API redirected to {0}; redirects are refused. Set base_url or "
+            "EP_BASE_URL to the address that serves the API.".format(
+                _redirect_origin(req.full_url, headers.get("Location"))
+            ),
+            status=code,
+            code="redirect_refused",
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+@cache
+def _opener() -> urllib.request.OpenerDirector:
+    """The opener urlopen uses by default, except that it refuses redirects."""
+    return urllib.request.build_opener(_RefuseRedirects)
 
 
 def _problem_code(payload: Mapping[str, Any]) -> Optional[str]:
@@ -190,10 +226,7 @@ class EPClient:
             try:
                 # The constructor validates the caller-selected URL and refuses
                 # cleartext remote credential transport unless explicitly enabled.
-                with urllib.request.urlopen(  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-                    request,
-                    timeout=self._timeout,
-                ) as response:
+                with _opener().open(request, timeout=self._timeout) as response:
                     raw = response.read().decode("utf-8")
                     if not raw:
                         return {}

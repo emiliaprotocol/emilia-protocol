@@ -21,6 +21,12 @@
   and `urllib` refuses a redirected `POST`, so every write failed with
   `EP API error: 308`. If you set `base_url` or `EP_BASE_URL` to
   `https://emiliaprotocol.ai`, change it to the `www` address.
+- Refuse every redirect, as the CLI and MCP server do. The call raises
+  `EPError` with code `redirect_refused` and names the host the redirect
+  points to. With `https://emiliaprotocol.ai` as the base URL, every request
+  now fails, so the change above is required.
+- Ignore an opener set with `urllib.request.install_opener`. Proxy
+  environment variables still apply.
 
 ## 0.11.1 (2026-09-13)
 

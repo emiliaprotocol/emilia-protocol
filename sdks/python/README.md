@@ -5,7 +5,7 @@ the deliberately narrow EMILIA API surface listed below. Version 0.11.0 uses
 the canonical `emilia_protocol` import namespace.
 
 ```bash
-python -m pip install emilia-protocol==0.11.0
+python -m pip install emilia-protocol==0.11.2
 ```
 
 ```python
@@ -181,6 +181,10 @@ except EPError as error:
 
 Automatic retries apply only to read-only `GET` requests. State-changing
 `POST` requests are never replayed by the client.
+
+Redirects are refused. The client raises `EPError` with code
+`redirect_refused` and names the host the redirect points to. Set `base_url`
+to the address that serves the API.
 
 The API package and import names differ by Python convention:
 
