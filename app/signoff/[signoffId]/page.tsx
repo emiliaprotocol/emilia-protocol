@@ -9,6 +9,7 @@
 import type { Metadata } from 'next';
 import { getServiceClient } from '@/lib/supabase';
 import { SIGNOFF_ID_PATTERN } from '@/lib/webauthn';
+import { approvalsRequiredBy } from '@/lib/guard-approvals.js';
 import { creatorBoundSignoffRequests, decisionMatchesRequest } from '@/lib/guard-signoff-binding.js';
 import { renderAction } from '@/lib/wysiwys/render.js';
 import { signoffConfirmationPhrase } from '@/lib/signoff/ceremony-policy.js';
@@ -136,6 +137,8 @@ export default async function SignoffPage({ params }: PageParams) {
     );
   }
 
+  // This page shows one person's signoff. The receipt may need more people.
+  const approvalsRequired = approvalsRequiredBy(base);
   const amount = typeof action?.amount === 'number' ? action.amount : null;
   const currency = typeof action?.currency === 'string' ? action.currency : null;
   let confirmationPhrase = '';
@@ -161,7 +164,10 @@ export default async function SignoffPage({ params }: PageParams) {
           </div>
         )}
         <p style={{ color: '#8A857C', fontSize: 13, marginTop: 4 }}>
-          A named human must sign this exact action before it can proceed. Review every field — your signature binds them all.
+          {approvalsRequired > 1
+            ? `${approvalsRequired} different people must sign this exact action before it can proceed. You are asked for one of these signatures.`
+            : 'A named human must sign this exact action before it can proceed.'}{' '}
+          Review every field — your signature binds them all.
         </p>
 
         <div style={{ margin: '20px 0 8px' }}>
@@ -207,6 +213,7 @@ export default async function SignoffPage({ params }: PageParams) {
           expectedDisplayHash={rendered?.display_hash || ''}
           expectedRenderProfile={rendered?.render_profile || ''}
           confirmationPhrase={confirmationPhrase}
+          approvalsRequired={approvalsRequired}
         />
 
         <p style={{ color: '#56524B', fontSize: 11, marginTop: 28, lineHeight: 1.6 }}>

@@ -4,14 +4,40 @@
 // before timeline loading and re-checked while replaying every response.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { findBoundSignoffDecision } from '../guard-signoff-binding.js';
+import {
+  approvalProgress,
+  decideReceiptApprovals,
+  loadApprovalFacts,
+  NO_APPROVAL_FACTS,
+  type ApprovalFacts,
+  type ReceiptTimeline,
+} from '../guard-approvals.js';
+import { decisionMatchesRequest, findBoundSignoffDecision } from '../guard-signoff-binding.js';
 
 /** Minimal logger surface this module actually calls; callers may pass any logger. */
 interface ApprovalQueueLogger {
   warn?: (...args: unknown[]) => void;
 }
 
-/** Console-safe projection of a single fixed high-risk payment approval. */
+/** One person asked to approve, and what that person decided. */
+export interface ApprovalReview {
+  approver_id: string | null;
+  approver_role: string | null;
+  signoff_id: string | null;
+  review_path: string | null;
+  decision: 'approved' | 'rejected' | null;
+  decided_at: string | null;
+}
+
+/**
+ * Console-safe projection of a single fixed high-risk payment approval.
+ *
+ * `status` is about the whole requirement: "approved" only when the consume
+ * step would accept the approvals. A two-person payment with one approval is
+ * "pending", approvals_counted 1 of approvals_required 2. `reviews` lists
+ * everyone who was asked; signoff_id, approver_id and review_path point at the
+ * person still to decide, or at the deciding one.
+ */
 export interface ApprovalQueueEntry {
   receipt_id: string;
   action_hash: string | null;
@@ -33,6 +59,10 @@ export interface ApprovalQueueEntry {
   review_path: string | null;
   consumed_at: string | null;
   decision_at: string | null;
+  approvals_required: number;
+  approvals_counted: number;
+  approval_refusal: string | null;
+  reviews: ApprovalReview[];
 }
 
 export const APPROVAL_EVENT_LIMIT = 500;
@@ -82,27 +112,23 @@ function intendedApprover(requestState) {
     || safeString(requestState?.quorum?.approver_id);
 }
 
-function requestForDecision(requestEvents, decisionEvent) {
-  const signoffId = decisionEvent?.after_state?.signoff_id;
-  return requestEvents.find((event) => event.after_state?.signoff_id === signoffId) || null;
+function reviewPath(signoffId: string | null) {
+  return signoffId ? `/signoff/${encodeURIComponent(signoffId)}` : null;
+}
+
+interface QueueTimeline extends ReceiptTimeline {
+  receiptId: string;
+  requestEvents: any[];
+  consumed: any | null;
 }
 
 /**
- * Replay tenant-owned audit timelines into a console-safe approval projection.
- *
- * @param {Array<object>} events
- * @param {Array<string>} allowedReceiptIds
- * @param {string} tenantId
- * @param {Date|string|number} [now]
+ * The timelines this tenant may see, one per receipt. Requests, decisions and
+ * the consume record are narrowed to the creator's requests and the created
+ * action hash before anything is decided from an overbroad response.
  */
-export function replayApprovalQueue(
-  events,
-  allowedReceiptIds,
-  tenantId,
-  now: Date | string | number = Date.now(),
-) {
+function queueTimelines(events, allowedReceiptIds, tenantId): QueueTimeline[] {
   if (!validTenantId(tenantId)) return [];
-
   const allowed = new Set(Array.isArray(allowedReceiptIds) ? allowedReceiptIds : []);
   const byReceipt = new Map();
   for (const event of events || []) {
@@ -112,8 +138,7 @@ export function replayApprovalQueue(
     byReceipt.get(receiptId).push(event);
   }
 
-  const nowMs = timestamp(now);
-  const requests: ApprovalQueueEntry[] = [];
+  const timelines: QueueTimeline[] = [];
   for (const [receiptId, receiptEvents] of byReceipt) {
     const eventsAsc = [...receiptEvents]
       .sort((a, b) => String(a?.created_at).localeCompare(String(b?.created_at)));
@@ -124,61 +149,113 @@ export function replayApprovalQueue(
       && isCloudKeyCreator(event.actor_id)
     ));
     if (!created) continue;
-
     const requestEvents = creatorBoundRequests(eventsAsc, created);
     if (requestEvents.length === 0) continue;
     const actionHash = safeString(created.after_state?.action_hash);
+    const consumed = eventsAsc.find((event) => (
+      event?.event_type === 'guard.trust_receipt.consumed'
+      && safeString(event.after_state?.action_hash) === actionHash
+    )) || null;
+    timelines.push({
+      receiptId,
+      created,
+      requestEvents,
+      consumed,
+      events: [
+        created,
+        ...requestEvents,
+        ...eventsAsc.filter((event) => (
+          event?.event_type === 'guard.signoff.approved'
+          || event?.event_type === 'guard.signoff.rejected'
+        )),
+        ...(consumed ? [consumed] : []),
+      ],
+    });
+  }
+  return timelines;
+}
 
-    // Restrict the shared binding predicate to creator- and action-hash-bound
-    // requests before considering any decision rows from an overbroad response.
-    const bindingTimeline = [
+/**
+ * Replay tenant-owned audit timelines into a console-safe approval projection.
+ *
+ * @param {Array<object>} events
+ * @param {Array<string>} allowedReceiptIds
+ * @param {string} tenantId
+ * @param {Date|string|number} [now]
+ * @param {ApprovalFacts} [facts] - the registry rows the approvals are judged
+ *   against; without them no approval counts
+ */
+export function replayApprovalQueue(
+  events,
+  allowedReceiptIds,
+  tenantId,
+  now: Date | string | number = Date.now(),
+  facts: ApprovalFacts = NO_APPROVAL_FACTS,
+) {
+  const nowMs = timestamp(now);
+  const requests: ApprovalQueueEntry[] = [];
+  for (const { receiptId, created, requestEvents, consumed, events: timeline } of (
+    queueTimelines(events, allowedReceiptIds, tenantId)
+  )) {
+    const rejected = findBoundSignoffDecision(timeline, created, 'guard.signoff.rejected');
+    const approved = findBoundSignoffDecision(timeline, created, 'guard.signoff.approved');
+    const approval = decideReceiptApprovals({
       created,
-      ...requestEvents,
-      ...eventsAsc.filter((event) => (
-        event?.event_type === 'guard.signoff.approved'
-        || event?.event_type === 'guard.signoff.rejected'
-      )),
-    ];
-    const rejected = findBoundSignoffDecision(
-      bindingTimeline,
-      created,
-      'guard.signoff.rejected',
-    );
-    const approved = findBoundSignoffDecision(
-      bindingTimeline,
-      created,
-      'guard.signoff.approved',
-    );
-    const consumed = eventsAsc.find(
-      (event) => (
-        event?.event_type === 'guard.trust_receipt.consumed'
-        && safeString(event.after_state?.action_hash) === actionHash
-      ),
-    ) || null;
+      events: timeline,
+      facts,
+      now: Number.isFinite(nowMs) ? new Date(nowMs) : undefined,
+    });
 
-    const decisionEvent = rejected || approved;
-    const requestEvent = requestForDecision(requestEvents, decisionEvent) || requestEvents[0];
-    const requestState = requestEvent.after_state || {};
     const base = created.after_state || {};
+    const reviews: ApprovalReview[] = requestEvents.map(({ after_state: state }) => {
+      const decision = timeline.find((event) => (
+        event.event_type !== 'guard.signoff.requested'
+        && event.event_type.startsWith('guard.signoff.')
+        && decisionMatchesRequest(event, state)
+      ));
+      const signoffId = safeString(state?.signoff_id);
+      return {
+        approver_id: intendedApprover(state) || safeString(decision?.after_state?.approver_id) || safeString(decision?.actor_id),
+        approver_role: safeString(state?.quorum?.role) || safeString(decision?.after_state?.approver_role),
+        signoff_id: signoffId,
+        review_path: reviewPath(signoffId),
+        decision: decision
+          ? (decision.event_type === 'guard.signoff.approved' ? 'approved' : 'rejected')
+          : null,
+        decided_at: decision ? safeString(decision.created_at) : null,
+      };
+    });
+
+    // The decision that settled the receipt: a rejection, or the approval that
+    // completed the requirement. One of two approvals settles nothing.
+    const complete = approved && approval.satisfied;
+    const decisionEvent = rejected
+      || (complete ? approval.counted.at(-1) || approved : null)
+      || (consumed ? approved : null);
     const canonicalAction = base.canonical_action && typeof base.canonical_action === 'object'
       && !Array.isArray(base.canonical_action)
       ? base.canonical_action
       : {};
-    const signoffId = safeString(requestState.signoff_id);
+    const review = reviews.find((entry) => (
+      decisionEvent ? entry.signoff_id === decisionEvent.after_state?.signoff_id : entry.decision === null
+    )) || reviews[0];
+    const requestState = requestEvents.find((event) => (
+      event.after_state?.signoff_id === review.signoff_id
+    ))?.after_state || {};
     const expiresAt = safeString(requestState.expires_at) || safeString(base.expires_at);
     const expiresAtMs = timestamp(expiresAt);
 
     let status: ApprovalQueueEntry['status'] = 'pending';
     if (consumed) status = 'consumed';
     else if (rejected) status = 'rejected';
-    else if (approved) status = 'approved';
+    else if (complete) status = 'approved';
     else if (!Number.isFinite(expiresAtMs) || !Number.isFinite(nowMs) || expiresAtMs <= nowMs) {
       status = 'expired';
     }
 
     requests.push({
       receipt_id: receiptId,
-      action_hash: actionHash,
+      action_hash: safeString(base.action_hash),
       action_caid: safeString(canonicalAction.action_caid),
       action_type: APPROVAL_ACTION_TYPE,
       amount: safeNumber(base.amount) ?? safeNumber(canonicalAction.amount),
@@ -192,21 +269,20 @@ export function replayApprovalQueue(
       created_at: safeString(created.created_at),
       expires_at: expiresAt,
       status,
-      signoff_id: signoffId,
-      approver_id: intendedApprover(requestState)
-        || safeString(decisionEvent?.after_state?.approver_id)
-        || safeString(decisionEvent?.actor_id),
-      approver_role: safeString(requestState.quorum?.role)
-        || safeString(decisionEvent?.after_state?.approver_role),
+      signoff_id: review.signoff_id,
+      approver_id: review.approver_id,
+      approver_role: review.approver_role,
       required_assurance: safeString(requestState.required_assurance)
         || safeString(base.required_assurance),
       profile_digest: safeString(base.profile_digest)
         || safeString(base.mapping_profile_digest),
-      review_path: signoffId ? `/signoff/${encodeURIComponent(signoffId)}` : null,
+      review_path: review.review_path,
       consumed_at: consumed
         ? safeString(consumed.after_state?.consumed_at) || safeString(consumed.created_at)
         : null,
       decision_at: decisionEvent ? safeString(decisionEvent.created_at) : null,
+      ...approvalProgress(approval),
+      reviews,
     });
   }
 
@@ -271,8 +347,18 @@ export async function loadTenantApprovalQueue({
       return { approvals: [], error: eventError.message };
     }
 
+    // The same few queries whatever the number of receipts. A list that cannot
+    // tell whether an approval counts is not shown.
+    const facts = await loadApprovalFacts(
+      supabase,
+      tenantId,
+      queueTimelines(events, receiptIds, tenantId),
+    );
+    if (facts.credentials.error || facts.authorities.error) {
+      return { approvals: [], error: 'Approver registry unavailable.' };
+    }
     return {
-      approvals: replayApprovalQueue(events, receiptIds, tenantId, now),
+      approvals: replayApprovalQueue(events, receiptIds, tenantId, now, facts),
       error: null,
     };
   } catch (error) {

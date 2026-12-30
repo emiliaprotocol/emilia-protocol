@@ -109,7 +109,7 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
     supabase: getServiceClient(),
     tenantId: authWithTenant.tenantId,
     log: logger,
-  })) as { receipts: Array<{ receipt_id: string; action_type: string; status: string; enforcement_mode: string; adapter: string | null; created_at: string }>; error: string | null };
+  })) as { receipts: Array<{ receipt_id: string; action_type: string; status: string; enforcement_mode: string; adapter: string | null; created_at: string; approvals_required: number; approvals_counted: number }>; error: string | null };
 
   // Aggregate stats
   const total = receipts.length;
@@ -182,6 +182,11 @@ export default async function GuardReceiptsPage(): Promise<React.ReactElement> {
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 13, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {statusBadge(r.status)}
+                    {r.approvals_required > 1 && (
+                      <span style={{ display: 'block', marginTop: 4, fontSize: 10, color: '#7a809a', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>
+                        {r.approvals_counted} of {r.approvals_required} approved
+                      </span>
+                    )}
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: 12, fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", color: '#7a809a', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                     {r.enforcement_mode}
