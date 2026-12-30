@@ -2740,30 +2740,31 @@ describe('POST /api/v1/trust-receipts/:id/execution', () => {
     expect((await attestExecution(req({ executed_action: EXECUTED, executing_system: 's' }), P)).status).toBe(409);
   });
 
+  /**
+   * A consumed payment receipt. `inserted` lists what requests add to the audit log. No
+   * request sees what another one added, as when two arrive at once.
+   */
+  function consumedPayment(binding: unknown = HIGH_RISK_BINDING) {
+    const inserted: any[] = [];
+    const events = [
+      created({ after_state: { action_hash: HIGH_RISK_HASH, execution_binding: binding } }),
+      { event_type: 'guard.trust_receipt.consumed', after_state: { consumed_by_system: 'payments_core' } },
+    ];
+    const query: any = {
+      select: () => query, eq: () => query, order: () => query,
+      insert: async (row: any) => {
+        if (inserted.some(({ id }) => id === row.id)) return { error: { code: '23505' } };
+        inserted.push(row);
+        return { error: null };
+      },
+      then: (resolve: any) => resolve({ data: events, error: null }),
+    };
+    mockGetGuardedClient.mockReturnValue({ from: () => query });
+    authedAs('sys');
+    return inserted;
+  }
+
   describe('a report that states values instead of the canonical action', () => {
-    /**
-     * A consumed payment receipt. `inserted` lists what requests add to the audit log. No
-     * request sees what another one added, as when two arrive at once.
-     */
-    function consumedPayment(binding: unknown = HIGH_RISK_BINDING) {
-      const inserted: any[] = [];
-      const events = [
-        created({ after_state: { action_hash: HIGH_RISK_HASH, execution_binding: binding } }),
-        { event_type: 'guard.trust_receipt.consumed', after_state: { consumed_by_system: 'payments_core' } },
-      ];
-      const query: any = {
-        select: () => query, eq: () => query, order: () => query,
-        insert: async (row: any) => {
-          if (inserted.some(({ id }) => id === row.id)) return { error: { code: '23505' } };
-          inserted.push(row);
-          return { error: null };
-        },
-        then: (resolve: any) => resolve({ data: events, error: null }),
-      };
-      mockGetGuardedClient.mockReturnValue({ from: () => query });
-      authedAs('sys');
-      return inserted;
-    }
     const report = (observed_action: unknown) => attestExecution(req({ observed_action }), P);
 
     it('records which values are as approved and which are not stated', async () => {
@@ -2836,6 +2837,45 @@ describe('POST /api/v1/trust-receipts/:id/execution', () => {
       expect(body).toMatchObject({ binding_status: 'match', as_approved: ['amount'] });
       expect(body.not_stated).toContain('currency');
       expect(inserted[0].after_state.not_stated).toEqual(body.not_stated);
+    });
+  });
+
+  describe('a report that nothing ran, or that nobody knows', () => {
+    it.each([
+      ['not_executed', { reason: 'stopped_before_start' }],
+      ['not_executed', { reason: 'refused_by_provider', execution_id: 'err_402' }],
+      ['indeterminate', { reason: 'TimeoutError' }],
+      ['indeterminate', {}],
+    ])('records %s %j as the one report', async (outcome, rest) => {
+      const inserted = consumedPayment();
+      const res = await attestExecution(req({ outcome, ...rest }), P);
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toEqual({ receipt_id: expect.any(String), status: outcome, reason: rest.reason ?? null, approved_action_hash: HIGH_RISK_HASH });
+      expect(inserted).toMatchObject([{
+        event_type: `guard.trust_receipt.${outcome}`,
+        after_state: { receipt_status: outcome, reason: rest.reason ?? null, execution_id: rest.execution_id ?? null, executing_system: 'payments_core' },
+      }]);
+      // Whatever comes next, also a report of what ran, is a second report.
+      const next = await attestExecution(req({ observed_action: { amount: HIGH_RISK_EXECUTED.amount } }), P);
+      expect((await next.json()).type).toContain('execution_already_attested');
+      expect(inserted).toHaveLength(1);
+    });
+
+    it.each([
+      ['an outcome it does not know', { outcome: 'failed' }, /not_executed or indeterminate/],
+      ['a success', { outcome: 'executed' }, /leave it out and send what ran/],
+      ['values of something that did not run', { outcome: 'not_executed', reason: 'stopped_before_start', observed_action: { amount: 1 } }, /has no executed_action or observed_action/],
+      ['"nothing ran" without saying how that is known', { outcome: 'not_executed' }, /how it is known that nothing ran/],
+      ['a timeout as "nothing ran"', { outcome: 'not_executed', reason: 'TimeoutError' }, /If it is not known, the outcome is indeterminate/],
+      ['a refusal without what the provider called it', { outcome: 'not_executed', reason: 'refused_by_provider' }, /execution_id must hold/],
+      ['the message of an error', { outcome: 'indeterminate', reason: 'connect ECONNREFUSED 10.0.0.4:443' }, /the kind of error/],
+    ])('refuses %s before anything is recorded', async (_case, body, detail) => {
+      const inserted = consumedPayment();
+      const res = await attestExecution(req(body), P);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ type: expect.stringContaining('invalid_outcome'), detail: expect.stringMatching(detail) });
+      expect(inserted).toEqual([]);
     });
   });
 

@@ -112,6 +112,23 @@ Historical entries below retain the labels used when they were written.
   what was approved, by whom, when it was used and what was reported
   (`mcp-server/CHANGELOG.md`).
 
+### An approver sees that the same thing was approved before
+
+- A timeout looks like a failure, so an agent asks again, and the payment can run twice.
+  The approval page now looks for approvals for the same kind of action on the same target
+  in the last 30 days. If one was used, or can still be used, the page says so before
+  anybody signs, with what is known about the outcome. If this could not be checked, the
+  page says that.
+
+### "Nothing ran" and "nobody knows" can be reported
+
+- `POST /api/v1/trust-receipts/{receiptId}/execution` takes an `outcome` instead of an
+  action. `not_executed` needs a `reason` that says how it is known that nothing ran:
+  `stopped_before_start` or `refused_by_provider`. Anything less certain, such as an error
+  or a timeout, is `indeterminate`.
+- Neither gives the approval back. A new attempt needs a new approval.
+- The evidence shows both in `execution`, as `status` and `reason`.
+
 ### Handshakes are described as the service handles them
 
 - A handshake is verified once: every outcome closes it, and a value that is missing or

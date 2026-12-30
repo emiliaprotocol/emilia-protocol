@@ -8,6 +8,10 @@
 // stated". It is never taken from the approval: a report that only repeats the
 // approval proves nothing.
 //
+// When nothing ran, or nobody knows, there are no values. That is reported as an outcome
+// of its own. An approval stays used up whatever is reported: a new attempt needs a new
+// approval.
+//
 // Either way it is the statement of whoever reports, who may be the executor or an
 // agent that watched it. Nothing here shows that the action happened, or what it did.
 
@@ -30,6 +34,47 @@ const STATED_AS: Record<string, string> = { before_state: 'before_state_hash', a
 const stated = (value: unknown) => value !== undefined && value !== null;
 const own = (values: any, field: string) => (Object.hasOwn(values ?? {}, field) ? values[field] : undefined);
 const kind = (value: unknown) => (Array.isArray(value) ? 'list' : typeof value);
+
+/** What can be on file for a used approval, and the audit event that says it. */
+export const REPORT_EVENTS = Object.freeze({
+  /** It ran, and no stated value differs from the approval. */
+  executed: 'guard.trust_receipt.executed',
+  /** Something else ran than was approved. */
+  execution_drift: 'guard.trust_receipt.execution_drift',
+  /** The reporter knows that nothing ran. */
+  not_executed: 'guard.trust_receipt.not_executed',
+  /** It may have run. */
+  indeterminate: 'guard.trust_receipt.indeterminate',
+});
+export type ReportedOutcome = keyof typeof REPORT_EVENTS;
+
+/** The report on file, or undefined. A receipt takes one. */
+export const findReport = <E extends { event_type: string }>(events: E[]): E | undefined => (
+  events.find(({ event_type }) => Object.values<string>(REPORT_EVENTS).includes(event_type)));
+
+/** How a reporter can know that nothing ran. An error or a timeout is no such way. */
+const KNOWN_NOT_TO_RUN = ['stopped_before_start', 'refused_by_provider'];
+
+/** Why a report that nothing ran, or that nobody knows, cannot be taken. Null when it can. */
+export function outcomeProblem(report: Record<string, unknown>): string | null {
+  const { outcome, reason, execution_id } = report;
+  if (outcome !== 'not_executed' && outcome !== 'indeterminate') {
+    return 'outcome must be not_executed or indeterminate. To report what ran, leave it out and send what ran.';
+  }
+  if (report.executed_action !== undefined || report.observed_action !== undefined) {
+    return `A report that says ${outcome} has no executed_action or observed_action.`;
+  }
+  if (outcome === 'indeterminate') {
+    return reason === undefined || (typeof reason === 'string' && /^[\w.:-]{1,64}$/.test(reason)) ? null
+      : 'reason must be the kind of error, for example TimeoutError, and not its message.';
+  }
+  if (!KNOWN_NOT_TO_RUN.includes(reason as string)) {
+    return `reason must say how it is known that nothing ran: ${KNOWN_NOT_TO_RUN.join(' or ')}. If it is not known, the outcome is indeterminate.`;
+  }
+  return reason === 'refused_by_provider' && !(typeof execution_id === 'string' && execution_id)
+    ? 'execution_id must hold what the provider called its refusal, for example an error ID or code.'
+    : null;
+}
 
 export interface StatedComparison {
   /** Stated, and the same as approved. */
@@ -104,15 +149,16 @@ export function approvedValues(contract: any): Record<string, unknown> | null {
 
 /** The report on file for a receipt, or null while nobody has reported. */
 export function describeOutcomeReport(events: any[], contract: any) {
-  const report = events.find(({ event_type }) => event_type === 'guard.trust_receipt.executed'
-    || event_type === 'guard.trust_receipt.execution_drift');
+  const report = findReport(events);
   if (!report) return null;
   const said = report.after_state ?? {};
   const check = said.execution_binding_check ?? {};
   const values = said.stated_values ?? check.observed_values;
   return {
-    // "executed", or "execution_drift" when something else ran than was approved.
+    // One of REPORT_EVENTS.
     status: said.receipt_status ?? null,
+    // Why nothing ran, or what kind of error left it open. Null for a report of what ran.
+    reason: said.reason ?? null,
     // The service compared the statement with the approval and checked nothing else.
     basis: 'reporter_statement',
     reported_by: report.actor_id ?? null,

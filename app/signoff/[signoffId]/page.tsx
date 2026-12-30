@@ -20,6 +20,9 @@ import { renderAction } from '@/lib/wysiwys/render.js';
 import { paymentLines } from '@/lib/wysiwys/payment-lines';
 import { visibleText } from '@/lib/wysiwys/neutralize';
 import { signoffConfirmationPhrase } from '@/lib/signoff/ceremony-policy.js';
+import { findEarlierApprovals } from '@/lib/execution/earlier-approvals';
+import { logger } from '@/lib/logger.js';
+import EarlierApprovalsNotice from './earlier-approvals';
 import SignoffSigner from './signer';
 
 export const dynamic = 'force-dynamic';
@@ -144,6 +147,10 @@ export default async function SignoffPage({ params }: PageParams) {
     );
   }
 
+  // Was this approved before? The page works without the answer, and says so.
+  const earlier = status !== 'pending' ? null : await findEarlierApprovals(supabase, receiptId as string, base)
+    .catch((error) => { logger.error('[guard] signoff page:', error); return null; });
+
   // This page shows one person's signoff. The receipt may need more people.
   const approvalsRequired = approvalsRequiredBy(base);
   const amount = typeof action?.amount === 'number' ? action.amount : null;
@@ -176,6 +183,8 @@ export default async function SignoffPage({ params }: PageParams) {
             : 'A named human must sign this exact action before it can proceed.'}{' '}
           Review every field — your signature binds them all.
         </p>
+
+        {status === 'pending' && <EarlierApprovalsNotice earlier={earlier} />}
 
         <div style={{ margin: '20px 0 8px' }}>
           {rendered ? (

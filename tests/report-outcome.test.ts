@@ -30,10 +30,14 @@ async function approvedPayment(test: TestContext, env: Record<string, string> = 
   });
   const agent = await startAgent(test, { EP_BASE_URL: line.url, EP_API_KEY: organization.apiKey, EP_APPROVER_ID: APPROVER, ...env });
 
-  const held = await agent.use('ep_guard_action', { organization_id: organization.organizationId, action_type: 'ai_agent_payment_action', ...PAYMENT });
-  const [, receipt_id] = /^receipt_id: (.+)$/m.exec(held)!;
-  const [, action_hash] = /^action_hash: (.+)$/m.exec(held)!;
-  await organization.decide(/^approve_at: (.+)$/m.exec(held)![1].replace(line.url, service.url), 'approved');
+  /** Ask for the payment. `link` leads the approver to the page. */
+  const ask = async () => {
+    const held = await agent.use('ep_guard_action', { organization_id: organization.organizationId, action_type: 'ai_agent_payment_action', ...PAYMENT });
+    const told = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(held)![1];
+    return { receipt_id: told('receipt_id'), action_hash: told('action_hash'), link: told('approve_at').replace(line.url, service.url) };
+  };
+  const { receipt_id, action_hash, link } = await ask();
+  await organization.decide(link, 'approved');
 
   const call = async (step: string, body?: unknown) => {
     const response = await fetch(`${service.url}/api/v1/trust-receipts/${receipt_id}${step}`, {
@@ -42,7 +46,7 @@ async function approvedPayment(test: TestContext, env: Record<string, string> = 
     return { status: response.status, body: await response.json() };
   };
   return {
-    agent, service, line, receipt_id, action_hash,
+    agent, service, line, receipt_id, action_hash, ask, call,
     status: () => agent.use('ep_check_signoff', { receipt_id }),
     report: (values: Record<string, unknown>) => agent.use('ep_report_outcome', { receipt_id, ...values }),
     /** The customer's own executor uses the approval up, as it should. */
@@ -196,6 +200,34 @@ describe.concurrent('ep_report_outcome', { timeout: 60_000 }, () => {
     const stranger = await startAgent(test, { EP_BASE_URL: payment.line.url, EP_API_KEY: (await signUp(APPROVER)).apiKey });
     expect(await stranger.use('ep_report_outcome', { receipt_id: payment.receipt_id, ...PAYMENT })).toMatch(/^Error: Trust receipt \S+ not found/);
     expect(await payment.onFile()).toEqual([]);
+  });
+});
+
+describe.concurrent('an approver who is asked again', { timeout: 60_000 }, () => {
+  it('sees that the same payment was approved before, and what is known about it', async (test) => {
+    const payment = await approvedPayment(test);
+    const askAgain = async () => (await fetch((await payment.ask()).link)).text();
+    expect(await askAgain()).toMatch(/There is another approval for this that can still be used\.<.*USD 82000\. Approved and not used yet\./);
+
+    await payment.execute();
+    const unreported = await askAgain();
+    expect(unreported).toContain('An approval for this was already used, and it is not known whether it ran.');
+    expect(unreported).toMatch(/ UTC by billing-executor\. USD 82000\. Nobody has reported whether it ran\./);
+
+    await payment.report(PAYMENT);
+    expect(await askAgain()).toMatch(/An approval for this was already used\.<.*It was reported as done\./);
+  });
+
+  it.for([
+    [{ outcome: 'indeterminate', reason: 'TimeoutError' }, /It may have run\. Whoever carried it out does not know\./],
+    [{ outcome: 'not_executed', reason: 'refused_by_provider', execution_id: 'err_402' }, /It was reported that nothing ran\./],
+  ] as const)('sees the outcome %j', async ([report, text], test) => {
+    const payment = await approvedPayment(test);
+    await payment.execute();
+    expect((await payment.call('/execution', report)).status).toBe(201);
+    expect(await (await fetch((await payment.ask()).link)).text()).toMatch(text);
+    const { execution } = await payment.evidence();
+    expect(execution).toMatchObject({ status: report.outcome, reason: report.reason, basis: 'reporter_statement', binding_status: null, different: [] });
   });
 });
 

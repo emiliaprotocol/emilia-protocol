@@ -69,6 +69,8 @@ class Query implements PromiseLike<Answer> {
 
   select(columns: string) { this.columns = columns.split(',').map((column) => column.trim()); return this; }
   eq(column: string, value: unknown) { this.filters.push((row) => read(row, column) === value); return this; }
+  neq(column: string, value: unknown) { this.filters.push((row) => read(row, column) !== value); return this; }
+  gte(column: string, value: string) { this.filters.push((row) => read(row, column) >= value); return this; }
   is(column: string, value: null) { return this.eq(column, value); }
   in(column: string, values: unknown[]) { this.filters.push((row) => values.includes(read(row, column))); return this; }
   order(column: string, { ascending = true } = {}) { this.by = { column, ascending }; return this; }

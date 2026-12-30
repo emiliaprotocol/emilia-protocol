@@ -70,12 +70,13 @@ describe('Trust Receipt lifecycle OpenAPI contract', () => {
     }
   });
 
-  it('documents both forms of an execution report, and when the stored binding requires an observation', () => {
+  it('documents every form of an execution report, and when the stored binding requires an observation', () => {
     for (const { spec } of SPECS) {
       const execution = requestSchema(spec, '/api/v1/trust-receipts/{receiptId}/execution');
       expect(execution.anyOf).toEqual([
         { required: ['executed_action', 'executing_system'] },
         { required: ['observed_action'], not: { required: ['executed_action'] } },
+        { required: ['outcome'], not: { anyOf: [{ required: ['executed_action'] }, { required: ['observed_action'] }] } },
       ]);
       expect(execution.properties.observed_action).toBeDefined();
       expect(execution.properties.observed_action.description).toContain('Required when');

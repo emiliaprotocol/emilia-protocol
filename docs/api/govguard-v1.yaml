@@ -724,7 +724,12 @@ paths:
         that is left out is answered and recorded as `not_stated`, never as a
         match.
 
-        Either way it is the reporter's statement: the service does not check
+        When nothing ran, or nobody knows whether it did, the reporter sends
+        `outcome` instead of an action. An error or a timeout is
+        `indeterminate`: it is `not_executed` only when that is known. Neither
+        gives the approval back. A new attempt needs a new approval.
+
+        In each case it is the reporter's statement: the service does not check
         that the action happened. A receipt takes one report.
       operationId: attestTrustReceiptExecution
       security:
@@ -2043,7 +2048,22 @@ components:
         - required: [executed_action, executing_system]
         - required: [observed_action]
           not: { required: [executed_action] }
+        - required: [outcome]
+          not: { anyOf: [{ required: [executed_action] }, { required: [observed_action] }] }
       properties:
+        outcome:
+          type: string
+          enum: [not_executed, indeterminate]
+          description: |
+            Instead of an action: nothing ran, or it may have run.
+        reason:
+          type: string
+          description: |
+            With `not_executed`, how that is known: `stopped_before_start`, or
+            `refused_by_provider` with what the provider called its refusal as
+            `execution_id`. With `indeterminate`, the kind of error, such as
+            `TimeoutError`. Never the message of an error: it can hold private
+            data.
         executed_action:
           type: object
           description: Canonical action object that actually ran.
@@ -2075,9 +2095,6 @@ components:
       required:
         - receipt_id
         - status
-        - binding_status
-        - as_approved
-        - not_stated
         - approved_action_hash
       properties:
         receipt_id:
@@ -2085,13 +2102,18 @@ components:
           pattern: '^tr_[a-f0-9]{32}$'
         status:
           type: string
-          enum: [executed]
+          enum: [executed, not_executed, indeterminate]
+        reason:
+          type: string
+          nullable: true
+          description: Only when `outcome` was sent.
         binding_status:
           type: string
           enum: [match, partly_stated]
           description: |
             `partly_stated` when every stated value is the approved one and
-            others were left out.
+            others were left out. This and what follows it: only for a report
+            of what ran.
         as_approved:
           type: array
           nullable: true
@@ -2179,15 +2201,21 @@ components:
         whoever reported. The service compared it with the approval and checked
         nothing else.
       required:
-        [status, basis, reported_by, reported_at, executing_system, execution_id,
-         executed_at, binding_status, as_approved, not_stated, different]
+        [status, reason, basis, reported_by, reported_at, executing_system,
+         execution_id, executed_at, binding_status, as_approved, not_stated,
+         different]
       properties:
         status:
           type: string
-          enum: [executed, execution_drift]
+          enum: [executed, execution_drift, not_executed, indeterminate]
           description: |
-            `execution_drift` when something else was reported than was approved.
+            `execution_drift` when something else was reported than was approved,
+            `not_executed` when nothing ran, `indeterminate` when it may have run.
             Other values may be added. Do not read one you do not know as done.
+        reason:
+          type: string
+          nullable: true
+          description: How it is known that nothing ran, or the kind of error that left it open.
         basis: { type: string, enum: [reporter_statement] }
         reported_by: { type: string, nullable: true }
         reported_at: { type: string, format: date-time, nullable: true }
@@ -2197,14 +2225,18 @@ components:
           type: string
           nullable: true
           description: As reported, or else the time of the report.
-        binding_status: { type: string, enum: [match, partly_stated, drift] }
+        binding_status:
+          type: string
+          nullable: true
+          enum: [match, partly_stated, drift, null]
+          description: Null when nothing is reported to have run.
         as_approved:
           type: array
           nullable: true
           items: { type: string }
           description: |
             Fields that were stated with the approved value. Null when the
-            record does not say which values were stated.
+            record does not say which values were stated, or has none.
         not_stated:
           type: array
           nullable: true

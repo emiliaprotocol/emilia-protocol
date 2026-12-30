@@ -21,6 +21,10 @@
 // executed_action out and states the values it used as observed_action. A value
 // it does not state is recorded as not stated, never as a match
 // (lib/execution/outcome-report.ts).
+//
+// When nothing ran, or nobody knows whether it did, the reporter sends an outcome
+// instead of an action: not_executed or indeterminate. Neither gives the approval
+// back.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateGuardRequest, isCloudGuardPrincipal } from '@/lib/guard-auth.js';
@@ -31,7 +35,9 @@ import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { buildExecutionIntegrity } from '@/lib/execution/integrity.js';
 import { verifyExecutionBindingContract } from '@/lib/execution/binding-contract';
-import { compareStatedValues, reportEventId, statementProblem } from '@/lib/execution/outcome-report';
+import {
+  REPORT_EVENTS, compareStatedValues, findReport, outcomeProblem, reportEventId, statementProblem, type ReportedOutcome,
+} from '@/lib/execution/outcome-report';
 import { readLimitedJson } from '@/lib/http/body-limit';
 
 const MAX_EXECUTION_ATTESTATION_BYTES = 256 * 1024;
@@ -57,11 +63,14 @@ export async function POST(
     }
     const body = (parsed as { ok: true; value: any }).value;
 
+    const nothingKnownToRun = body.outcome !== undefined;
+    const unclear = nothingKnownToRun ? outcomeProblem(body) : null;
+    if (unclear) return epProblem(400, 'invalid_outcome', unclear);
     const statesValues = body.executed_action === undefined && isObject(body.observed_action);
-    if (!statesValues && !isObject(body.executed_action)) {
+    if (!nothingKnownToRun && !statesValues && !isObject(body.executed_action)) {
       return epProblem(400, 'missing_executed_action', 'executed_action (the canonical action that ran) is required, or observed_action with the values that were used');
     }
-    if (!body.executing_system && !statesValues) {
+    if (!body.executing_system && !statesValues && !nothingKnownToRun) {
       return epProblem(400, 'missing_executing_system', 'executing_system is required');
     }
 
@@ -111,11 +120,24 @@ export async function POST(
     if (!consumed) {
       return epProblem(409, 'receipt_not_consumed', 'Receipt must be consumed before an execution can be attested');
     }
-    if (events.some((e) => e.event_type === 'guard.trust_receipt.executed' || e.event_type === 'guard.trust_receipt.execution_drift')) {
+    if (findReport(events)) {
       return epProblem(409, 'execution_already_attested', 'An execution attestation already exists for this receipt');
     }
 
-    const record = (drift: boolean, report: Record<string, unknown>) => recordReport(supabase, auth, receiptId, drift, report);
+    const record = (outcome: ReportedOutcome, report: Record<string, unknown>) => recordReport(supabase, auth, receiptId, outcome, report);
+    if (nothingKnownToRun) {
+      const problem = await record(body.outcome, {
+        executing_system: body.executing_system || consumed.after_state?.consumed_by_system || null,
+        execution_id: body.execution_id || null,
+        reason: body.reason ?? null,
+      });
+      return problem ?? NextResponse.json({
+        receipt_id: receiptId,
+        status: body.outcome,
+        reason: body.reason ?? null,
+        approved_action_hash: created.after_state.action_hash,
+      }, { status: 201 });
+    }
     if (statesValues) {
       return await recordStatedValues({ record, receiptId, body, approved: created.after_state, consumed: consumed.after_state });
     }
@@ -187,7 +209,7 @@ export async function POST(
       const driftDetail = attestation.binding_status !== 'match'
         ? 'The executed action does not hash to the action the receipt authorized'
         : 'Observed high-risk execution fields do not match the authorized receipt';
-      const problem = await record(true, report);
+      const problem = await record('execution_drift', report);
       if (problem) return problem;
       logger.warn(`[guard] execution: DRIFT refused on receipt ${receiptId} (${driftCode})`);
       return epProblem(
@@ -203,7 +225,7 @@ export async function POST(
       );
     }
 
-    const problem = await record(false, report);
+    const problem = await record('executed', report);
     if (problem) return problem;
 
     return NextResponse.json({
@@ -225,30 +247,30 @@ export async function POST(
 
 /** Put the one report of a receipt on file. The answer is the problem, or null. */
 async function recordReport(
-  supabase: ReturnType<typeof getGuardedClient>, auth: unknown, receiptId: string, drift: boolean, report: Record<string, unknown>,
+  supabase: ReturnType<typeof getGuardedClient>, auth: unknown, receiptId: string, outcome: ReportedOutcome, report: Record<string, unknown>,
 ): Promise<NextResponse | null> {
   const { error } = await supabase.from('audit_events').insert({
     id: reportEventId(receiptId),
-    event_type: drift ? 'guard.trust_receipt.execution_drift' : 'guard.trust_receipt.executed',
+    event_type: REPORT_EVENTS[outcome],
     actor_id: authEntityId(auth),
     actor_type: 'system',
     target_type: 'trust_receipt',
     target_id: receiptId,
-    action: drift ? 'reject_execution' : 'execute',
+    action: { executed: 'execute', execution_drift: 'reject_execution', not_executed: 'report_not_executed', indeterminate: 'report_indeterminate' }[outcome],
     before_state: { receipt_status: 'consumed' },
-    after_state: { receipt_status: drift ? 'execution_drift' : 'executed', ...report },
+    after_state: { receipt_status: outcome, ...report },
   });
   if (!error) return null;
   if (error.code === '23505') {
     return epProblem(409, 'execution_already_attested', 'An execution attestation already exists for this receipt');
   }
   logger.error('[guard] execution: audit insert failed:', error);
-  return epProblem(500, 'internal_error', `Failed to record execution ${drift ? 'drift' : 'attestation'}`);
+  return epProblem(500, 'internal_error', `Failed to record execution ${outcome === 'execution_drift' ? 'drift' : 'attestation'}`);
 }
 
 /** Record a report that states values instead of the complete canonical action. */
 async function recordStatedValues({ record, receiptId, body, approved, consumed }: {
-  record: (drift: boolean, report: Record<string, unknown>) => Promise<NextResponse | null>;
+  record: (outcome: ReportedOutcome, report: Record<string, unknown>) => Promise<NextResponse | null>;
   receiptId: string;
   body: any;
   approved: any;
@@ -261,7 +283,7 @@ async function recordStatedValues({ record, receiptId, body, approved, consumed 
   const { as_approved, different, not_stated } = compareStatedValues(contract, body.observed_action);
   const drift = different.length > 0;
   const binding_status = drift ? 'drift' : not_stated.length > 0 ? 'partly_stated' : 'match';
-  const problem = await record(drift, {
+  const problem = await record(drift ? 'execution_drift' : 'executed', {
     // Whoever reports need not be who ran it. That is the system that used the receipt.
     executing_system: body.executing_system || consumed?.consumed_by_system || null,
     execution_id: body.execution_id || null,
