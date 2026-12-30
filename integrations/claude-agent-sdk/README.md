@@ -1,6 +1,6 @@
 # EMILIA Guard for the Claude Agent SDK (Python)
 
-The same gate as the [Claude Code plugin](../claude-code-plugin/), for
+The counterpart of the [Claude Code plugin](../claude-code-plugin/), for
 applications built on
 [claude-agent-sdk](https://github.com/anthropics/claude-agent-sdk-python):
 a `PreToolUse` hook that **holds irreversible tool calls until a named human
@@ -32,6 +32,15 @@ Behavior:
 | money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection; `ask` on timeout/error (**fail-closed**) |
 | destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (local human prompt; never sent to the policy engine) |
 | everything else | passes through untouched |
+
+Compared with the plugin:
+
+- It asks about the same shell commands, listed under
+  [What's gated](../claude-code-plugin/README.md#whats-gated), and also about
+  `rm -f`, `git rm -r` and `pnpm rm -r`.
+- It does not check the paths of `Write` and `Edit` calls (`.env`, `.ssh/`,
+  `.github/workflows/`, …), does not hold `mcp__*` tools with `provision` in
+  their name, and does not read `EP_GUARD_PATTERNS`. The plugin does all three.
 
 Verify any receipt offline — no account, no network trust:
 `npx @emilia-protocol/verify <receipt.json>`.

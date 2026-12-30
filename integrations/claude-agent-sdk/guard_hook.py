@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """EMILIA Guard for the Claude Agent SDK (Python) — a PreToolUse hook.
 
-Gives any claude-agent-sdk application the same gate as the Claude Code plugin:
-money/external MCP tool calls are HELD until a named human approves on their
-own device (Face ID / passkey), and proceed only with an offline-verifiable
-Trust Receipt. Destructive local commands fall back to permissionDecision
-"ask". FAIL-CLOSED: any error, timeout, or denial → ask/deny, never allow.
+The Claude Code plugin's counterpart for claude-agent-sdk applications (the
+README lists what differs): money/external MCP tool calls are HELD until a named
+human approves on their own device (Face ID / passkey), and proceed only with an
+offline-verifiable Trust Receipt. Destructive local commands fall back to
+permissionDecision "ask". FAIL-CLOSED: any error, timeout, or denial → ask/deny,
+never allow.
 
 Usage:
 
@@ -50,8 +51,8 @@ TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
 # Each entry covers the usual ways to write one kind of command: flags together or
 # apart, short or long, before or after the other arguments. Its cost has to stay
 # linear in the length of the command, because the hook runs on the application's
-# event loop. guard.mts in ../claude-code-plugin/hooks has the same rm, git push,
-# terraform, kubectl and aws entries, and one table of commands
+# event loop. guard.mts in ../claude-code-plugin/hooks has the same entries, except
+# that this list also has rm -f and git rm -r. One table of commands
 # (tests/fixtures/guard-commands.json) tests both guards.
 
 # One shell word, and the options a tool takes before its subcommand, each with at
@@ -95,16 +96,18 @@ _DESTRUCTIVE = re.compile("|".join((
     _command_with(_RM, _RECURSIVE, _FORCE, gap=_RM_GAP),
     # git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
     _command_with(rf"\bgit{_OPTIONS}\s+push(?=\s)", r"""(?:--force|\s(?:-[dnquv46]*f|--mirror\b|["']?\+\S))"""),
-    r"\bgit\s+reset\s+--hard", r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
-    r"\bdd\s+if=", r"\bmkfs\b",
-    # curl … | sh, at the first pipe after the download
-    _command_with(r"\bcurl\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh", gap=r"[^|]"),
-    r"\bnpm\s+publish\b",
+    _command_with(rf"\bgit{_OPTIONS}\s+reset(?=\s)", "--hard"),
+    r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
+    r"\bdd\s+if=", r"\bmkfs\b", r"\b(?:shutdown|reboot|halt)\b", r":\s*\(\s*\)\s*\{",
+    # curl … | sh, at the first pipe after the download, but not curl … | sha256sum
+    _command_with(r"\b(?:curl|wget)\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh\b", gap=r"[^|]"),
+    r"\bchmod\s+-R\s+777", r"\bnpm\s+publish\b",
     rf"\bterraform(?:\s+--?chdir={_WORD})?\s+(?:apply|destroy)",
     rf"\bkubectl{_OPTIONS}\s+delete",
     # aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
     rf"\baws{_OPTIONS}\s+[^\s;&|]+{_OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",
     r"\bsudo\b",
+    _command_with(r"\b(?:cat|base64|curl)\b", r"\.env\b", gap=r"[^\n]"),
 )), re.I)
 # rm -r in any place, with or without -f. Without -f, rm asks before it deletes a
 # write-protected file, but only on a terminal, and the Bash tool gives it none.

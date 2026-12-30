@@ -99,7 +99,7 @@ export EP_GUARD_PATTERNS=$'wire\nproduction\nacme-corp\ninternal-prod-db'
 
 | Tool | Trigger |
 |---|---|
-| `Bash` | `rm -r` with or without `-f`, `git push` with `--force`, `-f`, `+ref` or `--mirror`, `git reset --hard`, `DROP/TRUNCATE/DELETE FROM`, `dd`, `mkfs`, pipe-to-shell, `npm publish`, `terraform apply/destroy`, `kubectl delete`, `aws … delete/terminate/remove`, `aws s3 rm/rb`, `sudo`, reading `.env` |
+| `Bash` | `rm -r` with or without `-f`, `git push` with `--force`, `-f`, `+ref` or `--mirror`, `git reset --hard`, `DROP/TRUNCATE/DELETE FROM`, `dd`, `mkfs`, `shutdown/reboot/halt`, a fork bomb, `curl` or `wget` piped to `sh` or `bash`, `chmod -R 777`, `npm publish`, `terraform apply/destroy`, `kubectl delete`, `aws … delete/terminate/remove`, `aws s3 rm/rb`, `sudo`, reading `.env` |
 | `Write`/`Edit` | paths under `.env`, `.ssh/`, `.aws/`, `*.pem`, `credentials`, `secrets`, `/etc/`, `.github/workflows/` |
 | `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …) |
 | anything | your `EP_GUARD_PATTERNS` substrings |
