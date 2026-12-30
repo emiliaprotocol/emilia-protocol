@@ -23,6 +23,9 @@ const authorizer = createExternalAuthorizer({
 createServer(createEnvoyHttpHandler(authorizer)).listen(8788);
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the authorizer is built.
+
 ---
 
 ## Read this first: the body, or nothing

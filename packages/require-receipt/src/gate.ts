@@ -25,6 +25,7 @@ import {
   RECEIPT_REQUIRED_STATUS,
   evaluateReceiptAssurance,
   receiptAssuranceTier,
+  requiredAssuranceClass,
   approvalActionHash,
 } from './index.js';
 
@@ -100,10 +101,6 @@ function normalizeTarget(target: any) {
 
 const TIER_RANK: Record<string, number> = { software: 0, class_a: 1, quorum: 2 };
 
-function normalizeGateAssuranceClass(value: any): string {
-  return Object.prototype.hasOwnProperty.call(TIER_RANK, value) ? value : 'software';
-}
-
 export { receiptAssuranceTier };
 
 /**
@@ -120,7 +117,9 @@ export { receiptAssuranceTier };
  * @param {string[]} [opts.allowedOutcomes]
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
- * @param {string} [opts.assuranceClass]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass] level a receipt must
+ *   prove; `software` when left out. `assurance_class` is an accepted alias. Any
+ *   other spelling throws here instead of becoming the weakest level.
  * @param {object} [opts.quorum]
  * @param {{authorization_endpoint:string,flow:'EP-APPROVAL-v1'}} [opts.authorization]
  *   relying-party-pinned acquisition descriptor exposed in challenges.
@@ -151,7 +150,6 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     allowedOutcomes,
     statusCode = RECEIPT_REQUIRED_STATUS,
     manifestUrl,
-    assuranceClass,
     quorum,
     authorization,
     requiredFields,
@@ -181,7 +179,7 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     return t === null ? base : `${base}:${t}`;
   };
 
-  const requiredTier = normalizeGateAssuranceClass(assuranceClass);
+  const requiredTier = requiredAssuranceClass(opts, 'makeReceiptGate') ?? 'software';
   // receiptId -> the approval reserved with it. Losing this map (a restart, or
   // commit() from another process) leaves the approval reserved, never spendable.
   const reservedApprovals = new Map<string, string>();

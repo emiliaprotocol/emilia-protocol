@@ -32,6 +32,15 @@ export declare function parseReceiptCarrier(value: unknown, { maxBytes }?: {
  */
 export declare function isCanonicalizable(value: any): boolean;
 /**
+ * Read the assurance level an operator requires, from `assuranceClass` or its
+ * alias `assurance_class`. Leaving both out returns undefined, so each caller
+ * keeps its own documented default. A level that is given must be exactly
+ * `software`, `class_a` or `quorum`: `Class-A` or `Quorum` throws here, when the
+ * guard is built, instead of quietly becoming the weakest level. The error's
+ * `code` names the reason.
+ */
+export declare function requiredAssuranceClass(options: unknown, caller: string): AssuranceTier | undefined;
+/**
  * Remove receipt transport fields before deriving executor-side action identity.
  * They carry authorization evidence; they are not material tool arguments and
  * must not let the proof change the action it is supposed to authorize.
@@ -82,7 +91,7 @@ export declare function verifyApprovalBinding(context: any, claim: any, opts?: A
  */
 export declare function validatePinnedQuorumPolicy(policy: AnyRecord): AnyRecord;
 export declare function receiptAssuranceTier(doc: AnyRecord, opts?: AssuranceOptions): AssuranceTier;
-export declare function evaluateReceiptAssurance(doc: AnyRecord, required: string, opts?: AssuranceOptions): AnyRecord;
+export declare function evaluateReceiptAssurance(doc: AnyRecord, required?: string, opts?: AssuranceOptions): AnyRecord;
 /** Build the compact Receipt-Required challenge header value for HTTP 428. */
 export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 /**
@@ -194,6 +203,8 @@ export declare function resolveActionRequirement(manifest: AnyRecord, selector?:
 export declare function findActionRequirement(manifest: AnyRecord, selector?: Selector): AnyRecord | null;
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
+ * Throws when it is built with an assurance level that is not exactly
+ * `software`, `class_a` or `quorum`.
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export declare function requireEmiliaReceipt(opts?: ReceiptGateOptions): (req: AnyRecord, res: AnyRecord, next: () => unknown) => any;

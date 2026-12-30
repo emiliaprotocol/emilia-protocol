@@ -40,3 +40,33 @@ test('a critical action on class_a or quorum validates', () => {
         assert.equal(r.ok, true, `tier ${tier} should validate at critical risk, got: ${JSON.stringify(r.errors)}`);
     }
 });
+// The manifest builder once turned a level it did not know into `software`, and a
+// risk it did not know into `high`. `Class-A` then asked for no person at all, and
+// `Critical` lost the floor above.
+const custom = (settings) => createDefaultActionControlManifest({
+    includePassThrough: false,
+    extraActions: [{
+            id: 'wire',
+            action_type: 'payment.release',
+            match: { protocol: 'mcp', tool: 'release_payment' },
+            receipt_required: true,
+            execution_binding: { required_fields: ['amount', 'account'] },
+            ...settings,
+        }],
+});
+test('REGRESSION: a misspelled level or risk cannot become a weaker one in a built manifest', () => {
+    for (const assurance_class of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+        assert.throws(() => custom({ risk: 'high', assurance_class }), /"wire": assurance_class_unknown/);
+    }
+    for (const risk of ['Critical', 'CRITICAL', 'severe', '', null]) {
+        assert.throws(() => custom({ risk, assurance_class: 'software' }), /"wire": risk_unknown/);
+    }
+});
+test('settings that are left out keep their defaults, and exact ones are kept', () => {
+    const [byDefault] = custom({}).actions.filter((action) => action.id === 'wire');
+    assert.equal(byDefault.risk, 'high');
+    assert.equal(byDefault.assurance_class, 'software');
+    const [exact] = custom({ risk: 'critical', assurance_class: 'quorum' }).actions.filter((action) => action.id === 'wire');
+    assert.equal(exact.risk, 'critical');
+    assert.equal(exact.assurance_class, 'quorum');
+});

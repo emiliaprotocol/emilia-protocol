@@ -9,6 +9,8 @@ export declare function _resetConsumed(): void;
  * @param {boolean} [opts.allowInlineKey=false] also accept a receipt's own inline
  *   key (proves integrity, NOT trust — leave OFF in production).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this.
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass='software'] level a
+ *   receipt must prove. Any other spelling throws here, before a call can arrive.
  * @param {(toolName:string, args:any)=>string} [opts.actionFor] optional base
  *   action mapper. Complete arguments and the OpenAI callId are always hashed
  *   into the final action binding; omission defaults to openai.tool.<toolName>.

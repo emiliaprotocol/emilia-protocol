@@ -5,6 +5,18 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ## Unreleased
 
+### Security: an assurance level must be spelled exactly
+
+- `withMcpGuard` throws when `verifyOpts` or a tool annotation gives an
+  `assuranceClass` (or `assurance_class`) that is not exactly `software`,
+  `class_a` or `quorum` (`assurance_class_unknown`), or gives both spellings with
+  different levels (`assurance_class_conflict`). Until now any other spelling,
+  such as `Class-A`, was read as `software`, so a receipt that no person approved
+  was accepted. `demandReceipt` refuses the call with the same reasons.
+- What to change: if your server now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `class_a` for
+  `withMcpGuard` and `software` for `demandReceipt`.
+
 ## 0.7.1 (2026-12-23)
 
 - Require @emilia-protocol/require-receipt 0.9.1 or a compatible later patch for approval checks.

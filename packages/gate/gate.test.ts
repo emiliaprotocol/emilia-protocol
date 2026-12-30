@@ -799,6 +799,25 @@ test('AUDIT: an unknown / mis-cased required tier fails CLOSED (no silent downgr
   assert.equal(out.reason, 'unknown_required_tier');
 });
 
+test('REGRESSION: an empty level or a built-in member name is not the software level', async () => {
+  const { pub, privateKey } = makeKey();
+  const g = createGate({ trustedKeys: [pub] });
+  for (const assurance_class of ['', null, 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const out = await g.check({
+      selector: { action_type: 'payment.release', assurance_class },
+      receipt: receipt(privateKey, { action: 'payment.release', outcome: 'allow' }),
+    });
+    assert.equal(out.allow, false, String(assurance_class));
+    assert.equal(out.reason, 'unknown_required_tier');
+  }
+  // Leaving the level out keeps the documented software default.
+  const byDefault = await g.check({
+    selector: { action_type: 'payment.release' },
+    receipt: receipt(privateKey, { action: 'payment.release', outcome: 'allow' }),
+  });
+  assert.equal(byDefault.allow, true, byDefault.reason);
+});
+
 test('EG-1 signoff helper refuses an unbound action or anonymous approver', () => {
   assert.throws(() => mintDeviceSignoff({ approver: 'ep:approver:test' }), /actionHash/);
   assert.throws(

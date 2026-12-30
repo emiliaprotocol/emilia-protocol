@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   requireReceiptForLangChainTool,
+  makeLangChainReceiptGate,
   guardAction,
   withGuard,
   _resetConsumed,
@@ -450,4 +451,35 @@ test('E-1: legacy withGuard refuses on every entry point, not just .invoke', asy
   await assert.rejects(() => guarded._call({ amount: 10 }), /legacy hosted gate execution/);
   await assert.rejects(() => guarded.func({ amount: 10 }), /legacy hosted gate execution/);
   assert.equal(tool.calls.length, 0);
+});
+
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone was accepted.
+test('REGRESSION: a misspelled assurance level cannot build a guarded tool', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      const options = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], [name]: level };
+      assert.throws(() => requireReceiptForLangChainTool(fakeTool(), options), /assurance_class_unknown/);
+      assert.throws(
+        () => makeLangChainReceiptGate({ ...options, toolName: 'wire', input: {} }),
+        /assurance_class_unknown/,
+      );
+    }
+  }
+});
+
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+  _resetConsumed();
+  const input = { to: 'acct_1' };
+  for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+    const tool = fakeTool();
+    const guarded = requireReceiptForLangChainTool(tool, {
+      action: 'payment.release', trustedKeys: [TRUSTED_KEY], ...options,
+    });
+    await assert.rejects(
+      () => guarded.invoke(input, cfg(mintReceipt({ action: exact(input) }))),
+      (error: any) => error.emilia.reason === 'assurance_proof_required',
+    );
+    assert.equal(tool.calls.length, 0);
+  }
 });

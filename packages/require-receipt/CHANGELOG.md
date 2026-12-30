@@ -5,6 +5,23 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
 ## Unreleased
 
+### Security: an assurance level must be spelled exactly
+
+- `makeReceiptGate` and `requireEmiliaReceipt` throw when `assuranceClass` is
+  given but is not exactly `software`, `class_a` or `quorum`
+  (`assurance_class_unknown`). Until now any other spelling, such as `Class-A` or
+  `Quorum`, was read as `software`, so a receipt that no person approved was
+  accepted.
+- `evaluateReceiptAssurance` answers `ok: false` with the reason
+  `assurance_class_unknown` for such a level.
+- `makeReceiptGate` also reads the alias `assurance_class`, which it ignored.
+  `requireEmiliaReceipt` already did. Giving both with different levels throws
+  (`assurance_class_conflict`).
+- `requiredAssuranceClass(options, caller)` is exported for packages that pass
+  the level on.
+- What to change: if your program now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `software`.
+
 ### Security: an approver key counts only as a named entry of your directory
 
 - A receipt names the approver key that signed it. `evaluateReceiptAssurance`,

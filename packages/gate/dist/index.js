@@ -122,7 +122,8 @@ export * from './recovery-admission-postgres.js';
 export * from './recovery-admission-remedy.js';
 export * from './claim-assurance.js';
 export const ASSURANCE_TIERS = ['software', 'class_a', 'quorum'];
-const TIER_RANK = { software: 0, class_a: 1, quorum: 2 };
+// No prototype: a level named like a built-in object member has no rank.
+const TIER_RANK = Object.assign(Object.create(null), { software: 0, class_a: 1, quorum: 2 });
 const CAPABILITY_FAILURE_STATUS = 409;
 function gateOutcomeError(cause, { outcome, reason, authorization, execution, result = null, providerEntryEvidence = undefined, }) {
     const error = new Error(cause?.message ?? `EMILIA Gate terminal outcome: ${reason}`, { cause });
@@ -1007,7 +1008,7 @@ export function createGate({ manifest = null, trustedKeys = [], maxAgeSec = 900,
         // checks (no manifest requirement) use the documented 'software' default.
         const declaredRequiredTier = requirement
             ? requirement.assurance_class
-            : (selector.assurance_class || 'software');
+            : (selector.assurance_class === undefined ? 'software' : selector.assurance_class);
         const requiredTier = runtimeMonitor?.minimumAssuranceTier(declaredRequiredTier) ?? declaredRequiredTier;
         const pinnedQuorumPolicy = requirement?.quorum_policy
             || (quorumPolicies && typeof quorumPolicies === 'object' ? quorumPolicies[action] : null)

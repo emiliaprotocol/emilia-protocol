@@ -50,6 +50,10 @@ await guarded.invoke(
 // missing/invalid/replayed/forged -> throws; valid + action-bound -> runs.
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
+is an accepted alias.
+
 Per-call binding is automatic: the wrapper hashes the tool name and complete actual
 input into the final action, so a receipt minted for one call cannot drive a different
 one. `actionFor` may choose a semantic base action but cannot disable the exact binding.

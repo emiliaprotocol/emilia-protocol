@@ -359,3 +359,11 @@ test('the proof carrier never travels to the upstream', async () => {
     false,
   );
 });
+
+test('REGRESSION: a misspelled assurance level is refused at construction', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(() => newAuthorizer({ [name]: level }), /assurance_class_unknown/u);
+    }
+  }
+});

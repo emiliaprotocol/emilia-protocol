@@ -505,6 +505,63 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(classA.ok).toBe(true);
   });
 
+  // An operator who writes `Class-A` asks for a person's approval. The level once
+  // became `software`, and a receipt signed by a machine alone ran the tool.
+  it('REGRESSION: a misspelled assurance level cannot build a guard, wherever it is set', () => {
+    const annotation = { irreversible: true, action: 'payment.release' };
+    for (const name of ['assuranceClass', 'assurance_class']) {
+      for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+        const build = (options) => () => withMcpGuard(async () => 'sent', options);
+        expect(build({ verifyOpts: { [name]: level } })).toThrow(/verifyOpts: assurance_class_unknown/);
+        expect(build({ annotations: { wire: { ...annotation, [name]: level } } }))
+          .toThrow(/annotations\["wire"\]: assurance_class_unknown/);
+        const demanded = demandReceipt({
+          action: 'payment.release',
+          args: { __ep: { receipt: mint('payment.release') } },
+          verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance, [name]: level },
+        });
+        expect(demanded.ok).toBe(false);
+        expect(demanded.refusal.rejected.reason).toBe('assurance_class_unknown');
+      }
+    }
+  });
+
+  it('a level that is changed to nonsense after the guard was built refuses the call', async () => {
+    let ran = false;
+    const annotations: any = { wire: { irreversible: true, action: 'payment.release', assuranceClass: 'class_a' } };
+    const guarded = withMcpGuard(async () => { ran = true; }, {
+      annotations, verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance },
+    });
+    annotations.wire.assuranceClass = 'Class-A';
+    const res = await guarded('wire', { __ep: { receipt: mint(bound('wire', {}, 'payment.release')) } });
+    expect(res.ep_refused).toBe(true);
+    expect(res.rejected.reason).toBe('assurance_class_unknown');
+    expect(ran).toBe(false);
+  });
+
+  it('a tool\'s own level replaces the shared one, under either spelling, and class_a is the default', async () => {
+    const levels = [
+      [{ assuranceClass: 'class_a' }, { assurance_class: 'software' }, 'class_a'],
+      [{ assurance_class: 'class_a' }, { assuranceClass: 'software' }, 'class_a'],
+      [{ assuranceClass: 'software' }, { assurance_class: 'class_a' }, 'software'],
+      [{}, { assurance_class: 'class_a' }, 'class_a'],
+      [{}, {}, 'class_a'],
+    ];
+    for (const [own, shared, expected] of levels as any[]) {
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; }, {
+        annotations: { wire: { irreversible: true, action: 'payment.release', ...own } },
+        verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance, ...shared },
+      });
+      const machine = mint(bound('wire', {}, 'payment.release'), { outcome: 'allow' });
+      await guarded('wire', { __ep: { receipt: machine } });
+      expect(runs, JSON.stringify([own, shared])).toBe(expected === 'software' ? 1 : 0);
+      const human = mint(bound('wire', {}, 'payment.release'));
+      await guarded('wire', { __ep: { receipt: human } });
+      expect(runs, JSON.stringify([own, shared])).toBe(expected === 'software' ? 2 : 1);
+    }
+  });
+
   it('refuses duplicate-key receipt JSON carried as base64', () => {
     const action = 'github.repo.delete';
     const receipt = mint(action);

@@ -195,6 +195,11 @@ const guardedHandleTool = withMcpGuard(handleTool, {
 const result = await guardedHandleTool(name, args, { _meta: request.params._meta });
 ```
 
+`assuranceClass` must be exactly `software`, `class_a` or `quorum`, both in
+`verifyOpts` and on a single annotation, where it replaces the shared level for
+that tool. Any other spelling, such as `Class-A`, throws when the guard is
+built. Without a level `withMcpGuard` requires `class_a`.
+
 Both presented receipts and receipts minted by Path B are reserved before the
 tool is invoked and committed after any invocation attempt. A replay, concurrent
 presentation, or uncertain effect cannot reuse the same approval. The default

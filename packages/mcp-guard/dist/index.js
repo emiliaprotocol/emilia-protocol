@@ -37,7 +37,7 @@
  * assumptions. The demand hook fails CLOSED.
  */
 import crypto from 'node:crypto';
-import { verifyEmiliaReceipt, receiptChallenge, evaluateReceiptAssurance, canonicalizeStrictJson, bindToolAction as bindExecutorToolAction, snapshotToolArguments, makeReceiptGate, parseReceiptCarrier,
+import { verifyEmiliaReceipt, receiptChallenge, evaluateReceiptAssurance, canonicalizeStrictJson, bindToolAction as bindExecutorToolAction, snapshotToolArguments, makeReceiptGate, parseReceiptCarrier, requiredAssuranceClass,
 // Package specifier, not a relative path. '../../require-receipt/index.js'
 // escapes this package's own root: it resolved only by accident of npm's flat
 // node_modules layout and pointed at whatever require-receipt happened to be
@@ -413,7 +413,18 @@ export function demandReceipt({ action, args = {}, meta = {}, verifyOpts = {} })
             refusal: refusal(action, `Receipt rejected: ${v.reason}.`, { rejected: v }),
         };
     }
-    const requiredTier = verifyOpts.assuranceClass || verifyOpts.assurance_class || 'software';
+    let requiredTier;
+    try {
+        requiredTier = requiredAssuranceClass(verifyOpts, 'demandReceipt');
+    }
+    catch (error) {
+        return {
+            ok: false,
+            refusal: refusal(action, `Receipt cannot be checked: ${error.code}.`, {
+                rejected: { ok: false, reason: error.code },
+            }),
+        };
+    }
     const assurance = evaluateReceiptAssurance(doc, requiredTier, verifyOpts);
     if (!assurance.ok) {
         return {
@@ -654,7 +665,9 @@ export class ProvenanceLedger {
  *   assurance_class?:string, agent_claim?:any, liability?:any,
  *   onSignoffRequired?:any}>} [annotations]
  *   Per-tool flags. `action` is the canonical action bound into the receipt.
- *   `assuranceClass`/`assurance_class` set the required receipt tier;
+ *   `assuranceClass`/`assurance_class` set the required receipt tier: exactly
+ *   `software`, `class_a` or `quorum`, or withMcpGuard throws. A tool without
+ *   one uses `verifyOpts.assuranceClass`, and `class_a` when that is missing too;
  *   `agent_claim`/`liability` seed the provenance-ledger entry.
  * @property {boolean} [defaultIrreversible=true]
  *   How to classify a tool with no annotation/policy answer.
@@ -715,6 +728,12 @@ export function withMcpGuard(handler, options = {}) {
     if (!ledger || (!ledger.durable && options.allowEphemeralLedger !== true)) {
         throw new TypeError('withMcpGuard: a durable provenance ledger is required; use allowEphemeralLedger only for demos/tests');
     }
+    // A misspelled level stops the server at start-up, for the shared options and
+    // for every annotated tool. It never becomes a weaker level at call time.
+    const defaultTier = requiredAssuranceClass(verifyOpts, 'withMcpGuard verifyOpts') ?? 'class_a';
+    for (const [tool, annotation] of Object.entries(annotations)) {
+        requiredAssuranceClass(annotation, `withMcpGuard annotations[${JSON.stringify(tool)}]`);
+    }
     const resolveAnnotations = (name) => {
         let fromResolver;
         try {
@@ -751,7 +770,9 @@ export function withMcpGuard(handler, options = {}) {
         return makeReceiptGate({
             ...verifyOpts,
             action,
+            // The level resolved for this tool replaces both spellings of the shared one.
             assuranceClass: requiredTier,
+            assurance_class: undefined,
             store,
         });
     };
@@ -778,7 +799,17 @@ export function withMcpGuard(handler, options = {}) {
                 rejected: { ok: false, reason: 'action_binding_invalid' },
             });
         }
-        const requiredTier = ann.assuranceClass || ann.assurance_class || verifyOpts.assuranceClass || verifyOpts.assurance_class || 'class_a';
+        let requiredTier;
+        try {
+            requiredTier = requiredAssuranceClass(ann, 'withMcpGuard') ?? defaultTier;
+        }
+        catch (error) {
+            // Only reachable when an annotation changed after the guard was built.
+            return refusal(action, `Tool is annotated with an unusable assurance level: ${error.code}.`, {
+                stage: 'configure',
+                rejected: { ok: false, reason: error.code },
+            });
+        }
         const meta = (extra && (extra._meta || extra.meta)) || {};
         // `action` already contains the complete finite-JSON argument digest. Hash
         // that closed string envelope for additive provenance instead of applying

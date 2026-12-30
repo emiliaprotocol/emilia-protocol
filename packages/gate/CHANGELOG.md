@@ -6,6 +6,18 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: levels and risks in a built manifest must be spelled exactly
+
+- `toActionControl` and `createDefaultActionControlManifest({ extraActions })`
+  throw when an action gives an `assurance_class` or a `risk` that is not one of
+  the documented values (`assurance_class_unknown`, `risk_unknown`). Until now an
+  unknown level was written into the manifest as `software` and an unknown risk
+  as `high`, which also removed the rule that a critical action needs a person.
+- `check` on a gate without a manifest refuses an empty `selector.assurance_class`
+  as `unknown_required_tier` instead of reading it as `software`.
+- What to change: correct the spelling. Leaving either setting out keeps its
+  default. `createGate` already refused misspelled levels in a manifest.
+
 ### Security: an approver key counts only as a named entry of your directory
 
 - `approverKeys` is matched by the names you put there yourself. An entry under

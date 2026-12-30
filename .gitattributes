@@ -740,6 +740,7 @@ packages/openai-agents/index.test.js linguist-generated=true
 packages/openai-guard/index.test.js linguist-generated=true
 packages/require-receipt/approval-binding.test.js linguist-generated=true
 packages/require-receipt/approver-directory.test.js linguist-generated=true
+packages/require-receipt/assurance-class.test.js linguist-generated=true
 packages/require-receipt/carrier.test.js linguist-generated=true
 packages/require-receipt/gate.test.js linguist-generated=true
 packages/require-receipt/hostile-input.test.js linguist-generated=true

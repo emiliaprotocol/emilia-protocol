@@ -216,3 +216,28 @@ test('hosted receipt client validates the origin before sending an API key', asy
     }), /absolute origin/);
     assert.equal(called, false);
 });
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone was accepted.
+test('REGRESSION: a misspelled assurance level cannot build a guarded tool', async () => {
+    let ran = 0;
+    const wire = async () => { ran += 1; return 'sent'; };
+    for (const name of ['assuranceClass', 'assurance_class']) {
+        for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+            const options = { trustedKeys: [trustedKey], [name]: level };
+            assert.throws(() => requireReceiptForOpenAITool(wire, { action: 'payment.release', ...options }), /requireReceiptForOpenAITool: assurance_class_unknown/);
+            await assert.rejects(runToolCalls([{ id: 'c1', function: { name: 'wire', arguments: '{}' } }], { wire: { fn: wire, readOnly: true } }, options), /runToolCalls: assurance_class_unknown/);
+        }
+    }
+    assert.equal(ran, 0);
+});
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+    let ran = 0;
+    const args = { to: 'acct_1', amount: 5 };
+    for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+        const guarded = requireReceiptForOpenAITool(async () => { ran += 1; }, {
+            action: 'payment.release', toolName: 'wire', trustedKeys: [trustedKey], ...options,
+        });
+        await assert.rejects(guarded(args, { receipt: receipt(bindToolAction('wire', args, 'payment.release')) }), (error) => error.emilia.reason === 'assurance_proof_required');
+    }
+    assert.equal(ran, 0);
+});

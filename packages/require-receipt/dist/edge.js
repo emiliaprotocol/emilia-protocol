@@ -18,6 +18,7 @@ const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const FORBIDDEN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const SAFE_VERIFIER_REASONS = new Set([
     'action_mismatch',
+    'assurance_class_unknown',
     'assurance_proof_required',
     'assurance_too_low',
     'bad_signature_encoding',

@@ -50,6 +50,8 @@ export declare function _resetConsumed(): void;
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only.
  * @param {number} [opts.maxAgeSec=900]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass='software'] level a
+ *   receipt must prove. Any other spelling throws here, before a call can arrive.
  * @param {(input:any, config:any)=>(object|null|undefined)} [opts.getReceipt]
  * @param {{reserve:(id:string)=>Promise<boolean>|boolean,
  *   commit:(id:string)=>Promise<boolean>|boolean,

@@ -66,6 +66,10 @@ if (decision.decision === 'resume') {
 }
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the adapter is built. `assurance_class`
+is an accepted alias.
+
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.
 

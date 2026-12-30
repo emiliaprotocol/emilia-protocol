@@ -191,7 +191,9 @@ export declare class ProvenanceLedger {
  *   assurance_class?:string, agent_claim?:any, liability?:any,
  *   onSignoffRequired?:any}>} [annotations]
  *   Per-tool flags. `action` is the canonical action bound into the receipt.
- *   `assuranceClass`/`assurance_class` set the required receipt tier;
+ *   `assuranceClass`/`assurance_class` set the required receipt tier: exactly
+ *   `software`, `class_a` or `quorum`, or withMcpGuard throws. A tool without
+ *   one uses `verifyOpts.assuranceClass`, and `class_a` when that is missing too;
  *   `agent_claim`/`liability` seed the provenance-ledger entry.
  * @property {boolean} [defaultIrreversible=true]
  *   How to classify a tool with no annotation/policy answer.

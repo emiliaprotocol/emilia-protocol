@@ -136,8 +136,38 @@ function definedEntries(obj) {
 function isObject(v) {
     return Boolean(v && typeof v === 'object' && !Array.isArray(v));
 }
-function normalizeAssuranceClass(value) {
-    return typeof value === 'string' && ASSURANCE_TIERS.includes(value) ? value : 'software';
+function isAssuranceClass(value) {
+    return typeof value === 'string' && ASSURANCE_TIERS.includes(value);
+}
+/**
+ * The level a verifier CREDITED. An unrecognized answer earns the lowest level,
+ * so it can never satisfy a stronger requirement. A level somebody REQUIRES
+ * goes through `requiredAssuranceClass` instead: there the lowest level is the
+ * weakest check, so guessing it would fail open.
+ */
+function creditedAssuranceClass(value) {
+    return isAssuranceClass(value) ? value : 'software';
+}
+/**
+ * Read the assurance level an operator requires, from `assuranceClass` or its
+ * alias `assurance_class`. Leaving both out returns undefined, so each caller
+ * keeps its own documented default. A level that is given must be exactly
+ * `software`, `class_a` or `quorum`: `Class-A` or `Quorum` throws here, when the
+ * guard is built, instead of quietly becoming the weakest level. The error's
+ * `code` names the reason.
+ */
+export function requiredAssuranceClass(options, caller) {
+    const source = isObject(options) ? options : {};
+    const given = [source.assuranceClass, source.assurance_class].filter((value) => value !== undefined);
+    for (const value of given) {
+        if (!isAssuranceClass(value)) {
+            throw Object.assign(new TypeError(`${caller}: assurance_class_unknown: assuranceClass must be exactly "software", "class_a" or "quorum", not ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`), { code: 'assurance_class_unknown' });
+        }
+    }
+    if (given.length === 2 && given[0] !== given[1]) {
+        throw Object.assign(new TypeError(`${caller}: assurance_class_conflict: assuranceClass and assurance_class name different levels`), { code: 'assurance_class_conflict' });
+    }
+    return given[0];
 }
 function b64urlDecode(value) {
     return Buffer.from(String(value || ''), 'base64url');
@@ -599,7 +629,7 @@ function normalizeVerifierResult(result) {
             // Elevated assurance is a positive security decision. Missing `ok` is
             // malformed, never implicit success.
             ok: result.ok === true,
-            tier: normalizeAssuranceClass(result.tier || result.have || result.assuranceClass),
+            tier: creditedAssuranceClass(result.tier || result.have || result.assuranceClass),
             reason: result.reason || 'custom_assurance_verifier',
         };
     }
@@ -625,7 +655,12 @@ export function receiptAssuranceTier(doc, opts = {}) {
     return verifyEmbeddedClassASignoff(doc, opts).tier;
 }
 export function evaluateReceiptAssurance(doc, required, opts = {}) {
-    const need = normalizeAssuranceClass(required);
+    const need = required === undefined ? 'software' : required;
+    // A required level nobody recognizes is not the weakest level. Refuse it by
+    // name; nothing the receipt carries can satisfy it.
+    if (!isAssuranceClass(need)) {
+        return { ok: false, have: 'software', need, reason: 'assurance_class_unknown', approvers: [] };
+    }
     if (need === 'software')
         return { ok: true, have: 'software', need, reason: 'software_receipt' };
     const custom = typeof opts.verifyAssurance === 'function'
@@ -635,7 +670,7 @@ export function evaluateReceiptAssurance(doc, required, opts = {}) {
         const policy = validatePinnedQuorumPolicy(opts.quorumPolicy || opts.quorum_policy);
         if (!policy.ok) {
             const lower = verifyPinnedAssuranceProof(doc, { ...opts, quorumPolicy: null, quorum_policy: null });
-            return { ok: false, have: normalizeAssuranceClass(lower.tier), need, reason: policy.reason };
+            return { ok: false, have: creditedAssuranceClass(lower.tier), need, reason: policy.reason };
         }
     }
     const pinned = custom || verifyPinnedAssuranceProof(doc, opts);
@@ -643,7 +678,7 @@ export function evaluateReceiptAssurance(doc, required, opts = {}) {
     const proof = pinned.ok || !hasEmbeddedSignoff
         ? pinned
         : verifyEmbeddedClassASignoff(doc, opts);
-    const have = normalizeAssuranceClass(proof.tier);
+    const have = creditedAssuranceClass(proof.tier);
     const rankOk = (ASSURANCE_RANK[have] ?? 0) >= (ASSURANCE_RANK[need] ?? 0);
     return {
         ok: proof.ok === true && rankOk,
@@ -1070,13 +1105,17 @@ export function findActionRequirement(manifest, selector = {}) {
 }
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
+ * Throws when it is built with an assurance level that is not exactly
+ * `software`, `class_a` or `quorum`.
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export function requireEmiliaReceipt(opts = {}) {
+    requiredAssuranceClass(opts, 'requireEmiliaReceipt'); // a misspelled level stops the program here
     return function emiliaReceiptGate(req, res, next) {
+        const requiredTier = requiredAssuranceClass(opts, 'requireEmiliaReceipt');
         const action = typeof opts.action === 'function' ? opts.action(req) : opts.action;
         const status = opts.statusCode || opts.status || LEGACY_RECEIPT_REQUIRED_STATUS;
-        const challengeOpts = { ...opts, action, status };
+        const challengeOpts = { ...opts, action, status, assuranceClass: requiredTier };
         let doc = null;
         const hdr = req.headers?.['x-emilia-receipt'];
         if (hdr)
@@ -1098,8 +1137,8 @@ export function requireEmiliaReceipt(opts = {}) {
             }
             return res.status(status).json({ ...receiptChallenge(action, `Receipt rejected: ${v.reason}.`, challengeOpts), rejected: v });
         }
-        if (opts.assuranceClass || opts.assurance_class) {
-            const tier = evaluateReceiptAssurance(doc, opts.assuranceClass || opts.assurance_class, opts);
+        if (requiredTier !== undefined) {
+            const tier = evaluateReceiptAssurance(doc, requiredTier, opts);
             if (!tier.ok) {
                 res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
                 if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {

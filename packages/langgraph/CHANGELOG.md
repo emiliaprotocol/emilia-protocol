@@ -1,6 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+### Security
+
+- An assurance level must be spelled exactly. `createLangGraphApprovalAdapter` throws when
+  `assuranceClass` is given but is not `software`, `class_a` or `quorum`
+  (`assurance_class_unknown`). Until now any other spelling, such as `Class-A`,
+  was read as `software`, so a receipt that no person approved was accepted.
+- `assurance_class`, the snake_case spelling of the option, was ignored here and
+  is now honoured. Giving both with different levels throws
+  (`assurance_class_conflict`).
+- What to change: if your program now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `software`.
+
 ## 0.1.4 (2026-12-24)
 
 - Use `@emilia-protocol/require-receipt` 0.9.1 or a compatible patch to check approval against the exact action. The unpublished 0.1.3 candidate had the same change. Its release tag remains unchanged.
