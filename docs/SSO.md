@@ -2,9 +2,10 @@
 
 EP supports enterprise Single Sign-On so the humans who configure policy and own
 signoff authenticate through your identity provider — SAML 2.0 (Okta, Entra ID,
-Ping, ADFS) or OIDC (Okta, Entra, Google, Auth0, Keycloak). SSO pairs with
+Ping, ADFS) or OIDC (Okta, Google, Auth0, Keycloak). SSO pairs with
 [SCIM provisioning](./SCIM.md): SSO authenticates the human; SCIM keeps the set
-of valid humans in sync with your directory.
+of valid humans in sync with your directory. Which protocol fits your provider
+depends on how it names people; see [Whose login it is](#whose-login-it-is).
 
 All signature verification uses vetted libraries — `@node-saml/node-saml`
 (`xml-crypto`) for SAML XML-DSig, `jose` for OIDC JWKS/JWT — never hand-rolled
