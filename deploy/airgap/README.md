@@ -26,6 +26,7 @@ bundle.sh                               install.sh
 | `migrations/*.sql` | the EP schema, applied at install |
 | `skip-migrations.txt` | the few migrations that concern only the hosted database, each with its reason |
 | `install.sh` | offline install + bring-up; safe to run again |
+| `scripts/airgap-keys.mjs` | makes the secrets, and later new tokens, on the isolated host |
 | `verify.sh` | post-install smoke: readiness, rate limiter, offline verification, **proves no egress** |
 | `verify-offline.sh` | EP receipts verify with zero network (the core property), with the verifier and test vectors in `packages/`, `lib/` and `conformance/` |
 | `.env.airgap.example` | settings and secrets template |
@@ -40,35 +41,16 @@ deploy/airgap/bundle.sh            # → dist/ep-airgap-<version>.tar.gz (+ .sha
 This is the only step that touches the network (to fetch base + dependency
 images). Verify the checksum, then transfer the tarball to the isolated host.
 
-### Generate keys
-
-On the connected machine, in this repository after `npm ci`, generate every
-secret the install needs:
-
-```bash
-node scripts/airgap-keys.mjs
-```
-
-| Secret | What it is for |
-|---|---|
-| `POSTGRES_PASSWORD` | the database superuser, used by `install.sh` only |
-| `POSTGREST_DB_PASSWORD` | the login of the REST service, which has no privileges of its own |
-| `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
-| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days |
-| `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; to replace it, see [Later](#later) |
-| `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
-
-`install.sh` refuses to run while one of them is missing or malformed.
-
 ## Install (isolated host)
 
-Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js for the offline
-verification step.
+Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js 20 or newer.
 
 ```bash
 tar xzf ep-airgap-<version>.tar.gz && cd ep-airgap-<version>
-cp .env.airgap.example .env.airgap     # replace the secrets with the generated ones
-./install.sh                            # load → set up → migrate → up → verify
+install -m 600 .env.airgap.example .env.airgap   # readable by its owner alone
+sed -i '/=CHANGE_ME/d' .env.airgap               # removes the placeholders
+node scripts/airgap-keys.mjs >> .env.airgap      # makes the secrets, on this host
+./install.sh                                     # load → set up → migrate → up → verify
 ```
 
 EP comes up on `http://172.30.250.10:3000`. Docker publishes no ports from an
@@ -79,6 +61,23 @@ enclave, change `EP_AIRGAP_SUBNET` and `EP_AIRGAP_APP_ADDRESS`.
 Put your own reverse proxy / mTLS in front, on the same host, per your enclave's
 policy. Have it pass the client address in a header and name that header in
 `EP_TRUSTED_CLIENT_IP_HEADER`. Until then, all clients share one rate limit.
+
+### The secrets
+
+| Secret | What it is for |
+|---|---|
+| `POSTGRES_PASSWORD` | the database superuser, used by `install.sh` only |
+| `POSTGREST_DB_PASSWORD` | the login of the REST service, which has no privileges of its own |
+| `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
+| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days (see [Later](#later)) |
+| `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; keep it for as long as anyone verifies them |
+| `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
+
+They are made on the isolated host and never have to leave it. `install.sh` refuses
+to run while one of them is missing or malformed, and makes `.env.airgap` readable by
+its owner alone. (Members of the `docker` group can still read the secrets of a
+running container.) Back up `EP_COMMIT_SIGNING_KEY` in a safe place: a backup of the
+database is not enough without it.
 
 ### The first API key
 
@@ -98,14 +97,23 @@ The answer contains the key (`api_key`) once. Store it.
 ### Later
 
 - **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run its
-  `install.sh`. It applies only the migrations that are new.
-- **Renew the tokens** before they expire: run `SUPABASE_JWT_SECRET=<your secret>
-  node scripts/airgap-keys.mjs --tokens`, replace the two tokens in `.env.airgap`,
-  and run `install.sh`.
+  `install.sh`. It applies only the migrations that are new. If it asks for a secret
+  that your file does not have yet, run `node scripts/airgap-keys.mjs` and add that
+  one line.
+- **Renew the tokens** within 90 days, on the isolated host. After that, the app
+  refuses writes and is not ready until you do:
+
+  ```bash
+  tokens="$(. ./.env.airgap && SUPABASE_JWT_SECRET=$SUPABASE_JWT_SECRET node scripts/airgap-keys.mjs --tokens)"
+  sed -i '/^SUPABASE_SERVICE_ROLE_KEY=/d; /^SUPABASE_ANON_KEY=/d' .env.airgap
+  echo "$tokens" >> .env.airgap
+  ./install.sh
+  ```
 - **Replace the commit signing key:** follow the steps in
   [KEY_MANAGEMENT.md](../../docs/operations/KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key).
-  The variables go into `.env.airgap`, the JSON in single quotes, and each of the
-  two deployments is one run of `install.sh`.
+  `node scripts/airgap-keys.mjs` prints a new seed as `EP_COMMIT_SIGNING_KEY`. The
+  variables go into `.env.airgap`, the JSON in single quotes, and each of the two
+  deployments is one run of `install.sh`.
 
 ## The air-gap guarantee
 
@@ -135,8 +143,8 @@ covers the database. See
 
 - **Statically (CI, no Docker):** `deploy/airgap/audit.sh` asserts the network
   is internal, every image is built/vendored (no surprise pulls), `install.sh`
-  performs no network fetch, and the bundle's files pass `verify-offline.sh` by
-  themselves.
+  performs no network fetch, and the bundle's files make the secrets and pass
+  `verify-offline.sh` by themselves.
 - **Offline core (anywhere):** `deploy/airgap/verify-offline.sh` proves EP
   receipt verification runs with zero network.
 - **The whole install (CI, Docker):** `deploy/airgap/test-install.sh` builds the

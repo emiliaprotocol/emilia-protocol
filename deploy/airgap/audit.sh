@@ -7,7 +7,8 @@
 #   1. the stack network is `internal: true` (no egress by construction)
 #   2. every compose `image:` is one bundle.sh builds or vendors (no surprise pulls)
 #   3. install.sh performs no outbound network fetch
-#   4. the files of the bundle, by themselves, pass verify-offline.sh
+#   4. the files of the bundle, by themselves, make the secrets and pass
+#      verify-offline.sh
 #   5. every migration a new database skips exists
 #
 # Usage: deploy/airgap/audit.sh
@@ -42,6 +43,8 @@ echo "▸ 4/5 The bundle's files work by themselves…"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 "$HERE/bundle.sh" --files-only "$stage" || bad "the files of the bundle cannot be put together"
+(cd "$stage" && node scripts/airgap-keys.mjs >/dev/null 2>&1) \
+  && ok "scripts/airgap-keys.mjs makes the secrets" || bad "scripts/airgap-keys.mjs does not run"
 if out="$("$stage/verify-offline.sh" 2>&1)"; then ok "verify-offline.sh passes"; else bad "verify-offline.sh fails:"; echo "$out"; fi
 
 echo "▸ 5/5 Skipped migrations exist…"

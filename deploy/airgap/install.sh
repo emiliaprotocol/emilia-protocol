@@ -26,14 +26,16 @@ command -v docker >/dev/null || { echo "✗ docker not found on this host"; exit
 docker compose version >/dev/null 2>&1 || { echo "✗ 'docker compose' v2 required"; exit 1; }
 [ -f images.tar ] || { echo "✗ images.tar missing — incomplete bundle"; exit 1; }
 [ -f .env.airgap ] || { echo "✗ create .env.airgap from .env.airgap.example first"; exit 1; }
+# Every secret of the install is in this file, also in one copied for an upgrade.
+chmod 600 .env.airgap
 if grep -q 'CHANGE_ME' .env.airgap; then
-  echo "✗ .env.airgap still contains CHANGE_ME placeholders — fill them in first."; exit 1;
+  echo "✗ .env.airgap still contains CHANGE_ME placeholders. See 'Install' in README.md."; exit 1;
 fi
 # shellcheck disable=SC1091
 set -a; . ./.env.airgap; set +a
 require() {
   [[ "${!1:-}" =~ $2 ]] || {
-    echo "✗ $1 in .env.airgap is missing or malformed. See 'Generate keys' in README.md."; exit 1;
+    echo "✗ $1 in .env.airgap is missing or malformed. See 'The secrets' in README.md."; exit 1;
   }
 }
 require POSTGRES_USER '^[a-z_][a-z0-9_]*$'

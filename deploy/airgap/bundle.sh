@@ -21,11 +21,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 stage_files() {
   local to="$1" doc
   cd "$ROOT"
-  mkdir -p "$to/migrations" "$to/sql"
+  mkdir -p "$to/migrations" "$to/sql" "$to/scripts"
   cp deploy/airgap/{docker-compose.airgap.yml,.env.airgap.example,skip-migrations.txt} "$to/"
   cp deploy/airgap/{install,verify,verify-offline}.sh "$to/"
   cp supabase/migrations/*.sql "$to/migrations/"
   cp deploy/airgap/sql/*.sql supabase/roles.sql "$to/sql/"
+  # Uses nothing but Node.js, so secrets are made and renewed on the isolated host.
+  cp scripts/airgap-keys.mjs "$to/scripts/"
   # Offline verification (the core EP property works with no network): the verifier,
   # the vectors, and the files of lib that the runner loads, each at its own path.
   tar --exclude=node_modules -cf - conformance/vectors conformance/runners packages/verify \
