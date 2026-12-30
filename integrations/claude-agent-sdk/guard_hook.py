@@ -3,10 +3,16 @@
 
 The Claude Code plugin's counterpart for claude-agent-sdk applications (the
 README lists what differs): money/external MCP tool calls are HELD until a named
-human approves on their own device (Face ID / passkey), and proceed only with an
-offline-verifiable Trust Receipt. Destructive local commands fall back to
-permissionDecision "ask". FAIL-CLOSED: any error, timeout, or denial → ask/deny,
-never allow.
+human approves on their own device (Face ID / passkey), with an offline-verifiable
+Trust Receipt. For such a call the hook answers
+
+    allow   only once a named human has approved it
+    deny    when that human rejects it, or policy denies it
+    ask     in every other case (FAIL-CLOSED): policy requires no signoff, nobody
+            decides in time, an error, no API key
+
+Destructive local commands always get "ask". The application answers it, in its
+can_use_tool callback. If it has no way to answer, the SDK refuses the call.
 
 Usage:
 
@@ -176,7 +182,10 @@ def _ep(path: str, body: dict | None = None) -> dict:
 
 
 def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
-    """Mint → signoff → poll. Runs in a thread (urllib is blocking)."""
+    """Mint → signoff → poll. Runs in a thread (urllib is blocking).
+
+    Answers "allow" only once a named human has approved.
+    """
     amount = next((float(v) for v in (tool_input.get("amount"), tool_input.get("value"))
                    if isinstance(v, (int, float)) and v > 0), None)
     mint = _ep("/api/v1/trust-receipts", {
@@ -191,7 +200,10 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
     if mint.get("decision") == "deny":
         return _decision("deny", f"EMILIA — BLOCKED by policy: {'; '.join(mint.get('reasons', []) or ['denied'])}")
     if not mint.get("signoff_required"):
-        return _decision("allow", f"EMILIA — allowed by policy. receipt {mint['receipt_id']} (verifiable offline)")
+        # Policy has no objection, but nobody has approved the call either. Policy was
+        # told only the tool's name and an amount.
+        return _decision("ask", f"EMILIA — policy requires no signoff, so nobody has approved {tool_name}. "
+                                f"Confirm a human intends it. receipt {mint['receipt_id']}")
 
     sig = _ep("/api/v1/signoffs/request", {"receipt_id": mint["receipt_id"], "comment": tool_name})
     url = f"{BASE_URL}/signoff/{sig['signoff_id']}"

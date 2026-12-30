@@ -3,9 +3,9 @@
 The counterpart of the [Claude Code plugin](../claude-code-plugin/), for
 applications built on
 [claude-agent-sdk](https://github.com/anthropics/claude-agent-sdk-python):
-a `PreToolUse` hook that **holds irreversible tool calls until a named human
-approves on their own device** (Face ID / passkey) and proceeds only with an
-offline-verifiable Trust Receipt.
+a `PreToolUse` hook that **holds money and external tool calls until a named
+human approves on their own device** (Face ID / passkey), with an
+offline-verifiable Trust Receipt. It answers `allow` only after that approval.
 
 ```python
 from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions, HookMatcher
@@ -29,12 +29,22 @@ Behavior:
 
 | Call | Decision |
 |---|---|
-| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection; `ask` on timeout/error (**fail-closed**) |
-| destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (local human prompt; never sent to the policy engine) |
+| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, or if policy denies the call; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
+| destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (never sent to the policy engine) |
 | everything else | passes through untouched |
+
+`ask` goes to your application's
+[`can_use_tool`](https://code.claude.com/docs/en/agent-sdk/user-input) callback,
+with the guard's reason in `context.decision_reason`. Put the question to a person
+there: the callback's answer decides the call. If your application has neither a
+callback nor a `permission_prompt_tool_name`, the SDK refuses the call, even in
+`bypassPermissions` mode or with the tool in `allowed_tools` (checked with
+claude-agent-sdk 0.2.205).
 
 Compared with the plugin:
 
+- It answers `allow` once a named human has approved. The plugin answers `ask`
+  even then, and never `allow`.
 - It asks about the same shell commands, listed under
   [What's gated](../claude-code-plugin/README.md#whats-gated), and also about
   `rm -f`, `git rm -r` and `pnpm rm -r`.
