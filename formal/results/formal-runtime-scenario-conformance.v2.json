@@ -375,11 +375,11 @@
     },
     {
       "path": "lib/canonical-json.js",
-      "sha256": "c49d112804a0882df11c77221a44880a8c631841e35cb2b1b1094342eef54bc4"
+      "sha256": "fd87e640ae78db14af66da3660020f6a8a9126f2f9fcad3b6f68659162d569fb"
     },
     {
       "path": "lib/canonical-json.ts",
-      "sha256": "ee93210388d68169d9cbedbaa7203fbafb65d73853e2339a9e9f7b05ae61631f"
+      "sha256": "e9f13eda28882cbf85dee948a96fbb1444889524e1ab33fedffa4a47338ae85b"
     },
     {
       "path": "lib/cbor-encode.js",
