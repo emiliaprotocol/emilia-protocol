@@ -1218,7 +1218,10 @@ components:
           minimum: 0
           exclusiveMinimum: true
           maximum: 1000000000000
-          multipleOf: 0.01
+          multipleOf: 1
+          description: |
+            A whole number. The receipt signs this JSON number, and signed
+            material cannot carry a fraction.
         beneficiary_account_hash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -1539,8 +1542,16 @@ components:
         eligibility_case_id: { type: string }
         eligibility_rule: { type: string }
         eligibility_status: { type: string }
-        benefit_amount: { type: number }
-        amount: { type: number }
+        benefit_amount:
+          type: number
+          description: The limits and the form of `amount` apply.
+        amount:
+          type: number
+          description: |
+            A whole number of at most 9007199254740991, or one with at most
+            15 digits and 6 decimals, such as 129.99. Any other amount returns
+            `invalid_amount`. `canonical_action` carries an amount that is not
+            whole as a decimal string, such as `"129.99"`.
         currency:
           type: string
           example: USD
@@ -1653,6 +1664,11 @@ components:
           items: { type: string }
         amount:
           type: number
+          description: |
+            A whole number of at most 9007199254740991, or one with at most
+            15 digits and 6 decimals, such as 129.99. Any other amount returns
+            `invalid_amount`. `canonical_action` carries an amount that is not
+            whole as a decimal string, such as `"129.99"`.
         currency:
           type: string
           example: USD
@@ -1745,7 +1761,9 @@ components:
           items: { type: string }
         canonical_action:
           type: object
-          description: The exact canonical action — caller must use this verbatim at consume.
+          description: |
+            The exact canonical action — caller must use this verbatim at
+            consume. An amount that is not whole is a decimal string here.
         authority:
           type: object
           description: Scoped-authority verdict and enforcement treatment bound into the receipt.

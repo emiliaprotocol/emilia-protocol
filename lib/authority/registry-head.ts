@@ -17,9 +17,20 @@
  * the head with THIS function, so the bytes are identical everywhere.
  */
 import crypto from 'node:crypto';
-import { canonicalize } from '../canonical-json.js';
+import { canonicalAmount, canonicalize } from '../canonical-json.js';
 
 export const AUTHORITY_REGISTRY_VERSION = 'EP-AUTHORITY-REGISTRY-v1';
+export const AUTHORITY_REGISTRY_V2_VERSION = 'EP-AUTHORITY-REGISTRY-v2';
+
+/**
+ * In v1, amounts and ceilings are whole numbers. A record in which one of them is
+ * a decimal string says v2. Every other record stays v1, and so does its hash.
+ */
+export function authorityRegistryVersion(amounts) {
+  return amounts.some((amount) => typeof amount === 'string')
+    ? AUTHORITY_REGISTRY_V2_VERSION
+    : AUTHORITY_REGISTRY_VERSION;
+}
 
 function sha256hex(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
@@ -37,7 +48,7 @@ export function canonicalAuthorityEntry(row) {
     authority_id: row.authority_id ?? null,
     currency: row.currency ?? 'USD',
     delegation_parent: row.delegation_parent ?? null,
-    max_amount_usd: typeof row.max_amount_usd === 'number' ? row.max_amount_usd : (row.max_amount_usd == null ? null : Number(row.max_amount_usd)),
+    max_amount_usd: row.max_amount_usd == null ? null : canonicalAmount(Number(row.max_amount_usd)),
     organization_id: row.organization_id ?? null,
     policy_hash: row.policy_hash ?? null,
     revoked_at: row.revoked_at ?? null,
@@ -64,7 +75,7 @@ export function computeRegistryHead(epoch, entries) {
     .map(canonicalAuthorityEntry)
     .sort((a, b) => String(a.authority_id).localeCompare(String(b.authority_id)));
   const commitment = {
-    '@version': AUTHORITY_REGISTRY_VERSION,
+    '@version': authorityRegistryVersion(canonEntries.map((entry) => entry.max_amount_usd)),
     epoch: Number.isSafeInteger(epoch) ? epoch : 0,
     authorities: canonEntries,
   };
@@ -86,6 +97,7 @@ export function buildRegistrySnapshot(epoch, entries) {
 
 const registryHeadApi = {
   AUTHORITY_REGISTRY_VERSION,
+  AUTHORITY_REGISTRY_V2_VERSION,
   canonicalAuthorityEntry,
   computeRegistryHead,
   buildRegistrySnapshot,

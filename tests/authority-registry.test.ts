@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 import { snapshotStore, resolveAuthority } from '../lib/authority/store.js';
-import { evaluateAuthorityVerdict, AUTHORITY_VERDICTS, authorityResultHash, authorityBinding, normalizeAuthorityRecord } from '../lib/authority/resolver.js';
+import { evaluateAuthorityVerdict, AUTHORITY_VERDICTS, authorityResultCore, authorityResultHash, authorityBinding, normalizeAuthorityRecord } from '../lib/authority/resolver.js';
 import resolverApi, { __authoritySecurityInternals } from '../lib/authority/resolver.js';
 import { computeRegistryHead } from '../lib/authority/registry-head.js';
 import { signAuthorityProof, verifyAuthorityProof } from '../lib/authority/proof.js';
@@ -137,6 +137,37 @@ describe('EP-AUTHORITY-REGISTRY-v1 conformance suite', () => {
     expect(outcome.result.verdict).toBe('authorized');
     expect(outcome.enforcement.block).toBe(false);
     expect(outcome.binding.authority_result_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe('EP-AUTHORITY-REGISTRY-v2 conformance suite: amounts that are not whole', () => {
+  const V2 = JSON.parse(readFileSync(resolve(HERE, '../conformance/vectors/authority.v2.json'), 'utf8'));
+  const sha256 = (record) => `sha256:${resultDigest(record)}`;
+
+  it.each(Object.entries<any>(V2.registries))('registry head: %s', (_, { epoch, entries, record, head }) => {
+    expect(sha256(record)).toBe(head);
+    expect(computeRegistryHead(epoch, entries)).toBe(head);
+  });
+
+  it.each<any>(V2.vectors)('result: $id', async ({ registry, input, expect: expected }) => {
+    const { epoch, entries } = V2.registries[registry];
+    const result = await resolveAuthority(snapshotStore({ epoch, entries }), input);
+    expect(result).toMatchObject({ verdict: expected.verdict, authorized: expected.valid });
+    expect(authorityResultCore(result)).toEqual(expected.record);
+    expect(sha256(expected.record)).toBe(expected.authority_result_hash);
+    expect(authorityResultHash(result)).toBe(expected.authority_result_hash);
+  });
+
+  it('takes a ceiling as the database may send it', () => {
+    const { epoch, entries, head } = V2.registries.one_ceiling_with_cents;
+    const asText = entries.map((entry) => ({ ...entry, max_amount_usd: entry.max_amount_usd.toFixed(2) }));
+    expect(computeRegistryHead(epoch, asText)).toBe(head);
+  });
+
+  it('refuses to hash an amount or a ceiling that no JSON number states exactly', () => {
+    expect(() => authorityResultHash({ verdict: 'authorized', amount: 2 ** 53 })).toThrow(/canonicalization profile/);
+    expect(() => authorityResultHash({ verdict: 'authorized', amount: 5, max_amount_usd: 0.1 + 0.2 })).toThrow(/canonicalization profile/);
+    expect(() => computeRegistryHead(1, [{ max_amount_usd: 2 ** 53 }])).toThrow(/canonicalization profile/);
   });
 });
 

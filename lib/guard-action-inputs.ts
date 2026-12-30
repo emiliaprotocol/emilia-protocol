@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared extraction + validation for Guard/GovGuard action inputs.
 
+import { canonicalAmount, isCanonicalizable } from './canonical-json.js';
 import {
   GUARD_ACTION_TYPES,
   ENFORCEMENT_MODES,
@@ -177,6 +178,18 @@ export function validateGuardActionInput(
 
   if (body.benefit_amount !== undefined && !isFiniteNumber(body.benefit_amount)) {
     return { status: 400, code: 'invalid_benefit_amount', detail: 'benefit_amount must be a finite JSON number' };
+  }
+
+  // The receipt binds the exact amount. A JSON number beyond these limits may
+  // already differ from the one the caller wrote.
+  for (const field of ['amount', 'benefit_amount'] as const) {
+    if (body[field] !== undefined && !isCanonicalizable(canonicalAmount(body[field]))) {
+      return {
+        status: 400,
+        code: `invalid_${field}`,
+        detail: `${field} must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`,
+      };
+    }
   }
 
   if (body.recent_amounts !== undefined

@@ -7,6 +7,7 @@
 // fields (money, destination, record, permission, policy, state hashes, etc.)
 // match the fields the receipt authorized.
 
+import { canonicalAmount } from '../canonical-json.js';
 import { GUARD_ACTION_TYPES, hashCanonicalAction } from '../guard-policies.js';
 
 export const EXECUTION_BINDING_CONTRACT_VERSION = 'EP-EXECUTION-BINDING-v1';
@@ -159,11 +160,15 @@ function isPlainObject(value: any): boolean {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * The form in which a field is approved, and in which an executor's observation is
+ * compared with it. An amount such as 129.99 becomes "129.99" on both sides.
+ */
 function normalizeValue(value: any): any {
   if (Array.isArray(value)) {
     return [...new Set(value.map((v) => String(v)))].sort();
   }
-  return value;
+  return typeof value === 'number' ? canonicalAmount(value) : value;
 }
 
 function hasValue(value: any): boolean {

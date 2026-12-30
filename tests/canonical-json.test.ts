@@ -1,5 +1,6 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { canonicalize, isCanonicalizable } from '@/lib/canonical-json';
+import { canonicalAmount, canonicalize, isCanonicalizable } from '@/lib/canonical-json';
 import {
   canonicalize as verifierCanonicalize,
   isCanonicalizable as verifierIsCanonicalizable,
@@ -88,5 +89,33 @@ describe('canonical JSON', () => {
       expect(() => canonicalize(value)).toThrow(/canonicalization profile/);
     }
     expect(getterCalls).toBe(0);
+  });
+});
+
+describe('canonicalAmount', () => {
+  it('leaves a whole number a number', () => {
+    for (const amount of [0, 5, 82000, -5, Number.MAX_SAFE_INTEGER]) expect(canonicalAmount(amount)).toBe(amount);
+    expect(canonicalAmount(JSON.parse('82000.00'))).toBe(82000);
+  });
+
+  it('gives any other amount of up to 15 digits and 6 decimals exactly as it was written', () => {
+    const written = fc.integer({ min: 1, max: 6 }).chain((decimals) => fc.record({
+      sign: fc.constantFrom('', '-'),
+      whole: fc.integer({ min: 0, max: 10 ** (15 - decimals) - 1 }),
+      // The last decimal is not zero: 129.90 and 129.9 are one JSON number.
+      rest: fc.integer({ min: 0, max: 10 ** (decimals - 1) - 1 }).map((n) => String(n).padStart(decimals, '0').slice(1)),
+      last: fc.integer({ min: 1, max: 9 }),
+    }));
+    fc.assert(fc.property(written, ({ sign, whole, rest, last }) => {
+      const amount = `${sign}${whole}.${rest}${last}`;
+      expect(canonicalAmount(JSON.parse(amount))).toBe(amount);
+    }), { numRuns: 5_000 });
+  });
+
+  it('leaves every other amount unchanged, for canonicalize() to refuse', () => {
+    expect(JSON.parse('9007199254740993')).toBe(9007199254740992);
+    for (const amount of [2 ** 53, 1e21, 0.1 + 0.2, 1234567890.123456, 0.0000001, 0.1234567, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(isCanonicalizable(canonicalAmount(amount))).toBe(false);
+    }
   });
 });

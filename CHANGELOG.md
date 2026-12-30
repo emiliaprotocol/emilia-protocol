@@ -22,6 +22,25 @@ Historical entries below retain the labels used when they were written.
   bodies are proposals carrying action objects, refuse a byte order mark and
   a noncharacter in any JSON body as `json_invalid`.
 
+### Amounts with cents
+
+- `POST /api/v1/trust-receipts` and `POST /api/cloud/approvals` take an amount
+  that is not whole, such as 129.99, with at most 15 digits and 6 decimals.
+  Before, they answered 500. The adapter prechecks did create a receipt, but
+  the approver's passkey step then failed.
+- The canonical action carries such an `amount` or `benefit_amount` as a
+  decimal string, `"129.99"`. The authority record and the registry head do the
+  same with amounts and ceilings, and then say `EP-AUTHORITY-REGISTRY-v2`. The
+  form and the hashes of whole amounts do not change.
+- An amount that a JSON number may not hold exactly, such as one above
+  2^53 - 1, is refused as 400 `invalid_amount` or `invalid_benefit_amount`.
+- A grant can have a ceiling with cents. Before, one such grant made the
+  registry of its whole organization unavailable, and all of its requests were
+  refused.
+- `POST /api/v1/approvals` refuses an `amount_usd` that is not whole as 400
+  `invalid_action_material`. An EP-APPROVAL-v1 receipt signs it as a JSON
+  number, so it cannot carry cents. Before, the request ended `indeterminate`.
+
 ### Approver page
 
 - `/signoff/<id>` opens. It answered "Signoff not found" to every link, because

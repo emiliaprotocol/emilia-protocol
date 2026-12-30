@@ -218,6 +218,11 @@ export function parseApprovalCreateRequest(input: unknown): ApprovalParseResult 
   if (!isPlainObject(action) || !hasExactKeys(action, ACTION_KEYS)) {
     return error('invalid_action', 'action must use the closed payment-release action schema');
   }
+  // The receipt signs amount_usd as the JSON number that the relying party hashed,
+  // and signed material cannot carry a fraction. Refuse before a person is asked.
+  if (!Number.isInteger(action.amount_usd)) {
+    return error('invalid_action_material', 'amount_usd must be a whole number: an EP-APPROVAL-v1 receipt cannot carry cents');
+  }
   if (action.action_type !== APPROVAL_ACTION_TYPE
       || amountString(action.amount_usd) === null
       || typeof action.currency !== 'string'

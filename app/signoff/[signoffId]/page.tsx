@@ -136,7 +136,8 @@ export default async function SignoffPage({ params }: PageParams) {
     );
   }
 
-  const amount = typeof action?.amount === 'number' ? action.amount : null;
+  // An amount with cents is a decimal string in the signed action.
+  const amount = ['number', 'string'].includes(typeof action?.amount) ? action.amount : null;
   const currency = typeof action?.currency === 'string' ? action.currency : null;
   let confirmationPhrase = '';
   if (status === 'pending' && base.required_assurance === 'A') {

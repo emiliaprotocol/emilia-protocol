@@ -21,6 +21,7 @@ export {
 } from './resolver.js';
 
 export {
+  AUTHORITY_REGISTRY_V2_VERSION,
   computeRegistryHead,
   canonicalAuthorityEntry,
   buildRegistrySnapshot,

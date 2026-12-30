@@ -41,6 +41,19 @@ export function canonicalize(value: unknown): string {
 }
 
 /**
+ * An amount in the form that canonicalize() admits and every implementation
+ * hashes alike: a whole number as it is, any other as a decimal string, such as
+ * "129.99". Up to 15 digits, the string is the amount that the sender wrote;
+ * beyond that, two amounts can share one JSON number. An amount with more
+ * digits, or more than six decimals, comes back unchanged, and canonicalize()
+ * refuses it.
+ */
+export function canonicalAmount(amount: number): number | string {
+  const text = String(amount);
+  return /^-?\d+\.\d{1,6}$/.test(text) && text.replace(/\D/g, '').length <= 15 ? text : amount;
+}
+
+/**
  * Recursive canonical JSON for closed records that intentionally carry finite
  * decimal measurements (for example, policy thresholds). Structural ghost
  * state is still refused; only the safe-integer restriction is relaxed.

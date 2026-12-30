@@ -47,6 +47,23 @@ describe('execution-binding contract', () => {
     ]));
   });
 
+  it.each([
+    [129.99, []],
+    ['129.99', []],
+    [129.98, ['amount']],
+    [12999, ['amount']],
+    ['129.990', ['amount']],
+    [0.1 + 0.2, ['amount']],
+  ])('compares an observed amount of %j with an approved 129.99', (amount, mismatched_fields) => {
+    const action = enrichCanonicalActionForExecution({ ...BASE, action_type: 'large_payment_release' }, { amount: 129.99 });
+    const contract = buildExecutionBindingContract({ canonicalAction: action });
+    expect(action.amount).toBe('129.99');
+    expect(contract.field_values.amount).toBe('129.99');
+
+    const check = verifyExecutionBindingContract({ contract, executedAction: action, observedAction: { ...action, amount } });
+    expect(check).toMatchObject({ ok: mismatched_fields.length === 0, missing_fields: [], mismatched_fields });
+  });
+
   it('rejects a permission/role drift, not only amount drift', () => {
     const action = enrichCanonicalActionForExecution({
       ...BASE,
