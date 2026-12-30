@@ -62,8 +62,10 @@ requires proof, and what proof the caller must bring.
 `execution_binding.required_fields` is mandatory on every guarded entry.
 Without it a receipt is bound to the action TYPE only, so a claim signed for
 "$1.00 to acct_OK" also authorizes "$999,999.99 to acct_ATTACKER". Name the
-material fields the executor reads from its system of record; the gate refuses
-unless the signed claim and the observed action agree on every one of them.
+material fields the executor reads from its system of record. A gate that gets
+them as `requiredFields`, and the payment as `observedAction`, refuses unless the
+signed claim and the observed action agree on every one of them. The gate in
+step 2 does not get them: it is bound to the payment's ID.
 
 ## 2. Wrap the dispatcher
 
@@ -149,9 +151,10 @@ audience is refused as `audience_unpinned`. Leave it out only if your issuer sig
 and names no audience.
 
 **Which receipts open this gate.** `target` puts the payment's ID into the action name, so the gate
-takes only a receipt that your issuer signed for `payment.release:<payment_id>`. A payment approval of
-the hosted EMILIA service is for `payment.release` and not for this tool call with its arguments, so it
-is refused as `action_mismatch`. To run a payment on such an approval, use
+takes only a receipt that your issuer signed for `payment.release:<payment_id>`. It compares that ID,
+not the amount or the payee. A payment approval of the hosted EMILIA service is for `payment.release` and
+not for this tool call with its arguments, so it is refused as `action_mismatch`. To run a payment on such
+an approval, and to compare the whole payment, use
 [`makeReceiptGate`](../../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) without
 `target`, with the five fields of the manifest above as `requiredFields` and the whole action as
 `observedAction`.

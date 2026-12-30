@@ -38,6 +38,7 @@ import { POST as consume } from '../app/api/v1/trust-receipts/[receiptId]/consum
 import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
 import { getEvidenceSigningKeypair } from '../lib/guard-evidence-receipt.js';
 import * as requireReceipt from '../packages/require-receipt/index.js';
+import { canonicalizeStrictJson } from '../packages/require-receipt/index.js';
 import * as caid from '../caid/impl/js/caid.mjs';
 import * as caidRegistry from '../caid/registry/enum-snapshots.mjs';
 import gateway from '../examples/receipt-required-gateways/cloudflare/worker.js';
@@ -369,20 +370,55 @@ describe('a hosted payment approval at the guards that bind one call', () => {
     expect(mcpGuard.demandReceipt({ action: 'record.delete', args, verifyOpts: trust }).refusal.rejected.reason).toBe('action_mismatch');
   });
 
-  it('the MCP guide refuses it, because its target is part of the action', async () => {
-    const receipt = await hostedApproval();
+  /** The dispatcher of the MCP guide, over the manifest of the MCP guide. */
+  async function guideDispatcher(issuerKey: string, handleTool: unknown, level?: string) {
     const manifest = JSON.parse(read(MCP_GUIDE).match(/```json\n([\s\S]*?)```/)![1]);
     expect(manifest.actions[0].execution_binding.required_fields).toEqual([...APPROVAL_REQUIRED_FIELDS]);
+    if (level) manifest.actions[0].assurance_class = level;
     vi.stubGlobal('fetch', async () => Response.json(manifest));
-    const { env } = environment();
-    const { guardedCallTool } = await run(block(MCP_GUIDE, 'makeReceiptGate({').replace('export async function', 'async function'), {
-      process: { env: { ...env, EMILIA_APPROVER_KEYS_JSON: '{}', EMILIA_ALLOWED_ORIGINS: HOST, EMILIA_RP_ID: 'approve.example.com' } },
+    return (await run(block(MCP_GUIDE, 'makeReceiptGate({').replace('export async function', 'async function'), {
+      process: { env: {
+        EMILIA_ISSUER_PUBKEY: issuerKey, EMILIA_AUDIENCE: AUDIENCE,
+        EMILIA_APPROVER_KEYS_JSON: '{}', EMILIA_ALLOWED_ORIGINS: HOST, EMILIA_RP_ID: 'approve.example.com',
+      } },
       productionReceiptStore: sharedStore(),
       PINNED_QUORUM_POLICIES: {},
-      handleTool: mustNotRun,
-    }, ['guardedCallTool']);
-    const answer = await guardedCallTool('release_payment', { ...call, payment_id: 'payment:bike:0001', emilia_receipt: receipt });
+      handleTool,
+    }, ['guardedCallTool'])).guardedCallTool;
+  }
+
+  it('the MCP guide refuses it, because its target is part of the action', async () => {
+    const receipt = await hostedApproval();
+    const callTool = await guideDispatcher(environment().env.EMILIA_ISSUER_PUBKEY, mustNotRun);
+    const answer = await callTool('release_payment', { ...call, payment_id: 'payment:bike:0001', emilia_receipt: receipt });
     expect(answer.rejected.reason).toBe('action_mismatch');
+  });
+
+  it('the gate of the MCP guide compares the ID of the payment and not its amount, and the guide says so', async () => {
+    const issuer = crypto.generateKeyPairSync('ed25519');
+    const signed = () => {
+      const payload = {
+        receipt_id: crypto.randomUUID(), subject: 'agent:acme', created_at: new Date().toISOString(), audience: AUDIENCE,
+        claim: { ...call, action_type: 'payment.release:payment:bike:0001', outcome: 'allow' },
+      };
+      const value = crypto.sign(null, Buffer.from(canonicalizeStrictJson(payload)), issuer.privateKey).toString('base64url');
+      return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
+    };
+    const ran: unknown[] = [];
+    const callTool = await guideDispatcher(
+      issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+      async (_tool: string, args: any) => { ran.push(args.amount_usd); return { ok: true }; },
+      'software', // the level decides who has to have signed, not what is compared
+    );
+    const ask = (payment: object) => callTool('release_payment', { ...call, payment_id: 'payment:bike:0001', ...payment, emilia_receipt: signed() });
+    expect((await ask({ payment_id: 'payment:bike:0002' })).rejected.reason).toBe('action_mismatch');
+    expect(ran).toEqual([]);
+    await ask({ amount_usd: 201 });
+    expect(ran).toEqual([201]);
+
+    const text = read(MCP_GUIDE).replace(/\s+/g, ' ');
+    expect(text).toContain('The gate in step 2 does not get them: it is bound to the payment\'s ID.');
+    expect(text).toContain('It compares that ID, not the amount or the payee.');
   });
 
   it('every one of these texts names the gate that takes it', () => {
