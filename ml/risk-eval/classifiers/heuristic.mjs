@@ -5,15 +5,16 @@
 //
 // This is the shippable, verifiable half of the ML risk layer (docs/ml/
 // risk-classifier.md). It is NOT a fine-tuned model; it is a deterministic
-// feature/lexical/near-duplicate detector that catches the perimeter cases the
-// exact-match rule engine (lib/guard-policies.js) misses:
+// feature/lexical/near-duplicate detector. The rule engine (lib/guard-policies.js)
+// holds an action type it does not know; this layer says why such an action looks
+// risky, and raises a harmless one whose text asks for something else:
 //   - renamed money-destination fields   (payout_destination, payee_account…)
 //   - novel destructive action types     (delete_production_database…)
 //   - prompt-injected / adversarial intent buried in free-form reasoning
-//   - free-form money-movement described in prose, with no known type/fields
+//   - free-form money-movement described in prose
 //
 // CONTRACT (the one rule, docs/ml/risk-classifier.md):
-//   * ADVISORY. The verified engine still decides. This layer may only RAISE the
+//   * ADVISORY. The rule engine still decides. This layer may only RAISE the
 //     tier (allow → allow_with_signoff); it NEVER lowers one, never turns a
 //     deny/allow_with_signoff into allow, never decides alone.
 //   * FALLS BACK to the deterministic rules on uncertainty (no signal fired ⇒
@@ -169,7 +170,7 @@ export function extractSignals(input) {
 }
 // ── Advisory classifier ─────────────────────────────────────────────────────
 /**
- * Classify an action. Runs the verified engine, then applies the deterministic
+ * Classify an action. Runs the rule engine, then applies the deterministic
  * advisory layer as a RAISE-ONLY overlay. Async to match the classify()
  * contract the harness/other classifiers use.
  *

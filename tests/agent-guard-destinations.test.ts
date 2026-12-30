@@ -19,7 +19,7 @@ const root = process.cwd();
 const plugin = path.join(root, 'integrations/claude-code-plugin/hooks/guard.mjs');
 const agentSdk = path.join(root, 'integrations/claude-agent-sdk/guard_hook.py');
 const langchain = path.join(root, 'integrations/langchain-emilia/langchain_emilia/guard.py');
-const { holds, asks, passes }: { holds: string[]; asks: string[]; passes: string[] } = JSON.parse(
+const { holds, acts, asks, passes }: { holds: string[]; acts: string[]; asks: string[]; passes: string[] } = JSON.parse(
   readFileSync(path.join(root, 'integrations/langchain-emilia/tests/destination_tools.json'), 'utf8'),
 );
 
@@ -63,19 +63,25 @@ const all = (names: string[], decision: string) => Object.fromEntries(names.map(
 describe('a tool that changes where money goes, or who may do what', () => {
   it('waits for a person in the Claude Code plugin, and a tool that only reads does not', async () => {
     expect(answers(holds, await askPluginAll(holds))).toEqual(all(holds, 'ask'));
+    expect(answers(acts, await askPluginAll(acts))).toEqual(all(acts, 'ask'));
     expect(answers(asks, await askPluginAll(asks))).toEqual(all(asks, 'ask'));
     expect(answers(passes, await askPluginAll(passes))).toEqual(all(passes, 'passes'));
   }, 60_000);
 
   it('waits for a person in the Agent SDK guard, and a tool that only reads does not', async () => {
-    const names = [...holds, ...asks, ...passes];
-    expect(answers(names, await askAgentSdk(names))).toEqual({ ...all([...holds, ...asks], 'ask'), ...all(passes, 'passes') });
+    const names = [...holds, ...acts, ...asks, ...passes];
+    expect(answers(names, await askAgentSdk(names))).toEqual({ ...all([...holds, ...acts, ...asks], 'ask'), ...all(passes, 'passes') });
   }, 60_000);
+
+  it('waits in the plugin for a word of your own, even if it only reads', async () => {
+    expect(await askPlugin('mcp__postgres__list_tables', { EP_GUARD_PATTERNS: 'postgres' })).toBe('ask');
+    expect(await askPlugin('mcp__postgres__list_tables', { EP_GUARD_PATTERNS: 'netsuite' })).toBe('passes');
+  });
 
   it('is recognized by the same words in all three guards', () => {
     const source = readFileSync(plugin.replace(/\.mjs$/, '.mts'), 'utf8');
-    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES|CONTROL|CONTROL_PAIRS|MORE_CHANGES|LOOKS|WRITES_ABOUT) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
-    expect(Object.keys(words)).toHaveLength(9);
+    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES|CONTROL|CONTROL_PAIRS|COMMITS|MORE_CHANGES|LOOKS|WRITES_ABOUT|READS_FIRST|ACTS_TOO) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
+    expect(Object.keys(words)).toHaveLength(12);
     for (const guard of [agentSdk, langchain]) {
       const text = readFileSync(guard, 'utf8');
       const written = (name: string) => {
@@ -114,18 +120,29 @@ describe('a tool that changes where money goes, or who may do what', () => {
       expect(await ask('mcp__bank__wire_funds')).toBe('deny');
       expect(await ask('mcp__crypto__set_wallet_address')).toBe('deny');
       expect(await ask('mcp__stripe__create_refund')).toBe('deny');
+      expect(await ask('mcp__postgres__execute_sql')).toBe('deny');
       expect(minted.map(({ action_type: type, target_changed_fields: fields }) => ({ type, fields }))).toEqual([
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'ai_agent_payment_action', fields: undefined },
+        { type: 'ai_agent_payment_action', fields: undefined },
       ]);
     }, 60_000);
 
-    // The policy has no action type for these, and the service answers 400 to one it does not know.
-    it.each(guards)('is asked about by %s alone if it changes rights, limits, keys or routing', async (_guard, ask) => {
+    // Each has one of the old words, two of them in the server's name: "post" in postgres and "pay" in paypal.
+    it.each(guards)('is not reported by %s if it only reads', async (_guard, ask) => {
       minted.length = 0;
-      for (const name of ['admin__make_admin', 'shop__update_shipping_address', 'finance__raise_credit_limit', 'auth__create_api_key', 'net__update_webhook_url']) {
+      for (const name of ['postgres__list_tables', 'paypal__list_transactions', 'erp__get_invoice', 'gmail__read_email']) {
+        expect(await ask(`mcp__${name}`), name).toBe('passes');
+      }
+      expect(minted).toEqual([]);
+    }, 60_000);
+
+    // The policy has no action type for these, and the service answers 400 to one it does not know.
+    it.each(guards)('is asked about by %s alone if it makes a commitment or changes rights, limits, keys or routing', async (_guard, ask) => {
+      minted.length = 0;
+      for (const name of ['admin__make_admin', 'shop__update_shipping_address', 'finance__raise_credit_limit', 'auth__create_api_key', 'net__update_webhook_url', 'esign__sign_contract', 'billing__create_subscription']) {
         expect(await ask(`mcp__${name}`), name).toBe('ask');
       }
       expect(minted).toEqual([]);

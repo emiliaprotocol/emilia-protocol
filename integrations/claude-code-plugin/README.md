@@ -26,10 +26,10 @@ provider integration.
 /plugin install emilia-guard@emilia-protocol
 ```
 
-That's it. With no further config you're in **local mode**: any high-risk tool
-call (destructive shell, writes to `.env`/secrets/CI, money/external MCP tools, MCP
-tools that change rights, limits or keys) is held for an explicit human prompt. Zero
-account required.
+That's it. With no further config you're in **local mode**: any high-risk tool call
+(destructive shell, writes to `.env`/secrets/CI, money/external MCP tools, MCP tools
+that make a commitment or change rights, limits or keys) is held for an explicit
+human prompt. Zero account required.
 
 ## Upgrade to signed receipts (EMILIA mode)
 
@@ -51,10 +51,10 @@ approver's own device. Nobody else can decide, and the identity behind
 for a local prompt and EMILIA is not contacted.
 
 Money/external MCP calls go to the policy engine; purely local risk (destructive
-shell, secret files, a change of rights, limits or keys) stays a local human
-prompt — it never pollutes the financial audit trail. When Claude (via an MCP
-tool, e.g. a payments or email server) tries to move money or send something,
-the hook:
+shell, secret files, a commitment, a change of rights, limits or keys) stays a
+local human prompt — it never pollutes the financial audit trail. When Claude
+(via an MCP tool, e.g. a payments or email server) tries to move money or send
+something, the hook:
 
 1. **mints** a pre-action Trust Receipt (server-side policy engine decides),
 2. **opens a signoff** for the person named in `EP_APPROVER_ID`,
@@ -126,8 +126,8 @@ export EP_GUARD_PATTERNS=$'wire\nproduction\nacme-corp\ninternal-prod-db'
 |---|---|
 | `Bash` | `rm -r` with or without `-f`, `git push` with `--force`, `-f`, `+ref` or `--mirror`, `git reset --hard`, `DROP/TRUNCATE/DELETE FROM`, `dd`, `mkfs`, `shutdown/reboot/halt`, a fork bomb, `curl` or `wget` piped to `sh` or `bash`, `chmod -R 777`, `npm publish`, `terraform apply/destroy`, `kubectl delete`, `aws … delete/terminate/remove`, `aws s3 rm/rb`, `sudo`, reading `.env` |
 | `Write`/`Edit` | paths under `.env`, `.ssh/`, `.aws/`, `*.pem`, `credentials`, `secrets`, `/etc/`, `.github/workflows/` |
-| `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …), and tool names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …) unless they only read |
-| `mcp__*` | tool names that change who may do what, up to which amount, with which key, or where something is sent: `add_approver`, `update_permissions`, `raise_credit_limit`, `create_api_key`, `reset_password`, `update_dns_record`, `update_webhook_url`, `update_shipping_address`, … Always a local prompt, because EMILIA's policy has no action type for them |
+| `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …), and tool names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read |
+| `mcp__*` | tool names that make a commitment, or change who may do what, up to which amount, with which key, where something is sent or what somebody earns: `sign_contract`, `create_subscription`, `add_approver`, `update_permissions`, `raise_credit_limit`, `create_api_key`, `reset_password`, `update_dns_record`, `update_webhook_url`, `update_shipping_address`, … Always a local prompt, because EMILIA's policy has no action type for them |
 | anything | your `EP_GUARD_PATTERNS` substrings |
 
 Everything else (Read, Grep, Glob, safe edits) passes through with zero overhead.
@@ -136,6 +136,12 @@ For `mcp__*` tools the guard goes by the name. A general tool such as
 `update_record` does not say that it was handed bank details. `EP_GUARD_PATTERNS`
 is compared with the name and the input, so add the field names your system uses,
 such as `iban`.
+
+A tool only reads if the first verb of its own name does, and nothing after that verb
+acts: `get_invoice`, `list_orders` and `mcp__postgres__list_tables` pass, `list_delete`
+is held. So is `validate_invoice`, because some systems post an invoice by validating
+it. To be asked about reading as well, add a word of those names to
+`EP_GUARD_PATTERNS`.
 
 ---
 

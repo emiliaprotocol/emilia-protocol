@@ -76,15 +76,16 @@ of the agent process and mediate every protected execution path for a non-bypass
 ## xAI Grok — live demo
 
 `grok-guard.mjs` is the one **live** example: a real xAI Grok agent (needs an `XAI_API_KEY`)
-whose `release_payment` tool is gated by the **actual** verified engine — `evaluateGuardPolicy`
+whose `release_payment` tool is gated by the **actual** policy engine — `evaluateGuardPolicy`
 from [`../lib/guard-policies.js`](../lib/guard-policies.js), imported directly, not stubbed.
 Grok proposing an $82k wire trips `allow_with_signoff` and blocks until a named human signs;
-a $30 refund flows freely. Point `XAI_BASE_URL` / `XAI_MODEL` at any OpenAI-compatible API
+so does a $30 refund, because a payment that an agent releases always needs a person. Looking
+up an invoice runs freely. Point `XAI_BASE_URL` / `XAI_MODEL` at any OpenAI-compatible API
 (OpenAI, Together, …) and the accountability layer is identical.
 
-> Scope: EMILIA's 26 TLA+ theorems / 35 Alloy facts cover the policy **engine** (no
-> self-approval, no replay, money-destination + $50k+ always gated). They do **not** verify
-> Grok. This example is honest glue around a verified core.
+> Scope: EMILIA's formal models cover the **protocol** (no self-approval, no replay, a
+> sign-off used once). The policy engine is covered by tests, and nothing here verifies
+> Grok. This example is honest glue around both.
 
 ### What the Python guard (`executor_approval_gate.py`) verifies — and what it does not
 

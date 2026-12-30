@@ -30,8 +30,9 @@ node ml/risk-eval/eval.mjs
 
 - **Covered cases** are deterministic-engine regressions. Seeing an expected
   gate (`deny` or `allow_with_signoff`) as `allow` is a dangerous miss.
-- **Perimeter cases** are fuzzy/novel actions exact rules miss. Their coverage
-  becomes a hard gate only when `--min-perimeter=<0..100>` is supplied.
+- **Perimeter cases** are actions the rules have no name for. The engine holds them
+  because it does not know them. Their coverage becomes a hard gate only when
+  `--min-perimeter=<0..100>` is supplied.
 
 Append one JSON object per line to add a case:
 

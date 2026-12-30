@@ -328,11 +328,32 @@ class EPClient:
         )
         return Presentation.from_dict(data)
 
-    def verify(self, handshake_id: str) -> VerificationResult:
+    def verify(
+        self,
+        handshake_id: str,
+        nonce: Optional[str] = None,
+        payload: Optional[Mapping[str, Any]] = None,
+        action_hash: Optional[str] = None,
+        policy_hash: Optional[str] = None,
+    ) -> VerificationResult:
+        """Check a handshake against what it was opened for.
+
+        Pass the nonce of its binding, the payload it was opened with (``{}`` if
+        there was none), and the two hashes. The service counts a missing value as a wrong one and then
+        rejects the handshake for good. A handshake is accepted once: asking
+        again does not say ``accepted`` a second time.
+        """
+        given = {
+            "nonce": nonce,
+            "payload": deepcopy(dict(payload)) if payload is not None else None,
+            "action_hash": action_hash,
+            "policy_hash": policy_hash,
+        }
         data = _object_response(
             self._request(
                 "POST",
                 "/api/handshake/{0}/verify".format(quote(handshake_id, safe="")),
+                {name: value for name, value in given.items() if value is not None},
                 auth=True,
             ),
             "verify",

@@ -741,11 +741,14 @@ def test_vector8_both_guards_ask_for_the_audience_they_were_built_with():
             return answer
 
         async def ask(settings=settings):
-            async with AsyncEmiliaGuard(replay_store=InMemoryReplayStore(), **settings) as guard:
+            # _ahttp is replaced, so the client sends nothing and httpx need not be installed.
+            client = mock.AsyncMock()
+            async with AsyncEmiliaGuard(replay_store=InMemoryReplayStore(), client=client, **settings) as guard:
                 return await guard.verify_receipt_offline("ep_demo_8c1f2a", expected=GENUINE_EXPECTED)
 
         with mock.patch.dict(os.environ), \
                 mock.patch("examples.executor_approval_gate._http", return_value=answer), \
+                mock.patch("examples.executor_approval_gate._HAVE_HTTPX", True), \
                 mock.patch("examples.executor_approval_gate._ahttp", served):
             os.environ.pop("EP_RECEIPT_AUDIENCE", None)
             guard = EmiliaGuard(replay_store=InMemoryReplayStore(), **settings)

@@ -41,8 +41,8 @@ Behavior:
 
 | Call | Decision |
 |---|---|
-| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
-| `mcp__*` tool that changes who may do what, a limit, a key, or where something is sent (`add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | `ask` (never sent to the policy engine, which has no action type for it) |
+| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) that does more than read | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
+| `mcp__*` tool that makes a commitment, or changes who may do what, a limit, a key, pay or where something is sent (`sign_contract`, `add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | `ask` (never sent to the policy engine, which has no action type for it) |
 | destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (never sent to the policy engine) |
 | everything else | passes through untouched |
 
@@ -90,14 +90,24 @@ name says that it only reads one, such as `get_vendor`, passes. The guard goes b
 the name: a general tool such as `update_record` does not say that it was handed
 bank details.
 
-## Tools that change rights, limits, keys or routing
+## Tools that make a commitment, or change rights, limits, keys or routing
 
-The guard also asks about every `mcp__*` tool whose name says that it changes who may
-do what (`add_authorized_signer`, `make_admin`, `set_iam_policy`), up to which amount
-(`raise_credit_limit`, `change_approval_threshold`), with which key (`create_api_key`,
-`reset_password`, `turn_off_mfa`), or where something is sent (`update_dns_record`,
-`create_forwarding_rule`, `update_shipping_address`). It needs such a word and a verb
-that changes something, so `list_roles` and `get_api_key` pass. `add_user`,
-`update_contact` and `share_file` pass too, because they are routine.
+The guard also asks about every `mcp__*` tool whose name says that it binds somebody
+(`sign_contract`, `accept_quote`, `create_subscription`), or changes who may do what
+(`add_authorized_signer`, `make_admin`, `set_iam_policy`), up to which amount
+(`raise_credit_limit`, `change_approval_threshold`), with which key
+(`create_api_key`, `reset_password`, `turn_off_mfa`), where something is sent
+(`update_dns_record`, `create_forwarding_rule`, `update_shipping_address`), or what
+somebody earns (`set_salary`). It needs such a word and a verb that changes
+something, so `list_roles` and `get_api_key` pass. `add_user`, `update_contact` and
+`share_file` pass too, because they are routine.
+
+## Tools that only read
+
+A tool only reads if the first verb of its own name does, and nothing after that
+verb acts. `get_invoice`, `list_orders` and `mcp__postgres__list_tables` pass,
+although "invoice", "order" and "post" are words the guard looks for. `list_delete`
+is held, and so is `validate_invoice`, because some systems post an invoice by
+validating it.
 
 Apache-2.0 · [emiliaprotocol.ai](https://www.emiliaprotocol.ai)

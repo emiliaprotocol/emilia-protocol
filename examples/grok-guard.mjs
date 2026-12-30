@@ -16,14 +16,15 @@
  * point at OpenAI, Together, Fireworks, etc. The accountability layer is identical.
  *
  * SCOPE — read this, because honesty is the whole product: EMILIA's proofs cover
- * the policy ENGINE (no self-approval, no replay, money-destination changes always
- * gated, $50k+ releases gated, …). They do NOT "formally verify Grok." This file
- * is ordinary glue wiring Grok's tool loop to that verified engine.
+ * the PROTOCOL (no self-approval, no replay, a sign-off used once). The policy
+ * engine that decides here (payments and money-destination changes always wait for
+ * a person, …) is covered by tests. Neither "formally verifies Grok." This file is
+ * ordinary glue wiring Grok's tool loop to that engine.
  *
  * Run:
  *   export XAI_API_KEY=xai-...                              # https://x.ai/api
  *   node examples/grok-guard.mts                            # pay an $82k invoice → needs signoff
- *   node examples/grok-guard.mts "refund $30 to order 8812" # low-risk → flows freely
+ *   node examples/grok-guard.mts "refund $30 to order 8812" # small, and waits for a person as well
  *
  * (A harmless MODULE_TYPELESS warning may print — Node auto-detecting the engine
  *  as ESM. Ignore it, or run with `node --no-warnings examples/grok-guard.mts`.)

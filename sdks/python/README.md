@@ -116,7 +116,7 @@ only as a tenant-binding cross-check.
 | `initiate_handshake(...)` | `POST /api/handshake` |
 | `get_handshake(handshake_id)` | `GET /api/handshake/{handshakeId}` |
 | `present(...)` | `POST /api/handshake/{handshakeId}/present` |
-| `verify(handshake_id)` | `POST /api/handshake/{handshakeId}/verify` |
+| `verify(handshake_id, nonce, payload, action_hash, policy_hash)` | `POST /api/handshake/{handshakeId}/verify` |
 | `revoke_handshake(handshake_id, reason)` | `POST /api/handshake/{handshakeId}/revoke` |
 | `gate(...)` | `POST /api/trust/gate` |
 | `create_trust_receipt(params)` | `POST /api/v1/trust-receipts` |
@@ -141,9 +141,11 @@ receipt batching.
 from emilia_protocol import EPClient, Party
 
 client = EPClient(api_key="ep_live_...")
+payload = {"amount": 82000, "currency": "USD"}
 handshake = client.initiate_handshake(
     mode="mutual",
     policy_id="strict",
+    payload=payload,
     parties=[
         Party(entity_ref="agent-a", role="initiator"),
         Party(entity_ref="service-b", role="responder"),
@@ -158,9 +160,19 @@ client.present(
     presentation_type="attestation",
     claims={"subject": "agent-a"},
 )
-verification = client.verify(handshake.handshake_id)
+verification = client.verify(
+    handshake.handshake_id,
+    nonce=handshake.binding["nonce"],
+    payload=payload,
+    action_hash=handshake.action_hash,
+    policy_hash=handshake.policy_hash,
+)
 print(verification.outcome)
 ```
+
+Pass every value to `verify`: the service counts a missing one as wrong and then
+rejects the handshake for good. A handshake is accepted once, so ask only when you
+are about to act on the answer. `get_handshake` shows the state without changing it.
 
 ## Configuration and errors
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `verify` takes `nonce`, `payload`, `action_hash` and `policy_hash` and sends them. The
+  service compares them with what the handshake was opened for and rejects a handshake
+  for good when one is missing. `Handshake` carries `action_hash` and `policy_hash`.
 - Added `approver_ids` to `RequestSignoffParams` and `RequireReceiptParams`: both
   people to ask when a receipt needs two (`signoff_tier == "dual"`, payments of
   1,000,000 and above). The service refuses a request that names only one of
