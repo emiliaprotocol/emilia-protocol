@@ -68,6 +68,7 @@ const OPENAPI_EXEMPT_ROUTES = [
   '/api/keys/rotate',
   // Cron jobs — internal, triggered by Vercel cron, not external callers.
   '/api/cron/collusion-scan',
+  '/api/cron/webhook-retry',
   // Cloud scoring calibration — cloud control-plane.
   '/api/cloud/scoring/recommendations',
   // Public lead form (marketing intake), not a protocol surface.
@@ -237,58 +238,22 @@ describe('README claims', () => {
 
 // ── 2. Website Claims ──────────────────────────────────────────────────────
 
-describe('Website (landing.html) claims', () => {
-  const landing = readFile('content/landing.html');
+describe('Homepage claims', () => {
+  const home = readFile('components/home/EmiliaHome.tsx');
+  const headline = home.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '';
 
-  it('Does NOT claim "standard" status in hero/lead (it is a protocol)', () => {
-    // The hero section should say "protocol" not claim it is already a "standard"
-    // Extract hero section
-    const heroMatch = landing.match(
-      /<!-- HERO -->[\s\S]*?<\/section>/
-    );
-    expect(heroMatch).not.toBeNull();
-    const hero = heroMatch[0];
-
-    // Hero should say "protocol" prominently
-    expect(hero.toLowerCase()).toContain('protocol');
-
-    // Hero h1 and hook should not claim "standard" as the entity type
-    // (using "standard" in a policy name like "standard" is fine,
-    //  claiming EP IS a standard is premature)
-    const h1Match = hero.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
-    if (h1Match) {
-      expect(h1Match[1].toLowerCase()).not.toContain('the standard');
-    }
+  it('Does NOT claim "standard" status (it is a protocol)', () => {
+    expect(headline).not.toBe('');
+    expect(headline.toLowerCase()).not.toContain('the standard');
+    expect(home).toContain('EMILIA is an open protocol');
   });
 
-  it('Does NOT use "zero-knowledge proof" as a primary claim', () => {
-    // The hero section should not claim ZK
-    const heroMatch = landing.match(
-      /<!-- HERO -->[\s\S]*?<\/section>/
-    );
-    expect(heroMatch).not.toBeNull();
-    const hero = heroMatch[0];
-    expect(hero.toLowerCase()).not.toContain('zero-knowledge');
+  it('Does NOT claim zero-knowledge proofs', () => {
+    expect(home.toLowerCase()).not.toContain('zero-knowledge');
   });
 
-  it('Does NOT use "trust layer" as the lead hero positioning', () => {
-    // "The Trust Layer" appears in a comparison table context (line 914),
-    // which is acceptable. But it must NOT be the h1 or hero-hook lead.
-    const heroMatch = landing.match(
-      /<!-- HERO -->[\s\S]*?<\/section>/
-    );
-    expect(heroMatch).not.toBeNull();
-    const hero = heroMatch[0];
-
-    const h1Match = hero.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
-    if (h1Match) {
-      expect(h1Match[1].toLowerCase()).not.toContain('trust layer');
-    }
-
-    const hookMatch = hero.match(/class="hero-hook"[^>]*>([\s\S]*?)<\/p>/);
-    if (hookMatch) {
-      expect(hookMatch[1].toLowerCase()).not.toContain('trust layer');
-    }
+  it('Does NOT position itself as a "trust layer"', () => {
+    expect(home.toLowerCase()).not.toContain('trust layer');
   });
 });
 

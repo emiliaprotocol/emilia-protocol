@@ -37,7 +37,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # Static assets served by Next.js
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
-# HTML content pages (landing.html, apply.html, etc.)
+# HTML content pages (operators.html, apply.html)
 COPY --from=builder --chown=nextjs:nodejs /app/content ./content
 
 USER nextjs

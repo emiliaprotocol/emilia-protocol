@@ -1,7 +1,7 @@
 /**
  * EMILIA Protocol — k6 Baseline Smoke Test
  *
- * Purpose: CI smoke gate — fails if any SLO threshold is violated.
+ * Purpose: CI smoke gate — fails above the limits below.
  * This is NOT a full load test. It uses low VU counts to detect regressions
  * against the baselines documented in docs/performance/BENCHMARK_BASELINE.md.
  *
@@ -26,7 +26,7 @@ import { check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
 
 // ---------------------------------------------------------------------------
-// SLO thresholds (from BENCHMARK_BASELINE.md)
+// Smoke limits, looser than the targets in docs/performance/BENCHMARK_BASELINE.md
 // ---------------------------------------------------------------------------
 
 export const options = {
@@ -39,7 +39,7 @@ export const options = {
     //              produced ~17 handshake writes in 30s. That, combined
     //              with smoke writes inside the 60s sliding window,
     //              consistently exceeded the production protocol_write
-    //              rate limit (60/min per API key, see lib/rate-limit.js)
+    //              rate limit (60/min per client IP, see lib/rate-limit.ts)
     //              and surfaced as ~18% http_req_failed (429s) on 5/16.
     //   v4: 30s — current; uses `exec: 'warmup'` which fires one slow
     //              iteration every ~10s, so warmup contributes ≤5
@@ -57,7 +57,7 @@ export const options = {
       exec: 'warmup',
     },
     // Single-VU smoke. The middleware enforces 60 protocol_writes/min per
-    // API key (lib/rate-limit.js). The 60-second sliding window covers
+    // client IP (lib/rate-limit.ts). The 60-second sliding window covers
     // both the tail of warmup and the entirety of smoke, so the test
     // must keep warmup_writes + smoke_writes ≤ 60.
     //

@@ -96,6 +96,10 @@ const nextConfig = {
       // carrier design work moves through independent review.
       { source: '/briefs/emilia-insurance-onepager.pdf', destination: '/insurance', permanent: true },
       { source: '/briefs/emilia-underwriter-brief.pdf', destination: '/insurance', permanent: true },
+      // These were old copies of the pages they now lead to.
+      { source: '/landing.html', destination: '/', permanent: true },
+      { source: '/operators.html', destination: '/operators', permanent: true },
+      { source: '/apply.html', destination: '/apply', permanent: true },
     ];
   },
   async headers() {
