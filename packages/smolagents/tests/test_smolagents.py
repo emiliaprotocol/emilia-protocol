@@ -266,6 +266,43 @@ def test_invalid_authority_refuses_before_provider_entry(mutation):
     assert raw.setup_calls == 0
 
 
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ({"authorization": {"status": "approved", "signoff_required": True}}, "ran"),
+        ({"authorization": {"status": "approved_pending_consume"}}, "ran"),
+        ({"signoff": {"context": {"decision": "approved"}}}, "ran"),
+        ({}, "approval_not_recorded"),
+        ({"authorization": {"signoff_required": True}}, "approval_not_recorded"),
+        ({"authorization": {"status": "pending_signoff"}}, "approval_not_granted"),
+        ({"authorization": {"status": "denied"}}, "approval_not_granted"),
+        ({"authorization": {"status": "consumed"}}, "approval_already_consumed"),
+        (
+            {
+                "authorization": {"status": "approved"},
+                "signoff": {"context": {"decision": "denied"}},
+            },
+            "assurance_decision_not_approved",
+        ),
+    ],
+)
+def test_allow_with_signoff_runs_the_tool_only_with_its_approval(members, expected):
+    raw = RefundTool()
+    guarded = wrap(raw)
+    receipt = mint(guarded.bound_action_for(**ARGS), approval=None, **members)
+    if expected == "ran":
+        with using_receipt(receipt):
+            assert guarded(**ARGS) == {"recorded": True}
+    else:
+        assert_refused(guarded, expected, receipt=receipt)
+        assert raw.calls == []
+
+
+def test_no_option_takes_a_receipt_that_records_no_approval():
+    with pytest.raises(TypeError, match="allow_unrecorded_approval"):
+        wrap(allow_unrecorded_approval=True)
+
+
 def test_signed_expiry_still_applies_with_age_check_disabled():
     guarded = wrap(max_age_sec=None)
     receipt = mint(guarded.bound_action_for(**ARGS), expires_at="2000-01-01T00:00:00Z")

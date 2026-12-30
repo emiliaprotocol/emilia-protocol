@@ -109,6 +109,22 @@ package `@emilia-protocol/require-receipt` instead: without `target`, with the f
 the approval as `requiredFields` and the whole action as `observedAction`
 ([example](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval)).
 
+### Breaking after 0.1.1: `allow_with_signoff` needs its approval
+
+`allow_with_signoff` says that a person has to sign off, not that they did. The tool runs on
+such a receipt only when the signed payload records that the approval was given:
+`authorization.status` is `approved` or `approved_pending_consume`, or the decision of an
+embedded signoff is `approved`. A receipt that asks for an approval and records none is
+refused as `approval_not_recorded`, one that records an open or refused approval as
+`approval_not_granted` (or `assurance_decision_not_approved` for an embedded signoff), and
+one that records its approval as already used (`consumed`) as `approval_already_consumed`.
+
+What to change: have your issuer record the approval once it was given, as the EMILIA hosted
+issuer does. This adapter has no option for receipts that record none. The record is the
+issuer's statement: use `assurance_class="class_a"` to require the approval itself.
+
+### Where the receipt comes from
+
 For a local script, `using_receipt(receipt)` supplies the receipt through a context
 variable. smolagents 1.26.0 copies that context into its parallel tool workers;
 plain host-created threads and other execution boundaries may not. A host-owned,
