@@ -29,13 +29,17 @@ export async function GET(
     const supabase = getGuardedClient();
     const entityId = authEntityId(auth);
 
-    const { data: party } = await supabase
+    const { data: party, error: partyError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', entityId)
+      .limit(1) // an entity can have more than one role
       .maybeSingle();
 
+    if (partyError?.code === '22P02') {
+      return epError(EP_ERROR_CODES.INVALID_INPUT, 'The handshake ID must be a UUID');
+    }
     if (!party) {
       return epError(EP_ERROR_CODES.FORBIDDEN, 'Only parties to the handshake may view it');
     }

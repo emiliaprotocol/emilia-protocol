@@ -279,3 +279,21 @@ describe('authorizeHandshakeRevoke', () => {
     ).rejects.toThrow(HandshakeError);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Malformed handshake IDs
+// ---------------------------------------------------------------------------
+
+describe('an ID that is not a UUID', () => {
+  const supabase = makeSupabase(null, { code: '22P02', message: 'invalid input syntax for type uuid: "hs-1"' });
+
+  it.each([
+    ['read', () => authorizeHandshakeRead(supabase, 'ent-A', 'hs-1')],
+    ['present', () => authorizeHandshakePresent(supabase, 'ent-A', 'hs-1', 'initiator')],
+    ['verify', () => authorizeHandshakeVerify(supabase, 'ent-A', 'hs-1')],
+  ])('%s: is the mistake of the caller, in words of ours', async (_, authorize) => {
+    await expect(authorize()).rejects.toMatchObject({
+      name: 'HandshakeError', status: 400, message: 'The handshake ID must be a UUID',
+    });
+  });
+});

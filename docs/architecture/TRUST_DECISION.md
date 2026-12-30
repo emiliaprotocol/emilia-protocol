@@ -44,7 +44,7 @@ The `review` outcome exists because EP is fail-closed: if the system cannot dete
 When a Trust Decision is produced by `/api/trust/gate`, two additional behaviors occur:
 
 1. **Commit issuance**: On `allow`, a commit is minted via `protocolWrite(ISSUE_COMMIT)` and its `commit_ref` is included in the response. This commit serves as the pre-authorization token for the downstream action.
-2. **Handshake consumption**: If a `handshake_id` was provided and verified, the handshake binding is consumed (`consumed_at` set, `consumed_for` set to `commit:{commit_ref}`). The binding cannot be reused.
+2. **Handshake consumption**: An accepted handshake gives one `allow`. Before the commit is issued, its use is recorded as the one row it can have in `handshake_consumptions` (`consumed_by_type` is `trust_gate`). If that fails, the decision is `deny`. The handshake must have been initiated by the `entity_id` of the request, and a `counterparty_entity_id` must be its responder.
 
 ## How Trust Decisions Are Produced
 
@@ -70,7 +70,7 @@ The gate endpoint is the pre-action trust checkpoint. It evaluates the entity, o
    - max_dispute_rate
    - require_established (long-term history)
 3. If delegation_id provided: verifyDelegation(delegation_id, action)
-4. If handshake_id provided: verify handshake status, action binding, binding consumption
+4. If handshake_id provided: verify handshake status, action binding, initiator, counterparty, earlier use
 5. Collect reasons (any threshold violation = deny)
 6. If allow: protocolWrite(ISSUE_COMMIT) -> commit_ref
 7. buildTrustDecision(decision, reasons, ...)
@@ -146,7 +146,9 @@ Reason codes are human-readable strings describing why a decision was reached. T
 | `Handshake action_type mismatch` | Bound action differs from requested |
 | `Handshake resource_ref mismatch` | Bound resource differs from requested |
 | `Handshake action_hash mismatch -- action intent tampered` | Re-computed action hash differs |
-| `Handshake binding already consumed` | Binding has `consumed_at` set |
+| `Handshake was initiated by another entity` | `entity_id` is not the initiator of the handshake |
+| `Handshake does not include the counterparty` | `counterparty_entity_id` is not the responder of the handshake |
+| `Handshake binding already consumed` | The handshake has a row in `handshake_consumptions`. `consumed_at` on its binding only says that it was accepted |
 | `Handshake binding expired` | Binding past `expires_at` |
 
 ## Evidence Chain

@@ -124,7 +124,8 @@ beforeAll(async () => {
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       received.push({ path: req.url!, headers: req.headers, body, at: Date.now() });
-      (answers[req.url!] ?? accept)(res);
+      const answer = new Map(Object.entries(answers)).get(req.url!);
+      (typeof answer === 'function' ? answer : accept)(res);
     });
   });
   await new Promise<void>((resolve) => { receiver.listen(0, '127.0.0.1', resolve); });

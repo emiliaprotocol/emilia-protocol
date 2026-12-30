@@ -80,8 +80,8 @@ describe('a tool that changes where money goes, or who may do what', () => {
 
   it('is recognized by the same words in all three guards', () => {
     const source = readFileSync(plugin.replace(/\.mjs$/, '.mts'), 'utf8');
-    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES|CONTROL|CONTROL_PAIRS|COMMITS|MORE_CHANGES|LOOKS|WRITES_ABOUT|READS_FIRST|READS_LATER|ACTS_TOO|SPENDS|BOOKS|TRADES|PAYS|NO_SHOP|SORTS) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
-    expect(Object.keys(words)).toHaveLength(19);
+    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|SOUND_ALIKES|READS|CHANGES|CONTROL|CONTROL_PAIRS|COMMITS|MORE_CHANGES|LOOKS|WRITES_ABOUT|READS_FIRST|READS_LATER|ACTS_TOO|SPENDS|BOOKS|TRADES|PAYS|NO_SHOP|LOOKS_AHEAD|SORTS) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
+    expect(Object.keys(words)).toHaveLength(20);
     for (const guard of [agentSdk, langchain]) {
       const text = readFileSync(guard, 'utf8');
       const written = (name: string) => {

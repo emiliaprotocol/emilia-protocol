@@ -8,9 +8,9 @@
  * Run on a schedule (nightly via .github/workflows/k6.yml) rather than on
  * every commit to avoid excess load on staging.
  *
- * Usage:
+ * Usage (point BASE_URL at your own staging deployment):
  *   k6 run tests/k6/staircase.ts \
- *     -e BASE_URL=https://staging.emiliaprotocol.ai \
+ *     -e BASE_URL=https://staging.example.com \
  *     -e API_KEY=ep_staging_...  \
  *     -e ENTITY_ID=bench-entity-001
  *

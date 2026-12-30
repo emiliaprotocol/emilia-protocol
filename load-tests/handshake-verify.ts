@@ -1,8 +1,8 @@
 /**
  * Load Test: Handshake Verification
  *
- * Pre-creates handshakes with presentations in setup(), then verifies at scale.
- * Tests POST /api/handshake/{id}/verify.
+ * Tests POST /api/handshake/{id}/verify. A handshake can be verified once, so every
+ * iteration starts one of its own. Only the verification is measured.
  * SLO targets: p50 < 80ms, p95 < 200ms, p99 < 400ms, error rate < 1%
  *
  * Usage:
@@ -13,13 +13,13 @@
 
 import { check, sleep } from 'k6';
 import { Trend, Rate, Counter } from 'k6/metrics';
-import { SharedArray } from 'k6/data';
 import {
   standardStages,
   SLO,
-  epPost,
   createHandshake,
   presentBothParties,
+  verifyHandshake,
+  wasAccepted,
 } from './config.js';
 
 // ── Custom metrics ───────────────────────────────────────────────────────────
@@ -46,58 +46,24 @@ export const options = {
   },
 };
 
-// ── Setup: pre-create handshakes with presentations ──────────────────────────
-
-export function setup(): any {
-  const handshakeIds: string[] = [];
-  const count = PEAK_VUS * 2; // enough for sustained test
-
-  console.log(`Setup: creating ${count} handshakes with presentations...`);
-
-  for (let i = 0; i < count; i++) {
-    const { id, error } = createHandshake();
-    if (error) {
-      console.warn(`Setup: handshake creation failed at index ${i}: ${error}`);
-      continue;
-    }
-    presentBothParties(id);
-    handshakeIds.push(id);
-  }
-
-  console.log(`Setup complete: ${handshakeIds.length} handshakes ready for verification.`);
-  return { handshakeIds };
-}
-
 // ── Test function ────────────────────────────────────────────────────────────
 
-/**
- * @param {{handshakeIds: string[]}} data - value returned by setup()
- */
-export default function handshakeVerify(data: any): void {
-  const ids = data.handshakeIds;
-  if (!ids || ids.length === 0) {
-    console.error('No handshake IDs available from setup');
+export default function handshakeVerify(): void {
+  const handshake = createHandshake();
+  if (handshake.error) {
+    console.error(handshake.error);
+    verifyErrors.add(1);
     return;
   }
+  presentBothParties(handshake.id);
 
-  // Pick a handshake round-robin by iteration
-  const handshakeId = ids[__ITER % ids.length];
-
-  const res = epPost(`/api/handshake/${handshakeId}/verify`, {});
+  const res = verifyHandshake(handshake);
 
   verifyDuration.add(res.timings.duration);
   verifyCount.add(1);
 
   const passed = check(res, {
-    'status is 200': (r) => r.status === 200,
-    'response has result': (r) => {
-      try {
-        const body = r.json();
-        return body.status !== undefined || body.result !== undefined;
-      } catch {
-        return false;
-      }
-    },
+    'handshake is accepted': wasAccepted,
     'response time < 400ms': (r) => r.timings.duration < SLO.handshakeVerify.p99,
   });
 

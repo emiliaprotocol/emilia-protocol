@@ -101,6 +101,16 @@ suite('a database built from the migrations', () => {
     expect(await constraint()).toEqual(before);
   });
 
+  it('lets only the service look up an API key', async () => {
+    await database.client.query(DRIFT);
+    const { rows } = await database.client.query(
+      `SELECT role, pg_catalog.has_function_privilege(role::name, 'public.resolve_authenticated_actor(text)', 'EXECUTE') AS may
+         FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS role`,
+    );
+    expect(Object.fromEntries(rows.map((row) => [row.role, row.may])))
+      .toEqual({ anon: false, authenticated: false, service_role: true });
+  });
+
   it('stores the outcome of a handshake verification', async () => {
     await expect(verifyHandshake(['nonce_required'])).rejects.toMatchObject({ code: '42804' });
     await database.client.query('REVOKE EXECUTE ON FUNCTION verify_handshake_writes FROM PUBLIC');

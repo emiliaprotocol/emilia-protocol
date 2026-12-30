@@ -86,6 +86,10 @@ Historical entries below retain the labels used when they were written.
   that. It looks the internal ids up now.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
+- An open dispute counts against an entity, in its trust profile and in the limit
+  `max_active_disputes` of the software policies, only when a party to the receipt filed
+  it: the entity the receipt is about, or the one who submitted it. A dispute by anybody
+  else is stored and shown, and takes effect when an operator decides it.
 
 ### An entity can confirm a receipt about it
 
@@ -422,6 +426,33 @@ Historical entries below retain the labels used when they were written.
   `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. Give
   the real total of an order or a quote. In the guards, expect a question before
   tools such as `update_vendor`.
+
+### The trust gate accepts a verified handshake, once
+
+- `POST /api/trust/gate` denied every request with a handshake, also with an accepted one,
+  as "Handshake binding already consumed". It took the mark that verification leaves on an
+  accepted handshake for a use of it. Now it asks the record of uses: an accepted handshake
+  gives one `allow`, and a second request with it is denied, also at the same moment.
+- The handshake must have been initiated by the `entity_id` of the request, and a
+  `counterparty_entity_id` must be its responder. The new reasons are `Handshake was
+  initiated by another entity` and `Handshake does not include the counterparty`.
+- The five steps of the quick start (`docs/guides/QUICK_START_INTEGRATION.md` and
+  `/quickstart.html`) work as written and show what a new account gets. CI runs them. The
+  Copy buttons of the page work, and copy no prompt.
+
+### The handshake endpoints name the caller's mistake
+
+- These mistakes used to be answered with `500`, a malformed ID in part with `403`:
+  - `404` (`EP-5001`): `policy_id` is not the ID of a handshake policy. The answer says
+    where to find the IDs.
+  - `409` (`EP-3003`, for `revoke` the type `invalid_state`): to present to, verify or
+    revoke a handshake that is closed.
+  - `400` (`EP-2001`, for `revoke` the type `bad_request`): the handshake ID is not a UUID,
+    or the parties of a new handshake do not fit its `mode`.
+- An entity that has two roles in a handshake can read and revoke it. It used to get `403`.
+- `openapi.yaml`, `docs/api/ROUTES.md` and examples 1 to 3 in `docs/api/EXAMPLES.md` describe
+  the handshake endpoints, `GET /api/handshake-policies` and the trust gate as they work. CI
+  compares them with the answers of a real install.
 
 ### The sign-up page hands out a key that works
 

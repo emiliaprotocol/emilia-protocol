@@ -21,6 +21,7 @@ import {
   createHandshake,
   presentBothParties,
   verifyHandshake,
+  wasAccepted,
   makeChallengePayload,
   makeAttestationPayload,
   makeConsumePayload,
@@ -61,24 +62,24 @@ export function setup(): any {
   for (let i = 0; i < count; i++) {
     try {
       // Create handshake
-      const { id: hsId, error: hsErr } = createHandshake();
-      if (hsErr) {
-        console.warn(`Setup [${i}]: handshake creation failed: ${hsErr}`);
+      const handshake = createHandshake();
+      if (handshake.error) {
+        console.warn(`Setup [${i}]: handshake creation failed: ${handshake.error}`);
         continue;
       }
 
       // Present both parties
-      presentBothParties(hsId);
+      presentBothParties(handshake.id);
 
       // Verify
-      const verifyRes = verifyHandshake(hsId);
-      if (verifyRes.status !== 200) {
-        console.warn(`Setup [${i}]: verify failed: ${verifyRes.status}`);
+      const verifyRes = verifyHandshake(handshake);
+      if (!wasAccepted(verifyRes)) {
+        console.warn(`Setup [${i}]: verify failed: ${verifyRes.status} ${JSON.stringify(verifyRes.json())}`);
         continue;
       }
 
       // Issue challenge
-      const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(hsId));
+      const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(handshake.id));
       if (challengeRes.status !== 201) {
         console.warn(`Setup [${i}]: challenge failed: ${challengeRes.status}`);
         continue;

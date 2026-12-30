@@ -23,6 +23,8 @@ import {
   makeHandshakePayload,
   makePresentationPayload,
   makeChallengePayload,
+  verificationOf,
+  wasAccepted,
   BASE_URL,
   RESPONDER_HEADERS,
   makeAttestationPayload,
@@ -67,7 +69,8 @@ export default function signoffFlow(): void {
 
   group('signoff-flow', function () {
     // Step 1: Create handshake
-    const createRes = epPost('/api/handshake', makeHandshakePayload());
+    const handshake = makeHandshakePayload();
+    const createRes = epPost('/api/handshake', handshake);
     stepCreate.add(createRes.timings.duration);
 
     if (!check(createRes, { 'create: 201': (r) => r.status === 201 })) {
@@ -99,17 +102,11 @@ export default function signoffFlow(): void {
     }
 
     // Step 3: Verify handshake
-    // Pass all hashes from the create response so verify can match them
     const bindingData = hsBody.binding || {};
-    const verifyRes = epPost(`/api/handshake/${handshakeId}/verify`, {
-      payload_hash: bindingData.payload_hash || null,
-      nonce: bindingData.nonce || null,
-      action_hash: hsBody.action_hash || null,
-      policy_hash: hsBody.policy_hash || null,
-    });
+    const verifyRes = epPost(`/api/handshake/${handshakeId}/verify`, verificationOf(hsBody, handshake.payload));
     stepVerify.add(verifyRes.timings.duration);
 
-    if (!check(verifyRes, { 'verify: 200': (r) => r.status === 200 })) {
+    if (!check(verifyRes, { 'verify: accepted': wasAccepted })) {
       failed = true;
       return;
     }

@@ -4,7 +4,7 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { initiateHandshake, listHandshakes } from '@/lib/handshake';
 import { EP_ERRORS, epProblem } from '@/lib/errors'; // retained for edge-case compat
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
-import { epError } from '@/lib/errors/response';
+import { epError, epHandshakeRefusal } from '@/lib/errors/response';
 import { validateInitiateBody } from '@/lib/handshake/schema';
 import { validateHandshakeCreate } from '@/lib/validation/schemas';
 import { readEpJson } from '@/lib/http/route-body';
@@ -124,6 +124,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
+    if (err.name === 'HandshakeError' && err.code === 'POLICY_NOT_FOUND') {
+      return epError(EP_ERROR_CODES.POLICY_NOT_FOUND,
+        'policy_id must be the ID of a handshake policy. List them with GET /api/handshake-policies.');
+    }
+    const refusal = epHandshakeRefusal(err);
+    if (refusal) return refusal;
     logger.error('Handshake initiation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }

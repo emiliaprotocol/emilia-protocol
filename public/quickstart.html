@@ -24,7 +24,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:100;padding:14px 40px;display:fl
 .nlinks a.active{color:var(--cyan)}
 
 .layout{display:grid;grid-template-columns:240px 1fr;min-height:100vh;padding-top:57px}
-.sidebar{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:32px 20px;border-right:1px solid var(--brd);background:rgba(14,17,32,.5)}
+.sidebar{display:block;position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:32px 20px;border-right:1px solid var(--brd);background:rgba(14,17,32,.5)}
 .sidebar h5{font-family:var(--mono);font-size:10px;letter-spacing:3px;text-transform:uppercase;color:var(--t3);margin-bottom:12px;padding-left:12px}
 .sidebar ul{list-style:none;margin-bottom:28px}
 .sidebar ul li a{display:block;font-family:var(--mono);font-size:12px;color:var(--t2);padding:6px 12px;border-radius:6px;text-decoration:none;transition:all .2s;border-left:2px solid transparent}
@@ -94,7 +94,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
 .btn-g:hover{color:var(--t1);border-color:var(--brd-a)}
 
 @media(max-width:900px){
-  .layout{grid-template-columns:1fr}
+  .layout{grid-template-columns:minmax(0,1fr)}
   .sidebar{display:none}
   .content{padding:32px 20px}
   nav{padding:12px 20px}
@@ -132,13 +132,14 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
     <ul>
       <li><a href="#overview" class="active">Overview</a></li>
       <li><a href="#step1">1 — Browse Policies</a></li>
-      <li><a href="#step2">2 — Initiate Handshake</a></li>
+      <li><a href="#step2">2 — Start a Handshake</a></li>
       <li><a href="#step3">3 — Present Credentials</a></li>
       <li><a href="#step4">4 — Verify Handshake</a></li>
       <li><a href="#step5">5 — Gate the Action</a></li>
     </ul>
     <h5>Reference</h5>
     <ul>
+      <li><a href="#allow">From Deny to Allow</a></li>
       <li><a href="#flow">Complete Flow</a></li>
       <li><a href="#next-steps">What Comes Next</a></li>
       <li><a href="#api-reference">Quick Reference</a></li>
@@ -151,22 +152,25 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
 
     <div style="font-family:var(--mono);font-size:10px;letter-spacing:3px;text-transform:uppercase;color:var(--t3);margin-bottom:12px">Quick Start Guide</div>
     <h1>Protect Your First Workflow in 30 Minutes</h1>
-    <p style="font-size:17px;color:var(--t1);margin-bottom:8px">The core EP trust loop: <strong>register a policy, initiate a handshake, present credentials, verify, and gate an action.</strong></p>
-    <p>By the end of this guide, you will have a working trust-protected workflow. Five steps. All curl commands. No SDK required.</p>
+    <p style="font-size:17px;color:var(--t1);margin-bottom:8px">The core EP trust loop: <strong>pick a policy, start a handshake, present credentials, verify, and gate an action.</strong></p>
+    <p>By the end, your workflow asks EP before it acts, and acts only on <code>allow</code>. Five steps. All curl commands. No SDK required.</p>
+    <p>Two new accounts end with <code>deny</code>. Nobody has vouched for them yet, and EP refuses what it cannot confirm. Every answer says what is missing, and <a href="#allow">From deny to allow</a> says how to change it.</p>
 
     <div class="callout info">
-      <strong>Prerequisites:</strong> An EP API key (starts with <code>ep_live_</code> or <code>ep_test_</code>), two registered entities (your agent and a counterparty), and <code>curl</code> or any HTTP client.
+      <strong>Prerequisites:</strong> Two registered entities, your agent and a counterparty, each with its own API key that can write. On the hosted service, <a href="/pilot">ask for a pilot</a>. The key from the sign-up page only watches: every step after the first answers it with <code>401</code>. On your own install, <code>POST /api/entities/register</code> creates an entity and returns its key. You also need <code>curl</code> and <code>jq</code>.
     </div>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Setup</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="cm"># Set your API key once</span>
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Setup, once</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">export</span> EP_BASE=<span class="bash-str">"https://www.emiliaprotocol.ai"</span>
 <span class="bash-$">$ </span><span class="bash-cmd">export</span> EP_KEY=<span class="bash-str">"ep_live_your_key_here"</span>
-<span class="bash-$">$ </span><span class="bash-cmd">export</span> EP_BASE=<span class="bash-str">"https://emiliaprotocol.ai"</span></pre></div>
+<span class="bash-$">$ </span><span class="bash-cmd">export</span> EP_ENTITY=<span class="bash-str">"your-agent-entity-id"</span>
+<span class="bash-$">$ </span><span class="bash-cmd">export</span> COUNTERPARTY_KEY=<span class="bash-str">"ep_live_counterparty_key_here"</span>
+<span class="bash-$">$ </span><span class="bash-cmd">export</span> COUNTERPARTY=<span class="bash-str">"counterparty-entity-id"</span></pre></div>
     </div>
 
     <div style="background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.2);border-radius:8px;padding:16px 20px;margin:16px 0;font-size:13px;color:var(--t2)">
-      <strong style="color:var(--amber)">Local development:</strong> Replace with <code>http://localhost:3000</code> as your base URL.
+      <strong style="color:var(--amber)">Keep the www.</strong> Without it the host answers with a redirect, and many HTTP clients drop the API key when they follow one. For local development, use <code>http://localhost:3000</code> instead.
     </div>
 
     <div style="background:var(--bg-card);border:1px solid var(--brd);border-radius:12px;padding:24px 28px;margin:24px 0 32px">
@@ -204,161 +208,268 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
     <h2 id="step1">Step 1 — Browse Available Policies</h2>
     <div class="step-header">
       <div class="step-num">1</div>
-      <div><div class="step-title">Understand what trust policies are available</div><div class="step-time">~2 minutes</div></div>
+      <div><div class="step-title">See which trust policies there are</div><div class="step-time">~2 minutes</div></div>
     </div>
-    <p>Before initiating a handshake, understand what trust policies are available. Policies define the thresholds for trust decisions.</p>
+    <p>A trust policy sets the thresholds for a trust decision.</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-str">"$EP_BASE/api/policies"</span></pre></div>
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — List policies</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-str">"$EP_BASE/api/policies"</span> \
+  <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span></pre></div>
     </div>
 
-    <p>The response includes available policies with their requirements:</p>
+    <p>The response includes available policies with their requirements. Without an API key, the same call leaves the requirements out.</p>
 
     <div class="policy-grid">
-      <div class="policy-card"><div class="policy-name">standard</div><div class="policy-desc">Normal transactions. Balanced requirements for confidence and evidence. <code>min_score: 40</code>, <code>min_confidence: provisional</code></div></div>
-      <div class="policy-card"><div class="policy-name">strict</div><div class="policy-desc">High-value transactions. Requires established confidence, low dispute rate. <code>min_score: 70</code>, <code>min_confidence: confident</code></div></div>
+      <div class="policy-card"><div class="policy-name">standard</div><div class="policy-desc">Normal transactions. Balanced requirements for confidence and evidence. <code>min_score: 60</code>, <code>min_confidence: emerging</code></div></div>
+      <div class="policy-card"><div class="policy-name">strict</div><div class="policy-desc">High-value transactions. Requires established confidence, low dispute rate. <code>min_score: 75</code>, <code>min_confidence: confident</code></div></div>
     </div>
 
     <div class="callout tip">
-      <strong>Pick a policy that matches your risk level.</strong> For this guide, we use <code>"standard"</code>. Policy families include <code>commerce</code>, <code>software</code>, <code>marketplace</code>, and <code>custom</code>.
+      <strong>Pick a policy that matches your risk level.</strong> For this guide, we use <code>"standard"</code>. The gate in Step 5 checks these thresholds too. It also has limits of its own: a minimum of evidence, and a lower dispute rate.
     </div>
 
     <!-- STEP 2 -->
-    <h2 id="step2">Step 2 — Initiate a Handshake</h2>
+    <h2 id="step2">Step 2 — Start a Handshake</h2>
     <div class="step-header">
       <div class="step-num">2</div>
-      <div><div class="step-title">Structured identity exchange before a trust decision</div><div class="step-time">~5 minutes</div></div>
+      <div><div class="step-title">Check who is on both sides before anything is decided</div><div class="step-time">~5 minutes</div></div>
     </div>
-    <p>A handshake is a structured identity exchange between two parties before a trust decision is made. You declare who is involved, which policy governs, and what mode of exchange to use.</p>
+    <p>A handshake has a policy of its own, which says what each side must present. <code>GET /api/handshake-policies</code> lists them. Take the ID of the one for two parties:</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Initiate handshake</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake"</span> \
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Get the handshake policy</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">export</span> POLICY_ID=$(<span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-str">"$EP_BASE/api/handshake-policies"</span> \
+  <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span> |
+  <span class="bash-cmd">jq</span> <span class="bash-flag">-r</span> <span class="bash-str">'.policies[] | select(.policy_key == "mutual_counterparty_high_value_v1").policy_id'</span>)</pre></div>
+    </div>
+
+    <p>Start the handshake, and keep the answer in a file, because the next steps need parts of it:</p>
+
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Start the handshake</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Content-Type: application/json"</span> \
-  <span class="bash-flag">-d</span> <span class="bash-str">'{
-    "mode": "mutual",
-    "policy_id": "standard",
-    "parties": [
-      { "entity_ref": "your-agent-entity-id", "role": "initiator" },
-      { "entity_ref": "counterparty-entity-id", "role": "responder" }
-    ]
-  }'</span></pre></div>
+  <span class="bash-flag">-d</span> @- &lt;&lt;JSON | <span class="bash-cmd">tee</span> handshake.json
+<span class="bash-str">{
+  "mode": "mutual",
+  "policy_id": "$POLICY_ID",
+  "action_type": "transact",
+  "parties": [
+    { "role": "initiator", "entity_ref": "$EP_ENTITY" },
+    { "role": "responder", "entity_ref": "$COUNTERPARTY" }
+  ]
+}</span>
+JSON</pre></div>
     </div>
-
-    <p>Save the <code>handshake_id</code> from the <code>201 Created</code> response. You will use it in every subsequent step.</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Save the handshake ID</span></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">export</span> HS_ID=<span class="bash-str">"hs_abc123def456"</span></pre></div>
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Response — 201 Created, shortened</span></div>
+      <div class="code-body"><pre>{
+  <span class="prop">"handshake_id"</span>: <span class="str">"e7e8979f-5a89-412f-83c5-726d48a1eab2"</span>,
+  <span class="prop">"mode"</span>: <span class="str">"mutual"</span>,
+  <span class="prop">"policy_id"</span>: <span class="str">"838c9766-32eb-4e00-ab51-dbe43f08024a"</span>,
+  <span class="prop">"action_hash"</span>: <span class="str">"f426942132c3d0d6252e76873ea6804c63893edc818c1855f8b40e802705c46a"</span>,
+  <span class="prop">"policy_hash"</span>: <span class="str">"b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7"</span>,
+  <span class="prop">"status"</span>: <span class="str">"initiated"</span>,
+  <span class="prop">"parties"</span>: [
+    { <span class="prop">"party_role"</span>: <span class="str">"initiator"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"your-agent-entity-id"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> },
+    { <span class="prop">"party_role"</span>: <span class="str">"responder"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"counterparty-entity-id"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> }
+  ],
+  <span class="prop">"binding"</span>: {
+    <span class="prop">"nonce"</span>: <span class="str">"e21360ae0c4732aa28a55d41a02779051e3204d1709e51540531003239e7fd43"</span>,
+    <span class="prop">"expires_at"</span>: <span class="str">"2026-12-30T06:41:22.348Z"</span>
+  }
+}</pre></div>
     </div>
 
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Save the handshake ID</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">export</span> HS_ID=$(<span class="bash-cmd">jq</span> <span class="bash-flag">-r</span> .handshake_id handshake.json)</pre></div>
+    </div>
+
+    <p>The handshake expires after 10 minutes, so go on to the next steps right away.</p>
+
     <div class="callout warn">
-      <strong>Error cases:</strong> <code>400</code> -- missing or invalid fields. <code>401</code> -- missing or invalid API key. <code>403</code> -- initiator entity_ref does not match the authenticated entity.
+      <strong>Error cases:</strong> <code>400</code> -- a field is missing or invalid. <code>401</code> -- missing or invalid API key. <code>403</code> -- the initiator is not the entity that the key belongs to. <code>404</code> -- <code>policy_id</code> is not the ID of a handshake policy. A name from Step 1, such as <code>standard</code>, is not one.
     </div>
 
     <!-- STEP 3 -->
     <h2 id="step3">Step 3 — Present Credentials</h2>
     <div class="step-header">
       <div class="step-num">3</div>
-      <div><div class="step-title">Each party presents identity claims for evaluation</div><div class="step-time">~5 minutes</div></div>
+      <div><div class="step-title">Each side presents its claims with its own key</div><div class="step-time">~5 minutes</div></div>
     </div>
-    <p>Each party presents identity claims for evaluation. The initiator presents first.</p>
+    <p>The policy above asks the initiator for <code>legal_entity</code> and <code>authorized_signer</code>. Your agent presents them:</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Present credentials (initiator)</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake/$HS_ID/present"</span> \
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Present credentials (your agent)</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake/$HS_ID/present"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Content-Type: application/json"</span> \
   <span class="bash-flag">-d</span> <span class="bash-str">'{
     "party_role": "initiator",
-    "presentation_type": "ep_trust_profile",
+    "presentation_type": "self_asserted",
     "claims": {
-      "entity_id": "your-agent-entity-id",
-      "entity_type": "agent",
-      "display_name": "My Agent"
-    },
-    "disclosure_mode": "full"
+      "legal_entity": "Your Company, Inc.",
+      "authorized_signer": true
+    }
   }'</span></pre></div>
     </div>
 
-    <p>The responder does the same with <code>"party_role": "responder"</code>.</p>
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Response — 201 Created, shortened</span></div>
+      <div class="code-body"><pre>{
+  <span class="prop">"id"</span>: <span class="str">"57bd15ed-3f3c-4b3d-a67d-776ba66b4150"</span>,
+  <span class="prop">"handshake_id"</span>: <span class="str">"e7e8979f-5a89-412f-83c5-726d48a1eab2"</span>,
+  <span class="prop">"party_role"</span>: <span class="str">"initiator"</span>,
+  <span class="prop">"presentation_type"</span>: <span class="str">"self_asserted"</span>,
+  <span class="prop">"disclosure_mode"</span>: <span class="str">"full"</span>,
+  <span class="prop">"issuer_status"</span>: <span class="str">"self_asserted"</span>,
+  <span class="prop">"verified"</span>: <span class="kw">false</span>
+}</pre></div>
+    </div>
+
+    <p><code>verified</code> is <code>false</code> because your agent vouches for itself. EP stores the claim and does not rely on it.</p>
+
+    <p>The policy asks the responder for <code>legal_name</code> and <code>sanctions_screened</code>. The counterparty presents them with its own key:</p>
+
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Present credentials (counterparty)</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake/$HS_ID/present"</span> \
+  <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $COUNTERPARTY_KEY"</span> \
+  <span class="bash-flag">-H</span> <span class="bash-str">"Content-Type: application/json"</span> \
+  <span class="bash-flag">-d</span> <span class="bash-str">'{
+    "party_role": "responder",
+    "presentation_type": "self_asserted",
+    "claims": {
+      "legal_name": "Counterparty Ltd.",
+      "sanctions_screened": true
+    }
+  }'</span></pre></div>
+    </div>
 
     <div class="callout info">
-      <strong>Presentation types:</strong> <code>ep_trust_profile</code> (EP trust profile), <code>verifiable_credential</code> (W3C VC), <code>attestation</code> (third-party attestation). <strong>Disclosure modes:</strong> <code>full</code>, <code>selective</code>, <code>zk</code> (zero-knowledge proof).
+      <strong>Presentation types:</strong> <code>self_asserted</code>, <code>verifiable_credential</code>, <code>certificate</code>, <code>attestation</code>, <code>delegation_proof</code>. <strong>Disclosure modes:</strong> <code>full</code>, <code>selective</code>, <code>commitment</code>.
+    </div>
+
+    <div class="callout warn">
+      <strong>Error cases:</strong> <code>400</code> -- a field is missing, or the presentation type is not one of the above. <code>401</code> -- missing or invalid API key. <code>403</code> -- the key's entity does not have this role, or there is no such handshake.
     </div>
 
     <!-- STEP 4 -->
     <h2 id="step4">Step 4 — Verify the Handshake</h2>
     <div class="step-header">
       <div class="step-num">4</div>
-      <div><div class="step-title">Evaluate the handshake against the governing policy</div><div class="step-time">~2 minutes</div></div>
+      <div><div class="step-title">Ask for the verdict</div><div class="step-time">~2 minutes</div></div>
     </div>
-    <p>Once all parties have presented, evaluate the handshake against the governing policy. This is the trust decision.</p>
+    <p>Once both sides have presented, send back what the handshake is bound to: its nonce, its two hashes, and its payload, which is empty here.</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Verify handshake</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake/$HS_ID/verify"</span> \
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Verify the handshake</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">jq</span> <span class="bash-str">'{nonce: .binding.nonce, action_hash, policy_hash, payload: {}}'</span> handshake.json |
+  <span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/handshake/$HS_ID/verify"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Content-Type: application/json"</span> \
-  <span class="bash-flag">-d</span> <span class="bash-str">'{}'</span>
+  <span class="bash-flag">-d</span> @-</pre></div>
+    </div>
 
-<span class="cm"># Response — Accepted</span>
-{
-  <span class="prop">"handshake_id"</span>: <span class="str">"hs_abc123def456"</span>,
-  <span class="prop">"result"</span>: <span class="str">"accepted"</span>,
-  <span class="prop">"reason_codes"</span>: [],
-  <span class="prop">"evaluated_at"</span>: <span class="str">"2026-03-20T10:02:00Z"</span>
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Response — 200 OK, for two new accounts</span></div>
+      <div class="code-body"><pre>{
+  <span class="prop">"handshake_id"</span>: <span class="str">"e7e8979f-5a89-412f-83c5-726d48a1eab2"</span>,
+  <span class="prop">"outcome"</span>: <span class="str">"partial"</span>,
+  <span class="prop">"reason_codes"</span>: [
+    <span class="str">"unverified_presentation_initiator"</span>,
+    <span class="str">"unverified_presentation_responder"</span>
+  ],
+  <span class="prop">"assurance_achieved"</span>: <span class="kw">null</span>,
+  <span class="prop">"policy_version"</span>: <span class="str">"838c9766-32eb-4e00-ab51-dbe43f08024a"</span>
 }</pre></div>
     </div>
 
     <div class="callout warn">
-      <strong>Possible results:</strong> <code>accepted</code> -- both parties meet policy thresholds. <code>rejected</code> -- with specific <code>reason_codes</code> like <code>insufficient_confidence</code> or <code>dispute_rate_exceeds_policy</code>. <code>partial</code> -- still awaiting presentations from one or more parties.
+      <strong>Possible outcomes:</strong> <code>accepted</code> -- every check passed, and <code>reason_codes</code> is empty. <code>partial</code> -- only the backing of the claims is missing. <code>rejected</code> -- something else is wrong, for example a presentation or the nonce is missing. <code>expired</code> -- the handshake ran out before it was verified.
     </div>
+
+    <p>Only <code>accepted</code> counts in Step 5. <code>partial</code> and <code>rejected</code> both close the handshake as <code>rejected</code>, so start a new one for another try.</p>
 
     <!-- STEP 5 -->
     <h2 id="step5">Step 5 — Gate the Action</h2>
     <div class="step-header">
       <div class="step-num">5</div>
-      <div><div class="step-title">Authorize a specific action with a trust-backed commit</div><div class="step-time">~5 minutes</div></div>
+      <div><div class="step-title">Ask right before your agent acts</div><div class="step-time">~5 minutes</div></div>
     </div>
-    <p>After a successful handshake, use the trust gate to authorize a specific action. The gate evaluates the entity, checks the handshake binding, and issues a commit -- a signed pre-authorization token.</p>
+    <p><code>entity_id</code> is your own entity, the one that is about to act.</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Gate the action</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
-      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/trust/gate"</span> \
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Gate the action</span><button class="code-copy" type="button">Copy</button></div>
+      <div class="code-body"><pre><span class="bash-$">$ </span><span class="bash-cmd">curl</span> <span class="bash-flag">-sS</span> <span class="bash-flag">-X POST</span> <span class="bash-str">"$EP_BASE/api/trust/gate"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Authorization: Bearer $EP_KEY"</span> \
   <span class="bash-flag">-H</span> <span class="bash-str">"Content-Type: application/json"</span> \
-  <span class="bash-flag">-d</span> <span class="bash-str">'{
-    "entity_id": "counterparty-entity-id",
-    "action": "transact",
-    "policy": "standard",
-    "handshake_id": "hs_abc123def456",
-    "value_usd": 500
-  }'</span>
+  <span class="bash-flag">-d</span> @- &lt;&lt;JSON
+<span class="bash-str">{
+  "entity_id": "$EP_ENTITY",
+  "counterparty_entity_id": "$COUNTERPARTY",
+  "action": "transact",
+  "policy": "standard",
+  "handshake_id": "$HS_ID",
+  "value_usd": 500
+}</span>
+JSON</pre></div>
+    </div>
 
-<span class="cm"># Response — Allowed</span>
-{
-  <span class="prop">"decision"</span>: <span class="str">"allow"</span>,
-  <span class="prop">"entity_id"</span>: <span class="str">"counterparty-entity-id"</span>,
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Response — 200 OK, for a new account, shortened</span></div>
+      <div class="code-body"><pre>{
+  <span class="prop">"decision"</span>: <span class="str">"deny"</span>,
+  <span class="prop">"entity_id"</span>: <span class="str">"your-agent-entity-id"</span>,
   <span class="prop">"policy_used"</span>: <span class="str">"standard"</span>,
-  <span class="prop">"confidence"</span>: <span class="str">"emerging"</span>,
-  <span class="prop">"reasons"</span>: [],
+  <span class="prop">"confidence"</span>: <span class="str">"pending"</span>,
+  <span class="prop">"reasons"</span>: [
+    <span class="str">"Insufficient evidence: 0.0 (required: 15)"</span>,
+    <span class="str">"Handshake status is 'rejected', expected 'verified'"</span>
+  ],
+  <span class="prop">"warnings"</span>: [],
   <span class="prop">"appeal_path"</span>: <span class="str">"https://emiliaprotocol.ai/appeal"</span>,
-  <span class="prop">"extensions"</span>: {
-    <span class="prop">"action"</span>: <span class="str">"transact"</span>,
-    <span class="prop">"handshake_verified"</span>: <span class="kw">true</span>,
-    <span class="prop">"commit_ref"</span>: <span class="str">"cmt_abc123"</span>
-  }
+  <span class="prop">"action"</span>: <span class="str">"transact"</span>,
+  <span class="prop">"handshake_verified"</span>: <span class="kw">false</span>
 }</pre></div>
     </div>
 
-    <p>The <code>commit_ref</code> is your proof that EP authorized this action. Store it. Every denial includes an <code>appeal_path</code> -- this is a constitutional guarantee.</p>
+    <div class="code-block">
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Response — 200 OK, with an accepted handshake and enough evidence, shortened</span></div>
+      <div class="code-body"><pre>{
+  <span class="prop">"decision"</span>: <span class="str">"allow"</span>,
+  <span class="prop">"entity_id"</span>: <span class="str">"your-agent-entity-id"</span>,
+  <span class="prop">"policy_used"</span>: <span class="str">"standard"</span>,
+  <span class="prop">"confidence"</span>: <span class="str">"emerging"</span>,
+  <span class="prop">"reasons"</span>: [],
+  <span class="prop">"warnings"</span>: [],
+  <span class="prop">"appeal_path"</span>: <span class="str">"https://emiliaprotocol.ai/appeal"</span>,
+  <span class="prop">"action"</span>: <span class="str">"transact"</span>,
+  <span class="prop">"handshake_verified"</span>: <span class="kw">true</span>,
+  <span class="prop">"commit_ref"</span>: <span class="str">"epc_4f1c0f0e6a4b4a55a3c1b0f7d2e9c8a1"</span>
+}</pre></div>
+    </div>
+
+    <p>Both answers have HTTP status <code>200</code>, so check <code>decision</code>, not the status. Act only on <code>allow</code>, and store the <code>commit_ref</code>: it is your proof that EP authorized this action. A handshake works for one <code>allow</code>. The next action needs a new one.</p>
 
     <div class="callout info">
-      <strong>Constitutional principle:</strong> Trust must never be more powerful than appeal. Every adverse decision is explainable, challengeable, and reversible when wrong.
+      <strong>Constitutional principle:</strong> Trust must never be more powerful than appeal. Every denial includes an <code>appeal_path</code>.
     </div>
+
+    <!-- FROM DENY TO ALLOW -->
+    <h2 id="allow">From Deny to Allow</h2>
+    <p>The two reasons in Step 5 are the two things a new account lacks:</p>
+
+    <ul>
+      <li><strong>Somebody who vouches for the claims.</strong> An issuer signs them, and the operator of the service has registered the issuer's key. Each side then sends <code>issuer_ref</code> and <code>issuer_proof</code> in Step 3, and EP answers <code>"verified": true</code>. <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/architecture/HANDSHAKE.md#issuer-trust-resolution" target="_blank" rel="noopener">Issuer Trust Resolution</a> has the rules. On the hosted service, ask us to register your issuer.</li>
+      <li><strong>Evidence.</strong> It comes from receipts that other entities submit about yours (<code>POST /api/receipts/submit</code>). <code>standard</code> needs 15 points, and one entity can add at most 2, so it takes at least eight of them.</li>
+    </ul>
+
+    <p>A handshake is optional. Without <code>handshake_id</code>, the gate decides on the evidence alone.</p>
 
     <!-- COMPLETE FLOW -->
     <h2 id="flow">The Complete Flow</h2>
@@ -367,31 +478,31 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
       <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Sequence — EP Trust Loop</span></div>
       <div class="code-body"><pre><span class="cm">  You                          EP                      Counterparty</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |-- POST /api/handshake --->|                           |</span>
-<span class="cm">   |<-- 201 handshake_id ------|                           |</span>
+<span class="cm">   |-- POST /api/handshake ---&gt;|                           |</span>
+<span class="cm">   |&lt;-- 201 initiated ---------|                           |</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |-- POST /present --------->|                           |</span>
-<span class="cm">   |<-- 201 received ----------|                           |</span>
+<span class="cm">   |-- POST /present ---------&gt;|                           |</span>
+<span class="cm">   |&lt;-- 201 stored ------------|                           |</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |                           |<-- POST /present ---------|</span>
-<span class="cm">   |                           |-- 201 received ---------->|</span>
+<span class="cm">   |                           |&lt;-- POST /present ---------|</span>
+<span class="cm">   |                           |-- 201 stored ------------&gt;|</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |-- POST /verify ---------->|                           |</span>
-<span class="cm">   |<-- 200 accepted ----------|                           |</span>
+<span class="cm">   |-- POST /verify ----------&gt;|                           |</span>
+<span class="cm">   |&lt;-- 200 outcome -----------|                           |</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |-- POST /trust/gate ------>|                           |</span>
-<span class="cm">   |<-- 200 allow + commit ----|                           |</span>
+<span class="cm">   |-- POST /trust/gate ------&gt;|                           |</span>
+<span class="cm">   |&lt;-- 200 deny + reasons ----|                           |</span>
+<span class="cm">   |    or allow + commit_ref  |                           |</span>
 <span class="cm">   |                           |                           |</span>
-<span class="cm">   |========= ACTION PROCEEDS (with commit_ref) ==========|</span></pre></div>
+<span class="cm">   |========= ACT ONLY ON ALLOW (with commit_ref) =========|</span></pre></div>
     </div>
 
     <!-- WHAT COMES NEXT -->
     <h2 id="next-steps">What Comes Next</h2>
-    <p>After completing the trust loop, extend your integration with these capabilities:</p>
 
     <ul>
       <li><strong>Submit a receipt</strong> after the action completes: <code>POST /api/receipts/submit</code></li>
-      <li><strong>Revoke a handshake</strong> if something goes wrong: <code>POST /api/handshake/{id}/revoke</code></li>
+      <li><strong>Revoke a handshake</strong> that you have not used yet: <code>POST /api/handshake/{id}/revoke</code></li>
       <li><strong>File a dispute</strong> if the counterparty misbehaves: <code>POST /api/disputes/file</code></li>
       <li><strong>Check your trust profile</strong> with an API key: <code>GET /api/trust/profile/{entityId}</code></li>
     </ul>
@@ -400,10 +511,11 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
     <h2 id="api-reference">Quick Reference</h2>
 
     <div class="api-row"><span class="api-method get">GET</span><div><div class="api-path">/api/policies</div><div class="api-desc">Browse policy names; authenticate for thresholds</div></div></div>
-    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/handshake</div><div class="api-desc">Initiate a handshake between two parties</div></div><span class="api-auth">Auth</span></div>
+    <div class="api-row"><span class="api-method get">GET</span><div><div class="api-path">/api/handshake-policies</div><div class="api-desc">List handshake policies and their IDs</div></div><span class="api-auth">Auth</span></div>
+    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/handshake</div><div class="api-desc">Start a handshake between two parties</div></div><span class="api-auth">Auth</span></div>
     <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/handshake/{id}/present</div><div class="api-desc">Present credentials for a handshake party</div></div><span class="api-auth">Auth</span></div>
-    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/handshake/{id}/verify</div><div class="api-desc">Verify a handshake against its governing policy</div></div><span class="api-auth">Auth</span></div>
-    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/trust/gate</div><div class="api-desc">Gate a specific action. Returns allow/deny with commit_ref</div></div><span class="api-auth">Auth</span></div>
+    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/handshake/{id}/verify</div><div class="api-desc">Verify a handshake against its policy</div></div><span class="api-auth">Auth</span></div>
+    <div class="api-row"><span class="api-method post">POST</span><div><div class="api-path">/api/trust/gate</div><div class="api-desc">Gate a specific action. Returns allow with a commit_ref, or deny with reasons</div></div><span class="api-auth">Auth</span></div>
     <div class="api-row"><span class="api-method get">GET</span><div><div class="api-path">/api/trust/profile/{entityId}</div><div class="api-desc">Authenticated trust profile for your entity</div></div><span class="api-auth">Auth</span></div>
 
     <!-- SDKs -->
@@ -411,7 +523,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
     <p>Reference SDKs for TypeScript and Python. Both wrap the REST API with typed interfaces.</p>
 
     <div class="code-block">
-      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell</span><button class="code-copy" onclick="copyCode(this)">Copy</button></div>
+      <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell</span><button class="code-copy" type="button">Copy</button></div>
       <div class="code-body"><pre><span class="cm"># TypeScript / Node.js</span>
 <span class="bash-$">$ </span><span class="bash-cmd">npm</span> install @emilia-protocol/sdk
 
@@ -433,28 +545,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
   </main>
 </div>
 
-<script>
-function copyCode(btn) {
-  const pre = btn.closest('.code-block').querySelector('pre');
-  navigator.clipboard.writeText(pre.textContent).then(() => {
-    btn.textContent = 'Copied!';
-    setTimeout(() => btn.textContent = 'Copy', 2000);
-  }).catch(() => {});
-}
-
-// Sidebar active tracking
-const sections = document.querySelectorAll('h2[id]');
-const io = new IntersectionObserver(entries => {
-  entries.forEach(e => {
-    if (e.isIntersecting) {
-      document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
-      const link = document.querySelector(`.sidebar a[href="#${e.target.id}"]`);
-      if (link) link.classList.add('active');
-    }
-  });
-}, { rootMargin: '-20% 0px -70% 0px' });
-sections.forEach(s => io.observe(s));
-</script>
+<script src="/quickstart.js" defer></script>
 
 <footer style="border-top:1px solid rgba(255,255,255,0.06);padding:40px 40px 32px;display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase">
   <span style="color:#4a4f6a">EMILIA PROTOCOL · APACHE 2.0</span>

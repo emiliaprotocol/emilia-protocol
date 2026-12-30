@@ -144,7 +144,7 @@ client = EPClient(api_key="ep_live_...")
 payload = {"amount": 82000, "currency": "USD"}
 handshake = client.initiate_handshake(
     mode="mutual",
-    policy_id="strict",
+    policy_id="...",  # one that GET /api/handshake-policies lists; a name is not accepted
     payload=payload,
     parties=[
         Party(entity_ref="agent-a", role="initiator"),

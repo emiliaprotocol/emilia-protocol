@@ -51,6 +51,9 @@ async function fetchHandshakeParties(supabase: SupabaseClient, handshakeId: stri
     .eq('handshake_id', handshakeId);
 
   if (error) {
+    if (error.code === '22P02') {
+      throw new HandshakeError('The handshake ID must be a UUID', 400, 'INVALID_HANDSHAKE_ID');
+    }
     throw new HandshakeError(
       `Failed to look up handshake parties: ${error.message}`,
       500,

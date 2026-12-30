@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   protocolWrite: vi.fn(),
   authorizeHandshakeVerify: vi.fn(),
   consumeHandshake: vi.fn(),
+  isHandshakeConsumed: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase', () => ({
@@ -40,6 +41,7 @@ vi.mock('@/lib/handshake-auth', () => ({
 
 vi.mock('@/lib/handshake/consume', () => ({
   consumeHandshake: mocks.consumeHandshake,
+  isHandshakeConsumed: mocks.isHandshakeConsumed,
 }));
 
 vi.mock('@/lib/logger.js', () => ({
@@ -59,14 +61,21 @@ function request(body: any): Request {
   });
 }
 
-function readClient({ handshake = null, binding = null }: any = {}): any {
+function readClient({ handshake = null, binding = null, responder = 'merchant-1' }: any = {}): any {
   return {
     from(table: string) {
-      const result = table === 'handshakes' ? handshake : binding;
+      const asked: Record<string, unknown> = {};
       return {
         select() { return this; },
-        eq() { return this; },
-        async maybeSingle() { return { data: result, error: null }; },
+        eq(column: string, value: unknown) { asked[column] = value; return this; },
+        limit() { return this; },
+        async maybeSingle() {
+          if (table === 'handshakes') return { data: handshake, error: null };
+          if (table === 'handshake_bindings') return { data: binding, error: null };
+          if (table !== 'handshake_parties') throw new Error(`unexpected read of ${table}`);
+          const found = asked.party_role === 'responder' && asked.entity_ref === responder;
+          return { data: found ? { id: 'party-2' } : null, error: null };
+        },
       };
     },
   };
@@ -81,9 +90,13 @@ const verifiedHandshake = {
   policy_hash: 'policy-hash',
 };
 
-const liveBinding = {
+// As the database leaves it: verify_handshake_writes sets consumed_at on every
+// binding that it accepts, before anything has used the handshake.
+const acceptedBinding = {
   binding_hash: 'binding-hash',
-  consumed_at: null,
+  consumed_at: '2026-01-01T00:00:00.000Z',
+  consumed_for: `handshake_verified:${verifiedHandshake.handshake_id}`,
+  initiator_entity_ref: 'caller-1',
   expires_at: '2099-01-01T00:00:00.000Z',
 };
 
@@ -106,6 +119,7 @@ beforeEach(() => {
   });
   mocks.authorizeHandshakeVerify.mockResolvedValue(undefined);
   mocks.consumeHandshake.mockResolvedValue({ id: 'consumption-1' });
+  mocks.isHandshakeConsumed.mockResolvedValue(false);
   mocks.getGuardedClient.mockReturnValue(readClient());
   mocks.protocolWrite.mockResolvedValue({
     commit_id: 'epc_gate_allow',
@@ -172,6 +186,17 @@ describe('POST /api/trust/gate security boundary', () => {
     expect(mocks.protocolWrite).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [null, 'entity_id and action are required'],
+    [{ entity_id: 'caller-1', action: 'transact', value_usd: '500' }, 'value_usd must be a finite non-negative number'],
+  ])('answers %j with 400 and names the mistake', async (body, detail) => {
+    const response = await POST(request(body));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).detail).toBe(detail);
+    expect(mocks.protocolWrite).not.toHaveBeenCalled();
+  });
+
   it('binds the gate commit to every material action field', async () => {
     const response = await POST(request({
       entity_id: 'agent-1',
@@ -213,7 +238,7 @@ describe('POST /api/trust/gate security boundary', () => {
   it('authorizes the caller against a supplied handshake before using it', async () => {
     mocks.getGuardedClient.mockReturnValue(readClient({
       handshake: verifiedHandshake,
-      binding: liveBinding,
+      binding: acceptedBinding,
     }));
     mocks.authorizeHandshakeVerify.mockRejectedValue(new Error('not a verifier'));
 
@@ -255,7 +280,7 @@ describe('POST /api/trust/gate security boundary', () => {
   it('atomically consumes a handshake before minting its gate commit', async () => {
     mocks.getGuardedClient.mockReturnValue(readClient({
       handshake: verifiedHandshake,
-      binding: liveBinding,
+      binding: acceptedBinding,
     }));
 
     const response = await POST(request({
@@ -269,7 +294,7 @@ describe('POST /api/trust/gate security boundary', () => {
     expect(body.commit_ref).toBe('epc_gate_allow');
     expect(mocks.consumeHandshake).toHaveBeenCalledWith(expect.objectContaining({
       handshake_id: verifiedHandshake.handshake_id,
-      binding_hash: liveBinding.binding_hash,
+      binding_hash: acceptedBinding.binding_hash,
       consumed_by_type: 'trust_gate',
       actor: { entity_id: 'caller-1' },
     }));
@@ -280,7 +305,7 @@ describe('POST /api/trust/gate security boundary', () => {
   it('allows only one concurrent request to mint from a one-time handshake', async () => {
     mocks.getGuardedClient.mockImplementation(() => readClient({
       handshake: verifiedHandshake,
-      binding: liveBinding,
+      binding: acceptedBinding,
     }));
     mocks.consumeHandshake
       .mockResolvedValueOnce({ id: 'consumption-1' })
@@ -296,5 +321,97 @@ describe('POST /api/trust/gate security boundary', () => {
 
     expect(bodies.map((body) => body.decision).sort()).toEqual(['allow', 'deny']);
     expect(mocks.protocolWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows the counterparty that the handshake has checked', async () => {
+    mocks.getGuardedClient.mockReturnValue(readClient({
+      handshake: verifiedHandshake,
+      binding: acceptedBinding,
+    }));
+
+    const response = await POST(request({
+      entity_id: 'caller-1',
+      counterparty_entity_id: 'merchant-1',
+      action: 'transact',
+      handshake_id: verifiedHandshake.handshake_id,
+    }));
+
+    expect(await response.json()).toMatchObject({ decision: 'allow', handshake_verified: true });
+  });
+
+  it.each([
+    {
+      name: 'has been used',
+      reason: 'Handshake binding already consumed',
+      arrange: () => mocks.isHandshakeConsumed.mockResolvedValue(true),
+    },
+    {
+      name: 'may have been used, because the lookup fails',
+      reason: 'Could not verify handshake',
+      arrange: () => mocks.isHandshakeConsumed.mockRejectedValue(new Error('database unavailable')),
+    },
+    {
+      name: 'was initiated by the other side',
+      reason: 'Handshake was initiated by another entity',
+      binding: { initiator_entity_ref: 'merchant-1' },
+    },
+    {
+      name: 'names no initiator',
+      reason: 'Handshake was initiated by another entity',
+      binding: { initiator_entity_ref: null },
+    },
+    {
+      name: 'has expired since it was accepted',
+      reason: 'Handshake binding expired',
+      binding: { expires_at: '2026-01-01T00:10:00.000Z' },
+    },
+    {
+      name: 'was revoked after it was accepted',
+      reason: "Handshake status is 'revoked', expected 'verified'",
+      handshake: { status: 'revoked' },
+    },
+    {
+      name: 'checked somebody else than the counterparty',
+      reason: 'Handshake does not include the counterparty',
+      body: { counterparty_entity_id: 'merchant-2' },
+    },
+  ])('refuses an accepted handshake that $name', async ({ reason, arrange, handshake, binding, body }: any) => {
+    mocks.getGuardedClient.mockReturnValue(readClient({
+      handshake: { ...verifiedHandshake, ...handshake },
+      binding: { ...acceptedBinding, ...binding },
+    }));
+    arrange?.();
+
+    const response = await POST(request({
+      entity_id: 'caller-1',
+      action: 'transact',
+      handshake_id: verifiedHandshake.handshake_id,
+      ...body,
+    }));
+
+    expect(await response.json()).toMatchObject({
+      decision: 'deny', reasons: [reason], handshake_verified: false,
+    });
+    expect(mocks.consumeHandshake).not.toHaveBeenCalled();
+    expect(mocks.protocolWrite).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the use of the handshake cannot be recorded', async () => {
+    mocks.getGuardedClient.mockReturnValue(readClient({
+      handshake: verifiedHandshake,
+      binding: acceptedBinding,
+    }));
+    mocks.consumeHandshake.mockRejectedValue(new Error('database unavailable'));
+
+    const response = await POST(request({
+      entity_id: 'caller-1',
+      action: 'transact',
+      handshake_id: verifiedHandshake.handshake_id,
+    }));
+    const answer = await response.json();
+
+    expect(answer.decision).toBe('deny');
+    expect(answer.commit_ref).toBeUndefined();
+    expect(mocks.protocolWrite).not.toHaveBeenCalled();
   });
 });

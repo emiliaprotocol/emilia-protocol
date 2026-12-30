@@ -10,7 +10,6 @@
  * Tested apart, each side passed while no credential at all could store an
  * automatic receipt, and the tool said they were on.
  */
-import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -18,6 +17,8 @@ import YAML from 'yaml';
 
 const COLLECTOR = 'https://collector.example.test';
 const API_KEY = `ep_live_${'a1'.repeat(32)}`;
+/** Its SHA-256, which is what the database holds. */
+const API_KEY_HASH = 'c1bbc5cc1a5ae6d0bbffe57d0e842673c71cebdb5b76740912796f7030dfcf41';
 const SECRET = 'c3'.repeat(64);
 const OWN_ENTITY = { id: '11111111-1111-4111-8111-111111111111', entity_id: 'acme-mcp', status: 'active' };
 
@@ -49,7 +50,7 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     async rpc(name: string, args: any) {
       const known = name === 'resolve_authenticated_actor'
-        && args.p_key_hash === crypto.createHash('sha256').update(API_KEY).digest('hex');
+        && args.p_key_hash === API_KEY_HASH;
       return {
         data: known
           ? { entity: OWN_ENTITY, permissions: ['read', 'write'], auth_strength: 'password' }
