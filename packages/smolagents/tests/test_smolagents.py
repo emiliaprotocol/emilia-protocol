@@ -24,7 +24,7 @@ from emilia_smolagents import (
     using_receipt,
 )
 from emilia_verify import canonicalize
-from smolagents import Model, Tool, ToolCallingAgent, tool
+from smolagents import CodeAgent, Model, Tool, ToolCallingAgent, tool
 from smolagents.models import (
     ChatMessage,
     ChatMessageToolCall,
@@ -412,6 +412,37 @@ def test_real_tool_calling_agent_parallel_duplicate_is_refused_offline():
     )
 
 
+@pytest.mark.parametrize("approved", [False, True], ids=["no receipt", "receipt"])
+def test_real_code_agent_runs_the_tool_only_with_a_receipt(approved):
+    raw = RefundTool()
+    receipts = []
+    guarded = wrap(raw, get_receipt=lambda _arguments: receipts[0] if approved else None)
+    receipts.append(mint(guarded.bound_action_for(**ARGS)))
+
+    class ScriptedModel(Model):
+        def __init__(self):
+            super().__init__(model_id="offline-scripted-test")
+            self.turn = 0
+
+        def generate(self, messages, **kwargs):
+            self.turn += 1
+            call = 'issue_refund(order_id="order-42", amount_cents=2500)'
+            code = call if self.turn < 3 else 'final_answer("checked")'
+            return ChatMessage(
+                role=MessageRole.ASSISTANT,
+                content=f"Thought: next step.\n<code>\n{code}\n</code>",
+            )
+
+    agent = CodeAgent(
+        tools=[guarded], model=ScriptedModel(), max_steps=4, verbosity_level=0
+    )
+    assert agent.run("Run the scripted code; no network or model inference.") == "checked"
+    assert len(raw.calls) == (1 if approved else 0)
+    errors = [str(step.error) for step in agent.memory.steps if getattr(step, "error", None)]
+    assert len(errors) == (1 if approved else 2)
+    assert ("replay_refused" if approved else "receipt_required") in errors[-1]
+
+
 def test_context_receipt_is_not_silently_assumed_to_cross_worker_threads():
     guarded = wrap()
     receipt = mint(guarded.bound_action_for(**ARGS))
@@ -719,6 +750,12 @@ def test_class_a_is_not_satisfied_by_software_signature_or_diagnostic_string():
         ):
             guarded(**ARGS)
         assert raw.calls == []
+
+
+@pytest.mark.parametrize("level", ["Class_A", "class-a", "quorum ", "", None, True])
+def test_a_misspelled_assurance_level_stops_the_program_at_construction(level):
+    with pytest.raises(ValueError, match="assurance_class must be"):
+        wrap(assurance_class=level)
 
 
 def test_shared_store_covers_multiple_wrappers_and_commit_failure_is_closed():

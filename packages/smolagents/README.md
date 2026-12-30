@@ -112,7 +112,9 @@ unrelated users.
 - Frozen tool name, schema, callable, and default values at wrapper construction.
   The provider still owns its implementation and any internal mutable state.
 - Host-pinned keys, receipt age and signed expiry checks, accepted allow outcomes,
-  and optional independently configured Class-A or quorum verification.
+  and optional independently configured Class-A or quorum verification. An
+  `assurance_class` other than `software`, `class_a` or `quorum` raises `ValueError`
+  when the tool is wrapped.
 - A default process-local atomic replay store, or a host-supplied store with
   `reserve`, `commit`, and `release` methods understood by `ReceiptGate`.
 

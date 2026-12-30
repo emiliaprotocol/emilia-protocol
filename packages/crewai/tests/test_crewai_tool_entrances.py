@@ -8,17 +8,21 @@ import asyncio
 import base64
 import inspect
 import json
+import sys
 import types
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-import crewai_standins
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from emilia_verify import canonicalize
 
 from emilia_crewai import ReceiptGate, ReceiptRequired, bind_call_action, guard_crewai_tool, using_receipt
+
+sys.path.insert(0, str(Path(__file__).parent))  # pytest's importlib mode does not do this
+import crewai_standins  # noqa: E402
 
 try:
     import crewai.tools.base_tool
@@ -332,36 +336,34 @@ def test_a_tool_that_overrides_the_body_of_a_function_tool_is_guarded_at_both(li
 # ── asynchronous calls keep the rules of synchronous ones ────────────────────
 
 @every_library
-def test_an_async_call_burns_its_receipt_when_it_fails_or_is_cancelled(lib):
-    async def cancelled(tool):
+@pytest.mark.parametrize("ending", [asyncio.CancelledError, ConnectionError], ids=["cancelled", "failed"])
+def test_an_async_call_burns_its_receipt_when_it_does_not_finish(lib, ending):
+    attempts = []
+
+    @lib.tool("wire")
+    async def wire(to: str, amount: int) -> str:
+        """Send money."""
+        attempts.append(to)
+        if ending is ConnectionError:
+            raise ConnectionError("the answer got lost")
+        await asyncio.sleep(60)
+        return "sent"
+
+    tool = guard(wire)
+
+    async def start_and_cancel():
         task = asyncio.ensure_future(tool.arun(**CALL))
         await asyncio.sleep(0.01)
         task.cancel()
         await task
 
-    for effect, start, expected in (
-        (lambda: asyncio.sleep(60), cancelled, asyncio.CancelledError),
-        (lambda: 1 / 0, lambda tool: tool.arun(**CALL), ZeroDivisionError),
-    ):
-        attempts = []
-
-        @lib.tool("wire")
-        async def wire(to: str, amount: int) -> str:
-            """Send money."""
-            attempts.append(to)
-            outcome = effect()
-            if inspect.isawaitable(outcome):
-                await outcome
-            return "sent"
-
-        tool = guard(wire)
-        with using_receipt(receipt()):
-            with pytest.raises(expected):
-                asyncio.run(start(tool))
-            with pytest.raises(ReceiptRequired) as refused:
-                drive(tool.arun(**CALL))
-        assert refused.value.reason == "replay_refused"
-        assert attempts == ["acct_1"]
+    with using_receipt(receipt()):
+        with pytest.raises(ending):
+            asyncio.run(start_and_cancel())
+        with pytest.raises(ReceiptRequired) as refused:
+            drive(tool.arun(**CALL))
+    assert refused.value.reason == "replay_refused"
+    assert attempts == ["acct_1"]
 
 
 def test_arun_of_the_gate_refuses_and_consumes_like_run():
