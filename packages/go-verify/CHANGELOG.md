@@ -55,6 +55,18 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   named limits must be repeated unchanged by the next delegation; they used to be
   dropped.
 
+### Security: a delegation's cap, recipient and clock must be readable
+
+- `VerifyProvenanceOffline` reads `max_value_usd` as a number, or as a plain decimal
+  number written as text (`"1000.50"`). A cap that is there but is anything else
+  makes the delegation exceed its parent, whether or not the parent has a cap. A
+  cap written as text used to be ignored when the parent had none, and refused
+  otherwise.
+- A delegation that names no `delegatee` cannot be continued.
+- An `opts["now"]` that is given but is not a finite number refuses the document
+  instead of switching the expiry checks off or falling back to the local clock.
+  `int64` milliseconds are read as well.
+
 ### Fixed
 
 - `VerifyProvenanceOffline` checks scope containment in time that follows the

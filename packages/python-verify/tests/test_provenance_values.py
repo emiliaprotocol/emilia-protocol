@@ -80,11 +80,39 @@ def test_a_child_scope_that_is_not_a_list_is_a_violation(child):
     assert _contained(["*"], None) is True, "a missing scope is judged at the leaf"
 
 
+def test_a_value_cap_is_a_number_or_plain_decimal_text_and_never_no_cap():
+    def caps(parent, child):
+        return not _scope_containment_violations({"max_value_usd": parent}, {"max_value_usd": child})
+
+    for parent, child in ((1000, 500), ("1000.50", "1000.50"), ("1000.50", 1000), (None, 5000), (1000, None)):
+        assert caps(parent, child) is True, (parent, child)
+    assert caps("1000.50", 1001) is False
+    for cap in ("", " 500 ", "0x10", "1e2", "5_0", "+5", ".5", "5.", "1,000", "NaN", "Infinity", "9" * 400, "\u0665",
+                True, [], [5], {}, float("nan"), float("inf"), 10 ** 400):
+        assert caps(None, cap) is False, cap
+        assert caps(1000, cap) is False, cap
+
+
 # ── misplaced values ─────────────────────────────────────────────────────────
-def _verify(doc):
+def _verify(doc, now=VECTOR["now_ms"]):
     return verify_provenance_offline(doc, {
         "delegationKeys": VECTOR["delegation_keys"], "rootVerification": VECTOR["root_verification"],
-        "actionVerification": VECTOR["action_verification"], "now": VECTOR["now_ms"]})
+        "actionVerification": VECTOR["action_verification"], "now": now})
+
+
+@pytest.mark.parametrize("now", [float("nan"), float("inf"), float("-inf"), "2026-06-13T12:00:00Z", True, []])
+def test_a_clock_that_is_not_a_finite_number_is_refused(now):
+    result = _verify(VECTOR["provenance_chain"], now)
+    assert (result["valid"], result["checks"]["delegations_not_expired"], result["errors"]) == (
+        False, False, ["verification reference time must be finite"])
+
+
+@pytest.mark.parametrize("delegatee", [None, "", 7, ["ep:agent:A"]])
+def test_nobody_continues_a_delegation_that_names_nobody(delegatee):
+    for claimed in (delegatee, "ep:agent:stranger"):
+        doc = _with_value(("delegation_chain", 0, "delegatee"), delegatee)
+        doc["delegation_chain"][1].update(delegator=claimed, parent_ref=claimed)
+        assert _verify(doc)["checks"]["chain_links_bound"] is False, claimed
 
 
 def _paths(value, prefix=()):

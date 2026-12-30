@@ -1478,24 +1478,20 @@ def _scope_permits(index, action_type):
                and f"{action_type[:length]}.*" in tokens for length in glob_prefix_lengths)
 
 
+_DECIMAL_TEXT_RE = _re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+
+
 def _num(v):
-    """Mirror JS Number() / Go toFloat() for the numeric fields the verifier compares:
-    numbers and numeric strings coerce to float; anything else (including a
-    non-numeric string) becomes NaN so comparisons are false rather than raising.
-    Attacker-controlled caps must never crash a verify path (max_value_usd:'abc')."""
-    if isinstance(v, bool):
+    """A value cap: a number, or a plain decimal number as text. Anything else is
+    NaN and never raises (max_value_usd:'abc')."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         return float("nan")
-    if isinstance(v, (int, float)):
+    if isinstance(v, str) and _DECIMAL_TEXT_RE.fullmatch(v) is None:
+        return float("nan")
+    try:
         return float(v)
-    if isinstance(v, str):
-        s = v.strip()
-        if s == "":
-            return 0.0
-        try:
-            return float(s)
-        except ValueError:
-            return float("nan")
-    return float("nan")
+    except OverflowError:  # an integer beyond every float
+        return float("nan")
 
 
 def _js_min(a, b):
@@ -1527,19 +1523,16 @@ def _scope_violation(parent_scope, child_scope):
 def _scope_containment_violations(parent, child):
     scope_violation = _scope_violation(parent.get("scope"), child.get("scope"))
     viol = [scope_violation] if scope_violation else []
-    # Cap containment, fail-closed on a non-numeric child cap (parity with JS/Go).
-    # When the parent has a finite cap, the child must be absent/None (inherits) OR a
-    # finite number <= parent. A present-but-non-numeric child cap coerces to NaN;
-    # previously NaN > parent was False so it PASSED containment (fail-open). Now it
-    # is a violation.
-    parent_cap = parent.get("max_value_usd")
-    parent_cap_num = _num(parent_cap) if parent_cap is not None else float("nan")
-    if parent_cap is not None and math.isfinite(parent_cap_num):
-        child_cap = child.get("max_value_usd")
-        if child_cap is not None:
-            child_cap_num = _num(child_cap)
-            if not math.isfinite(child_cap_num) or child_cap_num > parent_cap_num:
-                viol.append("cap exceeds parent")
+    # Cap containment. A child without a cap inherits its parent's. A cap that is
+    # there but cannot be read is a violation, also below a parent without one: it
+    # must never turn into "no cap".
+    child_cap = child.get("max_value_usd")
+    if child_cap is not None:
+        child_cap_num = _num(child_cap)
+        if not math.isfinite(child_cap_num):
+            viol.append("cap is not a number")
+        elif child_cap_num > _num(parent.get("max_value_usd")):  # False without a parent cap
+            viol.append("cap exceeds parent")
     p_exp = _instant_ms(parent.get("expires_at"))
     c_exp = _instant_ms(child.get("expires_at"))
     if p_exp is not None and c_exp is not None and c_exp > p_exp:
@@ -1620,7 +1613,9 @@ def _verify_provenance(doc, opts, checks, errors):
     human_classes = opts.get("humanKeyClasses") or _DEFAULT_HUMAN_KEY_CLASSES
     allow_unsigned = opts.get("allowUnsignedDelegations") is True
     import time as _time
-    now = opts.get("now") if isinstance(opts.get("now"), (int, float)) else _time.time() * 1000
+    now = opts.get("now")
+    if now is None:
+        now = _time.time() * 1000
     require_always = opts.get("requireActionApprovalAlways") is True
 
     def fail(k, m):
@@ -1639,6 +1634,9 @@ def _verify_provenance(doc, opts, checks, errors):
                 and all(isinstance(origin, str) and bool(origin)
                         for origin in profile.get("allowed_origins")))
 
+    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        fail("delegations_not_expired", "verification reference time must be finite")
+        return {"valid": False, "checks": checks, "errors": errors, "links": [], "agent_identity": None, "liability": None}
     if not isinstance(doc, dict) or doc.get("@version") != PROVENANCE_VERSION:
         return {"valid": False, "checks": checks, "errors": [f"unsupported version: {doc.get('@version') if isinstance(doc, dict) else None}"],
                 "links": [], "agent_identity": None, "liability": None}
@@ -1702,10 +1700,12 @@ def _verify_provenance(doc, opts, checks, errors):
             errors.append("chain head not anchored to a root approver")
 
     prev_delegatee = None
-    for link in chain:
-        if prev_delegatee is not None:
-            if link.get("parent_ref") != prev_delegatee or link.get("delegator") != prev_delegatee:
-                fail("chain_links_bound", "inter-hop link broken")
+    for position, link in enumerate(chain):
+        # Every link after the head continues from the one its predecessor names. A
+        # predecessor that names nobody is continued by nobody.
+        if position > 0 and (not isinstance(prev_delegatee, str) or not prev_delegatee
+                             or link.get("parent_ref") != prev_delegatee or link.get("delegator") != prev_delegatee):
+            fail("chain_links_bound", "inter-hop link broken")
         exp = _instant_ms(link.get("expires_at"))
         if exp is None or exp < now:
             fail("delegations_not_expired", "delegation expired")

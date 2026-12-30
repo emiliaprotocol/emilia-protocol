@@ -5,8 +5,10 @@
 package emiliaverify
 
 import (
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -174,19 +176,16 @@ func provScopeContained(parent, child map[string]any) bool {
 			return false
 		}
 	}
-	// Cap containment, fail-closed on a present-but-non-numeric child cap (parity
-	// with JS/Go). toFloat conflates "key absent" with "present but non-numeric"
-	// (both ok=false), so a non-numeric child cap was treated as absent and inherited
-	// the parent, passing containment — a fail-open. Distinguish key presence: a
-	// null/absent child inherits (OK); a present non-numeric child cap is a violation.
-	parentCap, parentHas := toFloat(parent["max_value_usd"])
-	if parentHas {
-		childRaw, keyThere := child["max_value_usd"]
-		if keyThere && childRaw != nil {
-			childCap, childNum := toFloat(childRaw)
-			if !childNum || childCap > parentCap {
-				return false
-			}
+	// Cap containment. A child without a cap inherits its parent's. A cap that is
+	// there but cannot be read is a violation, also below a parent without one: it
+	// must never turn into "no cap".
+	if rawCap := child["max_value_usd"]; rawCap != nil {
+		childCap, readable := provCap(rawCap)
+		if !readable {
+			return false
+		}
+		if parentCap, capped := provCap(parent["max_value_usd"]); capped && childCap > parentCap {
+			return false
 		}
 	}
 	if pExp, ok := parseMillis(getStr(parent, "expires_at")); ok {
@@ -259,11 +258,25 @@ func provConstrainsNothing(constraints any) bool {
 	}
 }
 
+var provDecimalText = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+// provCap reads a value cap: a number, or a plain decimal number as text.
+func provCap(v any) (float64, bool) {
+	amount, readable := toFloat(v)
+	if text, isText := v.(string); isText && provDecimalText.MatchString(text) {
+		parsed, err := strconv.ParseFloat(text, 64)
+		amount, readable = parsed, err == nil
+	}
+	return amount, readable && !math.IsNaN(amount) && !math.IsInf(amount, 0)
+}
+
 func toFloat(v any) (float64, bool) {
 	switch n := v.(type) {
 	case float64:
 		return n, true
 	case int:
+		return float64(n), true
+	case int64:
 		return float64(n), true
 	case interface{ Float64() (float64, error) }: // json.Number from the package's UseNumber decode path
 		f, err := n.Float64()
@@ -343,6 +356,21 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	}
 	fail := func(k string) { checks[k] = false }
 
+	// Parity with JS (opts.now ?? Date.now()) and Python: when the caller omits
+	// `now`, expiry is enforced against wall-clock, never skipped. A clock that was
+	// given but is not a finite number refuses. toFloat also accepts json.Number
+	// from the UseNumber decode path, so the expiry gate is never silently disabled
+	// just because `now` arrived as json.Number (the fail-open class of 0623bf8).
+	now := float64(time.Now().UnixMilli())
+	if given := opts["now"]; given != nil {
+		nowMs, isNumber := toFloat(given)
+		if !isNumber || math.IsNaN(nowMs) || math.IsInf(nowMs, 0) {
+			fail("delegations_not_expired")
+			return ProvenanceResult{false, checks}
+		}
+		now = nowMs
+	}
+
 	if doc == nil || getStr(doc, "@version") != ProvenanceVersion {
 		return ProvenanceResult{false, checks}
 	}
@@ -359,15 +387,6 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	}
 	allowUnsigned, _ := opts["allowUnsignedDelegations"].(bool)
 	requireAlways, _ := opts["requireActionApprovalAlways"].(bool)
-	// Parity with JS (opts.now ?? Date.now()) and Python (opts["now"] or
-	// time.time()*1000): when the caller omits `now`, expiry is enforced against
-	// wall-clock, never skipped. toFloat also accepts json.Number from the
-	// UseNumber decode path, so the expiry gate is never silently disabled just
-	// because `now` arrived as json.Number (the fail-open class of 0623bf8).
-	now := float64(time.Now().UnixMilli())
-	if nowMs, ok := toFloat(opts["now"]); ok {
-		now = nowMs
-	}
 
 	root := getMap(doc["root_signoff"])
 	rootVerification := getMap(opts["rootVerification"])
@@ -446,12 +465,12 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 	}
 
 	prevDelegatee := ""
-	havePrev := false
-	for _, link := range chain {
-		if havePrev {
-			if getStr(link, "parent_ref") != prevDelegatee || getStr(link, "delegator") != prevDelegatee {
-				fail("chain_links_bound")
-			}
+	for position, link := range chain {
+		// Every link after the head continues from the one its predecessor names. A
+		// predecessor that names nobody is continued by nobody.
+		if position > 0 && (prevDelegatee == "" ||
+			getStr(link, "parent_ref") != prevDelegatee || getStr(link, "delegator") != prevDelegatee) {
+			fail("chain_links_bound")
 		}
 		if exp, ok := parseMillis(getStr(link, "expires_at")); !ok || float64(exp) < now {
 			fail("delegations_not_expired")
@@ -478,17 +497,11 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 			fail("constraints_monotonic")
 		}
 		// narrow effective cap forward
-		linkCap, linkHas := toFloat(link["max_value_usd"])
-		parentCap, parentHas := toFloat(parent["max_value_usd"])
-		var eff any
-		if !linkHas {
-			eff = parent["max_value_usd"]
-		} else if !parentHas {
-			eff = linkCap
-		} else if linkCap < parentCap {
-			eff = linkCap
-		} else {
-			eff = parentCap
+		eff := parent["max_value_usd"]
+		if linkCap, readable := provCap(link["max_value_usd"]); readable {
+			if parentCap, capped := provCap(eff); !capped || linkCap < parentCap {
+				eff = linkCap
+			}
 		}
 		next := map[string]any{}
 		for k, v := range link {
@@ -497,7 +510,6 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		next["max_value_usd"] = eff
 		parent = next
 		prevDelegatee = getStr(link, "delegatee")
-		havePrev = true
 	}
 
 	actionType := getStr(getMap(getMap(approval["receipt"])["action"]), "action_type")

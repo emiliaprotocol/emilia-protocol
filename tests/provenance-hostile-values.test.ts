@@ -86,6 +86,30 @@ describe.each(VERIFIERS)('%s provenance verifier', (_name, verify) => {
     expect(errors.at(-1)).toBe('delegation_chain is not a list of delegation objects in numeric sequence');
   });
 
+  it('reads a value cap as a number or plain decimal text, and never as no cap', async () => {
+    const capIssues = async (first: unknown, second: unknown) => {
+      const doc = withValue(['delegation_chain', '0', 'max_value_usd'], first);
+      doc.delegation_chain[1].max_value_usd = second;
+      return (await verify(doc)).links.map(({ issues }: any) => issues.some((issue: string) => issue.includes('max_value_usd')));
+    };
+    for (const [first, second] of [[1000, 500], ['1000.50', '1000.50'], ['1000.50', 1000], [null, 5000], [1000, null]]) {
+      expect(await capIssues(first, second), `${first} then ${second}`).toEqual([false, false]);
+    }
+    expect(await capIssues('1000.50', 1001)).toEqual([false, true]);
+    for (const cap of ['', ' 500 ', '0x10', '1e2', '5_0', '+5', '.5', '5.', '1,000', 'NaN', 'Infinity', '9'.repeat(400), true, [], [5], {}]) {
+      expect(await capIssues(cap, 1), JSON.stringify(cap)).toEqual([true, false]);
+      expect(await capIssues(null, cap), JSON.stringify(cap)).toEqual([false, true]);
+    }
+  });
+
+  it.each([[null], [''], [7], [['ep:agent:A']]])('lets nobody continue a delegation to %j', async (delegatee) => {
+    const doc = withValue(['delegation_chain', '0', 'delegatee'], delegatee);
+    for (const claimed of [delegatee, 'ep:agent:stranger']) {
+      Object.assign(doc.delegation_chain[1], { delegator: claimed, parent_ref: claimed });
+      expect((await verify(doc)).links[1].issues).toContain('inter_hop_link_broken');
+    }
+  });
+
   it.each([
     ['a name every object inherits', { constructor: 5 }, {}],
     ['constraints replaced by text', { max: 5 }, 'max'],

@@ -260,7 +260,10 @@ authority. The reference rule, applied per hop, is the conjunction of:
    **leaf** delegation's effective scope.
 2. **Value containment.** If the parent sets `max_value_usd`, the child's
    `max_value_usd` MUST be `<= parent.max_value_usd` (a missing/`null`
-   child cap is treated as "inherits parent cap", not "uncapped").
+   child cap is treated as "inherits parent cap", not "uncapped"). A cap is a
+   JSON number, or a plain decimal number written as text (`"1000.50"`). A cap
+   that is present but is anything else is a violation at every hop, also
+   below a parent without a cap; it is never treated as "uncapped".
 3. **Temporal containment.** `child.expires_at <= parent.expires_at`, and
    the per-action approval's `committed_at` MUST be `<= leaf.expires_at`.
 
@@ -327,10 +330,10 @@ verifyProvenanceOffline(doc, opts):
              id: "(root human signoff)" }
   if chain non-empty:
      REJECT unless chain[0].parent_ref names a root-receipt approver # chain_anchored
-  prevDelegatee = null
   for each link in delegation_chain (in sequence order):
-     if prevDelegatee != null:                                      # inter-hop binding
-        REJECT unless link.parent_ref == prevDelegatee
+     if link is not the head:                                       # inter-hop binding
+        REJECT unless prevDelegatee is a non-empty string
+                  AND link.parent_ref == prevDelegatee
                   AND link.delegator  == prevDelegatee              # chain_links_bound
      REJECT unless link.expires_at not in the past at opts.now      # delegations_not_expired
      if link.proof present:
@@ -378,7 +381,8 @@ verifyProvenanceOffline(doc, opts):
    not the key bound to that link's named `delegator` in
    `opts.delegationKeys`.
 5. **Broken inter-hop link** — a hop after the head whose `parent_ref` or
-   `delegator` does not equal the prior hop's `delegatee`.
+   `delegator` does not equal the prior hop's `delegatee`, or whose prior hop
+   names no `delegatee`.
 6. **Missing per-action approval** — approval is REQUIRED by default and
    only droppable when reversibility is INDEPENDENTLY asserted via
    `opts.reversibilityAsserted`. A producer's `execution.irreversible:false`

@@ -4,6 +4,7 @@ package emiliaverify
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"regexp"
@@ -226,6 +227,73 @@ func TestConstraintsWithoutNamedKeysMustBeRepeatedUnchanged(t *testing.T) {
 	for _, nothing := range []any{nil, "", false, float64(0), []any{}, map[string]any{}} {
 		if !constraintsMonotonic(nothing, map[string]any{"max": float64(5)}) {
 			t.Errorf("%#v constrains nothing, so a child may add constraints", nothing)
+		}
+	}
+}
+
+func TestValueCapIsANumberOrPlainDecimalTextAndNeverNoCap(t *testing.T) {
+	contained := func(parent, child any) bool {
+		return provScopeContained(map[string]any{"max_value_usd": parent}, map[string]any{"max_value_usd": child})
+	}
+	for _, pair := range [][2]any{
+		{1000, 500}, {"1000.50", "1000.50"}, {"1000.50", 1000}, {nil, 5000}, {1000, nil}, {json.Number("1000"), int64(1000)},
+	} {
+		if !contained(pair[0], pair[1]) {
+			t.Errorf("parent %v child %v: an ordinary cap was refused", pair[0], pair[1])
+		}
+	}
+	if contained("1000.50", 1001) {
+		t.Error("a cap above its parent was contained")
+	}
+	for _, unreadable := range []any{
+		"", " 500 ", "0x10", "1e2", "5_0", "+5", ".5", "5.", "1,000", "NaN", "Infinity", strings.Repeat("9", 400), "\u0665",
+		true, []any{}, []any{float64(5)}, map[string]any{}, math.NaN(), math.Inf(1), json.Number("1e999"),
+	} {
+		if contained(nil, unreadable) || contained(1000, unreadable) {
+			t.Errorf("%#v counted as no cap", unreadable)
+		}
+	}
+
+	// A readable text cap binds every later delegation, also through a link without one.
+	vector := loadTwoLinkChain(t)
+	links := vector.Chain["delegation_chain"].([]any)
+	first, second := links[0].(map[string]any), links[1].(map[string]any)
+	first["max_value_usd"], second["max_value_usd"] = "1000.50", float64(5000)
+	if vector.verify().Checks["scope_containment"] {
+		t.Error("a later delegation exceeded a text cap")
+	}
+}
+
+func TestClockThatIsNotAFiniteNumberIsRefused(t *testing.T) {
+	vector := loadTwoLinkChain(t)
+	run := func(now any) ProvenanceResult {
+		return VerifyProvenanceOffline(vector.Chain, map[string]any{
+			"delegationKeys": vector.Keys, "rootVerification": vector.Root, "actionVerification": vector.Action, "now": now,
+		})
+	}
+	for _, now := range []any{vector.NowMs, int64(vector.NowMs), int(vector.NowMs), json.Number(fmt.Sprintf("%.0f", vector.NowMs))} {
+		if !run(now).Valid {
+			t.Errorf("now %T: an ordinary clock was refused", now)
+		}
+	}
+	for _, now := range []any{math.NaN(), math.Inf(1), math.Inf(-1), "2026-06-13T12:00:00Z", true, []any{}} {
+		if got := run(now); got.Valid || got.Checks["delegations_not_expired"] {
+			t.Errorf("now %#v: %+v", now, got)
+		}
+	}
+}
+
+func TestNobodyContinuesADelegationThatNamesNobody(t *testing.T) {
+	for _, delegatee := range []any{nil, "", float64(7), []any{"ep:agent:A"}} {
+		for _, claimed := range []any{delegatee, "ep:agent:stranger"} {
+			vector := loadTwoLinkChain(t)
+			links := vector.Chain["delegation_chain"].([]any)
+			links[0].(map[string]any)["delegatee"] = delegatee
+			second := links[1].(map[string]any)
+			second["delegator"], second["parent_ref"] = claimed, claimed
+			if vector.verify().Checks["chain_links_bound"] {
+				t.Errorf("%#v was continued by %#v", delegatee, claimed)
+			}
 		}
 	}
 }

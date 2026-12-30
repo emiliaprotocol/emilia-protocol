@@ -172,8 +172,10 @@ function delegationLinks(presented: unknown): any[] | null {
     : null;
 }
 
-/** A value cap as a number. Whatever is neither a number nor text is NaN, never converted. */
-const capOf = (value: unknown): number => (typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN);
+/** A value cap: a number, or a plain decimal number as text. Anything else is NaN. */
+const capOf = (value: unknown): number => (
+  typeof value === 'number' || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)) ? Number(value) : NaN
+);
 
 // A scope is presenter input. Indexing it once makes a containment check cost the
 // size of the token being checked, not the size of the scope it is checked
@@ -238,7 +240,8 @@ function scopeContainmentViolations(parent: any, child: any): string[] {
   // 1. action-type containment
   const violations: string[] = scopeViolations(parent.scope, child.scope);
 
-  // 2. value containment
+  // 2. value containment. A cap that is there but cannot be read is a violation,
+  //    also below a parent without one: it must never turn into "no cap".
   const parentCap = parent.max_value_usd;
   const parentCapNumber = capOf(parentCap);
   const childCap = child.max_value_usd;
@@ -590,7 +593,7 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
     }
   }
 
-  let prevDelegatee: string | null = null;
+  let prevDelegatee: unknown = null;
   for (const link of chain) {
     const linkReport: any = {
       sequence: link.sequence,
@@ -599,10 +602,13 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
       issues: [] as string[],
     };
 
-    if (prevDelegatee !== null) {
+    // Every link after the head continues from the one its predecessor names. A
+    // predecessor that names nobody is continued by nobody.
+    if (links.length > 0) {
+      const named = typeof prevDelegatee === 'string' && prevDelegatee !== '';
       const boundByParentRef = link.parent_ref === prevDelegatee;
       const boundByDelegator = link.delegator === prevDelegatee;
-      if (!boundByParentRef || !boundByDelegator) {
+      if (!named || !boundByParentRef || !boundByDelegator) {
         checks.chain_links_bound = false;
         linkReport.ok = false;
         linkReport.issues.push('inter_hop_link_broken');

@@ -133,8 +133,8 @@ function delegationLinks(presented) {
         ? [...presented].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
         : null;
 }
-/** A value cap as a number. Whatever is neither a number nor text is NaN, never converted. */
-const capOf = (value) => (typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN);
+/** A value cap: a number, or a plain decimal number as text. Anything else is NaN. */
+const capOf = (value) => (typeof value === 'number' || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)) ? Number(value) : NaN);
 function indexScope(scope) {
     const tokens = new Set();
     const lengths = new Set();
@@ -188,12 +188,9 @@ function scopeViolations(parentScope, childScope) {
 }
 function scopeContainmentViolations(parent, child) {
     const violations = scopeViolations(parent.scope, child.scope);
-    // Cap containment, fail-closed on a non-numeric child cap. When the parent has a
-    // finite cap, the child must be absent/null (inherits) OR a finite number <= parent.
-    // A present-but-non-numeric child cap (e.g. "abc", {}, true) previously coerced to
-    // NaN and the `NaN > parent` comparison was false, so it PASSED containment — a
-    // fail-open (the JS sibling of the Go value-cap bug). Now it is a violation,
-    // matching the Python and Go ports.
+    // Cap containment. A child without a cap inherits its parent's. A cap that is
+    // there but cannot be read is a violation, also below a parent without one: it
+    // must never turn into "no cap".
     const parentCap = parent.max_value_usd;
     const parentCapNum = capOf(parentCap);
     const childCap = child.max_value_usd;
@@ -421,13 +418,14 @@ export function verifyProvenanceOffline(doc, opts = {}) {
     let prevDelegatee = null;
     for (const link of chain) {
         const linkReport = { sequence: link.sequence, delegation_id: link.delegation_id, ok: true, issues: [] };
-        if (prevDelegatee !== null) {
-            if (link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee) {
-                checks.chain_links_bound = false;
-                linkReport.ok = false;
-                linkReport.issues.push('inter_hop_link_broken');
-                errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
-            }
+        // Every link after the head continues from the one its predecessor names. A
+        // predecessor that names nobody is continued by nobody.
+        if (links.length > 0 && (typeof prevDelegatee !== 'string' || prevDelegatee === ''
+            || link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee)) {
+            checks.chain_links_bound = false;
+            linkReport.ok = false;
+            linkReport.issues.push('inter_hop_link_broken');
+            errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
         }
         const expM = parseInstant(link.expires_at);
         if (Number.isNaN(expM) || expM < now) {
@@ -782,13 +780,14 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
     let prevDelegatee = null;
     for (const link of chain) {
         const linkReport = { sequence: link.sequence, delegation_id: link.delegation_id, ok: true, issues: [] };
-        if (prevDelegatee !== null) {
-            if (link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee) {
-                checks.chain_links_bound = false;
-                linkReport.ok = false;
-                linkReport.issues.push('inter_hop_link_broken');
-                errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
-            }
+        // Every link after the head continues from the one its predecessor names. A
+        // predecessor that names nobody is continued by nobody.
+        if (links.length > 0 && (typeof prevDelegatee !== 'string' || prevDelegatee === ''
+            || link.parent_ref !== prevDelegatee || link.delegator !== prevDelegatee)) {
+            checks.chain_links_bound = false;
+            linkReport.ok = false;
+            linkReport.issues.push('inter_hop_link_broken');
+            errors.push(`delegation ${quote(link.delegation_id)}: parent_ref "${quote(link.parent_ref)}" / delegator "${quote(link.delegator)}" does not bind to prior delegatee "${quote(prevDelegatee)}"`);
         }
         const expM = parseInstant(link.expires_at);
         if (Number.isNaN(expM) || expM < now) {

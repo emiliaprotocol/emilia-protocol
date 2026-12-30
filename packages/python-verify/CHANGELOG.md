@@ -59,6 +59,17 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
   that are not an object of named limits must be repeated unchanged by the next
   delegation.
 
+### Security: a delegation's cap, recipient and clock must be readable
+
+- `verify_provenance_offline` reads `max_value_usd` as a number, or as a plain
+  decimal number written as text (`"1000.50"`). A cap that is there but is anything
+  else makes the delegation exceed its parent, whether or not the parent has a
+  cap. It used to count as no cap when the parent had none.
+- A delegation that names no `delegatee` cannot be continued. The link after it
+  used not to be checked against anything.
+- An `opts["now"]` that is given but is not a finite number refuses the document
+  instead of switching the expiry checks off or falling back to the local clock.
+
 ### Fixed
 
 - `verify_provenance_offline` checks scope containment in time that follows the

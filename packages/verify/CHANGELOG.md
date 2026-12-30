@@ -76,6 +76,15 @@ What to change: write times as `Date.prototype.toISOString()` does.
   Constraints that are not an object of named limits must be repeated unchanged by
   the next delegation.
 
+### Security: a delegation's cap and recipient must be readable
+
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` read `max_value_usd` as
+  a number, or as a plain decimal number written as text (`"1000.50"`). A cap that
+  is there but is anything else, such as an empty string, `"1e3"` or `"0x10"`,
+  makes the delegation exceed its parent, whether or not the parent has a cap.
+- A delegation that names no `delegatee` cannot be continued. The link after it
+  was not checked against anything when the name was `null`.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`
