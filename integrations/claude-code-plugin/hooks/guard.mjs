@@ -84,8 +84,8 @@ const ti = evt.tool_input || {};
 // Each entry covers the usual ways to write one kind of command: flags together
 // or apart, short or long, before or after the other arguments. Its cost has to
 // stay linear in the length of the command: Claude Code does not hold a call whose
-// hook runs out of time. guard_hook.py in ../../claude-agent-sdk has the same rm,
-// git push, terraform, kubectl and aws entries, and one table of commands
+// hook runs out of time. guard_hook.py in ../../claude-agent-sdk has the same
+// entries, and also rm -f and git rm -r. One table of commands
 // (tests/fixtures/guard-commands.json) tests both guards.
 const re = String.raw;
 // One shell word, and the options a tool takes before its subcommand, each with
@@ -126,10 +126,11 @@ const DESTRUCTIVE_SHELL = [
     commandWith(re `\brm(?<!--rm)(?=\s)`, [RECURSIVE, FORCE], RM_GAP),
     // git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
     commandWith(re `\bgit${OPTIONS}${SPACE}+push(?=\s)`, [re `(?:--force|${SPACE}(?:-[dnquv46]*f|--mirror\b|["']?\+\S))`]),
-    /\bgit\s+reset\s+--hard/i, /\b(drop|truncate)\s+(table|database)\b/i, /\bdelete\s+from\b/i,
+    commandWith(re `\bgit${OPTIONS}${SPACE}+reset(?=\s)`, ['--hard']),
+    /\b(drop|truncate)\s+(table|database)\b/i, /\bdelete\s+from\b/i,
     /\bdd\s+if=/i, /\bmkfs\b/i, /\b(shutdown|reboot|halt)\b/i, /:\s*\(\s*\)\s*\{/,
-    // curl … | sh, at the first pipe after the download
-    commandWith(re `\b(?:curl|wget)\b`, [re `\|\s*(?:sudo\s+)?(?:ba)?sh`], '[^|]'),
+    // curl … | sh, at the first pipe after the download, but not curl … | sha256sum
+    commandWith(re `\b(?:curl|wget)\b`, [re `\|\s*(?:sudo\s+)?(?:ba)?sh\b`], '[^|]'),
     /\bchmod\s+-R\s+777/i, /\bnpm\s+publish\b/i,
     new RegExp(re `\bterraform(?:${SPACE}+--?chdir=${WORD})?${SPACE}+(?:apply|destroy)`, 'i'),
     new RegExp(re `\bkubectl${OPTIONS}${SPACE}+delete`, 'i'),

@@ -1,11 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """EMILIA Guard for the Claude Agent SDK (Python) — a PreToolUse hook.
 
-Gives any claude-agent-sdk application the same gate as the Claude Code plugin:
-money/external MCP tool calls are HELD until a named human approves on their
-own device (Face ID / passkey), and proceed only with an offline-verifiable
-Trust Receipt. Destructive local commands fall back to permissionDecision
-"ask". FAIL-CLOSED: any error, timeout, or denial → ask/deny, never allow.
+The Claude Code plugin's counterpart for claude-agent-sdk applications (the
+README lists what differs): money/external MCP tool calls are HELD until a named
+human approves on their own device (Face ID / passkey), with an offline-verifiable
+Trust Receipt. For such a call the hook answers
+
+    allow   only once a named human has approved it
+    deny    when that human rejects it, or policy denies it
+    ask     in every other case (FAIL-CLOSED): policy requires no signoff, nobody
+            decides in time, an error, no API key
+
+Destructive local commands always get "ask". The application answers it, in its
+can_use_tool callback. If it has no way to answer, the SDK refuses the call.
 
 Usage:
 
@@ -52,8 +59,8 @@ TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
 # Each entry covers the usual ways to write one kind of command: flags together or
 # apart, short or long, before or after the other arguments. Its cost has to stay
 # linear in the length of the command, because the hook runs on the application's
-# event loop. guard.mts in ../claude-code-plugin/hooks has the same rm, git push,
-# terraform, kubectl and aws entries, and one table of commands
+# event loop. guard.mts in ../claude-code-plugin/hooks has the same entries, except
+# that this list also has rm -f and git rm -r. One table of commands
 # (tests/fixtures/guard-commands.json) tests both guards.
 
 # One shell word, and the options a tool takes before its subcommand, each with at
@@ -97,16 +104,18 @@ _DESTRUCTIVE = re.compile("|".join((
     _command_with(_RM, _RECURSIVE, _FORCE, gap=_RM_GAP),
     # git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
     _command_with(rf"\bgit{_OPTIONS}{_SPACE}+push(?=\s)", rf"""(?:--force|{_SPACE}(?:-[dnquv46]*f|--mirror\b|["']?\+\S))"""),
-    r"\bgit\s+reset\s+--hard", r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
-    r"\bdd\s+if=", r"\bmkfs\b",
-    # curl … | sh, at the first pipe after the download
-    _command_with(r"\bcurl\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh", gap=r"[^|]"),
-    r"\bnpm\s+publish\b",
+    _command_with(rf"\bgit{_OPTIONS}{_SPACE}+reset(?=\s)", "--hard"),
+    r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
+    r"\bdd\s+if=", r"\bmkfs\b", r"\b(?:shutdown|reboot|halt)\b", r":\s*\(\s*\)\s*\{",
+    # curl … | sh, at the first pipe after the download, but not curl … | sha256sum
+    _command_with(r"\b(?:curl|wget)\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh\b", gap=r"[^|]"),
+    r"\bchmod\s+-R\s+777", r"\bnpm\s+publish\b",
     rf"\bterraform(?:{_SPACE}+--?chdir={_WORD})?{_SPACE}+(?:apply|destroy)",
     rf"\bkubectl{_OPTIONS}{_SPACE}+delete",
     # aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
     rf"\baws{_OPTIONS}{_SPACE}+[^\s;&|]+{_OPTIONS}{_SPACE}+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",
     r"\bsudo\b",
+    _command_with(r"\b(?:cat|base64|curl)\b", r"\.env\b", gap=r"[^\n]"),
 )), re.I)
 # rm -r in any place, with or without -f. Without -f, rm asks before it deletes a
 # write-protected file, but only on a terminal, and the Bash tool gives it none.
@@ -177,7 +186,10 @@ def _ep(path: str, body: dict | None = None) -> dict:
 
 
 def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
-    """Mint → signoff → poll. Runs in a thread (urllib is blocking)."""
+    """Mint → signoff → poll. Runs in a thread (urllib is blocking).
+
+    Answers "allow" only once a named human has approved.
+    """
     amount = next((float(v) for v in (tool_input.get("amount"), tool_input.get("value"))
                    if isinstance(v, (int, float)) and v > 0), None)
     mint = _ep("/api/v1/trust-receipts", {
@@ -192,7 +204,10 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
     if mint.get("decision") == "deny":
         return _decision("deny", f"EMILIA — BLOCKED by policy: {'; '.join(mint.get('reasons', []) or ['denied'])}")
     if not mint.get("signoff_required"):
-        return _decision("allow", f"EMILIA — allowed by policy. receipt {mint['receipt_id']} (verifiable offline)")
+        # Policy has no objection, but nobody has approved the call either. Policy was
+        # told only the tool's name and an amount.
+        return _decision("ask", f"EMILIA — policy requires no signoff, so nobody has approved {tool_name}. "
+                                f"Confirm a human intends it. receipt {mint['receipt_id']}")
 
     sig = _ep("/api/v1/signoffs/request", {"receipt_id": mint["receipt_id"], "comment": tool_name})
     url = f"{BASE_URL}/signoff/{sig['signoff_id']}"
