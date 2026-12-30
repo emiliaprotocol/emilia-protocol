@@ -8,37 +8,36 @@
 # crypto and no I/O. Runs the JS reference verifier over the canonical vectors
 # and the @emilia-protocol/verify suite.
 #
-# Works both from a checked-out repo and from inside an unpacked bundle
-# (which ships conformance/ + verify-lib/).
+# Works both from a checked-out repo and from inside an unpacked bundle, which
+# keeps these files at the same relative paths.
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Locate inputs in either layout.
-if [ -d "$HERE/verify-lib" ]; then
-  VERIFY_TEST="$HERE/verify-lib/test.js"
-  VECTORS="$HERE/conformance/vectors/receipts.v1.json"
-  JS_RUNNER="$HERE/conformance/runners/run-js.mjs"
-else
-  ROOT="$(cd "$HERE/../.." && pwd)"
-  VERIFY_TEST="$ROOT/packages/verify/test.js"
-  VECTORS="$ROOT/conformance/vectors/receipts.v1.json"
-  JS_RUNNER="$ROOT/conformance/runners/run-js.mjs"
-fi
+ROOT="$HERE"
+[ -d "$ROOT/packages/verify" ] || ROOT="$(cd "$HERE/../.." && pwd)"
 
 fail=0
 echo "▸ Offline conformance vectors (JS reference verifier)…"
-if node "$JS_RUNNER" "$VECTORS" >/dev/null 2>&1; then
-  echo "  ✓ canonical receipt vectors verify with no network"
+# The runner prints what it finds for each vector. Every one has to be as expected.
+VECTORS="$ROOT/conformance/vectors/receipts.v1.json"
+if out="$( { node "$ROOT/conformance/runners/run-js.mjs" "$VECTORS" | node -e '
+  const fs = require("node:fs");
+  const { vectors } = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const found = new Map(JSON.parse(fs.readFileSync(0, "utf8")).map((row) => [row.id, row.valid]));
+  const wrong = vectors.filter((vector) => found.get(vector.id) !== vector.expect.valid);
+  for (const { id } of wrong) console.log("not as expected: " + id);
+  if (vectors.length === 0 || wrong.length > 0) process.exit(1);
+  console.log(vectors.length);' "$VECTORS"; } 2>&1 )"; then
+  echo "  ✓ ${out##*$'\n'} canonical receipt vectors verify, or are refused, as they should be, with no network"
 else
-  echo "  ✗ conformance verifier failed"; fail=1
+  echo "  ✗ conformance verifier failed:"; tail -20 <<<"$out"; fail=1
 fi
 
 echo "▸ @emilia-protocol/verify suite (pure Node crypto)…"
-if node --test "$VERIFY_TEST" >/dev/null 2>&1; then
+if out="$(node --test "$ROOT/packages/verify/test.js" 2>&1)"; then
   echo "  ✓ verify suite passes with no network"
 else
-  echo "  ✗ verify suite failed"; fail=1
+  echo "  ✗ verify suite failed:"; tail -20 <<<"$out"; fail=1
 fi
 
 echo

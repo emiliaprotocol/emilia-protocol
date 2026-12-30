@@ -200,7 +200,9 @@ prechecks (`/api/v1/adapters/fin/*/precheck`, `/api/v1/adapters/gov/*/precheck`)
 run the same check (`lib/guard-receipt-checks.ts`) and give the same answers, in
 every enforcement mode the caller names. A key that calls one of them needs an
 entry whose `subject_ref` is its entity id, in its organization, that covers the
-action type and the amount. The operator adds the entry; there is no address for it.
+action type and the amount. The operator adds the entry; there is no address for it. In
+an [air-gapped install](../deploy/airgap/README.md#let-a-person-approve), `authority.sh`
+adds it.
 
 There is one exception. A key that the server itself issued as a self-serve pilot
 (`/api/pilot/sandbox/provision`) can do nothing but observe, and its organization

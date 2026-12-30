@@ -5,17 +5,48 @@
 #
 # Produces a single tarball containing every image, the compose file, the
 # migrations, the install/verify scripts, and the env template. Transfer the
-# tarball to the isolated host and run install.sh there — no network required at
-# install time.
+# tarball to the isolated host and follow its README.md there — no network required
+# at install time.
 #
 # Usage:  deploy/airgap/bundle.sh [version]
 # Output: dist/ep-airgap-<version>.tar.gz  (+ .sha256)
+#
+#         deploy/airgap/bundle.sh --files-only <directory>
+# puts everything but the images into that directory, without Docker (audit.sh).
 
 set -euo pipefail
 
-VERSION="${1:-$(node -p "require('./package.json').version" 2>/dev/null || echo dev)}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+stage_files() {
+  local to="$1" doc
+  cd "$ROOT"
+  mkdir -p "$to/migrations" "$to/sql" "$to/scripts"
+  cp deploy/airgap/{docker-compose.airgap.yml,.env.airgap.example,skip-migrations.txt} "$to/"
+  cp deploy/airgap/{install,verify,verify-offline,authority}.sh "$to/"
+  cp supabase/migrations/*.sql "$to/migrations/"
+  cp deploy/airgap/sql/*.sql supabase/roles.sql "$to/sql/"
+  # Uses nothing but Node.js, so secrets are made and renewed on the isolated host.
+  cp scripts/airgap-keys.mjs "$to/scripts/"
+  # Offline verification (the core EP property works with no network): the verifier,
+  # the vectors, and the files of lib that the runner loads, each at its own path.
+  tar --exclude=node_modules -cf - conformance/vectors conformance/runners packages/verify \
+    lib/{canonical-json,crypto,strict-json}.js lib/handshake/{binding,invariants}.js \
+    lib/authority/{authority-doc,document-proof-join,proof}.js \
+    lib/evidence/{admissibility,effect-predicates,evidence-graph}.js | tar -C "$to" -xf -
+  echo '{"type":"module"}' > "$to/lib/package.json"
+  # README.md links to documents of this repository. Take them along.
+  sed 's#](\.\./\.\./docs/#](docs/#g' deploy/airgap/README.md > "$to/README.md"
+  for doc in $(grep -o '](docs/[^)#]*' "$to/README.md" | cut -c3- | sort -u); do
+    mkdir -p "$to/$(dirname "$doc")"; cp "$doc" "$to/$doc"
+  done
+}
+if [ "${1:-}" = --files-only ]; then
+  stage_files "$(mkdir -p "$2" && cd "$2" && pwd)"; exit
+fi
+
 cd "$ROOT"
+VERSION="${1:-$(node -p "require('./package.json').version" 2>/dev/null || echo dev)}"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -47,18 +78,7 @@ echo "▸ Saving images to the bundle…"
 docker save "$APP_IMAGE" "${DEP_IMAGES[@]}" -o "$STAGE/images.tar"
 
 echo "▸ Staging compose, migrations, scripts, env template…"
-cp deploy/airgap/docker-compose.airgap.yml "$STAGE/"
-cp deploy/airgap/install.sh deploy/airgap/verify.sh deploy/airgap/verify-offline.sh "$STAGE/"
-cp deploy/airgap/.env.airgap.example "$STAGE/"
-cp deploy/airgap/README.md "$STAGE/"
-mkdir -p "$STAGE/migrations" "$STAGE/sql"
-cp supabase/migrations/*.sql "$STAGE/migrations/"
-cp deploy/airgap/skip-migrations.txt "$STAGE/"
-cp deploy/airgap/sql/*.sql supabase/roles.sql "$STAGE/sql/"
-# Offline verification fixtures (the core EP property works with no network).
-mkdir -p "$STAGE/conformance"
-cp -r conformance/vectors conformance/runners "$STAGE/conformance/" 2>/dev/null || true
-cp -r packages/verify "$STAGE/verify-lib"
+stage_files "$STAGE"
 
 # A manifest the installer + auditor can check against (no surprise images).
 {
@@ -73,4 +93,4 @@ tar -C "$WORK" -czf "$TARBALL" "$NAME"
 
 echo "✓ Bundle: $TARBALL"
 echo "  $(cat "$TARBALL.sha256")"
-echo "  Transfer the tarball + .sha256 to the isolated host, then run install.sh."
+echo "  Transfer the tarball + .sha256 to the isolated host and follow its README.md there."

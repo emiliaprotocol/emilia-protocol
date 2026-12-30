@@ -591,6 +591,16 @@ export function isPublicEntityRegistrationEnabled(): boolean {
 }
 
 /**
+ * Whether POST /api/pilot/sandbox/provision gives an observe-only key to anybody
+ * who asks. The hosted service offers that. An air-gapped install (EP_AIRGAP=1,
+ * set by deploy/airgap) keeps it behind the switch above, like every other way to
+ * get a key without having one.
+ */
+export function isPilotSandboxEnabled(): boolean {
+  return process.env.EP_AIRGAP !== '1' || isPublicEntityRegistrationEnabled();
+}
+
+/**
  * Assurance-tier quorum enforcement at consume. A 'dual' value tier (e.g.
  * payment >= $1M) requires TWO distinct, individually-authorized Class-A
  * approvals before consume, not one. Default ON (fail-closed): a receipt the
