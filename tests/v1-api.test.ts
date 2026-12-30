@@ -754,16 +754,30 @@ describe('GET /api/v1/trust-receipts/:id', () => {
       { event_type: 'guard.signoff.requested', actor_id: 'user_1', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:00:30Z' },
       { event_type: 'guard.signoff.approved', actor_id: 'user_2', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:01:00Z' },
     ];
-    mockGetGuardedClient.mockReturnValue(makeSupabase({
-      audit_events: { resolve: { data: events, error: null } },
-    }));
-    const res = await readReceipt(req(), {
-      params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const read = async (authorityRows) => {
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: events, error: null } },
+        authorities: { resolve: { data: authorityRows, error: null } },
+      }));
+      const res = await readReceipt(req(), {
+        params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    const body = await read([{ authority_id: 'auth_1', status: 'active', subject_ref: 'user_2', role: null }]);
     expect(body.receipt_status).toBe('approved_pending_consume');
     expect(body.timeline_event_count).toBe(3);
+    expect(body).toMatchObject({ approvals_required: 1, approvals_counted: 1, approval_refusal: null });
+
+    // Consume refuses an approver without authority, so the status is not "approved".
+    expect(await read([])).toMatchObject({
+      receipt_status: 'pending_signoff',
+      approvals_required: 1,
+      approvals_counted: 0,
+      approval_refusal: 'authority_invalid',
+    });
   });
 
   it('hides a receipt from a same-organization peer without receipt.read', async () => {

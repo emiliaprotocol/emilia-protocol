@@ -11,6 +11,11 @@ import { authenticateGuardRequest } from '@/lib/guard-auth.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
+import {
+  approvalProgress,
+  evaluateReceiptApprovals,
+  receiptNeedsSeveralPeople,
+} from '@/lib/guard-approvals.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
 import { resolveReceiptStatus } from '@/lib/guard-evidence-receipt.js';
 import { canReadReceipt } from '@/lib/tenant-binding';
@@ -74,13 +79,21 @@ export async function GET(
     const signoffApproved = findBoundSignoffDecision(events, created, 'guard.signoff.approved');
     const signoffRejected = findBoundSignoffDecision(events, created, 'guard.signoff.rejected');
 
+    // "Approved" means that the consume step would accept the approvals: one
+    // person, two people or the quorum, whatever this receipt requires. Until
+    // then the answer is pending, with how many of how many people approved.
+    const approval = await evaluateReceiptApprovals(supabase, { created, events });
     const receipt_status = resolveReceiptStatus(base, {
       approved: signoffApproved,
       rejected: signoffRejected,
       consumed,
+      approval,
     });
 
-    const decisiveSignoff = signoffApproved || signoffRejected;
+    // One of several approvals decides nothing yet.
+    const decisiveSignoff = receiptNeedsSeveralPeople(base)
+      ? signoffRejected || (approval.satisfied ? approval.counted[0] : null)
+      : signoffApproved || signoffRejected;
 
     return NextResponse.json({
       receipt_id: receiptId,
@@ -96,6 +109,7 @@ export async function GET(
       expires_at: base.expires_at,
       signoff_required: base.signoff_required,
       receipt_status,
+      ...approvalProgress(approval),
       // Key class of the decisive signoff, per the EP draft §5.1 labeling
       // requirement: 'A' = approver-held device key (WebAuthn assertion on
       // file), 'C' = operator-custodied (bearer-key auth, server-recorded).
