@@ -48,7 +48,8 @@ What you have to change:
   evidence again: it is unsigned if somebody is missing.
 - The approver of a one-person receipt, too, must hold a valid authority and
   key before the receipt is called approved or signed, as consume has always
-  required. If the approver registry cannot be read, the status is pending with
+  required. Enrolling a passkey does not grant an authority; check that every
+  approver has one. If the approver registry cannot be read, the status is pending with
   `approver_registry_unavailable`, the evidence is unsigned, and the Cloud lists
   answer with an error.
 

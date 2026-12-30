@@ -2326,8 +2326,8 @@ components:
     EvidenceSignoff:
       type: object
       description: |
-        Who approved, and how many people must. While fewer approvals count than
-        the receipt requires, it has no decision and the packet is not signed.
+        Who approved, and how many people must. The packet is signed only once
+        `approvals_counted` reaches `approvals_required`.
       properties:
         required: { type: boolean }
         approvals_required:
@@ -2362,8 +2362,18 @@ components:
               approver_key_class: { type: string, nullable: true, enum: [A, C] }
               decision_evidence: { type: object, nullable: true }
         approver_id: { type: string, nullable: true }
-        recorded_decision: { type: string, nullable: true, enum: [approved, denied] }
-        decision: { type: string, nullable: true, enum: [approved, denied] }
+        recorded_decision:
+          type: string
+          nullable: true
+          enum: [approved, denied]
+          description: |
+            What the person who was asked decided. When several people must
+            approve it is null until all of them have, or one has denied.
+        decision:
+          type: string
+          nullable: true
+          enum: [approved, denied]
+          description: The same, when the deciding signoff is device-signed
         approved_at: { type: string, format: date-time, nullable: true }
         rejected_at: { type: string, format: date-time, nullable: true }
         decision_evidence_signed: { type: boolean }
