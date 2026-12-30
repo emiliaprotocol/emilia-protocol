@@ -507,8 +507,8 @@ P-256 WebAuthn evidence. Raw JSON, independently pinned profile/revision/mapping
 role key, RP ID and origins are required. Actual-action, nonce, initiator and
 time inputs are additionally required for `authorizes_action: true`.
 
-This source addition is not yet a package release. It does not alter v1 or
-opt Gate into the profile. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
+This source addition is not yet a package release, so the npm package does not
+contain this entry point. It does not alter v1 or opt Gate into the profile. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
 for examples, parser/time limits and the separate consumption requirement.
 
 ### `verifyTrustReceipt(receipt, { approverKeys, logPublicKey, now })`

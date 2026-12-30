@@ -4,7 +4,10 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.30.3
+
+- Pin `@emilia-protocol/verify` 8.0.1 and `@emilia-protocol/require-receipt`
+  0.9.2, which carry the same checks. Publish both first.
 
 ### Security: presented fields are type-checked before they are decoded
 

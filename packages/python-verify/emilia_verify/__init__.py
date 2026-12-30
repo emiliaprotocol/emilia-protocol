@@ -3401,6 +3401,17 @@ class _TspNode:
         return self.buf[self.content_start - self.header_len:self.content_end]
 
 
+# Above every tag number and OID arc this reader recognizes.
+_TSP_BASE128_MAX = (1 << 31) - 1
+
+
+def _tsp_base128(value: int, octet: int) -> int:
+    """Append seven bits to a tag number or OID arc. Saturates, so decoding takes
+    time linear in the input. Does not refuse: a valid token may carry a
+    UUID-based (2.25) signed attribute type."""
+    return min((value << 7) | (octet & 0x7F), _TSP_BASE128_MAX)
+
+
 def _tsp_read_tlv(buf: bytes, offset: int) -> _TspNode:
     """Minimal DER TLV reader; every bound validated so a truncated/over-long
     field raises _TspDerError (mirrors readTLV in the JS reference)."""
@@ -3419,7 +3430,7 @@ def _tsp_read_tlv(buf: bytes, offset: int) -> _TspNode:
                 raise _TspDerError("truncated high tag")
             b = buf[p]
             p += 1
-            tag = (tag << 7) | (b & 0x7F)
+            tag = _tsp_base128(tag, b)
             if not (b & 0x80):
                 break
     if p >= len(buf):
@@ -3463,7 +3474,7 @@ def _tsp_decode_oid(node: _TspNode) -> str:
     parts = [first // 40, first % 40]
     value = 0
     for i in range(1, len(b)):
-        value = (value << 7) | (b[i] & 0x7F)
+        value = _tsp_base128(value, b[i])
         if not (b[i] & 0x80):
             parts.append(value)
             value = 0
@@ -3738,7 +3749,10 @@ def _tsp_verify_signer_info(signer_info: dict, e_content_raw: bytes, loaded_keys
         return {"ok": False, "reason": "unsupported_digest_algorithm"}
 
     if signed_attrs is not None:
-        attrs = _tsp_parse_attributes(signed_attrs)
+        try:
+            attrs = _tsp_parse_attributes(signed_attrs)
+        except _TspDerError:
+            return {"ok": False, "reason": "unparseable_token"}
         ct_nodes = attrs.get(_TSP_OID_CONTENT_TYPE)
         if not ct_nodes or len(ct_nodes) != 1:
             return {"ok": False, "reason": "missing_content_type_attr"}
