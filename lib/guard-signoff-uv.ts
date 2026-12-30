@@ -26,6 +26,7 @@
 // treated as NOT sufficient — never admitted on the label alone.
 
 import { verifyWebAuthnSignoff } from '../packages/verify/index.js';
+import { isApprovalContext } from '../packages/verify/quorum.js';
 
 /**
  * Re-derive the real WebAuthn UV verdict from a stored single-signoff decision.
@@ -45,8 +46,8 @@ import { verifyWebAuthnSignoff } from '../packages/verify/index.js';
  *                                       the relying party
  * @returns {{ verified: boolean, reason: string, checks?: object }}
  *   verified=true ONLY when the assertion is present, binds expectedActionHash,
- *   verifies against the key, asserts user presence AND user verification, and
- *   (when rpId supplied) is scoped to the expected RP.
+ *   signs an approval, verifies against the key, asserts user presence AND user
+ *   verification, and (when rpId supplied) is scoped to the expected RP.
  */
 type SignoffDecision = {
   context?: Record<string, any>;
@@ -95,6 +96,13 @@ export function deriveSignoffUserVerification({
   // different action can never satisfy the gate.
   if (expectedActionHash && context.action_hash !== expectedActionHash) {
     return { verified: false, reason: 'action_hash_mismatch' };
+  }
+
+  // The record says the person approved. Their device signed the answer inside
+  // the context, so only that answer decides: a genuine signature over a denial
+  // is never the approval this gate looks for.
+  if (!isApprovalContext(context)) {
+    return { verified: false, reason: 'decision_not_approved' };
   }
 
   // Reconstruct the portable EP-SIGNOFF-v1 object exactly as the quorum bridge

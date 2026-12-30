@@ -22,13 +22,14 @@ function canon(v) {
 }
 
 // Build a real P-256 assertion + enrolled SPKI, mirroring approve-webauthn.
-function build({ flags = 0x05, actionHash = ACTION_HASH, rpId = RP_ID, origin = ORIGIN, crossOrigin = false } = {}) {
+function build({ flags = 0x05, actionHash = ACTION_HASH, rpId = RP_ID, origin = ORIGIN, crossOrigin = false, signed: answer = {} } = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const context = {
     ep_version: '1.0', context_type: 'ep.signoff.v1',
     action_hash: actionHash, approver: 'ap_controller', initiator: 'user_1',
     nonce: 'sig_' + 'c'.repeat(32),
     issued_at: '2026-06-09T17:21:05.000Z', expires_at: '2026-06-09T17:26:05.000Z',
+    ...answer,
   };
   const challenge = crypto.createHash('sha256').update(canon(context), 'utf8').digest().toString('base64url');
   const clientData = Buffer.from(
@@ -81,6 +82,21 @@ describe('deriveSignoffUserVerification', () => {
     });
     expect(r.verified).toBe(false);
     expect(r.reason).toBe('action_hash_mismatch');
+  });
+
+  it('reads the signed answer: only an approval satisfies the gate', () => {
+    const answer = (signed) => {
+      const { decision, spki } = build({ signed });
+      const { verified, reason } = deriveSignoffUserVerification({
+        decision, approverPublicKeySpki: spki, expectedActionHash: ACTION_HASH, rpId: RP_ID, allowedOrigins: [ORIGIN],
+      });
+      return [verified, reason];
+    };
+    expect(answer({ decision: 'approved' })).toEqual([true, 'user_verified']);
+    expect(answer({})).toEqual([true, 'user_verified']);
+    for (const decision of ['denied', 'rejected', 'later', null]) {
+      expect(answer({ decision })).toEqual([false, 'decision_not_approved']);
+    }
   });
 
   it('refuses when the assertion was scoped to a DIFFERENT relying party', () => {
