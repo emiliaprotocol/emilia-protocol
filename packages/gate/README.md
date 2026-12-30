@@ -1221,6 +1221,11 @@ A field that the list does not name is not required. But where the receipt state
 than the approved one is refused, although the default list does not have that field. What only one
 of the two states is not compared: list every field that matters.
 
+With a [capability](#capability-receipts) whose signed scope matches the action, the scope decides.
+Only the listed fields are compared with the base receipt, so another `counterparty_name` can run. A
+record that is edited in place while the store answers does not run, and by then the spend is used up
+(`effect_indeterminate`).
+
 **Where the receipt must sign them.** Directly in the claim (`payload.claim.amount_usd`), or in
 the action that the issuer signs as one object, `payload.claim.canonical_action`. The EMILIA hosted
 service signs a payment only in the second way. Gate reads a field from `canonical_action` only when
@@ -1384,6 +1389,11 @@ approval of $200 for one payee then also runs a payment of any other amount to a
 else. Leave a single field out of it, and nobody notices when the receipt signs another
 value there. A manifest with `required_fields` closes both gaps, because there a field
 that is missing is a refusal.
+
+With a [capability](#capability-receipts) whose signed scope matches the action, a gate without a
+manifest compares no field with the receipt: the scope that the issuer signed decides. A record that
+is edited in place while the store answers does not run, and the spend is used up
+(`effect_indeterminate`).
 
 ## Framework adapters
 
