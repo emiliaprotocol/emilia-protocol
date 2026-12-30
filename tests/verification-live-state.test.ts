@@ -102,6 +102,7 @@ function createDatabase() {
           update: (values: Row) => { changes = values; return query; },
           eq: (column: string, value: unknown) => where((row) => row[column] === value),
           neq: (column: string, value: unknown) => where((row) => row[column] !== value),
+          in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
           is: (column: string, value: unknown) => where((row) => (row[column] ?? null) === value),
           contains: (column: string, part: Row) => where((row) => Object.entries(part).every(([key, value]) => row[column]?.[key] === value)),
           limit: (n: number) => { max = n; return query; },
@@ -176,6 +177,8 @@ describe('POST /api/commit/verify reads current state', () => {
     const commitId = await issue();
     expect(await verify(commitId)).toMatchObject({ valid: true, status: 'active' });
 
+    db.rows('entities').push({ id: h.caller.id, entity_id: callerId });
+    db.rows('receipts').push({ receipt_id: 'ep_rcpt_1', entity_id: h.caller.id });
     const fulfilled = await receiptRoute(post({ receipt_id: 'ep_rcpt_1' }), commitParams(commitId));
     expect(fulfilled.status).toBe(200);
 
