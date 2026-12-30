@@ -179,7 +179,7 @@ ${p.name} [${p.family}]
 `;out+=`  ${p.description}
 `;if(p.min_confidence)out+=`  min confidence: ${p.min_confidence}
 `}out+=`
-Use ep_trust_evaluate with a policy name to evaluate an entity.`;return out}case"ep_create_delegation":{if(!API_KEY2)return"Error: EP_API_KEY required to create delegations.";const body={principal_id:args.principal_id,agent_entity_id:args.agent_entity_id,scope:args.scope,max_value_usd:args.max_value_usd??null,expires_at:args.expires_at||null,constraints:args.constraints||null};const data=await epFetch("/api/delegations/create",{method:"POST",auth:true,body});return`Delegation created.
+Use ep_trust_evaluate with a policy name to evaluate an entity.`;return out}case"ep_create_delegation":{if(!API_KEY2)return"Error: EP_API_KEY required to create delegations.";if(typeof args.max_value_usd==="number"&&!Number.isFinite(args.max_value_usd)){return"Error: max_value_usd must be a number of 0 or more. No delegation was created."}const body={principal_id:args.principal_id,agent_entity_id:args.agent_entity_id,scope:args.scope,max_value_usd:args.max_value_usd??null,expires_at:args.expires_at||null,constraints:args.constraints||null};const data=await epFetch("/api/delegations/create",{method:"POST",auth:true,body});return`Delegation created.
 ID: ${data.delegation_id}
 Principal: ${data.principal_id}
 Agent: ${data.agent_entity_id}

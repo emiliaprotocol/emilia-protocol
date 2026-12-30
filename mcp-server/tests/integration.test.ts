@@ -198,6 +198,15 @@ describe.skipIf(SKIP)('a value of zero and the key of the trust gate', () => {
     }
   });
 
+  // JSON reads 1e999 as Infinity and writes Infinity as null, which is no limit.
+  it.each([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN])(
+    'ep_create_delegation refuses %s as a limit and sends nothing', async (max_value_usd) => {
+      fetchSpy.mockClear();
+      const answer = await handleTool('ep_create_delegation', { principal_id: 'p1', agent_entity_id: 'a1', scope: ['purchase'], max_value_usd });
+      expect(answer).toBe('Error: max_value_usd must be a number of 0 or more. No delegation was created.');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
   it('ep_trust_gate sends the API key', async () => {
     mockOk({ decision: 'allow', entity_id: 'e1' });
     await handleTool('ep_trust_gate', { entity_id: 'e1', action: 'purchase' });

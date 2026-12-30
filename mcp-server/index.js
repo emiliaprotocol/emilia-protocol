@@ -1272,6 +1272,10 @@ async function handleTool(name, args) {
         case 'ep_create_delegation': {
             if (!API_KEY)
                 return 'Error: EP_API_KEY required to create delegations.';
+            // JSON writes a number that is not finite as null, and null is no limit.
+            if (typeof args.max_value_usd === 'number' && !Number.isFinite(args.max_value_usd)) {
+                return 'Error: max_value_usd must be a number of 0 or more. No delegation was created.';
+            }
             const body = {
                 principal_id: args.principal_id,
                 agent_entity_id: args.agent_entity_id,
