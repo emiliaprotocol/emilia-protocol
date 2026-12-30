@@ -365,7 +365,10 @@ export function validateTransition(
 // =============================================================================
 
 /**
- * Abuse patterns to detect and throttle.
+ * Abuse patterns to detect. `rate_limit` refuses a request, and only for what
+ * its filer did. `flag_for_review` refuses nothing: the request is accepted and
+ * logged for the operator. What others did must not keep an appeal out, or an
+ * entity could silence reports about itself and disputes against it.
  */
 export interface AbusePatternDefinition {
   description: string;
@@ -376,8 +379,8 @@ export interface AbusePatternDefinition {
 
 export const ABUSE_PATTERNS: Record<string, AbusePatternDefinition> = {
   repeated_identical_reports: {
-    description: 'Same entity reported multiple times with same type (and optionally same IP hash) in 24h',
-    detection: 'count reports with matching (entity_id, report_type) in trust_reports within 24h window',
+    description: 'Same IP hash reporting the same entity with the same type multiple times in 24h',
+    detection: 'count reports with matching (entity_id, report_type, reporter_ip_hash) in trust_reports within 24h window',
     threshold: 5,
     action: 'rate_limit',
   },
@@ -415,7 +418,7 @@ export const ABUSE_PATTERNS: Record<string, AbusePatternDefinition> = {
 
 /**
  * Check for abuse patterns on a proposed action.
- * Returns { allowed: true } or { allowed: false, pattern: '...', action: '...' }
+ * Returns { allowed: true }, or the pattern that applies: { allowed, pattern, action }.
  *
  * Consumer-facing appeal surfaces may choose graceful degradation, but trust-
  * bearing write paths MUST pass { failClosed: true } so unavailable counters
@@ -425,7 +428,8 @@ export interface CheckAbuseParams {
   /** Reports: the public id of the entity. */
   entity_id?: string;
   report_type?: string;
-  reporter_ip_hash?: string;
+  /** Without it no limit per address applies. */
+  reporter_ip_hash?: string | null;
   /** Disputes: the internal id of the entity that files. */
   filer_entity_id?: string;
   /** Disputes: the disputed receipt. */
@@ -476,23 +480,26 @@ export async function checkAbuse(
     }
   }
 
-  const refuse = (pattern: string): CheckAbuseResult => (
-    { allowed: false, pattern, action: ABUSE_PATTERNS[pattern].action });
+  const found = (pattern: string): CheckAbuseResult => {
+    const { action } = ABUSE_PATTERNS[pattern];
+    return { allowed: action !== 'rate_limit', pattern, action };
+  };
 
   if (actionType === 'report') {
     const { report_type, reporter_ip_hash } = params;
     // A request names an entity by its public id, trust_reports by its internal one.
     const entity_id = (await find('entities', 'id', 'entity_id', params.entity_id))?.id;
 
-    if (entity_id && await reached('repeated_identical_reports', 'trust_reports', { entity_id, report_type })) {
-      return refuse('repeated_identical_reports');
+    if (reporter_ip_hash) {
+      const identical = { entity_id, report_type, reporter_ip_hash };
+      if (entity_id && await reached('repeated_identical_reports', 'trust_reports', identical)) {
+        return found('repeated_identical_reports');
+      }
+      if (await reached('ip_report_flooding', 'trust_reports', { reporter_ip_hash })) {
+        return found('ip_report_flooding');
+      }
     }
-    if (entity_id && await reached('brigading', 'trust_reports', { entity_id })) {
-      return refuse('brigading');
-    }
-    if (reporter_ip_hash && await reached('ip_report_flooding', 'trust_reports', { reporter_ip_hash })) {
-      return refuse('ip_report_flooding');
-    }
+    if (entity_id && await reached('brigading', 'trust_reports', { entity_id })) return found('brigading');
   }
 
   if (actionType === 'dispute') {
@@ -502,11 +509,9 @@ export async function checkAbuse(
     // filer, otherwise the entity it is about.
     const otherSide = receipt?.entity_id === filer ? receipt?.submitted_by : receipt?.entity_id;
 
+    if (await reached('dispute_flooding', 'disputes', { filed_by: filer })) return found('dispute_flooding');
     if (otherSide && await reached('retaliatory_filing', 'disputes', { entity_id: filer, filed_by: otherSide })) {
-      return refuse('retaliatory_filing');
-    }
-    if (await reached('dispute_flooding', 'disputes', { filed_by: filer })) {
-      return refuse('dispute_flooding');
+      return found('retaliatory_filing');
     }
   }
 

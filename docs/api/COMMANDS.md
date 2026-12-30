@@ -130,7 +130,7 @@ File a formal dispute against a receipt.
 **Handler**: `canonicalFileDispute(input, actor)`
 **Success response**: `{ dispute_id, ... }`
 **Error codes**: `VALIDATION_ERROR` (400), `ABUSE_DETECTED` (429)
-**Abuse checks**: Retaliatory filing detection, dispute flooding detection
+**Abuse checks**: The eleventh dispute of one entity within 24 hours is refused. Retaliatory filing is accepted and logged for the operator
 
 ---
 
@@ -240,7 +240,7 @@ File a trust report against an entity (abuse, fraud, etc.).
 **Handler**: `canonicalFileReport(input)`
 **Success response**: `{ report_id, ... }`
 **Error codes**: `VALIDATION_ERROR` (400), `ABUSE_DETECTED` (429)
-**Abuse checks**: Repeated identical reports, brigading, IP flooding
+**Abuse checks**: From one IP, the sixth report of the same type about the same entity and the eleventh report overall within 24 hours are refused. Brigading is accepted and logged for the operator
 
 ## Handshake Commands
 

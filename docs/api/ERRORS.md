@@ -66,7 +66,7 @@ Additional fields may be present in the `extras` object (e.g., `details` for con
 | Code | Detail | Cause |
 |---|---|---|
 | `rate_limited` | Rate limit exceeded. Try again later. | The entity or IP has exceeded the rate limit for this endpoint category |
-| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `brigading`, `ip_report_flooding`, `retaliatory_filing`, `dispute_flooding` |
+| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `ip_report_flooding`, `dispute_flooding`. Each limits what the filer itself sent within a day |
 
 Rate limit responses include headers:
 ```

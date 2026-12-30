@@ -277,22 +277,21 @@ describe('checkAbuse — report action', () => {
     expect(result.allowed).toBe(true);
   });
 
-  it('blocks on repeated identical reports (>= 5)', async () => {
+  it('blocks on repeated identical reports from one address (>= 5)', async () => {
     const db = makeSupabaseMock([5, 0, 0]);
-    const result = await checkAbuse(db, 'report', { entity_id: 'e1', report_type: 'fraud' });
+    const result = await checkAbuse(db, 'report', { entity_id: 'e1', report_type: 'fraud', reporter_ip_hash: 'abc123' });
     expect(result.allowed).toBe(false);
     expect(result.pattern).toBe('repeated_identical_reports');
   });
 
-  it('blocks on brigading (>= 10 total reports)', async () => {
-    const db = makeSupabaseMock([0, 10, 0]);
+  it('flags brigading (>= 10 total reports) and allows the report', async () => {
+    const db = makeSupabaseMock([10]);
     const result = await checkAbuse(db, 'report', { entity_id: 'e1', report_type: 'fraud' });
-    expect(result.allowed).toBe(false);
-    expect(result.pattern).toBe('brigading');
+    expect(result).toEqual({ allowed: true, pattern: 'brigading', action: 'flag_for_review' });
   });
 
   it('blocks on IP flooding when reporter_ip_hash provided (>= 10)', async () => {
-    const db = makeSupabaseMock([0, 0, 10]);
+    const db = makeSupabaseMock([0, 10, 0]);
     const result = await checkAbuse(db, 'report', {
       entity_id: 'e1',
       report_type: 'fraud',
@@ -319,18 +318,17 @@ describe('checkAbuse — dispute action', () => {
     expect(result.allowed).toBe(true);
   });
 
-  it('blocks on retaliatory filing (>= 1)', async () => {
-    const db = makeSupabaseMock([1, 0]);
+  it('flags retaliatory filing (>= 1) and allows the dispute', async () => {
+    const db = makeSupabaseMock([0, 1]);
     const result = await checkAbuse(db, 'dispute', {
       filer_entity_id: 'e1',
       receipt_id: 'r1',
     });
-    expect(result.allowed).toBe(false);
-    expect(result.pattern).toBe('retaliatory_filing');
+    expect(result).toEqual({ allowed: true, pattern: 'retaliatory_filing', action: 'flag_for_review' });
   });
 
   it('blocks on dispute flooding (>= 10)', async () => {
-    const db = makeSupabaseMock([0, 10]);
+    const db = makeSupabaseMock([10, 0]);
     const result = await checkAbuse(db, 'dispute', {
       filer_entity_id: 'e1',
       receipt_id: 'r1',

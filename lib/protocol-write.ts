@@ -1102,6 +1102,16 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
         { code: 'ABUSE_DETECTED', status: 429 },
       );
       }
+      if (abuseCheck.pattern) {
+        logger.warn('[protocolWrite] Accepted, for operator review', {
+          pattern: abuseCheck.pattern,
+          action: abuseCheck.action,
+          command_type: command.type,
+          actor: authority.id,
+          entity_id: command.input.entity_id,
+          receipt_id: command.input.receipt_id,
+        });
+      }
     } catch (e) {
       // If it's our own ProtocolWriteError, rethrow
       if (e instanceof ProtocolWriteError) throw e;

@@ -19,6 +19,7 @@ import { POST as initiate } from '../app/api/handshake/route.js';
 import { POST as present } from '../app/api/handshake/[handshakeId]/present/route.js';
 import { POST as askGate } from '../app/api/trust/gate/route.js';
 import { GET as checkReceipt } from '../app/api/verify/[receiptId]/route.js';
+import { logger } from '../lib/logger.js';
 import { databaseApi } from './helpers/database-api';
 import { createMigratedDatabase, type MigratedDatabase } from './helpers/migrated-database';
 
@@ -68,10 +69,16 @@ async function trusted(): Promise<Entity> {
   return subject;
 }
 
-async function send(route: any, body: unknown, from?: Entity, params = {}): Promise<{ status: number; body: any }> {
+interface From { key?: string; address?: string }
+
+async function send(route: any, body: unknown, from: From = {}, params = {}): Promise<{ status: number; body: any }> {
   const response = await route(new Request('https://www.emiliaprotocol.ai/api', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(from ? { authorization: `Bearer ${from.key}` } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(from.key ? { authorization: `Bearer ${from.key}` } : {}),
+      ...(from.address ? { 'x-vercel-forwarded-for': from.address } : {}),
+    },
     body: JSON.stringify(body),
   }), { params: Promise.resolve(params) });
   return { status: response.status, body: await response.json() };
@@ -86,6 +93,7 @@ suite('routes that write', () => {
     await sql('SET ROLE service_role');
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://database.test');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-only');
+    vi.stubEnv('VERCEL', '1'); // The address of a caller is in x-vercel-forwarded-for.
     vi.stubGlobal('fetch', databaseApi(database.client));
   }, 60_000);
 
@@ -95,7 +103,14 @@ suite('routes that write', () => {
     await database?.drop();
   });
 
-  afterEach(async () => { await sql('DELETE FROM trust_reports'); });
+  const warning = vi.spyOn(logger, 'warn');
+  const review = (pattern: string) => expect(warning).toHaveBeenCalledWith(
+    '[protocolWrite] Accepted, for operator review', expect.objectContaining({ pattern, action: 'flag_for_review' }));
+
+  afterEach(async () => {
+    warning.mockClear();
+    await sql('DELETE FROM trust_reports');
+  });
 
   describe('decimal numbers', () => {
     it('are accepted in a receipt, and its public check recomputes the same hash', async () => {
@@ -178,8 +193,10 @@ suite('routes that write', () => {
   });
 
   describe('POST /api/disputes/report', () => {
-    const report = (about: string, details = 'What happened') => (
-      send(fileReport, { entity_id: about, report_type: 'other', description: details }));
+    let reports = 0;
+    /** Reports an entity. Every description differs, so none repeats an earlier request. */
+    const report = (about: string, address?: string, report_type = 'other') => (
+      send(fileReport, { entity_id: about, report_type, description: `Report ${reports += 1}` }, { address }));
 
     it('accepts a report about an entity by its public id', async () => {
       const subject = await entity();
@@ -197,14 +214,39 @@ suite('routes that write', () => {
       expect((await report('nobody')).status).toBe(404);
     });
 
-    it('refuses the sixth report of the same type about one entity within a day', async () => {
-      const [subject, other] = [await entity(), await entity()];
-      for (let i = 0; i < 5; i += 1) expect((await report(subject.name, `Report ${i}`)).status).toBe(201);
+    it('refuses the sixth report of one type about one entity from one address, and nobody else', async () => {
+      const subject = await entity();
+      for (let i = 0; i < 5; i += 1) expect((await report(subject.name, '192.0.2.1')).status).toBe(201);
 
-      const sixth = await report(subject.name, 'Report 6');
+      const sixth = await report(subject.name, '192.0.2.1');
 
       expect([sixth.status, sixth.body.pattern]).toEqual([429, 'repeated_identical_reports']);
-      expect((await report(other.name)).status).toBe(201);
+      // Five reports about yourself do not keep the report of another person out.
+      expect((await report(subject.name, '192.0.2.2')).status).toBe(201);
+    });
+
+    it('refuses the eleventh report from one address, and nobody else', async () => {
+      for (let i = 0; i < 10; i += 1) expect((await report((await entity()).name, '192.0.2.1')).status).toBe(201);
+      const subject = await entity();
+
+      const eleventh = await report(subject.name, '192.0.2.1');
+
+      expect([eleventh.status, eleventh.body.pattern]).toEqual([429, 'ip_report_flooding']);
+      expect((await report(subject.name, '192.0.2.2')).status).toBe(201);
+    });
+
+    it('accepts a report about an entity that many others have reported, and tells the operator', async () => {
+      const subject = await entity();
+      for (let i = 0; i < 10; i += 1) await report(subject.name, `192.0.2.${i}`);
+      expect(warning).not.toHaveBeenCalled();
+
+      expect((await report(subject.name, '192.0.2.99')).status).toBe(201);
+      review('brigading');
+    });
+
+    it('limits nobody for the reports of others when it does not know the address', async () => {
+      const subject = await entity();
+      for (let i = 0; i < 11; i += 1) expect((await report(subject.name)).status).toBe(201);
     });
   });
 
@@ -236,24 +278,24 @@ suite('routes that write', () => {
       expect((await dispute(receiptId, submitter)).status).toBe(409);
     });
 
-    it('refuses an entity that answers a dispute about it with one of its own', async () => {
-      const [first, second] = [await entity(), await entity()];
-      expect((await dispute(await receipt(second, first), first)).status).toBe(201);
+    it('accepts a dispute against an entity that has just disputed a receipt about the filer, and tells the operator', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+      expect((await dispute(await receipt(subject, submitter), submitter)).status).toBe(201);
+      expect(warning).not.toHaveBeenCalled();
 
-      const { status, body } = await dispute(await receipt(second, first), second);
-
-      expect([status, body.type?.split('/').at(-1)]).toEqual([429, 'abuse_detected']);
-      expect(body.detail).toContain('retaliatory_filing');
+      expect((await dispute(await receipt(subject, submitter), subject)).status).toBe(201);
+      review('retaliatory_filing');
     });
 
-    it('refuses the eleventh dispute of one entity within a day', async () => {
+    it('refuses the eleventh dispute of one entity within a day, and nobody else', async () => {
       const [subject, submitter] = [await entity(), await entity()];
       for (let i = 0; i < 10; i += 1) expect((await dispute(await receipt(subject, submitter), subject)).status).toBe(201);
 
-      const eleventh = await dispute(await receipt(subject, submitter), subject);
+      const { status, body } = await dispute(await receipt(subject, submitter), subject);
 
-      expect(eleventh.status).toBe(429);
-      expect(eleventh.body.detail).toContain('dispute_flooding');
+      expect([status, body.type.split('/').at(-1)]).toEqual([429, 'abuse_detected']);
+      expect(body.detail).toContain('dispute_flooding');
+      expect((await dispute(await receipt(subject, submitter), submitter)).status).toBe(201);
     });
   });
 

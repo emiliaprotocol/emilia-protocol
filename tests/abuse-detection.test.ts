@@ -107,11 +107,13 @@ describe('checkAbuse for reports', () => {
   it('looks up the public id and compares the internal one', async () => {
     const supabase = mockSupabase({ count: 0 });
 
-    await checkAbuse(supabase, 'report', { entity_id: 'entity-123', report_type: 'other' });
+    await checkAbuse(supabase, 'report', { entity_id: 'entity-123', report_type: 'other', reporter_ip_hash: 'abc' });
 
-    const [lookup, ...reports] = supabase._queries;
+    const [lookup, identical, flooding, brigading] = supabase._queries;
     expect(lookup).toMatchObject({ table: 'entities', filters: { entity_id: 'entity-123' } });
-    expect(reports.map(q => q.filters.entity_id)).toEqual(['internal-id', 'internal-id']);
+    expect(identical.filters).toMatchObject({ entity_id: 'internal-id', report_type: 'other', reporter_ip_hash: 'abc' });
+    expect(flooding.filters).not.toHaveProperty('entity_id');
+    expect(brigading.filters).toMatchObject({ entity_id: 'internal-id' });
   });
 
   it('does not use reporter_ip column (trust_reports does not have it)', async () => {
@@ -175,9 +177,9 @@ describe('checkAbuse throttling thresholds for reports', () => {
     expect(result.action).toBe('rate_limit');
   });
 
-  it('blocks when brigading threshold is met', async () => {
-    // First query (repeated_identical_reports) returns under threshold,
-    // second query (brigading) returns at threshold
+  it('flags brigading for the operator and refuses nothing', async () => {
+    // The first two queries count what this address sent: under both limits.
+    // The third (brigading) counts what everybody sent: at the threshold.
     let callCount = 0;
     const supabase = {
       from: (table) => {
@@ -188,8 +190,7 @@ describe('checkAbuse throttling thresholds for reports', () => {
           maybeSingle: async () => ({ data: { id: 'internal-id' } }),
           then: (resolve) => {
             callCount++;
-            // First call: under repeated threshold; second call: at brigading threshold
-            const count = callCount === 1
+            const count = callCount <= 2
               ? ABUSE_PATTERNS.repeated_identical_reports.threshold - 1
               : ABUSE_PATTERNS.brigading.threshold;
             resolve({ count, data: null });
@@ -206,9 +207,7 @@ describe('checkAbuse throttling thresholds for reports', () => {
       reporter_ip_hash: 'abcdef1234567890',
     });
 
-    expect(result.allowed).toBe(false);
-    expect(result.pattern).toBe('brigading');
-    expect(result.action).toBe('flag_for_review');
+    expect(result).toEqual({ allowed: true, pattern: 'brigading', action: 'flag_for_review' });
   });
 });
 
@@ -218,7 +217,7 @@ describe('checkAbuse throttling thresholds for reports', () => {
 
 describe('checkAbuse IP hash flooding for reports', () => {
   it('blocks when IP hash flooding threshold is met', async () => {
-    // First two queries (repeated + brigading) under threshold, third (IP flooding) at threshold
+    // First query (repeated) under threshold, second (IP flooding) at threshold
     let callCount = 0;
     const supabase = {
       from: (table) => {
@@ -229,7 +228,7 @@ describe('checkAbuse IP hash flooding for reports', () => {
           maybeSingle: async () => ({ data: { id: 'internal-id' } }),
           then: (resolve) => {
             callCount++;
-            const count = callCount <= 2 ? 0 : ABUSE_PATTERNS.ip_report_flooding.threshold;
+            const count = callCount === 1 ? 0 : ABUSE_PATTERNS.ip_report_flooding.threshold;
             resolve({ count, data: null });
           },
         };
@@ -292,8 +291,9 @@ describe('checkAbuse for disputes (regression)', () => {
 
     await checkAbuse(supabase, 'dispute', { filer_entity_id: filer, receipt_id: 'receipt-1' });
 
-    const [lookup, retaliation] = supabase._queries;
+    const [lookup, flooding, retaliation] = supabase._queries;
     expect(lookup).toMatchObject({ table: 'receipts', filters: { receipt_id: 'receipt-1' } });
+    expect(flooding).toMatchObject({ table: 'disputes', filters: { filed_by: filer } });
     expect(retaliation).toMatchObject({ table: 'disputes', filters: { entity_id: filer, filed_by: otherSide } });
   });
 

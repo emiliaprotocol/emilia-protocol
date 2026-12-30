@@ -67,6 +67,17 @@ Historical entries below retain the labels used when they were written.
   environment, the receipt and the request have to match as before.
 - What to change: nothing.
 
+### A report or a dispute is refused only for what its filer did
+
+- Refused with `429` within 24 hours: the sixth report of one type about one entity from
+  one address, the eleventh report from one address, and the eleventh dispute of one entity.
+- Many reports about one entity (`brigading`) and a dispute that answers a dispute
+  (`retaliatory_filing`) are accepted and logged for the operator. As reasons to refuse,
+  they would have let an entity silence reports about itself and disputes against it.
+- When the address of a reporter is unknown, no daily limit applies, so that reporters do
+  not limit each other. What to change on a self-hosted installation: set
+  `EP_TRUSTED_CLIENT_IP_HEADER`. Without it all callers still share the hourly limits.
+
 ### Reports and disputes are accepted
 
 - `POST /api/disputes/report`, `POST /api/disputes/file` and
