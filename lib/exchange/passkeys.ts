@@ -215,7 +215,10 @@ async function vouched(invite: Invite, made: { id: string; publicKey: Uint8Array
   }
   const cannot = 'passkey_cannot_confirm';
   const [passkey] = needs.by !== 'domain' && typeof confirmation.id === 'string' ? await noted(company, stored(company).eq('credential_id', confirmation.id)) : [];
-  if (!passkey || passkey.ended_at || (needs.by === 'own_passkey' && !needs.ids.includes(passkey.credential_id))) throw new Refusal(cannot);
+  // Asked of this very passkey before anything else is: is it one of those that may confirm? With
+  // too many colleagues to list, that is every one that works and is at another address.
+  const named = passkey && (needs.ids.length > 0 ? needs.ids.includes(passkey.credential_id) : needs.by === 'colleague' && passkey.subject_ref !== address);
+  if (!passkey || passkey.ended_at || !named) throw new Refusal(cannot);
   await verified(confirmation, () => verifyAuthenticationResponse({
     response: confirmation, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
     credential: { id: passkey.credential_id, publicKey: new Uint8Array(Buffer.from(passkey.public_key, 'base64url')), counter: Number(passkey.counter) },

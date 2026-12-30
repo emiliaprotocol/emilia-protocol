@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { decodeJwt } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  BASE, beside, closeDatabase, connect, dns, fresh, migratePasskeys, openDatabase, person, post, publish, refusal, signUp, sql, suite, unpublish, web, world, type Company,
+  BASE, beside, closeDatabase, connect, dns, fresh, knobs, migratePasskeys, openDatabase, person, post, publish, refusal, signUp, sql, suite, unpublish, web, world, type Company,
 } from './helpers/company-service.js';
 import type { PretendPerson } from './helpers/pretend-directories.js';
 import { clearInstruction, signInstruction } from '../lib/exchange/instruction.js';
@@ -82,6 +82,13 @@ async function confirmed(who: PretendPerson, by: Made) {
   return mine;
 }
 const end = (tried: Made, by = northwind) => exchange('/passkeys/end', { credential_id: tried.id }, by.key);
+/** The tables the service reads while this runs. */
+async function reading(run: () => Promise<unknown>): Promise<string[]> {
+  const tables: string[] = [];
+  knobs.beforeRead = async (table) => { tables.push(table); };
+  try { await run(); } finally { knobs.beforeRead = null; }
+  return tables;
+}
 const accountIs = (hours: number) => sql(`UPDATE public.company_accounts SET verified_at = now() - $2 * interval '1 hour' WHERE organization_id = $1`, [northwind.id, hours]);
 
 /** Asks Acme to pay into another account, answered with this passkey in this person's name. Not cleared yet. */
@@ -376,6 +383,33 @@ suite('a new passkey', () => {
         const lees = await made(lee);
         await refused(lees, await lees.confirmedBy(own.passkey)); // nor for a colleague.
         expect((await smiths.register(await smiths.confirmedBy(kims.passkey))).body).toEqual(ok);
+      });
+      it('locks somebody out whose id in the directory changed, and lets nobody in', async () => {
+        const own = await first();
+        const kims = await confirmed(kim, own);
+        // The same person at the same address, as a second directory would know them.
+        directory.people[0] = dana = { ...dana, id: crypto.randomUUID() };
+        await name(dana);
+        const tried = await bankChange(dana, own.passkey);
+        expect([refusal(tried.said), tried.outcome]).toEqual([[409, 'passkey_not_usable'], 'person_must_approve']);
+        const next = await made(dana);
+        expect((await next.asked()).credential_ids).toEqual([kims.id]);
+        // The passkey of before is none of those that may confirm. So nobody is even asked whether its owner may.
+        const before = await next.confirmedBy(own.passkey);
+        expect(await reading(() => refused(next, before))).not.toContain('authorities');
+        // The same with too many colleagues to list: then it is any that works, at another address.
+        for (let i = 0; i < 50; i += 1) {
+          await sql(`INSERT INTO public.company_people (organization_id, subject_ref, directory_id, directory_user_id, display_name) VALUES ($1, $2, $3, $2, 'x')`, [northwind.id, `p${i}@${northwind.domain}`, directory.id]);
+          await sql(`INSERT INTO public.company_passkeys (credential_id, organization_id, subject_ref, directory_user_id, public_key, counter) VALUES ($1, $2, $3, $3, 'k', 0)`, [crypto.randomUUID(), northwind.id, `p${i}@${northwind.domain}`]);
+        }
+        expect((await next.asked()).credential_ids).toEqual([]);
+        expect(await reading(() => refused(next, before))).not.toContain('authorities');
+        // A colleague is asked about, and confirms it.
+        const byKim = await next.confirmedBy(kims.passkey);
+        let answer: any;
+        expect(await reading(async () => { answer = await next.register(byKim); })).toContain('authorities');
+        expect(answer.body).toEqual(ok);
+        expect((await bankChange(dana, next.passkey)).outcome).toBe('go');
       });
       it('leaves the choice to the browser when there are too many colleagues to list', async () => {
         const own = await first();
