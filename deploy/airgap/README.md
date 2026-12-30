@@ -117,7 +117,7 @@ for the domain of that page. Give your reverse proxy a name and a certificate th
 your people's browsers trust, and let it pass everything on to
 `http://172.30.250.10:3000`. Then set these four lines in `.env.airgap` (they are
 there, behind a `#`) and run `./install.sh` again. The three addresses are the same one,
-with `https` and without a `/` at the end:
+with `https`, without a `/` at the end and without `:443`:
 
 ```bash
 WEBAUTHN_ORIGIN=https://ep.enclave.example

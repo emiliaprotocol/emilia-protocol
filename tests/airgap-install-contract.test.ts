@@ -241,6 +241,17 @@ describe('the files of the bundle', () => {
     expect(installWith(environment(lines({}, 'http://ep.enclave.example')))).toMatchObject({ accepted: false });
   });
 
+  it('install.sh asks for port 443 to be left out of the address', () => {
+    const lines = (address: string) => [
+      'WEBAUTHN_RP_ID=ep.enclave.example',
+      ...['WEBAUTHN_ORIGIN', 'EP_PUBLIC_BASE_URL', 'NEXT_PUBLIC_APP_URL'].map((name) => `${name}=${address}`),
+    ];
+    const run = installWith(environment(lines('https://ep.enclave.example:443')));
+    expect(run.accepted).toBe(false);
+    expect(run.said).toContain("Leave ':443' out.");
+    expect(installWith(environment(lines('https://ep.enclave.example:4430')))).toMatchObject({ accepted: true });
+  });
+
   it('upgrade an older .env.airgap with the README command, which adds only what is missing', () => {
     const command = readFileSync(join(staged, 'README.md'), 'utf8')
       .match(/- \*\*Upgrade:\*\*[\s\S]*?```bash\n([\s\S]*?)```/)![1];

@@ -62,6 +62,10 @@ require CRON_SECRET '^[!-~]{16,}$'
 if [ -n "${WEBAUTHN_ORIGIN:-}${WEBAUTHN_RP_ID:-}${EP_PUBLIC_BASE_URL:-}${NEXT_PUBLIC_APP_URL:-}" ]; then
   for name in WEBAUTHN_ORIGIN EP_PUBLIC_BASE_URL NEXT_PUBLIC_APP_URL; do
     require "$name" '^https://[a-z0-9.-]+(:[0-9]+)?$' 'Let a person approve'
+    # A browser leaves the default port out of the address it reports for a passkey.
+    [[ ! "${!name}" =~ :0*443$ ]] || {
+      echo "✗ $name in .env.airgap names port 443, which is the port of https anyway. Leave ':443' out."; exit 1;
+    }
   done
   [[ "$EP_PUBLIC_BASE_URL" == "$WEBAUTHN_ORIGIN" && "$NEXT_PUBLIC_APP_URL" == "$WEBAUTHN_ORIGIN" ]] || {
     echo "✗ WEBAUTHN_ORIGIN, EP_PUBLIC_BASE_URL and NEXT_PUBLIC_APP_URL in .env.airgap have to be the same address."; exit 1;
