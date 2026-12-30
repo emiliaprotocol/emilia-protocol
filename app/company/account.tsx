@@ -20,7 +20,7 @@ export async function send<T = any>(path: string, key: string | null, body?: unk
   }
   const value = await response.json().catch(() => null);
   if (response.status === 429) throw new Error('Too many tries in a short time. Wait a minute and try again.');
-  if (!response.ok) throw Object.assign(new Error(value?.detail || 'Something went wrong. Try again.'), { code: String(value?.type).split('/').at(-1) });
+  if (!response.ok) throw Object.assign(new Error(value?.detail || 'Something went wrong. Try again.'), { code: String(value?.type).split('/').at(-1), body: value });
   return value as T;
 }
 

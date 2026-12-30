@@ -131,6 +131,13 @@ export async function readInstruction(signed: string, publicJwk: JWK, { from, to
   } catch { return null; }
 }
 
+/** What stood behind a person's passkey when it was made. */
+export type VouchedBy =
+  /** The one they had before, a colleague's passkey, or a record in the company's own web domain. */
+  | 'own_passkey' | 'colleague' | 'domain'
+  /** Only the key of the company's account: the very first passkey of a company. Or it is from before this was written down. */
+  | 'company_key' | 'not_recorded';
+
 export interface Clearing {
   id: string; job: string; action: string; details: Details;
   /** The most the sending company agreed to pay. Never charge more. Null when its agent did not say. */
@@ -141,6 +148,12 @@ export interface Clearing {
   expiresAt: number;
   /** When the person approved this exact instruction, if they did. */
   approvedAt: number | null;
+  /**
+   * The passkey they approved it with: since when they have it, what stood behind
+   * it at that moment, and the colleague who confirmed it, if one did. Null when
+   * nobody approved, or when the exchange could not find out.
+   */
+  passkey: { since: number; vouchedBy: VouchedBy; confirmedBy: { name: string; email: string } | null } | null;
   /** Other jobs from this company with the same details. Worth a look before you act. */
   similar: { job: string; at: number }[];
 }
@@ -184,7 +197,7 @@ export async function clearInstruction({ exchange, key, authorization, me, from:
       });
       const said = payload as Record<string, any>;
       if (said.iat < askedAt - CLOCK_SKEW_SECONDS || said.action !== action || said.from.company !== from || said.instruction !== instructionHash(instruction)) return { outcome: 'unknown' };
-      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, total: said.total ?? null, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, similar: said.similar } };
+      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, total: said.total ?? null, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, passkey: said.passkey ? { since: said.passkey.since, vouchedBy: said.passkey.vouched_by, confirmedBy: said.passkey.confirmed_by ?? null } : null, similar: said.similar } };
     }
     if (response.status >= 400 && response.status < 500 && response.status !== 429 && typeof body.type === 'string') {
       return { outcome: 'stop', code: body.type.split('/').at(-1)!, detail: String(body.detail ?? ''), ...(typeof body.clearing_id === 'string' ? { earlier: { id: body.clearing_id, clearedAt: Date.parse(body.cleared_at), sameInstruction: body.same_instruction === true } } : {}),

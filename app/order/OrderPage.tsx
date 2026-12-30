@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { styles } from '@/lib/tokens';
 import { looksSigned, readCommitment, signedText, WHY, type Commitment } from '@/lib/exchange/commitment';
+import type { VouchedBy } from '@/lib/exchange/instruction';
 import { Button, Copy, day, exchange, Field, formValue, money, saveFile, takeSecret, useNextLink, useSend } from '../company/account';
 import { lookUp, OwnCompany, type CompanySays } from './own-company';
 import SignedRequest from './SignedRequest';
@@ -18,11 +19,18 @@ type Value = string | number | { amount: string; currency: string };
 interface Accepted { confirmation: string; confirmed_at: string; accepted_at: string; accepted_by: string; reference: string | null; record: string }
 interface Order {
   state: 'waiting' | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired' | 'taken' | 'given_back' | 'refused'; from: string; since: string; to: string; agent: string; person: string; approved_at: string | null;
+  /** The one they approved it with. Times are in seconds. */
+  passkey: { since: number; vouched_by: VouchedBy; confirmed_by?: { name: string }; ended_at?: number } | null;
   job: string; total: { amount: string; currency: string }; expires_at: string; details: { label: string; value: Value }[]; accepted?: Accepted;
   /** Only when this reader accepted it just now. Anyone with the link sees the rest. */
   mine?: boolean;
 }
 const moment = (value: string) => new Date(value).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' });
+const date = (seconds: number) => day(new Date(seconds * 1000).toISOString());
+const STANDS_BEHIND: Record<VouchedBy, (company: string, colleague?: string) => string> = {
+  own_passkey: () => 'It was confirmed with the one before it.', colleague: (company, colleague) => `${colleague} at ${company} confirmed it with a passkey.`, domain: (company) => `${company} confirmed it in its web domain.`,
+  company_key: (company) => `It was made with the key of the account of ${company}. Nobody else confirmed it.`, not_recorded: () => 'We did not write down who confirmed it.',
+};
 const shown = (value: Value) => (typeof value === 'object' ? money(value) : String(value));
 const RECORDS = 'Take it from your own records or an old invoice, not from the message that brought you here.';
 /** The code in a link of ours. Nothing else that somebody pastes is sent to us. */
@@ -124,6 +132,7 @@ function TheOrder({ link, company, order, onChange }: { link: string; company: s
         <div><dt>Sent to</dt><dd>{order.to}</dd></div>
         <div><dt>Ordered by</dt><dd>{order.agent}, an AI agent acting for {order.person}</dd></div>
         <div><dt>Approved by a person</dt><dd>{order.approved_at ? `Yes, by ${order.person} with a passkey, ${moment(order.approved_at)}` : 'No. Nobody looked at this order itself'}</dd></div>
+        {order.passkey && <div><dt>That passkey</dt><dd>Set up {date(order.passkey.since)}. {STANDS_BEHIND[order.passkey.vouched_by](order.from, order.passkey.confirmed_by?.name)}{order.passkey.ended_at ? ` It was ended on ${date(order.passkey.ended_at)}.` : ''}</dd></div>}
         <div><dt>Their order number</dt><dd>{order.job}</dd></div>
         <div><dt>Most they will pay</dt><dd>{money(order.total)}</dd></div>
       </dl>

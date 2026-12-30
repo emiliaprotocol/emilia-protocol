@@ -96,7 +96,7 @@ suite('the exchange', () => {
       const instruction = await sign();
       const result: any = await clearAs(acme, instruction);
       expect(result.clearing).toEqual({
-        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, total: DETAILS.total, approvedAt: null, similar: [], expiresAt: expect.any(Number),
+        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, total: DETAILS.total, approvedAt: null, passkey: null, similar: [], expiresAt: expect.any(Number),
         from: { company: northwind.domain, account: expect.stringMatching(/^[0-9a-f]{32}$/), since: expect.any(Number), person: { name: 'Dana Reyes', email: dana.login }, agent: 'Buying agent' },
       });
       // Anyone with the exchange's public key can check it later.
@@ -694,8 +694,12 @@ suite('the exchange', () => {
       for (const invite of ['x', first.invite]) expect(refusal(await exchange('/passkeys/show', { invite }))).toEqual([410, 'invite_not_usable']);
       expect(refusal((await setUpPasskey(dana, { challenge: 'AAAA' })).result)).toEqual([409, 'passkey_not_usable']);
       expect(refusal((await setUpPasskey(dana, { origin: 'https://evil.example' })).result)).toEqual([409, 'passkey_not_usable']);
+      // Which passkey has to confirm a new one, and what else can, is in ./company-passkeys-postgres.integration.test.ts.
       const second = await setUpPasskey();
-      expect((await (await web('GET', '/api/v1/exchange/account', undefined, northwind.key)).json()).passkeys).toMatchObject([{ subject_ref: dana.login, ended_at: null }]);
+      expect(refusal(second.result)).toEqual([409, 'passkey_needs_confirmation']);
+      const { challenge, rpId } = second.result.body.confirm;
+      expect((await exchange('/passkeys/register', { invite: second.invite, response: second.response, confirmation: first.passkey.sign({ challenge, rpId }, { origin: BASE }) })).body).toEqual({ registered: true });
+      expect((await (await web('GET', '/api/v1/exchange/account', undefined, northwind.key)).json()).passkeys).toMatchObject([{ credential_id: second.passkey.credential().id, ended_at: null }, { credential_id: first.passkey.credential().id, ended_at: expect.any(String) }]);
       expect(refusal((await decide(await sign({ details: BIG }), first.passkey, 'yes')).result)).toEqual([409, 'passkey_not_usable']);
       expect((await decide(await sign({ details: BIG, job: 'PO-2' }), second.passkey, 'yes')).result.status).toBe(200);
       expect(refusal(await exchange('/passkeys/invite', { email: `nobody@${northwind.domain}` }, northwind.key))).toEqual([409, 'person_not_named']);
@@ -987,7 +991,7 @@ suite('the exchange', () => {
       await decide(instruction, passkey, 'yes');
       await report(acme, (await go(acme, instruction)).id, 'done');
       const events = (await sql(`SELECT event_type FROM public.audit_events WHERE actor_id = ANY ($1) AND (event_type LIKE 'exchange.%' OR event_type LIKE 'company.passkey.%')`, [[northwind.id, acme.id]])).map((r) => r.event_type);
-      expect(new Set(events)).toEqual(new Set(['exchange.terms.set', 'exchange.agent.added', 'company.passkey.invited', 'company.passkey.registered', 'exchange.approval.asked', 'exchange.approval.answered', 'exchange.job.cleared', 'exchange.job.reported']));
+      expect(new Set(events)).toEqual(new Set(['exchange.terms.set', 'exchange.agent.added', 'company.passkey.invited', 'company.passkey.vouched', 'company.passkey.registered', 'exchange.approval.asked', 'exchange.approval.answered', 'exchange.job.cleared', 'exchange.job.reported']));
     });
     it('never returns a private key', () => { expect(everything.join('\n')).not.toMatch(/"d":|epenc:|PRIVATE KEY/); });
   });
