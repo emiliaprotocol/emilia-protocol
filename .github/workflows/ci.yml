@@ -268,6 +268,10 @@ jobs:
         # requires naming that job in COVERED_ELSEWHERE, and a stale handoff
         # fails the step instead of quietly shrinking coverage.
         run: node scripts/run-package-suites.mjs
+      - name: Verify the CLI suite (node:test)
+        # cli/ is outside packages/, so the discovery above does not see it.
+        # Until 2026-12-30 its suite ran only in the publish workflow.
+        run: npm --prefix cli test
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
