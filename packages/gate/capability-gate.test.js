@@ -14,7 +14,7 @@ const ACTION = {
     payment_instruction_id: 'pi_capability_gate',
     beneficiary_account_hash: 'sha256:capability-beneficiary',
 };
-function fixture({ budget = 100, baseAction = ACTION, providerEntryGuard = null } = {}) {
+function fixture({ budget = 100, baseAction = ACTION, providerEntryGuard = null, unlistedActions = 'refuse' } = {}) {
     const harness = createEg1Harness({ action: baseAction, now: () => NOW, idPrefix: 'cap-gate' });
     const issuer = generateKeyPairSync('ed25519');
     const issuerPublicKey = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
@@ -37,6 +37,7 @@ function fixture({ budget = 100, baseAction = ACTION, providerEntryGuard = null 
     const runtimeMonitor = createRuntimeMonitor({ now: () => NOW });
     const gate = createGate({
         manifest: createDefaultActionRiskManifest(),
+        unlistedActions,
         trustedKeys: [harness.publicKey],
         approverKeys: harness.approverKeys,
         quorumPolicy: harness.quorumPolicy,
@@ -560,6 +561,25 @@ test('embedded capability receipt cannot bypass budget through ordinary run or r
     assert.equal(statusCode, 428);
     assert.equal(routeResult.detail, 'capability_required');
     assert.equal(effects, 0);
+});
+test('REGRESSION: a capability is not spent on an action the manifest does not list', async () => {
+    // Such a call used to run without anybody checking the receipt behind the capability.
+    for (const unlistedActions of ['refuse', 'pass']) {
+        const f = fixture({ unlistedActions });
+        let effects = 0;
+        const out = await f.gate.run({
+            ...request(f, { operationId: ACTION.payment_instruction_id }),
+            selector: { protocol: 'mcp', tool: 'relase_payment' },
+        }, async () => { effects += 1; });
+        assert.equal(out.ok, false);
+        assert.equal(out.authorization.reason, 'action_not_in_manifest');
+        assert.equal(effects, 0);
+        assert.equal(f.capabilityStore.getState('cap_100').consumed_amount, 0);
+        // The same capability still pays for the listed action.
+        const paid = await f.gate.run(request(f, { operationId: ACTION.payment_instruction_id }), async () => { effects += 1; return 'paid'; });
+        assert.equal(paid.result, 'paid');
+        assert.equal(effects, 1);
+    }
 });
 test('gate capability path refuses replay and a new id cannot relabel the same exact action', async () => {
     const f = fixture();

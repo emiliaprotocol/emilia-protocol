@@ -17,6 +17,7 @@ export declare function buildReliancePacket({ decision, execution, evidence, man
     product: string;
     verifier: string;
     verdict: string;
+    reason: any;
     summary: {
         action: any;
         receipt_id: any;

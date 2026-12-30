@@ -38,6 +38,7 @@ export const REASON_CLASSES = [
   'receipt_invalid',   // receipt_rejected:* — signature/freshness/scope/id failures
   'assurance',         // assurance_too_low | unknown_required_tier
   'execution_binding', // execution_binding_failed — claim != observed mutation
+  'action_unlisted',   // action_not_in_manifest | action_not_guarded — no receipt can open the call
   'infrastructure',    // evidence_log_failed | consumption_store_lacks_reserve
   'other',             // anything this version does not model
 ];
@@ -61,6 +62,7 @@ export function classifyDenialReason(reason) {
   if (reason.startsWith('receipt_rejected')) return 'receipt_invalid';
   if (reason === 'assurance_too_low' || reason === 'unknown_required_tier') return 'assurance';
   if (reason === 'execution_binding_failed') return 'execution_binding';
+  if (reason === 'action_not_in_manifest' || reason === 'action_not_guarded') return 'action_unlisted';
   if (reason === 'evidence_log_failed' || reason === 'consumption_store_lacks_reserve') return 'infrastructure';
   return 'other';
 }

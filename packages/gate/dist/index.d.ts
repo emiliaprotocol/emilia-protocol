@@ -29,6 +29,10 @@ interface GateCallOpts {
     admissibility?: any;
     capability?: any;
     recordExecution?: boolean;
+    /** Refuse an unlisted action even on a gate built with `unlistedActions: 'pass'`. */
+    requireListed?: boolean;
+    /** Refuse any action for which the manifest asks no receipt. */
+    requireReceipt?: boolean;
 }
 export { MemoryConsumptionStore, canonicalEvidenceJson, createEvidenceLog, createAtomicEvidenceLog, createMemoryAtomicEvidenceBackend, };
 export { createProtectedActionRegistry, PROTECTED_ACTION_REGISTRY_VERSION, type ProtectedActionRegistry, } from './protected-action-registry.js';
@@ -291,6 +295,13 @@ export declare function verifyBusinessAuthorization({ requirement, receipt, assu
  * Create a gate.
  * @param {object} opts
  * @param {object} [opts.manifest]      EP-ACTION-RISK-MANIFEST-v0.1 (which actions are guarded, their tier)
+ * @param {'refuse'|'pass'} [opts.unlistedActions='refuse'] what happens to a call
+ *   that no manifest entry covers. 'refuse' answers `action_not_in_manifest`.
+ *   'pass' lets a call that names an unlisted action run without a receipt and
+ *   records it as `not_guarded`; use it only when one gate also sees harmless
+ *   calls that you do not want to list. A call that names no action at all is
+ *   refused in both modes, and an entry with `receipt_required: false` passes in
+ *   both.
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer keys you trust
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this
  * @param {object} [opts.store]         durable, ownership-fenced, permanent consumption store
@@ -335,6 +346,7 @@ export declare function verifyBusinessAuthorization({ requirement, receipt, assu
  */
 interface CreateGateOptions {
     manifest?: Obj | null;
+    unlistedActions?: 'refuse' | 'pass';
     trustedKeys?: readonly string[];
     maxAgeSec?: number;
     store?: any;
@@ -367,8 +379,8 @@ interface CreateGateOptions {
     runtimeMonitor?: ReturnType<typeof createRuntimeMonitor> | null;
     providerEntryGuard?: ProviderEntryGuard | null;
 }
-export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
-    check: ({ selector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }?: {
+export declare function createGate({ manifest, unlistedActions, trustedKeys, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
+    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -378,6 +390,8 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireListed?: boolean;
+        requireReceipt?: boolean;
     }) => Promise<{
         allow: any;
         status: any;
@@ -389,7 +403,7 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -398,7 +412,9 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+        requireListed?: boolean;
+        requireReceipt?: boolean;
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -407,6 +423,7 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireReceipt?: boolean;
     } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
@@ -529,6 +546,50 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
             };
         };
         authorization: null;
+    } | {
+        ok: boolean;
+        status: any;
+        reason: any;
+        body: {
+            type: string;
+            title: string;
+            status: any;
+            detail: string;
+            required: {
+                action: string | null;
+                action_hash: any;
+                manifest: any;
+                status: any;
+                challenge_header: string;
+                proof_header: any;
+                header: string;
+                acceptable_issuers: any;
+                assurance_class: any;
+                quorum: any;
+                max_age_sec: any;
+                authorization: {
+                    authorization_endpoint: string;
+                    flow: typeof import("@emilia-protocol/require-receipt").EP_APPROVAL_FLOW;
+                } | null;
+                required_fields: string[] | null;
+                caid_selector: {
+                    field: string;
+                } | null;
+                how: string;
+                learn_more: string;
+            };
+        } | undefined;
+        authorization: {
+            allow: any;
+            status: any;
+            reason: any;
+            action: any;
+            requirement: any;
+            evidence: any;
+            challenge?: ReturnType<typeof receiptChallenge>;
+            header?: string;
+            _runtime_cycle_id?: any;
+        };
     }>;
     recordExecution: ({ authorization, outcome, detail, observedAction, executionBinding }?: {
         authorization?: any;
@@ -551,6 +612,7 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
         product: string;
         verifier: string;
         verdict: string;
+        reason: any;
         summary: {
             action: any;
             receipt_id: any;
@@ -653,7 +715,7 @@ export declare function createGate({ manifest, trustedKeys, maxAgeSec, store, lo
     };
 };
 export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
-    check: ({ selector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }?: {
+    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -663,6 +725,8 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireListed?: boolean;
+        requireReceipt?: boolean;
     }) => Promise<{
         allow: any;
         status: any;
@@ -674,7 +738,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -683,7 +747,9 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+        requireListed?: boolean;
+        requireReceipt?: boolean;
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -692,6 +758,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireReceipt?: boolean;
     } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
@@ -814,6 +881,50 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
             };
         };
         authorization: null;
+    } | {
+        ok: boolean;
+        status: any;
+        reason: any;
+        body: {
+            type: string;
+            title: string;
+            status: any;
+            detail: string;
+            required: {
+                action: string | null;
+                action_hash: any;
+                manifest: any;
+                status: any;
+                challenge_header: string;
+                proof_header: any;
+                header: string;
+                acceptable_issuers: any;
+                assurance_class: any;
+                quorum: any;
+                max_age_sec: any;
+                authorization: {
+                    authorization_endpoint: string;
+                    flow: typeof import("@emilia-protocol/require-receipt").EP_APPROVAL_FLOW;
+                } | null;
+                required_fields: string[] | null;
+                caid_selector: {
+                    field: string;
+                } | null;
+                how: string;
+                learn_more: string;
+            };
+        } | undefined;
+        authorization: {
+            allow: any;
+            status: any;
+            reason: any;
+            action: any;
+            requirement: any;
+            evidence: any;
+            challenge?: ReturnType<typeof receiptChallenge>;
+            header?: string;
+            _runtime_cycle_id?: any;
+        };
     }>;
     recordExecution: ({ authorization, outcome, detail, observedAction, executionBinding }?: {
         authorization?: any;
@@ -836,6 +947,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         product: string;
         verifier: string;
         verdict: string;
+        reason: any;
         summary: {
             action: any;
             receipt_id: any;
@@ -1081,7 +1193,7 @@ declare const _default: {
     ASSURANCE_TIERS: string[];
     DEFAULT_GATE_MANIFEST: Readonly<{
         '@version': string;
-        actions: {
+        actions: ((Omit<{
             id: string;
             label: string;
             action_type: string;
@@ -1100,7 +1212,34 @@ declare const _default: {
                 };
             };
             business_authorization?: Record<string, any>;
-        }[];
+        }, "label" | "match"> & {
+            label?: string;
+            match: {
+                protocol?: string;
+                tool?: string;
+                method?: string;
+                path?: string;
+            };
+        }) | {
+            match: {
+                protocol: string;
+                tool: string;
+            };
+            id: string;
+            label: string;
+            action_type: string;
+            risk?: string;
+            receipt_required: boolean;
+            assurance_class?: string;
+            why?: string;
+            execution_binding?: {
+                required_fields: string[];
+                caid_selector?: {
+                    field: string;
+                };
+            };
+            business_authorization?: Record<string, any>;
+        })[];
     }>;
     HIGH_RISK_ACTION_PACKS: readonly {
         id: string;

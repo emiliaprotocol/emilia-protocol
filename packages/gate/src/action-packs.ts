@@ -23,6 +23,16 @@ type ActionPack = {
   business_authorization?: Record<string, any>;
 };
 
+/**
+ * An entry a deployment adds to the packs. `match` names the calls it covers, and
+ * every field it gives must match: `{ protocol: 'mcp', tool }` for a tool,
+ * `{ protocol: 'http', method, path }` for a web address.
+ */
+type ExtraAction = Omit<ActionPack, 'label' | 'match'> & {
+  label?: string;
+  match: { protocol?: string; tool?: string; method?: string; path?: string };
+};
+
 export const HIGH_RISK_ACTION_PACKS: readonly ActionPack[] = Object.freeze([
   Object.freeze({
     id: 'money_movement.release',
@@ -131,7 +141,7 @@ export const DEFAULT_PASS_THROUGH_ACTIONS: readonly ActionPack[] = Object.freeze
 export function createDefaultActionRiskManifest({
   includePassThrough = true,
   extraActions = [],
-}: { includePassThrough?: boolean; extraActions?: ActionPack[] } = {}) {
+}: { includePassThrough?: boolean; extraActions?: readonly ExtraAction[] } = {}) {
   return {
     '@version': ACTION_RISK_MANIFEST_VERSION,
     actions: [

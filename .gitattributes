@@ -723,6 +723,7 @@ packages/gate/trust-program.test.js linguist-generated=true
 packages/gate/trusted-context-providers.test.js linguist-generated=true
 packages/gate/trusted-context-v2.test.js linguist-generated=true
 packages/gate/trusted-context.test.js linguist-generated=true
+packages/gate/unlisted-actions.test.js linguist-generated=true
 packages/gate/witness-postgres.test.js linguist-generated=true
 packages/gate/zk-range-proof.test.js linguist-generated=true
 packages/issue/hybrid-issuance-signset.test.js linguist-generated=true

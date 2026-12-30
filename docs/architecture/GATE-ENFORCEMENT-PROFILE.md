@@ -235,6 +235,12 @@ The deployment MUST maintain a deny-by-default manifest for protected actions.
 An unrecognized action on a protected path is a configuration error and MUST be
 refused.
 
+The `@emilia-protocol/gate` package does this by default: a call that no manifest
+entry covers is refused with `action_not_in_manifest`, and a harmless action needs
+an entry with `receipt_required: false`. A gate built with
+`unlistedActions: 'pass'` lets unlisted actions run without evidence and
+therefore does not meet this requirement.
+
 When required evidence is absent, Gate returns a machine-readable challenge
 that identifies the action and required evidence or assurance profile. The
 challenge MUST NOT permit the requester to choose trust anchors or weaken the
@@ -773,7 +779,7 @@ The current repository maps this profile to:
 | Pinned CAID projection and AgentROA + ORPRG + genuine EP quorum shared-action composition | `caid/impl/js/mapping.mjs`, `conformance/vectors/agentroa-orprg-ep.v1.json`, and `tests/agentroa-orprg-ep-caid.test.ts` |
 | EP receipt and quorum verification, kept separate from machine-scope and machine-policy evidence | `packages/verify/index.js` and `packages/verify/quorum.js` |
 | Constructor-pinned heterogeneous evidence requirement and action-keyed execution custody | `packages/verify/evidence-chain.js` and `packages/gate/aec-execution.js` |
-| Challenge, receipt verification, assurance, observed-action binding, one-time reservation, invocation, and execution evidence | `packages/gate/index.js` |
+| Deny-by-default manifest lookup, challenge, receipt verification, assurance, observed-action binding, one-time reservation, invocation, and execution evidence | `packages/gate/index.js` |
 | Atomic bounded-spend reserve and commit, extraction-bypass refusal, stable operation and observed-action binding, Postgres adapter, and indeterminate spend | `packages/gate/capability-receipt.js`, `packages/gate/index.js`, `packages/gate/capability-gate.test.js`, and `supabase/migrations/20260719043735_capability_operation_action_binding.sql` |
 | CAID-bound receipt-program execution, KMS/HSM-context binding, frozen provider inputs, bounded disclosure, atomic certificate recording, typed proof failures, recovery, and strict offline verification | `packages/gate/receipt-program.js`, `packages/gate/receipt-program.test.js`, and `examples/receipt-program/` |
 | Authenticated same-action reconciliation of an indeterminate capability spend without re-execution | `examples/indeterminate-effect-reconciliation/` |

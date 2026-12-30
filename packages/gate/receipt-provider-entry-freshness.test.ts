@@ -227,9 +227,15 @@ test('expiry after provider entry never restores authority when the response is 
   assert.equal(f.transitions.length, 1);
 });
 
-test('unguarded pass-through does not acquire a receipt requirement at provider entry', async () => {
+test('an action listed as harmless does not acquire a receipt requirement at provider entry', async () => {
   const gate = createGate({
-    manifest: { '@version': 'EP-ACTION-RISK-MANIFEST-v0.1', actions: [] },
+    manifest: {
+      '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+      actions: [{
+        id: 'read', action_type: 'read.status', receipt_required: false,
+        match: { protocol: 'mcp', tool: 'read_status' },
+      }],
+    },
     allowEphemeralStore: true,
     now: () => START,
   });

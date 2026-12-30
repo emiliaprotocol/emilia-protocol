@@ -470,7 +470,7 @@ policy specifically requires an EMILIA approval receipt.
 
 ```bash
 node --test                       # Gate + red-team + EG-1 + MCP + adapter tests
-node demo.mjs                     # end-to-end: passthrough -> 428 -> too-low -> drift -> allow -> replay -> tamper -> reliance packet
+node demo.mjs                     # end-to-end: harmless -> unlisted -> 428 -> too-low -> drift -> allow -> replay -> tamper -> reliance packet
 node eg1.mjs                      # EG-1 conformance: 8/8 -> "EG-1 Enforced"
 node adapters/github-demo.mjs     # an agent tries to delete a prod repo (refused without a receipt)
 node custody-demo.mjs             # rotate, revoke a compromised issuer key live, retention export
@@ -481,11 +481,16 @@ node custody-demo.mjs             # rotate, revoke a compromised issuer key live
 ```js
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 
-const gate = createTrustedActionFirewall({
-  trustedKeys: [ISSUER_PUBKEY_B64U], // pin the issuers you trust
-  store: sharedConsumptionStore,      // durable + ownership-fenced + permanent
+// Whom this gate trusts. The examples further down reuse this object.
+const trust = {
+  trustedKeys: [ISSUER_PUBKEY_B64U],     // issuers whose receipts you accept
+  approverKeys: ENROLLED_APPROVER_KEYS,  // { keyName: { approver_id, key_class: 'A', public_key } }
+  rpId: 'approvals.example.com',         // where your approvers sign with their passkey
+  allowedOrigins: ['https://approvals.example.com'],
+  store: sharedConsumptionStore,         // durable + ownership-fenced + permanent
   maxAgeSec: 900,
-});
+};
+const gate = createTrustedActionFirewall(trust);
 
 // Facts from the system of record, not from attacker-controlled request input.
 const observedAction = {
@@ -509,6 +514,11 @@ const out = await gate.run({
 if (!out.ok) throw out.body; // 428 Receipt Required
 console.log(out.packet.verdict); // "rely"
 ```
+
+The gate learns from its **manifest** which actions need a receipt. Without one
+of your own it uses the [default action packs](#default-action-packs), which guard
+seven MCP tools and list no web address. A call that the manifest does not list is
+refused: see [Actions the manifest does not list](#actions-the-manifest-does-not-list).
 
 ### Activate a self-service protection plan
 
@@ -1178,21 +1188,109 @@ Use your own manifest when you need custom policy:
 ```js
 import { createGate } from '@emilia-protocol/gate';
 
-const gate = createGate({ manifest, trustedKeys: [ISSUER_PUBKEY_B64U], store: sharedConsumptionStore });
+const gate = createGate({ ...trust, manifest });
 ```
+
+## Actions the manifest does not list
+
+Gate denies by default. A call whose selector matches no manifest entry is
+refused with HTTP 403 and the reason `action_not_in_manifest`, in `check()`,
+`run()`, `runRegistered()`, `route()`, `guard()` and everything built on them. So
+is a call with an empty or missing selector. A misspelled tool name, a forgotten
+route or a selector function that returned nothing stops the call instead of
+opening the door. The status is not 428, because no receipt can open such a
+call: the manifest has to change.
+
+Say which actions are harmless. An entry with `receipt_required: false` runs
+without a receipt:
+
+```js
+import { createDefaultActionRiskManifest, createTrustedActionFirewall } from '@emilia-protocol/gate';
+
+const gate = createTrustedActionFirewall({
+  ...trust,
+  manifest: createDefaultActionRiskManifest({
+    extraActions: [{
+      id: 'orders.search',
+      action_type: 'orders.search',
+      receipt_required: false,
+      match: { protocol: 'mcp', tool: 'search_orders' },
+    }],
+  }),
+});
+```
+
+Sometimes one gate sees every call an agent makes, and you do not want to list
+the harmless ones. Say so when you create it:
+
+```js
+const gate = createTrustedActionFirewall({ ...trust, unlistedActions: 'pass' });
+```
+
+A call that names an action the manifest does not list then runs without a
+receipt, and that includes a misspelled dangerous one. The evidence log records
+each of them as `not_guarded`. The default is `'refuse'`; any other value throws.
+
+Even such a gate refuses an unlisted call that:
+
+- names no action: an empty or missing selector, or a tool without a value;
+- names a listed action only in part, such as its tool with another protocol;
+- goes through a [system-of-record adapter](#system-of-record-adapters) or
+  `runRegistered()`, or spends a [capability](#capability-receipts);
+- was made with `requireListed: true`, an option of `check()`, `run()`, `route()`
+  and `guard()`.
+
+`requireReceipt: true`, in the same places, goes further: it refuses every action
+for which the manifest asks no receipt (`action_not_guarded`).
+
+The reliance packet of a call that ran without a receipt, listed or not, says
+`do_not_rely` and names the reason (`not_guarded`). It never states that a
+receipt was present, was strong enough or was used up.
 
 ## Framework adapters
 
 ```js
+import express from 'express';
+import { createDefaultActionRiskManifest, createTrustedActionFirewall } from '@emilia-protocol/gate';
+
+// The default action packs name MCP tools only. A web address is guarded when
+// the manifest lists it, so add an entry for every route you wrap.
+const manifest = createDefaultActionRiskManifest({
+  extraActions: [{
+    id: 'payments.http_release',
+    action_type: 'payment.release',
+    match: { protocol: 'http', method: 'POST', path: '/payments' },
+    risk: 'critical',
+    receipt_required: true,
+    assurance_class: 'class_a', // a named person must have approved
+    execution_binding: {
+      // The facts a receipt must match exactly.
+      required_fields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],
+    },
+  }],
+});
+const gate = createTrustedActionFirewall({ ...trust, manifest }); // `trust` is defined under "Use it"
+
+const app = express();
+app.use(express.json());
+
 // 1) Express / Connect route wrapper. The handler is the effect callback;
 // Gate owns reservation, execution, consumption, and evidence as one lifecycle.
-app.post('/payments', gate.route(
-  async (req, res) => res.json(await releasePayment(req.paymentFromSystemOfRecord)),
-  {
-    selector: { protocol: 'http', method: 'POST', path: '/payments' },
-    observedAction: (req) => req.paymentFromSystemOfRecord,
+app.post(
+  '/payments',
+  async (req, _res, next) => {
+    // Look the payment up in your own records. Never bind what the caller claims.
+    req.payment = await paymentSystem.describe(req.body.payment_instruction_id);
+    next();
   },
-));
+  gate.route(
+    async (req, res) => res.json(await paymentSystem.release(req.payment)),
+    {
+      selector: { protocol: 'http', method: 'POST', path: '/payments' }, // must match the manifest entry
+      observedAction: (req) => req.payment,
+    },
+  ),
+);
 
 // 2) Wrap any function
 const release = gate.guard(reallyRelease, {
@@ -1208,6 +1306,12 @@ const release = gate.guard(reallyRelease, {
 });
 ```
 
+A caller sends the receipt in the `X-EMILIA-Receipt` header (base64 of its JSON)
+or as `emilia_receipt` in the JSON body. Without one the route answers 428 and
+says what to bring. Test every wrapped route once without a receipt: 428 means
+the gate guards it, 403 with `action_not_in_manifest` means the manifest does not
+list it yet.
+
 `gate.middleware()` is intentionally deprecated and always refuses: middleware
 cannot prove that code after `next()` executed, so consuming a one-time receipt
 there would create an authorization-without-effect ambiguity. Use
@@ -1222,7 +1326,7 @@ receipt-required one:
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 import { gateMcpTool } from '@emilia-protocol/gate/mcp';
 
-const gate = createTrustedActionFirewall({ trustedKeys: [ISSUER_PUBKEY_B64U], store: sharedConsumptionStore });
+const gate = createTrustedActionFirewall(trust); // `trust` is defined under "Use it"
 
 server.tool('release_payment', gateMcpTool(
   gate,
@@ -1233,18 +1337,22 @@ server.tool('release_payment', gateMcpTool(
 // On success -> the tool result with { _emilia: { execution, reliance } } attached.
 ```
 
+`gateMcpTools(gate, { toolName: handler })` wraps several tools at once. Each needs
+a manifest entry; a harmless one says `receipt_required: false`.
+
 ## System-of-record adapters
 
 Adoption happens where the mutation happens — *"install this before your agent can touch
 production."* Each adapter guards the destructive operations of a real system so the mutation never
 reaches it without a receipt bound to **this** resource (a receipt for resource A cannot authorize
-mutating B). All share one fail-closed contract (`adapters/_kit.js`).
+mutating B). All share one fail-closed contract (`adapters/_kit.js`). The gate must carry the adapter's
+manifest: an operation it does not list is refused, whatever `unlistedActions` says.
 
 ```js
 import { createGate } from '@emilia-protocol/gate';
 import { createGithubManifest, guardGithubMutation } from '@emilia-protocol/gate/adapters/github';
 
-const gate = createGate({ manifest: createGithubManifest(), trustedKeys: [ISSUER_PUBKEY_B64U], store: sharedConsumptionStore });
+const gate = createGate({ ...trust, manifest: createGithubManifest() });
 await guardGithubMutation(gate, octokit, {
   op: 'repo.delete',                 // | 'permission.change' | 'branch_protection.remove'
   params: { owner: 'acme', repo: 'prod' },
@@ -1261,8 +1369,10 @@ await guardGithubMutation(gate, octokit, {
 | **MongoDB** | `@emilia-protocol/gate/adapters/mongodb` | document.delete_many `class_a`, document.update_many `class_a`, collection.drop `quorum` |
 
 ```js
+import { createGate } from '@emilia-protocol/gate';
 import { createStripeManifest, guardStripeMutation } from '@emilia-protocol/gate/adapters/stripe';
-const gate = createGate({ manifest: createStripeManifest(), trustedKeys: [ISSUER_PUBKEY_B64U], store: sharedConsumptionStore });
+
+const gate = createGate({ ...trust, manifest: createStripeManifest() });
 await guardStripeMutation(gate, stripe, { op: 'payout.create', params: { amount: 40000, currency: 'usd', destination: 'acct_x' }, receipt });
 // Supabase: guardSupabaseMutation(gate, db, { op: 'sql.destructive', params: { sql }, receipt })  // binds the exact statement
 // AWS:      guardAwsMutation(gate, client, { op: 'iam.attach_policy', params: { user, policy_arn }, receipt })

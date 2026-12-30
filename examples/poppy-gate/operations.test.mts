@@ -28,8 +28,12 @@ function setup(overrides: any = {}) {
   let count = 0;
   const store = createMemoryPoppyOperationStore();
   // Poppy's native trusted-agent profile: Gate is configured by the company,
-  // and this selector explicitly does not demand a separate EP receipt.
-  const gate = createGate({ manifest: { '@version': 'EP-ACTION-RISK-MANIFEST-v0.1', actions: [] }, allowEphemeralStore: true });
+  // and its manifest says that this selector does not demand a separate EP
+  // receipt. Leaving the action out would refuse it (action_not_in_manifest).
+  const gate = createGate({ manifest: { '@version': 'EP-ACTION-RISK-MANIFEST-v0.1', actions: [{
+    id: 'poppy.payment', action_type: 'payment.release', receipt_required: false,
+    match: { protocol: 'poppy', tool: 'release_payment' },
+  }] }, allowEphemeralStore: true });
   const config = {
     companyIssuer: ISSUER, endpoint: ENDPOINT, store, gate, selector: { protocol: 'poppy', tool: 'release_payment' },
     requiredScopes: ['payments:write'], allowEphemeralStore: true, now: () => TIME,

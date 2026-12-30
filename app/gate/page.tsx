@@ -66,7 +66,8 @@ const RISK_PLANE = [
 ];
 
 const DEMO = [
-  ['read_status', 'passes through'],
+  ['read_status, listed as harmless', 'runs'],
+  ['a tool the manifest does not list', 'refused'],
   ['release_payment, no receipt', '428 Receipt Required'],
   ['software receipt', 'refused; needs Class A'],
   ['valid receipt, observed drift', 'refused; field binding failed'],
@@ -78,6 +79,7 @@ const DEMO = [
 const RUN = `node packages/gate/demo.mjs
 
 # output:
+# release_paymnt, not in manifest   -> REFUSE 403 (action_not_in_manifest)
 # release_payment, no receipt       -> REFUSE 428 (receipt_required)
 # release_payment, observed drift   -> REFUSE 428 (execution_binding_failed)
 # release_payment, class_a + bound  -> ALLOW
@@ -112,6 +114,9 @@ const CODE = `import { createTrustedActionFirewall } from '@emilia-protocol/gate
 
 const gate = createTrustedActionFirewall({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  approverKeys: enrolledApproverKeys, // the people who may approve
+  rpId: 'approvals.example.com',
+  allowedOrigins: ['https://approvals.example.com'],
   store: sharedConsumptionStore,
 });
 
@@ -123,7 +128,7 @@ const out = await gate.run({
   observedAction,
 }, () => paymentSystem.release(observedAction));
 
-if (!out.ok) return out.body; // 428 Receipt Required
+if (!out.ok) return out.body; // e.g. 428 Receipt Required
 return out.packet;            // auditor-ready reliance artifact`;
 
 const RECEIPT_PROGRAM_RUN = `npm run demo:receipt-program

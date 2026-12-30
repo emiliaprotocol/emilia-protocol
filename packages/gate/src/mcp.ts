@@ -17,6 +17,10 @@
  * action. On success the tool runs and an execution proof + reliance packet are
  * attached under `_emilia`.
  *
+ * A tool that the gate's manifest does not list is refused with
+ * `action_not_in_manifest`. List harmless tools with `receipt_required: false`,
+ * or build the gate with `unlistedActions: 'pass'`.
+ *
  * Receipt resolution order (override with opts.receipt): args._emilia_receipt,
  * args.emilia_receipt, then a base64 string in args._emilia_receipt_b64.
  */
@@ -64,16 +68,17 @@ export function gateMcpTool(gate, o: GateMcpToolOptions = {}, handler) {
   const { tool, protocol = 'mcp', action } = o;
   if (!tool) throw new Error('gateMcpTool requires { tool }');
 
-  const refused = (reason, body = null) => ({
+  const refused = (reason, body = null, status = 428) => ({
     isError: true,
     content: [{
       type: 'text',
-      text: `EMILIA Gate refused "${tool}": ${reason}. `
-        + 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.',
+      text: `EMILIA Gate refused "${tool}": ${reason}. ${reason === 'action_not_in_manifest'
+        ? 'No receipt can open this tool: the gate manifest does not list it. The operator must list it first.'
+        : 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.'}`,
     }],
     _emilia: {
       gate: 'refused',
-      status: 428,
+      status,
       reason,
       challenge: body,
     },
@@ -94,7 +99,7 @@ export function gateMcpTool(gate, o: GateMcpToolOptions = {}, handler) {
 
     const out = await gate.run({ selector, receipt, observedAction }, () => handler(args, extra));
     if (!out.ok) {
-      return refused(out.authorization.reason, out.body);
+      return refused(out.authorization.reason, out.body, out.status);
     }
     const result = out.result;
     // Attach the proof without clobbering a structured tool result.
@@ -106,8 +111,10 @@ export function gateMcpTool(gate, o: GateMcpToolOptions = {}, handler) {
 }
 
 /**
- * Convenience: wrap a map of { toolName: handler } in one call. Tools not named
- * in the manifest still pass through the gate (which lets non-guarded tools run).
+ * Convenience: wrap a map of { toolName: handler } in one call. Every tool needs
+ * an entry in the gate's manifest; a harmless one says `receipt_required: false`.
+ * A tool without an entry is refused unless the gate was built with
+ * `unlistedActions: 'pass'`.
  */
 export function gateMcpTools(gate, handlers = {}, opts = {}) {
   const wrapped = {};
