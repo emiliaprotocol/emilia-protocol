@@ -26,12 +26,23 @@ function run(commands) {
     // The same curl, which also notes the status of its last answer.
     'curl() { command curl -D headers "$@"; }',
     setup.command,
-    `export EP_BASE='${BASE}' EP_KEY='${agent.key}' EP_ENTITY='${agent.id}'`,
-    `export COUNTERPARTY_KEY='${counterparty.key}' COUNTERPARTY='${counterparty.id}'`,
+    // The two accounts reach the shell as variables, never as text of the script.
+    'export EP_BASE="$TEST_EP_BASE" EP_KEY="$TEST_EP_KEY" EP_ENTITY="$TEST_EP_ENTITY"',
+    'export COUNTERPARTY_KEY="$TEST_COUNTERPARTY_KEY" COUNTERPARTY="$TEST_COUNTERPARTY"',
     ...commands.map((command, index) => `: > headers\n{\n${command}\n} > ${index}.body\ncp headers ${index}.headers`),
   ].join('\n');
   const { status, stderr } = spawnSync('bash', ['-c', script], {
-    cwd: directory, encoding: 'utf8', env: { ...process.env, no_proxy: '*' },
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      no_proxy: '*',
+      TEST_EP_BASE: BASE,
+      TEST_EP_KEY: agent.key,
+      TEST_EP_ENTITY: agent.id,
+      TEST_COUNTERPARTY_KEY: counterparty.key,
+      TEST_COUNTERPARTY: counterparty.id,
+    },
   });
   if (status !== 0) throw new Error(`a command failed: ${stderr}`);
   return commands.map((_, index) => {

@@ -13,10 +13,18 @@ import { readGuide } from './running-service/guide.mjs';
 const guide = readGuide();
 const page = readFileSync(new URL('../public/quickstart.html', import.meta.url), 'utf8');
 
+/** The text between the tags. Repeated, so that what is left never forms a tag. */
+function withoutTags(html: string): string {
+  let before: string;
+  do {
+    before = html;
+    html = html.replace(/<[^>]+>/g, '');
+  } while (html !== before);
+  return html;
+}
+
 /** What public/quickstart.js copies: the text, without the prompts. */
-const text = (html: string) => html
-  .replaceAll('<span class="bash-$">$ </span>', '')
-  .replace(/<[^>]+>/g, '')
+const text = (html: string) => withoutTags(html.replaceAll('<span class="bash-$">$ </span>', ''))
   .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 const blocks = [...page.matchAll(/<div class="code-block">([\s\S]*?)<pre>([\s\S]*?)<\/pre>/g)]
   .map(([, header, code]) => ({ copied: header.includes('code-copy'), text: text(code) }));
