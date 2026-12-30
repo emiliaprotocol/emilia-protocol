@@ -67,12 +67,16 @@ const HANDSHAKE_REFUSALS: Readonly<Record<number, EPErrorCode>> = {
 };
 
 /**
- * The response to a HandshakeError that is the caller's mistake. Null for any
- * other error: its message can come from the database, so the route logs it and
- * answers INTERNAL.
+ * The response to a HandshakeError that is the caller's mistake, or to an input
+ * that cannot be recorded. Null for any other error: its message can come from
+ * the database, so the route logs it and answers INTERNAL.
  */
 export function epHandshakeRefusal(err: any): NextResponse | null {
-  const errorCode = err?.name === 'HandshakeError' ? HANDSHAKE_REFUSALS[err.status] : undefined;
+  // An input that cannot be recorded is the caller's mistake as well, and its
+  // message names the field.
+  const refused = err?.name === 'HandshakeError'
+    || (err?.name === 'ProtocolWriteError' && err.code === 'VALIDATION_ERROR' && err.status === 400);
+  const errorCode = refused ? HANDSHAKE_REFUSALS[err.status] : undefined;
   return errorCode ? epError(errorCode, err.message) : null;
 }
 

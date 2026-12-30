@@ -135,6 +135,40 @@ suite('an amount with cents', () => {
   });
 });
 
+suite('an input that cannot be recorded', () => {
+  const count = async (table: string) => (await sql(`SELECT count(*)::int AS n FROM ${table}`))[0].n;
+
+  it('is refused for an amount that is no number, before the issue is recorded', async () => {
+    const by = await caller('issuer');
+    const [events, commits] = [await count('protocol_events'), await count('commits')];
+    for (const max_value_usd of ['19.99', 'much', true, -1, [5], {}]) {
+      expect(await post(issueCommit, { action_type: 'install', entity_id: by.entity_id, max_value_usd }, by))
+        .toMatchObject({ http: 400, type: expect.stringContaining('invalid_max_value_usd') });
+    }
+    expect([await count('protocol_events'), await count('commits')]).toEqual([events, commits]);
+    expect(await post(issueCommit, { action_type: 'install', entity_id: by.entity_id, max_value_usd: 0 }, by)).toMatchObject({ http: 201 });
+  });
+
+  it('is refused for the character U+0000, before anything is stored', async () => {
+    const [by, policy_id] = [await caller('issuer'), await policyFor()];
+    const stored = async () => [await count('protocol_events'), await count('commits'), await count('handshakes')];
+    const before = await stored();
+
+    // PostgreSQL stores no U+0000 in JSON, so the event could not hold these inputs.
+    for (const context of [{ note: 'a\u0000b' }, { 'a\u0000b': 1 }, { list: [{ deep: '\u0000' }] }]) {
+      expect(await post(issueCommit, { action_type: 'install', entity_id: by.entity_id, context }, by))
+        .toMatchObject({ http: 400, type: expect.stringContaining('validation_error') });
+    }
+    const refused = await post(initiate, {
+      mode: 'basic', policy_id, payload: PRIVATE_PAYLOAD, action_type: 'transact', resource_ref: 'invoice\u0000',
+      parties: [{ role: 'initiator', entity_ref: by.entity_id }, { role: 'verifier', entity_ref: 'any-verifier' }],
+    }, by);
+    expect(refused).toMatchObject({ http: 400 });
+    expect(JSON.stringify(refused)).toContain('U+0000');
+    expect(await stored()).toEqual(before);
+  });
+});
+
 /** A payment that the trust gate has to allow first, and the commit that is made from its decision. */
 const askGate = (by: Caller) => post(trustGate, { entity_id: by.entity_id, action: 'transact', policy: 'permissive', value_usd: 900 }, by);
 const useGate = (gate_ref: string, by: Caller) => post(issueCommit, {

@@ -205,6 +205,16 @@ export { ProtocolWriteError };
 
 // ── Crypto Helpers ──────────────────────────────────────────────────────────
 
+/** True if a string or a member name in the value holds the character U+0000. */
+function holdsNul(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some(holdsNul);
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).some(([name, member]) => name.includes('\u0000') || holdsNul(member));
+  }
+  return false;
+}
+
 /**
  * The canonical form of a command: the same command from the same actor is the
  * same text, whatever the insertion order of its keys. An input may carry
@@ -214,6 +224,13 @@ export { ProtocolWriteError };
  */
 function canonicalCommand(command: ProtocolCommand): string {
   const authority = resolveAuthority(command);
+  // PostgreSQL stores no U+0000 in JSON, so the event could not hold this input.
+  if (holdsNul(command.input)) {
+    throw new ProtocolWriteError(
+      'input cannot be recorded exactly: it holds the character U+0000',
+      { code: 'VALIDATION_ERROR', status: 400 },
+    );
+  }
   try {
     return canonicalizeFinite({
       command_type: command.type,

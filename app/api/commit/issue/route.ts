@@ -55,6 +55,13 @@ export async function POST(request: NextRequest) {
       return epProblem(400, 'missing_entity_id', 'entity_id is required');
     }
 
+    // The amount is signed with the commit and stored as a number. Anything else
+    // is refused here, before the issue is recorded.
+    if (body.max_value_usd != null
+      && !(typeof body.max_value_usd === 'number' && Number.isFinite(body.max_value_usd) && body.max_value_usd >= 0)) {
+      return epProblem(400, 'invalid_max_value_usd', 'max_value_usd must be a number that is not negative');
+    }
+
     // === GATE ENFORCEMENT: high-stakes actions must go through /api/trust/gate ===
     if (GATE_REQUIRED_ACTIONS.has(body.action_type)) {
       if (!body.gate_ref) {
