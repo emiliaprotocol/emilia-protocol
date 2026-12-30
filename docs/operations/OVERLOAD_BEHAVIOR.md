@@ -58,7 +58,7 @@ Content-Type: application/json
 - Events are NOT silently dropped
 - Signoffs are NOT double-consumed
 - Auth is NOT weakened or bypassed
-- Rate limiting is NOT the bottleneck (protocol routes bypass Upstash)
+- Rate limiting is NOT skipped (protocol writes are counted in Upstash before the route handler runs; they get `429` over the limit, and `503` if Redis is unreachable)
 
 ---
 

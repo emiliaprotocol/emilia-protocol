@@ -48,7 +48,7 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 | Variable | Purpose | Example |
 |---|---|---|
 | `EP_AUTO_SUBMIT_SECRET` | Shared secret for machine-to-machine `/api/receipts/auto-submit` auth | 64+ char random string |
-| `CRON_SECRET` | Vercel Cron authentication token | Auto-set by Vercel |
+| `CRON_SECRET` | Authenticates the scheduled jobs. Vercel Cron sends it once it is set, but does not create it | 16+ char random string |
 | `EP_COMMIT_SIGNING_KEY` | Base64-encoded 32-byte Ed25519 seed for commit signing | Base64 string |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | Application-only Agent Record creation authorization; must match the private database capability | `earc1_` + 64 lowercase hex |
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis endpoint for distributed rate limiting | `https://xxxx.upstash.io` |
@@ -97,7 +97,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 # Auto-submit (required for production)
 EP_AUTO_SUBMIT_SECRET=your-64-char-random-secret
 
-# Cron (set automatically by Vercel in production)
+# Cron (required for production; Vercel does not set it for you)
 CRON_SECRET=your-cron-secret
 
 # Commit signing (required for production; auto-generated in dev)
@@ -140,29 +140,18 @@ Apply schema through the Supabase dashboard SQL editor or CLI. The `protocol_eve
 
 ## Cron Jobs
 
-Defined in `vercel.json`:
-
-```json
-{
-  "crons": [
-    {
-      "path": "/api/blockchain/anchor",
-      "schedule": "0 */6 * * *"
-    },
-    {
-      "path": "/api/cron/expire",
-      "schedule": "0 * * * *"
-    }
-  ]
-}
-```
+Defined in `vercel.json`. Times are UTC.
 
 | Job | Schedule | Purpose |
 |---|---|---|
-| `/api/blockchain/anchor` | Every 6 hours | Anchors protocol event hashes to Base L2 blockchain |
-| `/api/cron/expire` | Every hour | Expires stale handshake bindings and timed-out disputes |
+| `/api/blockchain/anchor` | Every 6 hours | Anchors a Merkle root of new receipt hashes to Base L2 blockchain |
+| `/api/cron/expire` | Every hour | Expires bilateral confirmations and continuity claims past their deadline, moves disputes with no response by their deadline to `under_review`, and deletes expired Agent Adoption sessions |
+| `/api/cron/trust-desk-monitor` | Daily at 13:00 | Emails customers when their published trust page is within 30 days of expiry, and again when it has expired |
+| `/api/cron/collusion-scan` | Mondays at 08:00 | Scans receipts for signs of collusion and records high and medium findings in `security_events` |
 
-Both endpoints are rate-limited to the `anchor` category (1 request per 6 hours).
+Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token.
+
+Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
 
 ## Deployment Checklist
 

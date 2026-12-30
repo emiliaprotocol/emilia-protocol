@@ -47,8 +47,8 @@ npm run dev
 - `EP_COMMIT_SIGNING_KEY` is required. Without it the application starts, but signing fails when it is first used
 - `EP_COMMIT_SIGNING_KEYS` must be valid JSON if set. If it is not, the application starts, but signing fails and `GET /api/health` does not detect it
 - Rate limiting: Upstash Redis (distributed across all serverless instances)
-- Write-sensitive rate limit categories (`submit`, `protocol_write`, `dispute_write`, `report_write`, `register`, `anchor`, `cloud_write`, `cloud_admin`) fail-closed if Redis is unavailable (return 503 rather than allowing unthrottled writes)
-- Read rate limits fail-open if Redis is unavailable (availability over throttling)
+- Rate limit categories in `FAIL_CLOSED_CATEGORIES` (`lib/rate-limit.ts`), which cover almost every write route, fail closed if Redis is unreachable: the middleware returns `503` rather than allowing unthrottled writes. If Redis is not configured it returns `429`; see [Missing `UPSTASH_REDIS_REST_URL`](#missing-upstash_redis_rest_url)
+- Other categories, including `read`, fail open if Redis is unreachable (availability over throttling). The public Agent Record and adoption share pages are exceptions and return `503`
 - Blockchain anchoring: configured to production chain
 - Cron jobs active via `vercel.json`
 
@@ -61,7 +61,7 @@ npm run dev
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Dev anon key | Staging anon key | Production anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Dev service key | Staging service key | Production service key |
 | `EP_AUTO_SUBMIT_SECRET` | Optional (rejects if unset) | Staging secret | Production secret |
-| `CRON_SECRET` | Test value | Vercel-managed | Vercel-managed |
+| `CRON_SECRET` | Test value | Staging secret | Production secret |
 | `EP_COMMIT_SIGNING_KEY` | Optional (ephemeral) | Staging key | **Required** |
 | `EP_COMMIT_SIGNING_KEYS` | Optional | Staging key map | Production key map |
 | `UPSTASH_REDIS_REST_URL` | Optional (in-memory) | Staging Redis | Production Redis |
