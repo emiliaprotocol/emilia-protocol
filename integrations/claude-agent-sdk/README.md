@@ -42,6 +42,7 @@ Behavior:
 | Call | Decision |
 |---|---|
 | money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
+| `mcp__*` tool that changes who may do what, a limit, a key, or where something is sent (`add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | `ask` (never sent to the policy engine, which has no action type for it) |
 | destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (never sent to the policy engine) |
 | everything else | passes through untouched |
 
@@ -83,9 +84,20 @@ Verify any receipt offline — no account, no network trust:
 ## Tools that change where money goes
 
 Held as well is every `mcp__*` tool whose name says that it changes a bank account,
-an IBAN, a routing number, a payee, or the record of a vendor or supplier, such as
-`update_vendor` or `change_bank_details`. A tool whose name says that it only reads
-one, such as `get_vendor`, passes. The guard goes by the name: a general tool such as
-`update_record` does not say that it was handed bank details.
+an IBAN, a routing number, a wallet, a funding source, a payee, or the record of a
+vendor or supplier, such as `update_vendor` or `change_bank_details`. A tool whose
+name says that it only reads one, such as `get_vendor`, passes. The guard goes by
+the name: a general tool such as `update_record` does not say that it was handed
+bank details.
+
+## Tools that change rights, limits, keys or routing
+
+The guard also asks about every `mcp__*` tool whose name says that it changes who may
+do what (`add_authorized_signer`, `make_admin`, `set_iam_policy`), up to which amount
+(`raise_credit_limit`, `change_approval_threshold`), with which key (`create_api_key`,
+`reset_password`, `turn_off_mfa`), or where something is sent (`update_dns_record`,
+`create_forwarding_rule`, `update_shipping_address`). It needs such a word and a verb
+that changes something, so `list_roles` and `get_api_key` pass. `add_user`,
+`update_contact` and `share_file` pass too, because they are routine.
 
 Apache-2.0 · [emiliaprotocol.ai](https://www.emiliaprotocol.ai)

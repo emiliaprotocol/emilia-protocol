@@ -161,12 +161,13 @@ function shellTexts(command) {
 }
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
-// A tool that changes where money goes: a bank account, or the record of somebody
-// who gets paid. It is held unless its name says that it only reads, so a verb
-// that nobody listed is held too. The Agent SDK guard and langchain-emilia use the
-// same words, and tests/agent-guard-destinations.test.ts puts one table of names
-// to all of them. Each pattern takes time in proportion to the name.
-const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info))_/;
+// A tool that changes where money goes: a bank account, a wallet, a funding source, or
+// the record of somebody who gets paid. It is held unless its name says that it only
+// reads, so a verb that nobody listed is held too. The Agent SDK guard and
+// langchain-emilia use the same words, here and below, and
+// tests/agent-guard-destinations.test.ts puts one table of names to all of them. Each
+// pattern takes time in proportion to the name.
+const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings|settlement)_(?:accounts?|details?|instructions?|methods?|sources?))_/;
 const OTHER_BANKS = /(?:memory|knowledge|question)_?banks?/g;
 const READS = /_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary|transactions?|view)_/;
 const CHANGES = /_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload|upsert|write)_/;
@@ -177,6 +178,31 @@ function changesDestination(name) {
     const words = spelled(name).replace(OTHER_BANKS, '');
     // Whether it reads is up to the tool's own name, not the name of its server.
     return DESTINATION.test(words) && (CHANGES.test(words) || !READS.test(spelled(name.replace(/^mcp__.*?__/, ''))));
+}
+// A tool that changes who may do what, up to which amount, with which key, or where
+// something is sent. Its name has one of these words and a verb that changes something,
+// and the first verb decides: list_update_policies only reads. EMILIA's policy has no
+// action type for such a change, so the question is put here and not to the service.
+// add_user, update_contact and share_file are routine and pass.
+const CONTROL = /_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|levels?|matri(?:x|ces)|rules?|workflows?)|admins?|administrators?|superusers?|authori[sz]ed_users?|delegates?|service_accounts?|permissions?|privileges?|entitlements?|roles?|acls?|polic(?:y|ies)|ownership|protected_branch(?:es)?|branch_protections?|access_(?:controls?|keys?|levels?|lists?|requests?|rights?|rules?|tokens?)|ship_to|(?:shipping|delivery|mailing|pickup)_(?:address(?:es)?|destinations?|locations?|points?)|(?:account|approval|card|credit|daily|monthly|purchase|rate|risk|spend|spending|trading|transaction|usage|weekly)_(?:caps?|limits?|thresholds?)|budgets?|quotas?|(?:api|encryption|gpg|kms|master|private|root|signing|ssh)_keys?|(?:api|auth|bearer|bot|oauth|refresh|security|service|session)_tokens?|secrets?|passwords?|passphrases?|passcodes?|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi|second)_factor|recovery_(?:codes?|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?|forwarding|forwarders?|auto_?forwards?|(?:inbox|mail|mailbox)_rules?|notification_address(?:es)?|webhooks?|(?:callback|redirect)_ur[il]s?|firewalls?|security_groups?|(?:allow|white)_?lists?)_|_access_$/;
+// Some words count only after certain verbs: who owns a deal is routine, and so are the
+// tracking number of a shipment and the limits of a chart.
+const CONTROL_PAIRS = /_(?:(?:add|invite|make|promote)_(?:[a-z0-9]+_)?(?:co_?)?owners?|(?:divert|redirect|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?)_/;
+const MORE_CHANGES = /_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease|demote|detach|elevate|extend|generate|increase|invite|issue|lower|make|manage|override|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_/;
+const LOOKS = /_(?:check|count|describe|fetch|find|get|list|read|search|show|validate|verify|view)_/;
+// create_budget_report changes no limit.
+const WRITES_ABOUT = /_(?:reports?|summar(?:y|ies))_$/;
+const ALTERS = new RegExp(`${CHANGES.source}|${MORE_CHANGES.source}`);
+function changesControl(name) {
+    const own = spelled(name.replace(/^mcp__.*?__/, ''));
+    if (CONTROL_PAIRS.test(own))
+        return true;
+    if (!CONTROL.test(own) || WRITES_ABOUT.test(own))
+        return false;
+    const change = own.search(ALTERS);
+    const look = own.search(LOOKS);
+    // get_or_create_api_key says that it does both.
+    return change >= 0 && (look < 0 || change < look || /_(?:and|or)_/.test(own));
 }
 // EP_GUARD_PATTERNS lets an operator add their own high-risk triggers, one per
 // line — matched as plain case-insensitive substrings (not regex), so there is
@@ -205,6 +231,8 @@ function classify() {
     else if (tool.startsWith('mcp__')) {
         if (RISKY_MCP_VERB.test(tool) || changesDestination(tool))
             flags.push('external_or_money_action');
+        else if (changesControl(tool))
+            flags.push('control_change');
         if (hasCustom(`${tool} ${JSON.stringify(ti)}`))
             flags.push('custom_pattern');
     }

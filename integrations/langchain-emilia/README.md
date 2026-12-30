@@ -84,8 +84,8 @@ for r in guard.records:
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
-| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, payee, vendor, supplier, …) unless they only read | `Callable[[str], bool]` — which tool names are gated |
-| `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`) |
+| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …) unless they only read, and names that change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
+| `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`). With an entry here, a tool that changes rights, limits, keys or routing goes to the gate instead of being held |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
 | `on_event` | `None` | callback for `observed/signoff_opened/allowed/executed/denied/pending/unreachable/indeterminate` events (SIEM hook) |
@@ -112,6 +112,7 @@ If you hand a receipt on to another system, that system
 | EMILIA unreachable / network error | Tool **not executed** — never fail open |
 | Consume is not confirmed | Tool **not executed** — never fail open |
 | Tool returns but execution attestation fails | Tool may have executed; `INDETERMINATE`, **do not retry** |
+| Tool changes who may do what, a limit, a key, or where something is sent (`add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | Tool **not executed**; EMILIA is not contacted, because its policy has no action type for it. Name one in `action_types`, or pass your own `match`, to decide otherwise |
 | Tool name doesn't match `match` | Runs ungated (scope your `match` deliberately). A general tool such as `update_record` does not say that it was handed bank details |
 
 ## Verify the evidence
