@@ -50,9 +50,15 @@ await guarded.invoke(
 // missing/invalid/replayed/forged -> throws; valid + action-bound -> runs.
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
+is an accepted alias.
+
 Per-call binding is automatic: the wrapper hashes the tool name and complete actual
 input into the final action, so a receipt minted for one call cannot drive a different
 one. `actionFor` may choose a semantic base action but cannot disable the exact binding.
+An agent runtime (`createAgent`, LangGraph's `ToolNode`) hands the tool the whole tool
+call as its input: `{ name, args, id, type: 'tool_call' }`. Bind the receipt to that object.
 Once the underlying tool is invoked, an exception is an indeterminate
 effect: the approval is consumed and automatic retry with the same receipt is refused.
 Only release a reservation when you can prove the external effect never began.

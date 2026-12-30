@@ -628,6 +628,33 @@ describe('Gate construction guards fail closed without a runtime monitor', () =>
       });
   });
 
+  it('tells an unlisted action from a contradictory selector and refuses both', async () => {
+    const manifest = {
+      '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+      actions: [...guardedManifest.actions, ...unguardedManifest.actions],
+    };
+    const gate = createGate({ manifest, allowEphemeralStore: true });
+    for (const selector of [
+      { protocol: 'mcp', tool: 'relase_payment' }, // shares only its protocol with a listed action
+      { tool: 'relase_payment' }, { protocol: 'http' }, {}, null, undefined, 'release_payment', [],
+    ]) {
+      await expect(gate.check({ selector: selector as any })).resolves.toMatchObject({
+        allow: false, status: 403, reason: 'action_not_in_manifest', requirement: null,
+      });
+    }
+    for (const selector of [
+      { action_type: 'ledger.read', tool: 'release_payment' },
+      { action_type: 'ledger.read', protocol: 'mcp', tool: 'relase_payment' },
+      { protocol: 'MCP', tool: 'release_payment' },
+    ]) {
+      await expect(gate.check({ selector })).resolves.toMatchObject({
+        allow: false, status: 428, reason: 'manifest_selector_conflict',
+      });
+    }
+    await expect(gate.check({ selector: { protocol: 'mcp', tool: 'read_ledger' } }))
+      .resolves.toMatchObject({ allow: true, reason: 'not_guarded' });
+  });
+
   it('checks cleanly with no runtime monitor at all', async () => {
     const gate = createGate({ allowEphemeralStore: true, runtimeMonitor: null });
     const out = await gate.check({ selector: { action_type: 'payment.release' } });

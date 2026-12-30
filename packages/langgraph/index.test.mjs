@@ -346,3 +346,29 @@ test('durable consumption failure never resumes the graph', async () => {
   assert.equal(decision.decision, 'reject');
   assert.equal(decision.reason, 'consumption_commit_failed');
 });
+
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone resumed the graph.
+test('REGRESSION: a misspelled assurance level cannot build an approval adapter', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(() => adapter({ [name]: level }), /assurance_class_unknown/);
+    }
+  }
+});
+
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+  _resetLangGraphConsumption();
+  for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+    const interrupt = makeInterrupt();
+    const where = occurrence('assurance');
+    const decision = await adapter(options).resolve(
+      interrupt,
+      { type: 'accept', args: null },
+      mintReceipt(bindLangGraphAction(interrupt.action_request, where)),
+      where,
+    );
+    assert.equal(decision.decision, 'reject');
+    assert.equal(decision.reason, 'assurance_proof_required');
+  }
+});

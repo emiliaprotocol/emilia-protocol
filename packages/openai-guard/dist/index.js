@@ -10,7 +10,7 @@
  * The offline receipt path is the production default. The hosted policy client
  * remains for compatibility and accepts only an explicit, durable allow.
  */
-import { bindToolAction, isCanonicalizable } from '../../require-receipt/index.js';
+import { bindToolAction, isCanonicalizable, requiredAssuranceClass } from '../../require-receipt/index.js';
 import { makeReceiptGate } from '../../require-receipt/gate.js';
 import { strictJsonGate } from '../../require-receipt/strict-json.js';
 const DEFAULT_GATE = 'https://www.emiliaprotocol.ai/api/trust/gate';
@@ -147,10 +147,14 @@ export async function guardAction({ actor, entityId, action, context = {}, apiKe
  *
  * `actionFor(args, call)` may only REFINE the base action type. It cannot
  * replace the argument digest, and it cannot disable the binding.
+ *
+ * `opts.assuranceClass` must be exactly `software` (the default), `class_a` or
+ * `quorum`; any other spelling throws here, before a call can arrive.
  */
 export function requireReceiptForOpenAITool(fn, opts = {}) {
     if (typeof fn !== 'function')
         throw new TypeError('requireReceiptForOpenAITool: fn must be a function');
+    requiredAssuranceClass(opts, 'requireReceiptForOpenAITool');
     const { action, actionFor, toolName, getReceipt = (args, call = {}) => call.receipt ?? args?.__ep?.receipt ?? null, store = processLocalStore, ...gateOptions } = opts;
     if (typeof actionFor !== 'function' && (typeof action !== 'string' || !action)) {
         throw new TypeError('requireReceiptForOpenAITool: provide opts.action or opts.actionFor');
@@ -304,6 +308,7 @@ export function withGuard(fn, opts = {}) {
  * @returns {Promise<Array<{role:'tool', tool_call_id:string, name:string, content:string}>>}
  */
 export async function runToolCalls(toolCalls = [], tools = {}, opts = {}) {
+    requiredAssuranceClass(opts, 'runToolCalls'); // no tool runs under a level nobody recognizes
     /** @type {Array<{role:'tool', tool_call_id:string, name:string, content:string}>} */
     const out = [];
     for (const tc of toolCalls) {

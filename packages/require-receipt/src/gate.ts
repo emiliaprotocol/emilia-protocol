@@ -25,6 +25,7 @@ import {
   RECEIPT_REQUIRED_STATUS,
   evaluateReceiptAssurance,
   receiptAssuranceTier,
+  requiredAssuranceClass,
   approvalActionHash,
 } from './index.js';
 
@@ -100,10 +101,6 @@ function normalizeTarget(target: any) {
 
 const TIER_RANK: Record<string, number> = { software: 0, class_a: 1, quorum: 2 };
 
-function normalizeGateAssuranceClass(value: any): string {
-  return Object.prototype.hasOwnProperty.call(TIER_RANK, value) ? value : 'software';
-}
-
 export { receiptAssuranceTier };
 
 /**
@@ -113,6 +110,7 @@ export { receiptAssuranceTier };
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
@@ -124,7 +122,9 @@ export { receiptAssuranceTier };
  *   Class A and quorum, where the approval itself is verified.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
- * @param {string} [opts.assuranceClass]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass] level a receipt must
+ *   prove; `software` when left out. `assurance_class` is an accepted alias. Any
+ *   other spelling throws here instead of becoming the weakest level.
  * @param {object} [opts.quorum]
  * @param {{authorization_endpoint:string,flow:'EP-APPROVAL-v1'}} [opts.authorization]
  *   relying-party-pinned acquisition descriptor exposed in challenges.
@@ -156,7 +156,6 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     allowUnrecordedApproval = false,
     statusCode = RECEIPT_REQUIRED_STATUS,
     manifestUrl,
-    assuranceClass,
     quorum,
     authorization,
     requiredFields,
@@ -186,7 +185,7 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     return t === null ? base : `${base}:${t}`;
   };
 
-  const requiredTier = normalizeGateAssuranceClass(assuranceClass);
+  const requiredTier = requiredAssuranceClass(opts, 'makeReceiptGate') ?? 'software';
   // receiptId -> the approval reserved with it. Losing this map (a restart, or
   // commit() from another process) leaves the approval reserved, never spendable.
   const reservedApprovals = new Map<string, string>();
@@ -228,6 +227,11 @@ export function makeReceiptGate(opts: AnyRecord = {}) {
     observedAction,
   }: { target?: any; observedAction?: AnyRecord } = {}): Promise<ReceiptGateCheckResult> {
     const boundAction = boundActionFor(target);
+    // An `action` function that finds no name leaves nothing to compare a receipt
+    // with. A receipt for any other action would then open this call.
+    if (typeof boundAction !== 'string' || boundAction.trim() === '') {
+      return refuse('', 'action_not_named');
+    }
     let observedHash: string | undefined;
     if (observedAction !== undefined) {
       try { observedHash = approvalActionHash(observedAction); } catch {

@@ -584,6 +584,9 @@ fipsPosture, } = {}) {
                     receipt: executionReceipt,
                     observedAction: program.observed_action,
                     capability: executionCapability,
+                    // A certificate says that a receipt was matched, so an action for
+                    // which the manifest asks no receipt is refused before anything runs.
+                    requireReceipt: true,
                 }, async (authorization, operation) => {
                     effectEntered = true;
                     // Gate owns these values. Give provider code frozen copies so it can

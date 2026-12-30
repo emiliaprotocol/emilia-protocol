@@ -12,7 +12,7 @@
  * `reauthorize` until a fresh receipt bound to A-prime is supplied.
  */
 import { makeReceiptGate } from '../../require-receipt/gate.js';
-import { bindToolAction, snapshotToolArguments } from '../../require-receipt/index.js';
+import { bindToolAction, requiredAssuranceClass, snapshotToolArguments } from '../../require-receipt/index.js';
 const localStates = new Map();
 const localStore = {
     durable: false,
@@ -148,6 +148,8 @@ export function createLangGraphApprovalAdapter(opts = {}) {
     if (actionFor !== undefined && typeof actionFor !== 'function') {
         throw new TypeError('createLangGraphApprovalAdapter: actionFor must be a function');
     }
+    // A misspelled assurance level stops the program here, before a call can arrive.
+    requiredAssuranceClass(gateOptions, 'createLangGraphApprovalAdapter');
     const gates = new Map();
     const gateFor = (action) => {
         let gate = gates.get(action);

@@ -15,6 +15,33 @@ Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
   old behavior. `withMcpGuard` requires Class A by default and is unchanged: the
   approval itself is verified there.
 
+### Security: a policy function's plain `false` no longer marks a tool harmless
+
+- `policy: (name) => /^(release|delete)_/.test(name)`, the shape the README
+  showed, answers `false` for every tool its author did not think of. That
+  `false` beat `defaultIrreversible: true`, so exactly the unknown tools ran
+  without a receipt. Now only the explicit answer `{ irreversible: false }`, or an
+  annotation, marks a tool harmless. After a plain `false` the default decides.
+- Only the literal `defaultIrreversible: false` lowers the default. `null`, `0`
+  or an empty string keep it.
+- The README example no longer contains a policy function.
+- What to change: if harmless tools are now refused, mark each of them with
+  `annotations: { tool_name: { irreversible: false } }`, or let your policy
+  return `{ irreversible: false }` for them. If your policy function knows every
+  tool your server has, set `defaultIrreversible: false` to keep the old result.
+
+### Security: an assurance level must be spelled exactly
+
+- `withMcpGuard` throws when `verifyOpts` or a tool annotation gives an
+  `assuranceClass` (or `assurance_class`) that is not exactly `software`,
+  `class_a` or `quorum` (`assurance_class_unknown`), or gives both spellings with
+  different levels (`assurance_class_conflict`). Until now any other spelling,
+  such as `Class-A`, was read as `software`, so a receipt that no person approved
+  was accepted. `demandReceipt` refuses the call with the same reasons.
+- What to change: if your server now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `class_a` for
+  `withMcpGuard` and `software` for `demandReceipt`.
+
 ## 0.7.1 (2026-12-23)
 
 - Require @emilia-protocol/require-receipt 0.9.1 or a compatible later patch for approval checks.

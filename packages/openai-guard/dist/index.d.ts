@@ -39,6 +39,9 @@ export declare function guardAction({ actor, entityId, action, context, apiKey, 
  *
  * `actionFor(args, call)` may only REFINE the base action type. It cannot
  * replace the argument digest, and it cannot disable the binding.
+ *
+ * `opts.assuranceClass` must be exactly `software` (the default), `class_a` or
+ * `quorum`; any other spelling throws here, before a call can arrive.
  */
 export declare function requireReceiptForOpenAITool(fn: ToolFunction, opts?: AnyRecord): ToolFunction;
 /**

@@ -56,7 +56,7 @@ currently unpatched optional ChromaDB dependency chain.
 
 ## Quick start
 
-Gate a CrewAI `BaseTool` instance — its `_run` now requires a receipt:
+Gate a CrewAI tool. It then needs a receipt on every way CrewAI starts it:
 
 ```python
 from emilia_crewai import guard_crewai_tool, using_receipt
@@ -77,7 +77,28 @@ with using_receipt(receipt):
 
 The high-level wrappers always bind the tool name and complete bound arguments;
 `target_for` can add context but cannot weaken that binding. Use
-`bind_call_action()` when minting the exact receipt action.
+`bind_call_action()` when minting the exact receipt action, with the named arguments
+of the function that does the work:
+
+```python
+bind_call_action("payment.release", my_wire_tool.name, {"to": "acct_1", "amount": 50})
+```
+
+### What the guard covers
+
+`guard_crewai_tool` works with a tool made with `@tool`, a `BaseTool` subclass and a
+`CrewStructuredTool`, synchronous or asynchronous. Each call is guarded once, whether
+CrewAI starts it through `run`, `arun`, `invoke`, `ainvoke`, `_run` or the tool's
+function. Checked against CrewAI 1.15.56.
+
+- It raises `TypeError` when the tool could run past the guard: a tool class with its
+  own `run`, `arun`, `invoke`, `ainvoke` or `to_structured_tool`, another framework's
+  tool, or a generator. Put the work in `_run`, or in a function made a tool with `@tool`.
+- Guard the tool before you convert it or hand it to an agent. CrewAI copies the
+  function out of a structured tool, and a copy made earlier has no guard.
+- The guard belongs to the tool object. A `BaseTool` subclass that CrewAI rebuilds from
+  a checkpoint is a new object: guard it again. A function tool restored that way
+  refuses to run until you set it again.
 
 Or decorate a plain tool function:
 
@@ -103,11 +124,17 @@ fleets must pass an atomic, ownership-fenced `{reserve, commit, release}` store;
 the default is process-local. Call `release()` only when you can prove execution
 never began.
 
-This adapter supports synchronous, non-generator tools. It rejects known async
-or generator functions before reserving authority. If a synchronous function
-returns an awaitable or iterator, `run()` raises `TypeError` and keeps the receipt
-consumed: it cannot safely hand delayed execution back to the caller. Do not wrap
-an async tool in a synchronous lambda to bypass this restriction.
+`run()` and `require_receipt` take synchronous, non-generator functions and reject
+known async or generator functions before reserving authority. If a synchronous
+function returns an awaitable or iterator, `run()` raises `TypeError` and keeps the
+receipt consumed: it cannot safely hand delayed execution back to the caller. For
+asynchronous work use `await gate.arun(receipt, fn)`, which keeps the same rules; a
+cancelled call has consumed its receipt too. `guard_crewai_tool` picks the right one
+for each tool.
+
+`assurance_class` must be exactly `software`, `class_a` or `quorum`. Any other value
+raises `ValueError` (`assurance_class_unknown`) when the gate is built. Leaving it out
+means `software`.
 
 ## Multi-agent / quorum
 

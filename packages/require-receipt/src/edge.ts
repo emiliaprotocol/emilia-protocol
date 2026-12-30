@@ -118,6 +118,7 @@ const SAFE_VERIFIER_REASONS = new Set([
   'approval_not_granted',
   'approval_not_recorded',
   'assurance_decision_not_approved',
+  'assurance_class_unknown',
   'assurance_proof_required',
   'assurance_too_low',
   'bad_signature_encoding',

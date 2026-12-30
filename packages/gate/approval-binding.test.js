@@ -131,6 +131,26 @@ test('above the software tier an unrecorded approval is still judged by its evid
         assert.equal(out.authorization.reason, 'assurance_too_low', assurance);
     }
 });
+test('REGRESSION: an approver key counts only as a named entry of the directory itself', async () => {
+    const s = mintDeviceSignoff({ actionHash: hash(WIRE), approver: 'alice' });
+    const entry = pin('alice', s.approver_public_key);
+    const doc = (name) => receipt({
+        signoff: s.signoff, approver_public_key: s.approver_public_key, approver_key_id: name,
+    });
+    for (const [name, approverKeys] of [
+        ['k1', Object.create({ k1: entry })],
+        ['', { '': entry }],
+        [' ', { ' ': entry }],
+    ]) {
+        const out = await run(doc(name), { approverKeys });
+        assert.equal(out.ok, false, JSON.stringify(name));
+        assert.equal(out.effects, 0);
+        assert.equal(out.authorization.reason, 'assurance_too_low');
+        assert.equal(out.authorization.evidence.have_tier, 'software');
+    }
+    const pinned = await run(doc('k1'), { approverKeys: Object.assign(Object.create(null), { k1: entry }) });
+    assert.equal(pinned.ok, true, pinned.authorization?.reason);
+});
 function quorum(actionHash, issuedAtMs = Date.now()) {
     const q = mintQuorumEvidence({ actionHash, threshold: 2, issuedAtMs });
     return {

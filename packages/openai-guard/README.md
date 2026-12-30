@@ -33,6 +33,10 @@ await releasePayment({
 });
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
+is an accepted alias.
+
 The action is ALWAYS argument-bound. Whatever base action you give, the wrapper
 appends a digest of the tool name and the exact arguments that will execute:
 

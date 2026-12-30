@@ -32,6 +32,41 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
   also exported from `./edge`, whose handler now passes the reasons through.
 
+### Security: an assurance level must be spelled exactly
+
+- `makeReceiptGate` and `requireEmiliaReceipt` throw when `assuranceClass` is
+  given but is not exactly `software`, `class_a` or `quorum`
+  (`assurance_class_unknown`). Until now any other spelling, such as `Class-A` or
+  `Quorum`, was read as `software`, so a receipt that no person approved was
+  accepted.
+- `evaluateReceiptAssurance` answers `ok: false` with the reason
+  `assurance_class_unknown` for such a level.
+- `makeReceiptGate` also reads the alias `assurance_class`, which it ignored.
+  `requireEmiliaReceipt` already did. Giving both with different levels throws
+  (`assurance_class_conflict`).
+- `requiredAssuranceClass(options, caller)` is exported for packages that pass
+  the level on.
+- What to change: if your program now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `software`.
+
+### Security: a call without an action name is refused
+
+- `makeReceiptGate` and `requireEmiliaReceipt` take `action` as text or as a
+  function. A function that returns no name refuses the call
+  (`action_not_named`). A receipt for any other action opened such a call before.
+- What to change: nothing if your function names every action. If a route now
+  answers `action_not_named`, add its action to the function.
+
+### Security: an approver key counts only as a named entry of your directory
+
+- A receipt names the approver key that signed it. `evaluateReceiptAssurance`,
+  `receiptAssuranceTier`, `makeReceiptGate` and `requireEmiliaReceipt` now match
+  that name only against the entries of `approverKeys` itself. An empty or blank
+  name identifies nobody, and a member that the directory object merely inherits
+  is not a pinned key. Neither earns an assurance level.
+- What to change: give every entry in `approverKeys` a non-empty name. Plain
+  objects and parsed JSON work as before.
+
 ## 0.9.2
 
 ### Security: unsigned receipt fields are validated before they are decoded

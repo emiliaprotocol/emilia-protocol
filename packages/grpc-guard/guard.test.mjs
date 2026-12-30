@@ -372,3 +372,11 @@ test('a validly signed receipt that binds no canonical action is refused', async
   assert.equal(decision.reason, 'signed_action_required');
   assert.equal(decision.code, GRPC_STATUS.PERMISSION_DENIED);
 });
+
+test('REGRESSION: a misspelled assurance level is refused at construction', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(() => newGuard({ [name]: level }), /assurance_class_unknown/u);
+    }
+  }
+});

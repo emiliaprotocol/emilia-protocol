@@ -73,8 +73,10 @@ export declare const GUARD_DECISIONS: Readonly<{
  *      trusted server annotations or policy)
  *   2. Trusted tool annotation:  annotations[name].irreversible
  *      (MCP destructiveHint can escalate; readOnlyHint is advisory by default)
- *   3. Policy function:          policy(name, args) → boolean, or
- *                                { irreversible: boolean }
+ *   3. Policy function:          policy(name, args) → `true` or
+ *      `{ irreversible: true }` marks the call irreversible. Only the explicit
+ *      answer `{ irreversible: false }` marks it harmless. A plain `false` means
+ *      "not one of the tools I look for", so the default decides.
  *   4. Default:                  treated as irreversible. New or misspelled
  *      tools cannot silently bypass the guard; explicitly mark trusted read-only
  *      tools with `irreversible: false` or set `defaultIrreversible: false` only
@@ -184,14 +186,18 @@ export declare class ProvenanceLedger {
 }
 /**
  * @typedef {Object} McpGuardOptions
- * @property {(name:string, args:object)=>boolean} [policy]
+ * @property {(name:string, args:object)=>(boolean|{irreversible:boolean})} [policy]
  *   Returns true if a tool is irreversible. Used when no annotation/override.
+ *   Only `{ irreversible: false }` marks a tool harmless; after a plain `false`
+ *   `defaultIrreversible` decides.
  * @property {Object.<string, {irreversible?:boolean, action?:string|((args,extra)=>string),
  *   readOnlyHint?:boolean, destructiveHint?:boolean, assuranceClass?:string,
  *   assurance_class?:string, agent_claim?:any, liability?:any,
  *   onSignoffRequired?:any}>} [annotations]
  *   Per-tool flags. `action` is the canonical action bound into the receipt.
- *   `assuranceClass`/`assurance_class` set the required receipt tier;
+ *   `assuranceClass`/`assurance_class` set the required receipt tier: exactly
+ *   `software`, `class_a` or `quorum`, or withMcpGuard throws. A tool without
+ *   one uses `verifyOpts.assuranceClass`, and `class_a` when that is missing too;
  *   `agent_claim`/`liability` seed the provenance-ledger entry.
  * @property {boolean} [defaultIrreversible=true]
  *   How to classify a tool with no annotation/policy answer.

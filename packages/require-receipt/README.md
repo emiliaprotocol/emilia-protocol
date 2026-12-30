@@ -51,6 +51,35 @@ app.post(
 );
 ```
 
+### How strong must the approval be?
+
+`assuranceClass` names the level a receipt must prove:
+
+| Level | A receipt must show |
+|---|---|
+| `software` | a signature by an issuer you trust. This is the default when you leave the option out. It does not prove that a person was present. |
+| `class_a` | also the approval of a named person, signed with a key you enrolled |
+| `quorum` | also the approvals of several different people, as your `quorumPolicy` demands |
+
+```js
+requireEmiliaReceipt({
+  trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  action: 'payment.release',
+  assuranceClass: 'class_a',
+  approverKeys: ENROLLED_APPROVER_KEYS, // { keyName: { approver_id, key_class: 'A', public_key } }
+  rpId: 'pay.example.com',
+  allowedOrigins: ['https://pay.example.com'],
+});
+```
+
+Write the level exactly as in the table. Any other spelling (`Class-A`,
+`Quorum`, an empty string, `null`) stops the program when the guard is built,
+with the reason `assurance_class_unknown`. `evaluateReceiptAssurance` answers
+`ok: false` with the same reason. The alias `assurance_class` follows the same
+rule.
+
+A receipt selects an approver key by its name in `approverKeys`. Only names you
+put there yourself count, and an empty name never does.
 ## What `allow_with_signoff` needs
 
 `claim.outcome` is the issuer's policy decision. `allow_with_signoff` says that

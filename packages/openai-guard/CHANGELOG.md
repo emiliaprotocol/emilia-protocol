@@ -3,6 +3,20 @@
 
 ## Unreleased
 
+### Security
+
+- An assurance level must be spelled exactly. `requireReceiptForOpenAITool` throws when
+  `assuranceClass` is given but is not `software`, `class_a` or `quorum`
+  (`assurance_class_unknown`). Until now any other spelling, such as `Class-A`,
+  was read as `software`, so a receipt that no person approved was accepted.
+- `assurance_class`, the snake_case spelling of the option, was ignored here and
+  is now honoured. Giving both with different levels throws
+  (`assurance_class_conflict`).
+- What to change: if your program now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `software`.
+- `runToolCalls` rejects before it runs any tool when its options name an unknown
+  level.
+
 ## 0.5.5
 
 - Security: pin `@emilia-protocol/require-receipt` 0.9.2, which checks the type

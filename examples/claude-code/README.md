@@ -106,6 +106,11 @@ where the action executes: `makeReceiptGate`, exported by the same
 `emilia-gate.mjs` the hook imports, takes a `store` (`reserve` / `commit` /
 `release`) whose `reserve` must be an atomic insert-if-absent.
 
+The hook can only refuse while it runs. `"onFailure": "block"` in
+`settings.snippet.json` covers the rest: if Node.js or the file is missing, or the
+hook crashes, Claude Code blocks the command instead of running it. Keep that line,
+and try it once: rename the hook file for a moment, and a command must be refused.
+
 ## What this is not
 
 A production signing surface — `mint-poc-receipt.mjs` holds a local key for

@@ -81,10 +81,18 @@ agree on one event.
 ## Boundary and failure behavior
 
 For every call the heuristic classifies, an error, timeout, denial, ambiguity,
-or approval returns `ask` or `deny`, never `allow`. Unmatched calls pass back to
+or approval returns `ask` or `deny`, never `allow`. A call that the hook cannot
+read is held too. Unmatched calls pass back to
 Claude Code's normal permission flow. That pass-through is not a security
 verdict. Deployments needing exact enforcement must integrate EMILIA at the
 credential-owning execution boundary.
+
+If the check itself cannot run, because Node.js is not installed, a file is
+missing or the script crashes, the call is blocked. The plugin sets
+`"onFailure": "block"` on its hook for that; without it Claude Code would go on as
+if there were no guard. An older Claude Code that does not know the setting ignores
+it, so keep Claude Code up to date. If every call is suddenly blocked, check that
+`node` works in the shell that starts Claude Code.
 
 ## Tuning what counts as high-risk
 

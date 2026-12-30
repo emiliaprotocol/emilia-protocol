@@ -52,11 +52,20 @@ export const ACTION_CONTROL_CONFORMANCE_CHECKS = Object.freeze([
 function cloneJson(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));
 }
-function normalizeRisk(risk) {
-    return RISK_LEVELS.has(risk) ? risk : 'high';
-}
-function normalizeAssurance(value) {
-    return ASSURANCE_CLASSES.has(value) ? value : 'software';
+/**
+ * Read one graded setting of an action. Leaving it out keeps the default. A
+ * value that is given must be spelled exactly: `Class-A` or `Critical` throws
+ * instead of quietly becoming a weaker level or losing the critical floor.
+ */
+function exactSetting(action, field, allowed, fallback) {
+    const value = action[field];
+    if (value === undefined)
+        return fallback;
+    if (!allowed.has(value)) {
+        const reason = field === 'risk' ? 'risk_unknown' : 'assurance_class_unknown';
+        throw new TypeError(`Action control ${JSON.stringify(action.id)}: ${reason}: ${field} must be exactly ${[...allowed].join(', ')}, not ${JSON.stringify(value)}`);
+    }
+    return value;
 }
 function supportsReferenceAcquisition(actionType) {
     return typeof actionType === 'string'
@@ -115,9 +124,9 @@ export function toActionControl(action) {
         id: action.id,
         label: action.label || action.description || action.id,
         action_type: action.action_type,
-        risk: normalizeRisk(action.risk || (action.receipt_required ? 'high' : 'low')),
+        risk: exactSetting(action, 'risk', RISK_LEVELS, action.receipt_required ? 'high' : 'low'),
         receipt_required: !!action.receipt_required,
-        assurance_class: normalizeAssurance(action.assurance_class),
+        assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software'),
         max_age_sec: action.max_age_sec || 900,
         match: cloneJson(action.match || {}),
         why: action.why || action.description || null,
@@ -360,9 +369,9 @@ export function validateActionControlManifest(manifest, { requireAcquisition = f
             errors.push(`${prefix}.risk must be low|medium|high|critical`);
         if (!ASSURANCE_CLASSES.has(action.assurance_class))
             errors.push(`${prefix}.assurance_class must be software|class_a|quorum`);
-        // Key-class floor: a critical action must be bound to a human key. normalizeAssurance()
-        // defaults a missing or unrecognized tier to the weakest 'software', so this also fails
-        // closed on a critical action whose tier was omitted rather than silently downgrading it.
+        // Key-class floor: a critical action must be bound to a human key. toActionControl()
+        // defaults a missing tier to the weakest 'software', so this also fails closed on a
+        // critical action whose tier was omitted rather than silently downgrading it.
         if (action.receipt_required && action.risk === 'critical' && action.assurance_class === 'software') {
             errors.push(`${prefix}.assurance_class must be class_a or quorum when risk is critical`);
         }

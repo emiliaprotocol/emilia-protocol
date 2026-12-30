@@ -25,6 +25,9 @@ const { definition, wrap } = createServerInterceptor({
 server.addService(definition, wrap(implementation));
 ```
 
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the guard is built.
+
 ---
 
 ## Read this first: carried is not bound

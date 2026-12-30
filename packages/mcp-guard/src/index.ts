@@ -47,6 +47,7 @@ import {
   snapshotToolArguments,
   makeReceiptGate,
   parseReceiptCarrier,
+  requiredAssuranceClass,
 // Package specifier, not a relative path. '../../require-receipt/index.js'
 // escapes this package's own root: it resolved only by accident of npm's flat
 // node_modules layout and pointed at whatever require-receipt happened to be
@@ -174,8 +175,10 @@ function inMemoryConsumptionStore() {
  *      trusted server annotations or policy)
  *   2. Trusted tool annotation:  annotations[name].irreversible
  *      (MCP destructiveHint can escalate; readOnlyHint is advisory by default)
- *   3. Policy function:          policy(name, args) → boolean, or
- *                                { irreversible: boolean }
+ *   3. Policy function:          policy(name, args) → `true` or
+ *      `{ irreversible: true }` marks the call irreversible. Only the explicit
+ *      answer `{ irreversible: false }` marks it harmless. A plain `false` means
+ *      "not one of the tools I look for", so the default decides.
  *   4. Default:                  treated as irreversible. New or misspelled
  *      tools cannot silently bypass the guard; explicitly mark trusted read-only
  *      tools with `irreversible: false` or set `defaultIrreversible: false` only
@@ -208,24 +211,22 @@ export function classifyToolCall(name: string, args: AnyRecord = {}, opts: AnyRe
     try {
       const p = policy(name, args);
       if (p === true) return { irreversible: true, reason: 'policy_fn' };
-      if (p === false) return { irreversible: false, reason: 'policy_fn' };
-      // Also honour the shape this very function returns. A policy written as
-      // `(name) => ({ irreversible: false })` mirrors classifyToolCall's own
-      // output and is the obvious thing to write, but only a bare boolean was
-      // read, so the object fell through to defaultIrreversible. That failed
-      // CLOSED, which is the safe direction and exactly why it went unnoticed:
-      // the operator's intent was dropped in silence and every call was gated.
+      // The explicit object is the only answer that can mark a tool harmless. A
+      // plain `false` cannot: `(name) => /^(wire|delete)_/.test(name)` answers
+      // false for every tool its author did not think of, and that used to beat
+      // `defaultIrreversible: true` for exactly those tools.
       if (p !== null && typeof p === 'object' && typeof (p as AnyRecord).irreversible === 'boolean') {
         return { irreversible: (p as AnyRecord).irreversible, reason: 'policy_fn' };
       }
-
     } catch {
       // A throwing classifier is treated as "irreversible" — fail safe.
       return { irreversible: true, reason: 'policy_fn_threw' };
     }
   }
 
-  return { irreversible: !!defaultIrreversible, reason: 'default' };
+  // Only the literal `false` lowers the default; `null` or `0` from a
+  // configuration file is not that decision.
+  return { irreversible: defaultIrreversible !== false, reason: 'default' };
 }
 
 // ---------------------------------------------------------------------------
@@ -435,7 +436,17 @@ export function demandReceipt({ action, args = {}, meta = {}, verifyOpts = {} }:
   if (!doc) {
     return { ok: false, refusal: refusal(action, 'No EMILIA receipt presented.') };
   }
-  const requiredTier = verifyOpts.assuranceClass || verifyOpts.assurance_class || 'software';
+  let requiredTier: string;
+  try {
+    requiredTier = requiredAssuranceClass(verifyOpts, 'demandReceipt') ?? 'software';
+  } catch (error: any) {
+    return {
+      ok: false,
+      refusal: refusal(action, `Receipt cannot be checked: ${error.code}.`, {
+        rejected: { ok: false, reason: error.code },
+      }),
+    };
+  }
   const v = verifyEmiliaReceipt(doc, receiptPolicy(verifyOpts, action, requiredTier));
   if (!v.ok) {
     return {
@@ -727,14 +738,18 @@ export class ProvenanceLedger {
 
 /**
  * @typedef {Object} McpGuardOptions
- * @property {(name:string, args:object)=>boolean} [policy]
+ * @property {(name:string, args:object)=>(boolean|{irreversible:boolean})} [policy]
  *   Returns true if a tool is irreversible. Used when no annotation/override.
+ *   Only `{ irreversible: false }` marks a tool harmless; after a plain `false`
+ *   `defaultIrreversible` decides.
  * @property {Object.<string, {irreversible?:boolean, action?:string|((args,extra)=>string),
  *   readOnlyHint?:boolean, destructiveHint?:boolean, assuranceClass?:string,
  *   assurance_class?:string, agent_claim?:any, liability?:any,
  *   onSignoffRequired?:any}>} [annotations]
  *   Per-tool flags. `action` is the canonical action bound into the receipt.
- *   `assuranceClass`/`assurance_class` set the required receipt tier;
+ *   `assuranceClass`/`assurance_class` set the required receipt tier: exactly
+ *   `software`, `class_a` or `quorum`, or withMcpGuard throws. A tool without
+ *   one uses `verifyOpts.assuranceClass`, and `class_a` when that is missing too;
  *   `agent_claim`/`liability` seed the provenance-ledger entry.
  * @property {boolean} [defaultIrreversible=true]
  *   How to classify a tool with no annotation/policy answer.
@@ -814,6 +829,13 @@ export function withMcpGuard(handler: (...args: any[]) => any, options: AnyRecor
     );
   }
 
+  // A misspelled level stops the server at start-up, for the shared options and
+  // for every annotated tool. It never becomes a weaker level at call time.
+  const defaultTier = requiredAssuranceClass(verifyOpts, 'withMcpGuard verifyOpts') ?? 'class_a';
+  for (const [tool, annotation] of Object.entries(annotations)) {
+    requiredAssuranceClass(annotation, `withMcpGuard annotations[${JSON.stringify(tool)}]`);
+  }
+
   const resolveAnnotations = (name: string): AnyRecord => {
     let fromResolver;
     try { fromResolver = typeof getAnnotations === 'function' ? getAnnotations(name) : undefined; }
@@ -847,7 +869,9 @@ export function withMcpGuard(handler: (...args: any[]) => any, options: AnyRecor
     return makeReceiptGate({
       ...verifyOpts,
       action,
+      // The level resolved for this tool replaces both spellings of the shared one.
       assuranceClass: requiredTier,
+      assurance_class: undefined,
       store,
     });
   };
@@ -875,7 +899,16 @@ export function withMcpGuard(handler: (...args: any[]) => any, options: AnyRecor
         rejected: { ok: false, reason: 'action_binding_invalid' },
       });
     }
-    const requiredTier = ann.assuranceClass || ann.assurance_class || verifyOpts.assuranceClass || verifyOpts.assurance_class || 'class_a';
+    let requiredTier: string;
+    try {
+      requiredTier = requiredAssuranceClass(ann, 'withMcpGuard') ?? defaultTier;
+    } catch (error: any) {
+      // Only reachable when an annotation changed after the guard was built.
+      return refusal(action, `Tool is annotated with an unusable assurance level: ${error.code}.`, {
+        stage: 'configure',
+        rejected: { ok: false, reason: error.code },
+      });
+    }
     const meta = (extra && (extra._meta || extra.meta)) || {};
     // `action` already contains the complete finite-JSON argument digest. Hash
     // that closed string envelope for additive provenance instead of applying

@@ -16,7 +16,9 @@ Usage:
     from guard_hook import emilia_pretooluse
 
     options = ClaudeAgentOptions(
-        hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[emilia_pretooluse])]},
+        hooks={"PreToolUse": [HookMatcher(
+            matcher=None, hooks=[emilia_pretooluse], timeout=600, on_failure="block",
+        )]},
     )
     async with ClaudeSDKClient(options=options) as client:
         await client.query("…")

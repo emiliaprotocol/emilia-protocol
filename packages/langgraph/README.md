@@ -60,11 +60,20 @@ const decision = await adapter.resolve(
 if (decision.decision === 'resume') {
   // Resume only with the adapter's sanitized response. On accept this carries
   // the frozen interrupt action, never client-supplied replacement arguments.
-  await client.runs.wait(threadId, assistantId, {
-    input: { resume: [decision.response] },
+  await client.runs.wait(langGraphThread.thread_id, assistantId, {
+    command: { resume: [decision.response] },
   });
 }
 ```
+
+Resume through `command`. LangGraph takes `input` as a new start: it asks again, and
+the receipt is already used up. Only a resume that goes through this code is guarded.
+Agent Inbox can also resume a thread directly, so do not give it that access where an
+action needs authority.
+
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the adapter is built. `assurance_class`
+is an accepted alias.
 
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.

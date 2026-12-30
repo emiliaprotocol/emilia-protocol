@@ -103,7 +103,7 @@ const guarded = withMcpGuard(handleTool, {
     release_payment:    { irreversible: true, action: 'payment.release' },
     delete_repo:        { irreversible: true, action: 'github.repo.delete' },
     deploy_production:  { irreversible: true, action: 'deploy.production' },
-    search_repos:       { readOnlyHint: true },        // passes straight through
+    search_repos:       { irreversible: false },       // harmless: passes straight through
   },
   // adapters: requestConsent, requestClassASignoff, issueReceipt, verifyOpts
 });
