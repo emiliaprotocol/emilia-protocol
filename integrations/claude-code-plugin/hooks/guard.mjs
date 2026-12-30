@@ -172,37 +172,63 @@ const OTHER_BANKS = /(?:memory|knowledge|question)_?banks?/g;
 const READS = /_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary|transactions?|view)_/;
 const CHANGES = /_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload|upsert|write)_/;
 /** The name in lower case, with _ around every word. */
-const spelled = (name) => `_${name.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+const spelled = (name) => `_${name.replace(/2(?:FA|fa)(?![a-z])/g, '_2fa')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_`;
 function changesDestination(name) {
     const words = spelled(name).replace(OTHER_BANKS, '');
     // Whether it reads is up to the tool's own name, not the name of its server.
     return DESTINATION.test(words) && (CHANGES.test(words) || !READS.test(spelled(name.replace(/^mcp__.*?__/, ''))));
 }
-// A tool that changes who may do what, up to which amount, with which key, or where
-// something is sent. Its name has one of these words and a verb that changes something,
-// and the first verb decides: list_update_policies only reads. EMILIA's policy has no
-// action type for such a change, so the question is put here and not to the service.
-// add_user, update_contact and share_file are routine and pass.
-const CONTROL = /_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|levels?|matri(?:x|ces)|rules?|workflows?)|admins?|administrators?|superusers?|authori[sz]ed_users?|delegates?|service_accounts?|permissions?|privileges?|entitlements?|roles?|acls?|polic(?:y|ies)|ownership|protected_branch(?:es)?|branch_protections?|access_(?:controls?|keys?|levels?|lists?|requests?|rights?|rules?|tokens?)|ship_to|(?:shipping|delivery|mailing|pickup)_(?:address(?:es)?|destinations?|locations?|points?)|(?:account|approval|card|credit|daily|monthly|purchase|rate|risk|spend|spending|trading|transaction|usage|weekly)_(?:caps?|limits?|thresholds?)|budgets?|quotas?|(?:api|encryption|gpg|kms|master|private|root|signing|ssh)_keys?|(?:api|auth|bearer|bot|oauth|refresh|security|service|session)_tokens?|secrets?|passwords?|passphrases?|passcodes?|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi|second)_factor|recovery_(?:codes?|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?|forwarding|forwarders?|auto_?forwards?|(?:inbox|mail|mailbox)_rules?|notification_address(?:es)?|webhooks?|(?:callback|redirect)_ur[il]s?|firewalls?|security_groups?|(?:allow|white)_?lists?)_|_access_$/;
+// A tool that changes who may do what, up to which amount, with which key, where
+// something is sent, what somebody earns, or what its owner is bound to. Its name has
+// one of these words and a verb that changes something, and the first verb decides:
+// list_update_policies only reads. EMILIA's policy has no action type for such a
+// change, so the question is put here and not to the service. add_user, update_contact
+// and share_file are routine and pass.
+const CONTROL = /_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|levels?|matri(?:x|ces)|rules?|workflows?)|admins?|administrators?|superusers?|authori[sz]ed_users?|delegates?|service_accounts?|permissions?|privileges?|entitlements?|roles?|acls?|polic(?:y|ies)|ownership|beneficial_owners?|protected_branch(?:es)?|branch_protections?|access_(?:controls?|keys?|levels?|lists?|requests?|rights?|rules?|tokens?)|ship_to|(?:shipping|delivery|mailing|pickup)_(?:address(?:es)?|destinations?|locations?|points?)|(?:account|approval|card|credit|daily|monthly|purchase|rate|risk|spend|spending|trading|transaction|usage|weekly)_(?:caps?|limits?|thresholds?)|budgets?|compensation|salar(?:y|ies)|wages?|(?:tax|vat)_(?:ids?|numbers?)|(?<!notification_)subscriptions?|quotas?|(?:api|encryption|gpg|kms|master|private|root|signing|ssh)_keys?|(?:api|auth|bearer|bot|oauth|refresh|security|service|session)_tokens?|secrets?|passwords?|passphrases?|passcodes?|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi|second)_factor|recovery_(?:codes?|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?|forwarding|forwarders?|auto_?forwards?|(?:inbox|mail|mailbox)_rules?|notification_address(?:es)?|webhooks?|(?:callback|redirect)_ur[il]s?|firewalls?|security_groups?|(?:allow|white)_?lists?)_|_access_$/;
 // Some words count only after certain verbs: who owns a deal is routine, and so are the
 // tracking number of a shipment and the limits of a chart.
-const CONTROL_PAIRS = /_(?:(?:add|invite|make|promote)_(?:[a-z0-9]+_)?(?:co_?)?owners?|(?:divert|redirect|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?)_/;
-const MORE_CHANGES = /_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease|demote|detach|elevate|extend|generate|increase|invite|issue|lower|make|manage|override|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_/;
+const CONTROL_PAIRS = /_(?:(?:add|invite|make|promote)_(?:[a-z0-9]+_)?(?:co_?)?owners?|(?:divert|redirect|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?|(?:lift|release|remove)_(?:[a-z0-9]+_)?holds?|reset_(?:[a-z0-9]+_)?factors?|rotate_(?:[a-z0-9]+_)?keys?|(?:add|create|generate)_(?:key|token)(?=_$))_/;
+// Signing, accepting or renewing binds somebody, and so does another plan.
+const COMMITS = /_(?:(?:accept|agree_to|approve)_(?:[a-z0-9]+_)?(?:agreements?|bids?|contracts?|offers?|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?))_/;
+const MORE_CHANGES = /_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease|demote|detach|elevate|expire|extend|generate|increase|invite|issue|lower|make|manage|override|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_/;
 const LOOKS = /_(?:check|count|describe|fetch|find|get|list|read|search|show|validate|verify|view)_/;
 // create_budget_report changes no limit.
 const WRITES_ABOUT = /_(?:reports?|summar(?:y|ies))_$/;
 const ALTERS = new RegExp(`${CHANGES.source}|${MORE_CHANGES.source}`);
 function changesControl(name) {
     const own = spelled(name.replace(/^mcp__.*?__/, ''));
-    if (CONTROL_PAIRS.test(own))
-        return true;
-    if (!CONTROL.test(own) || WRITES_ABOUT.test(own))
-        return false;
-    const change = own.search(ALTERS);
+    let change = Math.max(own.search(CONTROL_PAIRS), own.search(COMMITS));
+    if (change < 0 && CONTROL.test(own) && !WRITES_ABOUT.test(own))
+        change = own.search(ALTERS);
     const look = own.search(LOOKS);
     // get_or_create_api_key says that it does both.
     return change >= 0 && (look < 0 || change < look || /_(?:and|or)_/.test(own));
+}
+// RISKY_MCP_VERB is looked for in the whole name, so it finds "post" in postgres and
+// "pay" in paypal. A tool that only reads is not held for that: its own name starts
+// with one of these verbs, as in get_invoice, or has one after a plural, as in
+// orders_list. preview, validate and verify are left out, because some systems post an
+// invoice by validating it.
+const READS_FIRST = /^_(?:[a-z0-9]*[^s_]s_)?(?:analy[sz]e|browse|check(?!_(?:in|out)_)|count|describe|download|fetch|find|get|inspect|list|look_?up|read|retrieve|search|show|view)_/;
+// After that verb nothing may act: list_delete deletes a list, and check_void voids a
+// check.
+const ACTS_TOO = /_(?:and|cancel|clear|delete|destroy|disable|drop|or|print|(?:re|un)?publish|purge|(?:re)?send|stop|then|void)_/;
+const ACTS_AFTER = new RegExp(`^(?:${ALTERS.source})|(?:${ALTERS.source})$|${ACTS_TOO.source}`);
+/** Whether RISKY_MCP_VERB is in the name of a tool that does more than read. */
+function acts(name) {
+    if (!RISKY_MCP_VERB.test(name))
+        return false;
+    const [, server = '', tool = name] = /^mcp__(.*?)__(.*)$/.exec(name) ?? [];
+    let own = spelled(tool);
+    // Some tools repeat their server's name: mcp__slack__slack_get_messages.
+    const words = spelled(server);
+    const last = words.slice(words.lastIndexOf('_', words.length - 2));
+    if (own.startsWith(last))
+        own = own.slice(last.length - 1);
+    const [read] = READS_FIRST.exec(own) ?? [];
+    return read === undefined || ACTS_AFTER.test(own.slice(read.length - 1));
 }
 // EP_GUARD_PATTERNS lets an operator add their own high-risk triggers, one per
 // line — matched as plain case-insensitive substrings (not regex), so there is
@@ -229,7 +255,7 @@ function classify() {
             flags.push('custom_pattern');
     }
     else if (tool.startsWith('mcp__')) {
-        if (RISKY_MCP_VERB.test(tool) || changesDestination(tool))
+        if (acts(tool) || changesDestination(tool))
             flags.push('external_or_money_action');
         else if (changesControl(tool))
             flags.push('control_change');

@@ -84,14 +84,20 @@ for r in guard.records:
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
-| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …) unless they only read, and names that change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
-| `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`). With an entry here, a tool that changes rights, limits, keys or routing goes to the gate instead of being held |
+| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read, and names that make a commitment or change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
+| `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`). With the default `match`, a tool with an entry here always goes to the gate, even one that only reads or would be held without asking EMILIA |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
 | `on_event` | `None` | callback for `observed/signoff_opened/allowed/executed/denied/pending/unreachable/indeterminate` events (SIEM hook) |
 
 `EmiliaGateClient(api_key, org_id, base_url, signoff_timeout_s=280, poll_interval_s=3, approver_id=None)`
 reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` / `EP_APPROVER_ID` from the environment by default.
+
+By default a tool runs without the gate if its name says that it only reads: its first
+verb does, as in `get_invoice`, `list_orders` or `orders_list`, and nothing after that
+verb acts. `list_delete` is gated. So are `validate_invoice`, because some systems post an
+invoice by validating it, and `paypal_list_transactions`, because the guard cannot tell a
+product's name from a verb. Your own `match` decides about such tools.
 
 Every receipt of the hosted service names the organization and environment of the key that
 created it (`audience`). This guard only uses receipts it creates itself, so it never meets
@@ -112,7 +118,7 @@ If you hand a receipt on to another system, that system
 | EMILIA unreachable / network error | Tool **not executed** — never fail open |
 | Consume is not confirmed | Tool **not executed** — never fail open |
 | Tool returns but execution attestation fails | Tool may have executed; `INDETERMINATE`, **do not retry** |
-| Tool changes who may do what, a limit, a key, or where something is sent (`add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | Tool **not executed**; EMILIA is not contacted, because its policy has no action type for it. Name one in `action_types`, or pass your own `match`, to decide otherwise |
+| Tool makes a commitment, or changes who may do what, a limit, a key, pay or where something is sent (`sign_contract`, `add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | Tool **not executed**; EMILIA is not contacted, because its policy has no action type for it. Name one in `action_types`, or pass your own `match`, to decide otherwise |
 | Tool name doesn't match `match` | Runs ungated (scope your `match` deliberately). A general tool such as `update_record` does not say that it was handed bank details |
 
 ## Verify the evidence
