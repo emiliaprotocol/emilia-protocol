@@ -148,9 +148,14 @@ export const describeConfirming = (confirming: Confirming, now: Date) => ({
   or_counts_from: new Date(now.getTime() + UNCONFIRMED_WAIT_MS).toISOString(),
 });
 
+const holdsNul = (value: unknown): boolean => (typeof value === 'string' ? value.includes('\u0000')
+  : value !== null && typeof value === 'object' && Object.entries(value).some(([name, member]) => name.includes('\u0000') || holdsNul(member)));
+
 /** Did this passkey of the organization sign exactly this, with a finger or a code? */
 async function signedBy(supabase: any, organizationId: string, passkey: Passkey, challenge: string, assertion: any): Promise<boolean> {
   const { rpID, origin } = getRpConfig();
+  // What was signed is written down, and PostgreSQL stores no U+0000 in JSON.
+  if (holdsNul(assertion)) return false;
   try {
     assertSameOriginWebAuthnResponse(assertion);
     const { verified, authenticationInfo } = await verifyAuthenticationResponse({

@@ -121,9 +121,9 @@ async function signing(signoffId: string, approverId: string, actionHash: string
     if (asked.status !== 200) return asked;
     return post(`/api/v1/signoffs/${signoffId}/approve-webauthn`, { approver_id: approverId, decision: 'approved', assertion: passkey.assert({ challenge: asked.body.options.challenge, ...RP }) });
   };
-  const remove = (waiting: Pick<Enrollment, 'passkey'>, by: Passkey) => post(`/api/v1/signoffs/${signoffId}/remove-passkey`, {
+  const remove = (waiting: Pick<Enrollment, 'passkey'>, by: Passkey, more: object = {}) => post(`/api/v1/signoffs/${signoffId}/remove-passkey`, {
     approver_id: approverId, credential_id: waiting.passkey.credentialId,
-    assertion: by.assert({ challenge: removalChallenge(organizationOf[signoffId], waiting.passkey.credentialId), ...RP }),
+    assertion: { ...by.assert({ challenge: removalChallenge(organizationOf[signoffId], waiting.passkey.credentialId), ...RP }), ...more },
   });
   return { page, options, answer, remove };
 }
@@ -246,6 +246,28 @@ suite('an approver\'s new passkey, through the routes and a migrated database', 
       expect(next.confirm).toMatchObject({ by: 'own_passkey', nobody: true });
       expect((await next.send({ confirmation: await next.confirmedBy(own.passkey) })).status).toBe(409);
       expect(await stored(next)).toBeUndefined();
+    }, 60_000);
+
+    it('refuses a signature that could not be written down, and stores nothing', async () => {
+      const org = await organization('controller', 'treasurer');
+      const [controller, treasurer] = org.approvers;
+      const own = await enrollment(org, controller);
+      expect((await own.send()).status).toBe(201);
+      const theirs = await enrollment(org, treasurer);
+      // A good signature with one member more, that PostgreSQL cannot store in JSON.
+      const good = await theirs.confirmedBy(own.passkey);
+      for (const more of [{ note: 'a\u0000b' }, { extra: [{ '\u0000': 1 }] }]) {
+        expect(await theirs.send({ confirmation: { ...good, ...more } })).toMatchObject({ status: 409, code: 'passkey_cannot_confirm' });
+      }
+      expect(await stored(theirs)).toBeUndefined();
+      expect(await notes('approver.passkey.vouched', theirs)).toEqual([]);
+
+      expect((await theirs.send({ wait: true })).status).toBe(201);
+      const asked = await signoffFor(org, treasurer);
+      const open = await signing(asked.signoffId, treasurer, asked.actionHash);
+      expect(await open.remove(theirs, own.passkey, { note: 'a\u0000b' })).toMatchObject({ status: 403, code: 'passkey_cannot_remove' });
+      expect(await stored(theirs)).toMatchObject({ revoked_at: null });
+      expect(await notes('approver.passkey.removed', theirs)).toEqual([]);
     }, 60_000);
 
     it('lets an approver confirm their next passkey with the one they have, and sign with either', async () => {
