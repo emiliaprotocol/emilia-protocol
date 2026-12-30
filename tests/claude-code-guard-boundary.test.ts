@@ -45,7 +45,11 @@ describe('Claude Code heuristic guard boundary', () => {
   });
 
   it('REGRESSION: holds a call that it cannot read instead of letting it pass', () => {
-    for (const event of ['{"tool_name":"Bash","tool_input":', '', '[]', 'null', '{}', { tool_name: 7 }, { tool_input: { command: 'rm -rf /' } }]) {
+    const unreadable = [
+      '{"tool_name":"Bash","tool_input":', '', '[]', 'null', '{}', { tool_name: 7 }, { tool_input: { command: 'rm -rf /' } },
+      { tool_name: 'Bash' }, { tool_name: 'Bash', tool_input: null }, { tool_name: 'Bash', tool_input: { command: ['rm', '-rf', '/'] } },
+    ];
+    for (const event of unreadable) {
       const { hookSpecificOutput } = JSON.parse(runHook(event));
       expect(hookSpecificOutput.permissionDecision).toBe('ask');
       expect(hookSpecificOutput.permissionDecisionReason).toContain('could not read this tool call');

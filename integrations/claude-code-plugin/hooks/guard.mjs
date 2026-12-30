@@ -75,7 +75,8 @@ try {
     evt = JSON.parse(raw);
 }
 catch { /* held below */ }
-if (typeof evt?.tool_name !== 'string' || evt.tool_name === '') {
+if (typeof evt?.tool_name !== 'string' || evt.tool_name === ''
+    || (evt.tool_name === 'Bash' && typeof evt.tool_input?.command !== 'string')) {
     emit('ask', 'EMILIA — the guard could not read this tool call, so nothing was checked. Confirm a human intends it.');
 }
 const tool = evt.tool_name;
