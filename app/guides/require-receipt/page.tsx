@@ -124,11 +124,13 @@ function stripEpControlArgs(args = {}) {
 
 export async function guardedCallTool(name, args, extra = {}) {
   const req = findActionControl(manifest, { protocol: 'mcp', tool: name });
-  if (!req?.receipt_required) return handleTool(name, args, extra);
+  // Only a tool listed as harmless skips the receipt. A tool the manifest does
+  // not list is refused by gate.run() with action_not_in_manifest.
+  if (req?.receipt_required === false) return handleTool(name, args, extra);
 
   const receipt = args.__ep?.receipt || args.emilia_receipt || extra._meta?.emilia_receipt;
   const clean = stripEpControlArgs(args);
-  const observedAction = readExactActionFromSystemOfRecord(req.action_type, clean);
+  const observedAction = req ? readExactActionFromSystemOfRecord(req.action_type, clean) : null;
   const result = await gate.run({
     selector: { protocol: 'mcp', tool: name },
     receipt,

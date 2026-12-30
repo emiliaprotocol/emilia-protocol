@@ -118,7 +118,10 @@ function stripEpControlArgs(args = {}) {
 
 export async function guardedCallTool(name, args, extra = {}) {
   const req = findActionRequirement(manifest, { protocol: 'mcp', tool: name });
-  if (!req?.receipt_required) return handleTool(name, args, extra);
+  // Deny by default: a tool the manifest does not list is refused, so a new or
+  // misspelled name cannot slip past. List harmless tools with receipt_required: false.
+  if (!req) return { status: 403, rejected: { reason: 'action_not_in_manifest' } };
+  if (req.receipt_required === false) return handleTool(name, args, extra);
 
   const receipt = args.__ep?.receipt || args.emilia_receipt || extra._meta?.emilia_receipt;
   const clean = stripEpControlArgs(args);
