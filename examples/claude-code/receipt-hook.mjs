@@ -39,7 +39,10 @@ const re = String.raw;
 // at most one value: git -C dir push, kubectl --context prod -n web delete. Their
 // number is limited so that a long run of them is not read again from every start.
 const WORD = re `(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+`;
-const OPTIONS = re `(?:\s+-${WORD}(?:\s+(?!-)${WORD})?){0,6}`;
+const BLANK = re `[^\S\n]+`; // a line break would end the command
+const OPTIONS = re `(?:${BLANK}-${WORD}(?:${BLANK}(?!-)${WORD})?){0,6}`;
+// ( ) or ` ` with none of these inside: the innermost $( ) of a command.
+const INNERMOST = re `\([^()\`]*\)|\`[^()\`]*\``;
 /**
  * `command` with every one of `needs` after it, in any order, and without
  * `unless`. `gap` is one character of what may stand in between. The default
@@ -58,7 +61,9 @@ const TO_LINE_END = { gap: '.' };
 const rmFlag = (letter, word) => re `\s-(?:(?=\w*${letter})[dfiprvwx]+(?![\w-])|-${word}\b)`;
 const RECURSIVE = rmFlag('r', 'recursive');
 const FORCE = rmFlag('f', 'force');
-const RM_FLAGS = { gap: re `(?!\s--\s)[^;&|\n]` }; // none after --
+// Where rm's flags can be: not after --, and not in a $( ), which holds another
+// command. Those behind a $( ) are found in the text without it, see decide().
+const RM_FLAGS = { gap: re `(?!\s--\s|${INNERMOST})[^;&|\n]` };
 // curl: a method, or a body, which means POST or PUT unless -G or -X GET says
 // otherwise. CURL_GROUP is the flags without a value that can come before one of
 // these in the same group. Case matters: -D, -f and -t are not -d, -F and -T.
@@ -76,7 +81,7 @@ const DANGEROUS = [
     // rm -r, with or without -f: rm -r -f, rm --force --recursive, rm ./build -r.
     // Without -f, rm asks before it deletes a write-protected file, but only on a
     // terminal, and Claude Code gives a command none. Not docker run --rm.
-    commandWith(re `\brm(?<!--rm|\b(?:git|p?npm)${OPTIONS}\s+rm)(?=\s)`, [RECURSIVE], RM_FLAGS),
+    commandWith(re `\brm(?<!--rm|\b(?:git${OPTIONS}|p?npm)${BLANK}rm)(?=\s)`, [RECURSIVE], RM_FLAGS),
     // git rm and pnpm rm only with both flags: git refuses to lose uncommitted
     // changes unless forced, and pnpm removes a dependency.
     commandWith(re `\brm(?<!--rm)(?=\s)`, [RECURSIVE, FORCE], RM_FLAGS),
@@ -139,10 +144,15 @@ async function decide() {
     catch (e) {
         block(`EMILIA_HOOK_PATTERNS cannot be used (${e.message}). Without it this hook cannot tell which commands need a receipt, so no Bash command runs until it is fixed or unset.`);
     }
-    // The shell reads a line that ends in a backslash as one with the next, so the
-    // patterns see the command both as written and as the shell reads it.
-    const texts = [...new Set([command, command.replace(/\\\n/g, '')])];
-    if (![...DANGEROUS, ...extra].some((pattern) => texts.some((text) => pattern.test(text))))
+    // The shell reads a line that ends in a backslash as one with the next, and a
+    // $( ) as part of an argument. So the patterns see the command as written, then
+    // with such lines joined, then without its $( ), one more level each time from the
+    // inside out. Three levels are enough, and a fixed number keeps the cost linear.
+    const texts = [command, command.replace(/\\\n/g, '')];
+    for (let level = 1; level <= 3; level += 1)
+        texts.push(texts[level].replace(new RegExp(INNERMOST, 'g'), ''));
+    const distinct = [...new Set(texts)];
+    if (![...DANGEROUS, ...extra].some((pattern) => distinct.some((text) => pattern.test(text))))
         process.exit(0); // no match: untouched
     // ── dangerous: a named human must have approved THIS command, HERE ────────
     // Resolved, so that two spellings of one directory compare equal. A directory

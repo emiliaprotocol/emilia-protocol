@@ -527,6 +527,7 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       ['rm -v ./build "my dist" -f -r', 2],
       ['cd app && sudo rm -r -f build', 2],
       ['rm \\\n  -r -f ./build', 2],
+      ['# a comment ends with its line\\\nrm -r ./build', 2],
       ['gsutil rm -raf gs://bucket/dir', 2],
       ['git rm -r -f src', 2],
       ['git rm src -r --force', 2],
@@ -540,15 +541,30 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       ['find . -name "*.orig" -exec rm -f {} + -print', 0],
       ['docker run --rm -v "$PWD":/w alpine cp -rf a b', 0],
 
+      // A flag in $( ) or ` ` is for the command in there. One after it is for rm.
+      ['rm -f $(sort -r list | head -1)', 0],
+      ['rm -f `ls -r` $(grep -l "$(cat pattern)" -r src)', 0],
+      ['rm $(git ls-files -o | head -n 20) -r', 2],
+      ['rm `cat more` "$(dirname "$(node -p "require.resolve(\'x\')" | tail -1)")" -r', 2],
+      ['log=$(cd app && rm `cat name` -r)', 2],
+      ['log=`cd app && rm $(cat name) -r`', 2],
+      ['log=$(rm -v \\\n  -r build)', 2],
+      ["rm 'notes $(' -r", 2],
+
       // rm -r deletes what rm -rf deletes when there is no terminal to ask on.
       // As a subcommand of git or pnpm it is something else.
       ['rm -r ./build', 2],
       ['rm ./build --recursive', 2],
       ['find . -name dist -prune -exec rm -r {} +', 2],
       ['docker run --rm alpine rm -r /data', 2],
+      ['git --version\nrm -r build', 2],
+      ['git --version\nsudo rm -r build', 2],
+      ['npm -v\nrm -r node_modules', 2],
+      ['pnpm -r exec rm -r dist', 2],
       ['git rm -r --cached node_modules', 0],
       ['git -C web rm -r --cached dist', 0],
       ['pnpm rm -r --filter ./apps lodash', 0],
+      ['npm rm -r lodash', 0],
 
       ['git push -f origin main', 2],
       ['git push origin main -f', 2],
@@ -646,6 +662,7 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       ['git push', 'git push '.repeat(100_000)],
       ['git push and spaces', `git push${' '.repeat(300_000)}`],
       ['options without a subcommand', 'git -a kubectl -a aws -a '.repeat(40_000)],
+      ['$( without an end', 'rm $( '.repeat(100_000)],
       ['payments', 'wire '.repeat(100_000)],
       ['curl', 'curl -d https://a://b=prod '.repeat(40_000)],
     ])('decides on a long command without delay: %s', (_label, command) => {
