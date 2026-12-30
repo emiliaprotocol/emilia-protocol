@@ -208,8 +208,12 @@ node packages/verify/cli.js signature.json --key $approver_key \
 ```
 
 **To take a permission back,** or when Jane loses her device:
-`./authority.sh end payments-agent jane.chen`. It ends her entry and her passkeys at
-once. An approval she gave that nobody has used yet stops working too.
+`./authority.sh end payments-agent jane.chen`. It ends at once her entry and the
+passkeys she enrolled for `payments-agent`. An approval she gave that nobody has used
+yet stops working too. Each agent has its own entries and passkeys, so run it once for
+every agent that Jane approves for: the command names those that still hold her.
+`./authority.sh end payments-agent` without a name ends what the agent may ask for. Its
+API key still works for everything else; `agent-key`, above, ends the key.
 
 ### Scheduled jobs
 

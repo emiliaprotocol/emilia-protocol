@@ -44,6 +44,11 @@ async function presented(key: string) {
   return rows[0].actor;
 }
 
+const passkey = (organization: string, person: string) => database.client.query(
+  `INSERT INTO public.approver_credentials (organization_id, approver_id, credential_id, public_key_cose, public_key_spki)
+   VALUES ($1, $2, $3, 'cose', 'spki')`,
+  [organization, person, randomBytes(16).toString('hex')]);
+
 suite('authority.sh on the database of an air-gapped install', () => {
   beforeAll(async () => {
     database = await createMigratedDatabase('99999999999999');
@@ -81,4 +86,30 @@ suite('authority.sh on the database of an air-gapped install', () => {
     expect(authority('agent-key', 'nobody-here').stderr).toContain('no agent is registered as nobody-here');
   });
 
+  it('end names the other agents that still hold the person', async () => {
+    await register('first-agent');
+    await register('second-agent');
+    await register('third-agent');
+    await passkey('@org:first-agent', 'jane.chen');
+    await passkey('@org:second-agent', 'jane.chen');
+    const until = ['--actions', 'vendor_bank_account_change', '--until', '2999-12-31'];
+    expect(authority('approver', 'third-agent', 'jane.chen', ...until).status).toBe(0);
+
+    const first = authority('end', 'first-agent', 'jane.chen');
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stdout).toContain('Passkeys ended: 1');
+    expect(first.stdout).toContain('./authority.sh end second-agent jane.chen');
+    expect(first.stdout).toContain('./authority.sh end third-agent jane.chen');
+    expect(first.stdout).not.toContain('end first-agent');
+
+    // Nothing left here is still no reason to keep quiet about the others.
+    const again = authority('end', 'first-agent', 'jane.chen');
+    expect(again.status).toBe(1);
+    expect(again.stdout).toContain('./authority.sh end second-agent jane.chen');
+
+    expect(authority('end', 'second-agent', 'jane.chen').stdout).toContain('end third-agent jane.chen');
+    const last = authority('end', 'third-agent', 'jane.chen');
+    expect(last.status, last.stderr).toBe(0);
+    expect(last.stdout).not.toContain('authority.sh end');
+  });
 });

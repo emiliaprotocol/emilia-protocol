@@ -33,8 +33,9 @@ Usage:
   ./authority.sh agent-key AGENT
       Ends AGENT's API keys and prints a new one.
   ./authority.sh end AGENT [PERSON]
-      Ends what AGENT may ask for, or what PERSON may approve and all of the
-      person's passkeys, at once.
+      Ends what AGENT may ask for, or what PERSON may approve for AGENT and the
+      passkeys PERSON enrolled for AGENT, at once. It names the other agents
+      that still hold PERSON: run it for each of them as well.
   ./authority.sh list AGENT
       Shows all of the above for AGENT.
 
@@ -235,12 +236,33 @@ WITH entry AS (
 SELECT (SELECT count(*) FROM entry) || ' ' || (SELECT count(*) FROM passkeys);
 SQL
     )"
-    [ "$ended" != "0 0" ] || die "nothing in force for ${other:-$agent}"
+    # Each agent has an organization of its own, with its own entries and passkeys.
+    others=""
     if [ -n "${other:-}" ]; then
-      echo "✓ $other can no longer approve for $agent. Passkeys ended: ${ended#* }"
-    else
-      echo "✓ $agent can no longer ask for anything"
+      others="$(query subject="$other" organization="$organization" <<'SQL'
+SELECT entity_id FROM public.entities AS agent
+WHERE organization_id <> :'organization' AND status = 'active' AND metadata ->> 'airgap' IS DISTINCT FROM 'admin-key' AND (
+  EXISTS (SELECT FROM public.approver_credentials AS passkey WHERE passkey.organization_id = agent.organization_id
+    AND passkey.approver_id = :'subject' AND passkey.revoked_at IS NULL)
+  OR EXISTS (SELECT FROM public.authorities AS entry WHERE entry.organization_id = agent.organization_id
+    AND entry.subject_type = 'human_approver' AND entry.subject_ref = :'subject' AND entry.status = 'active'
+    AND (entry.valid_to IS NULL OR entry.valid_to > now())))
+ORDER BY 1;
+SQL
+      )"
     fi
+    if [ "$ended" != "0 0" ]; then
+      if [ -n "${other:-}" ]; then
+        echo "✓ $other can no longer approve for $agent. Passkeys ended: ${ended#* }"
+      else
+        echo "✓ $agent can no longer ask for anything"
+      fi
+    fi
+    if [ -n "$others" ]; then
+      echo "! $other still has a passkey, or may still approve, for other agents. To end that too:"
+      while read -r name; do echo "    ./authority.sh end $name $other"; done <<<"$others"
+    fi
+    [ "$ended" != "0 0" ] || die "nothing in force for ${other:-$agent}${other:+ with $agent}"
     ;;
 
   list)
