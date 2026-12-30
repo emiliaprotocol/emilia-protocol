@@ -4,10 +4,12 @@
 // Generator for executable EP §6.2 Trust Receipt conformance vectors. Mints REAL
 // receipts via packages/issue (Class-A WebAuthn signoff + Ed25519 log checkpoint +
 // Merkle inclusion), so JS, Python, and Go verify the SAME bytes identically.
+// Keys and signatures are random. A vector whose id is already in the file is
+// therefore kept as it is, byte for byte; delete it from the file to mint it anew.
 // Run: node generate-trustreceipt.mjs
 import crypto from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { buildContexts, collectSignoffs, assembleAuthorizationReceipt, assembleAuthorizationReceiptLegacyV1, policyHash as computePolicyHash, generateEd25519KeyPair, softwareSignerFromPrivateKey, } from '../../packages/issue/index.js';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { actionHash, buildContexts, buildReceiptAnchorV2, collectSignoffs, assembleAuthorizationReceipt, assembleAuthorizationReceiptLegacyV1, policyHash as computePolicyHash, generateEd25519KeyPair, softwareSignerFromPrivateKey, } from '../../packages/issue/index.js';
 import { canonicalize } from '../../packages/verify/index.js';
 const ISSUED_AT = '2026-06-13T11:00:00.000Z';
 const EXPIRES_AT = '2026-06-13T18:00:00.000Z';
@@ -19,15 +21,16 @@ function newP256() {
     return { privateKey, publicKeyB64u: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') };
 }
 /**
- * @param {{ approverKeyId: string, privateKey: import('node:crypto').KeyObject, signedAt: string, crossOrigin?: boolean }} args
+ * @param {{ approverKeyId: string, privateKey: import('node:crypto').KeyObject, signedAt: string, crossOrigin?: boolean, ceremony?: Ceremony }} args
  * @returns {import('../../packages/issue/index.js').Signer}
  */
-function classASigner({ approverKeyId, privateKey, signedAt, crossOrigin = false }) {
+function classASigner({ approverKeyId, privateKey, signedAt, crossOrigin = false, ceremony = {} }) {
+    const { type = 'webauthn.get', rpId = 'rp', origin = 'https://test.emilia', flags = FLAG_UP | FLAG_UV } = ceremony;
     return {
         approverKeyId, keyClass: 'A', signedAt,
         signWebAuthn: (digest) => {
-            const cd = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: Buffer.from(digest).toString('base64url'), origin: 'https://test.emilia', crossOrigin }), 'utf8');
-            const ad = Buffer.concat([crypto.createHash('sha256').update('rp').digest(), Buffer.from([FLAG_UP | FLAG_UV]), Buffer.from([0, 0, 0, 1])]);
+            const cd = Buffer.from(JSON.stringify({ type, challenge: Buffer.from(digest).toString('base64url'), origin, crossOrigin }), 'utf8');
+            const ad = Buffer.concat([crypto.createHash('sha256').update(rpId).digest(), Buffer.from([flags]), Buffer.from([0, 0, 0, 1])]);
             const signed = Buffer.concat([ad, crypto.createHash('sha256').update(cd).digest()]);
             return { authenticator_data: ad.toString('base64url'), client_data_json: cd.toString('base64url'), signature: crypto.sign('sha256', signed, privateKey).toString('base64url') };
         },
@@ -192,12 +195,152 @@ add('accept_valid_receipt', true, valid.receipt, valid.verification);
         throw new Error('expected presenter-declared Class-A signoff');
     add('reject_presenter_class_a_escalation_when_pin_unclassified', false, m.receipt, m.verification);
 }
+// ── One safety rule per vector ──────────────────────────────────────────────
+// Each receipt below is complete, signed and logged, and breaks exactly one rule
+// of the verification algorithm (draft-schrock-ep-authorization-receipts, Section
+// 7.3). `failure_class` is the check the rule belongs to, by the name it has in
+// the result of all three verifiers. Their tests pin that no other check fails,
+// except that without a valid signoff there is nothing left to count (`sod`) or
+// to date (`windows`). A verifier that lost the rule accepts the vector, so the
+// suite notices.
+const DIR = 'ep:approver:dir';
+const CFO = 'ep:approver:cfo';
+const CRO = 'ep:approver:cro';
+const APPROVED = { amount: 82000, currency: 'USD' };
+const SIGNED_AT = '2026-06-13T11:05:00.000Z';
+const PINNED_CEREMONY = { rpId: 'rp', allowedOrigins: ['https://test.emilia'] };
+async function mintForRule({ asked = [DIR], keysOf = asked, required = asked.length, initiator = 'ep:agent:1', carriedOut = APPROVED, signedAt = SIGNED_AT, committedAt = COMMITTED_AT, ceremony, contexts: changeContexts, signoffs: changeSignoffs, receipt: changeReceipt, logged: changeLogged, pins: changePins, verifyOpts, } = {}) {
+    const approved = { action_type: 'payment.release', policy_id: 'pol:test', initiator, params: APPROVED };
+    const contexts = buildContexts({ action: approved, policyHash: computePolicyHash({ policy_id: approved.policy_id }), approvers: asked, requiredApprovals: required, issuedAt: ISSUED_AT, expiresAt: EXPIRES_AT });
+    changeContexts?.(contexts);
+    const approverKeys = {};
+    const signers = keysOf.map((person) => {
+        const name = person.replace('ep:approver:', 'ep:key:');
+        let generation = 1;
+        while (approverKeys[`${name}#${generation}`])
+            generation += 1;
+        const { privateKey, publicKeyB64u } = newP256();
+        approverKeys[`${name}#${generation}`] = { approver_id: person, public_key: publicKeyB64u, key_class: 'A', valid_from: '2026-01-01T00:00:00Z', valid_to: '2036-01-01T00:00:00Z' };
+        return classASigner({ approverKeyId: `${name}#${generation}`, privateKey, signedAt, ceremony });
+    });
+    const signoffs = await collectSignoffs(contexts.slice(0, signers.length), signers);
+    await changeSignoffs?.(signoffs, contexts, signers);
+    const logKp = generateEd25519KeyPair();
+    const receipt = assembleAuthorizationReceipt({ receiptId: `ep:receipt:${crypto.randomBytes(8).toString('base64url')}`, action: { ...approved, params: carriedOut }, contexts, signoffs, committedAt, log: { privateKey: logKp.privateKey, logKeyId: 'ep:log:test#1' } });
+    if (changeReceipt) {
+        changeReceipt(receipt);
+        const { log_proof: { checkpoint: { log_signature: _replaced, ...checkpoint } }, ...entry } = receipt;
+        const { leaf_hash, merkle_root } = buildReceiptAnchorV2(entry);
+        checkpoint.root_hash = `sha256:${merkle_root}`;
+        receipt.log_proof.leaf_hash = `sha256:${leaf_hash}`;
+        receipt.log_proof.checkpoint = { ...checkpoint, log_signature: crypto.sign(null, crypto.createHash('sha256').update(canonicalize(checkpoint), 'utf8').digest(), logKp.privateKey).toString('base64url') };
+    }
+    changeLogged?.(receipt);
+    changePins?.(approverKeys);
+    return {
+        trust_receipt: receipt,
+        verification: { approver_keys: approverKeys, log_public_key: logKp.publicKeyB64u, rp_id: 'rp', allowed_origins: ['https://test.emilia'] },
+        ...(verifyOpts ? { verify_opts: verifyOpts } : {}),
+    };
+}
+const addAccept = async (id, description, options) => V.push({ id, description, expect: { valid: true }, ...await mintForRule(options) });
+const addReject = async (id, failure_class, description, options) => V.push({ id, description, failure_class, expect: { valid: false }, ...await mintForRule(options) });
+await addAccept('accept_two_of_two_approvals', 'Two approvals are required and two different people gave them. The vectors with two approvers below differ from this one in a single point.', { asked: [DIR, CFO] });
+await addAccept('accept_two_of_three_approvals', 'Three people were asked, two approvals are required and two were given. The third context stays unsigned, and that is allowed.', { asked: [DIR, CFO, CRO], keysOf: [DIR, CFO], required: 2 });
+// Step 1: the action hash belongs to the action.
+await addReject('reject_action_hash_of_another_action', 'action_hash', 'The receipt states the hash of another action than the one it carries.', {
+    receipt: (receipt) => { receipt.action_hash = actionHash({ ...receipt.action, params: { ...APPROVED, amount: 820000 } }); },
+});
+// Step 2: every context commits to this action, to one and the same policy, and
+// to a person.
+await addReject('reject_approval_of_another_action', 'context_commitments', 'The director approved 82,000 USD. The receipt says that 820,000 USD were released.', {
+    carriedOut: { ...APPROVED, amount: 820000 },
+});
+await addReject('reject_approvals_under_different_policies', 'context_commitments', 'Two people approved the same action, but each under another policy.', {
+    asked: [DIR, CFO], contexts: ([, second]) => { second.policy_hash = computePolicyHash({ policy_id: 'pol:other' }); },
+});
+await addReject('reject_approval_without_a_policy', 'context_commitments', 'The signed context names no policy hash, so nobody can tell which rules the approval was given under.', {
+    contexts: ([only]) => { delete only.policy_hash; },
+});
+await addReject('reject_context_that_names_nobody', 'context_commitments', 'One approval is required and the director gave it. A second, unsigned context does not say who was asked.', {
+    asked: [DIR, CFO], keysOf: [DIR], required: 1, contexts: ([, second]) => { delete second.approver; },
+});
+// Step 3: every signoff is a signature over its own context, by the key of the
+// person the context names, and that key was valid when the approval was issued.
+await addReject('reject_approval_signed_with_another_persons_key', 'signoff_signatures', 'The context names the director. The signature is genuine, but it was made with the key that is pinned for the CFO.', {
+    keysOf: [CFO],
+});
+await addReject('reject_pinned_key_that_names_nobody', 'signoff_signatures', 'The pinned entry of the key does not say whose key it is, so the signature shows nothing about the director.', {
+    pins: (keys) => { delete keys['ep:key:dir#1'].approver_id; },
+});
+await addReject('reject_signature_of_another_key', 'signoff_signatures', 'The signoff names the pinned key of the director, but another key made the signature.', {
+    pins: (keys) => { keys['ep:key:dir#1'].public_key = newP256().publicKeyB64u; },
+});
+await addReject('reject_signature_over_another_context', 'signoff_signatures', 'The director signed another request with the same key. That signature was copied into this approval.', {
+    signoffs: async ([signoff], [context], signers) => {
+        const [other] = await collectSignoffs([{ ...context, nonce: crypto.randomBytes(16).toString('base64url') }], signers);
+        signoff.webauthn = other.webauthn;
+        signoff.signature = other.signature;
+    },
+});
+await addReject('reject_approver_key_not_yet_valid', 'signoff_signatures', 'The key was enrolled two minutes after the approval was issued. It was valid at signed_at, but issued_at decides.', {
+    pins: (keys) => { keys['ep:key:dir#1'].valid_from = '2026-06-13T11:02:00Z'; },
+});
+await addReject('reject_approver_key_no_longer_valid', 'signoff_signatures', 'The validity of the key ended one second before the approval was issued.', {
+    pins: (keys) => { keys['ep:key:dir#1'].valid_to = '2026-06-13T10:59:59Z'; },
+});
+await addReject('reject_unreadable_compromise_marker', 'signoff_signatures', 'The pinned entry marks the key as compromised, but the time cannot be read. The key counts as compromised all the same.', {
+    pins: (keys) => { keys['ep:key:dir#1'].compromised_at = 'last Friday'; },
+});
+await addReject('reject_approval_without_user_presence', 'signoff_signatures', 'The authenticator reports that nobody was present when it signed.', { ceremony: { flags: FLAG_UV } });
+await addReject('reject_approval_without_user_verification', 'signoff_signatures', 'The authenticator reports that it checked neither biometrics nor a PIN, so anybody holding the device could have signed.', { ceremony: { flags: FLAG_UP } });
+await addReject('reject_passkey_registration_as_approval', 'signoff_signatures', 'The signed ceremony is the registration of a passkey, not the approval of an action.', { ceremony: { type: 'webauthn.create' } });
+await addReject('reject_approval_made_for_another_relying_party', 'signoff_signatures', 'The passkey signed for another relying party than the one the verifier pins.', { ceremony: { rpId: 'other-rp' }, verifyOpts: PINNED_CEREMONY });
+await addReject('reject_approval_made_on_another_origin', 'signoff_signatures', 'The approval was given on a page that is not among the origins the verifier allows.', { ceremony: { origin: 'https://other.example' }, verifyOpts: PINNED_CEREMONY });
+// Every signoff has to verify, also one that is not needed for the count.
+await addReject('reject_second_signoff_that_does_not_verify', 'signoff_signatures', 'One approval is required and the director gave it. The signature of the CFO beside it is not genuine.', {
+    asked: [DIR, CFO], required: 1, pins: (keys) => { keys['ep:key:cfo#1'].public_key = newP256().publicKeyB64u; },
+});
+await addReject('reject_second_signoff_with_an_unknown_key', 'signoff_signatures', 'One approval is required and the director gave it. The signoff beside it names a key that the verifier has not pinned.', {
+    asked: [DIR, CFO], required: 1, pins: (keys) => { delete keys['ep:key:cfo#1']; },
+});
+await addReject('reject_second_signoff_without_its_context', 'signoff_signatures', 'One approval is required and the director gave it. The signoff beside it belongs to a context that the receipt does not contain.', {
+    asked: [DIR, CFO], required: 1, signoffs: (_signoffs, contexts) => { contexts.pop(); },
+});
+// Step 4: enough approvals, by different people, none of them the initiator.
+await addReject('reject_self_approval_beside_second_approver', 'sod', 'Two approvals are required. One comes from the director, who asked for the action himself; only the other one comes from somebody else.', {
+    asked: [DIR, CFO], initiator: DIR,
+});
+await addReject('reject_one_person_in_two_seats', 'sod', 'Two approvals are required. The director gave both, with two different keys that are both pinned for him.', {
+    asked: [DIR, DIR],
+});
+await addReject('reject_fewer_approvals_than_required', 'sod', 'Two approvals are required and two people were asked. Only the director signed.', {
+    asked: [DIR, CFO], keysOf: [DIR],
+});
+await addReject('reject_unknown_decision', 'sod', 'The director signed a context whose decision is "abstained". Only "approved", or no decision member at all, is an approval.', {
+    contexts: ([only]) => { only.decision = 'abstained'; },
+});
+// Step 5: the log entry is the entry of this receipt.
+await addReject('reject_receipt_id_changed_after_logging', 'inclusion', 'The receipt was logged and then given a new receipt_id. No approver signs that member, so only the log entry shows the change.', {
+    logged: (receipt) => { receipt.receipt_id = `ep:receipt:${crypto.randomBytes(8).toString('base64url')}`; },
+});
+// Step 6: signing and committing both happened while the approval was valid.
+await addReject('reject_approval_signed_after_it_expired', 'windows', 'The approval ran out at 18:00:00 and was signed one second later.', { signedAt: '2026-06-13T18:00:01.000Z' });
+await addReject('reject_approval_signed_before_it_was_issued', 'windows', 'The approval was issued at 11:00:00, and signed_at is one second earlier.', { signedAt: '2026-06-13T10:59:59.000Z' });
+await addReject('reject_commit_after_approval_expired', 'windows', 'The approval was signed in time and ran out at 18:00:00. The action was committed one second later.', { committedAt: '2026-06-13T18:00:01.000Z' });
+await addReject('reject_commit_before_approval_was_issued', 'windows', 'The action was committed one second before the approval was issued, so it was approved after the fact.', { committedAt: '2026-06-13T10:59:59.000Z' });
+await addReject('reject_missing_commit_time', 'windows', 'The receipt does not say when the action was committed, so nobody can tell whether the approval was still valid.', {
+    receipt: (receipt) => { delete receipt.consumption.committed_at; },
+});
+const file = new URL('./trust-receipt.exec.v1.json', import.meta.url);
+const published = new Map((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).vectors : []).map((vector) => [vector.id, vector]));
+const vectors = V.map((vector) => published.get(vector.id) ?? vector);
 const suite = {
     suite: 'EP-TRUST-RECEIPT-v1 (§6.2)',
     profile: 'Executable §6.2 Trust Receipt vectors (real Class-A WebAuthn + Ed25519 log checkpoint + Merkle inclusion). verifyTrustReceipt(receipt, {approverKeys, logPublicKey}) must return expect.valid.',
     vectors_version: '1.0.0',
-    count: V.length,
-    vectors: V,
+    count: vectors.length,
+    vectors,
 };
-writeFileSync(new URL('./trust-receipt.exec.v1.json', import.meta.url), JSON.stringify(suite, null, 2) + '\n');
-console.log(`wrote trust-receipt.exec.v1.json — ${V.length} vectors`);
+writeFileSync(file, JSON.stringify(suite, null, 2) + '\n');
+console.log(`wrote trust-receipt.exec.v1.json — ${vectors.length} vectors, ${vectors.filter((vector) => published.has(vector.id)).length} of them unchanged`);

@@ -102,11 +102,43 @@ add('reject_missing_signature', 'Missing signature value is refused', false, 'mi
 add('reject_wrong_key', 'Valid signature, but verified against an unrelated public key', false, 'wrong_key', OTHER.pub, receipt({ receipt_id: 'tr_wrongkey', issuer: 'ep:demo' }));
 add('reject_malformed_signature', 'Signature value is not a valid signature', false, 'malformed_signature', KEY.pub, { '@version': 'EP-RECEIPT-v1', payload: { receipt_id: 'tr_bad' }, signature: { algorithm: 'Ed25519', value: 'bm90LWEtc2lnbmF0dXJl' } });
 add('reject_tampered_anchor', 'Receipt signature is valid but the Merkle proof does not reconstruct the claimed root', false, 'tampered_anchor', KEY.pub, receipt({ receipt_id: 'tr_badanchor', issuer: 'ep:demo' }, { anchor: { leaf_hash: leaf, merkle_proof: [{ hash: sha('evil-sibling'), position: 'right' }], merkle_root: root } }));
+// Whether there is an anchor is decided by the member alone. Absent and null mean
+// that there is none; anything else has to be complete. A verifier that skips an
+// incomplete anchor reports the receipt as if its issuer had never claimed one.
+add('accept_null_anchor', 'anchor: null means that the receipt has no anchor', true, null, KEY.pub, receipt({ receipt_id: 'tr_null_anchor', issuer: 'ep:demo' }, { anchor: null }));
+{
+    const payload = { receipt_id: 'tr_incomplete_anchor', issuer: 'ep:demo' };
+    const complete = { alg: 'EP-MERKLE-v2', leaf_hash: leafV2(canon(payload)), merkle_proof: [], merkle_root: leafV2(canon(payload)) };
+    const { merkle_root: _root, ...withoutRoot } = complete;
+    add('reject_anchor_with_empty_leaf_hash', 'The anchor is present but its leaf_hash is empty. An incomplete anchor is refused, not skipped', false, 'anchor_incomplete', KEY.pub, receipt(payload, { anchor: { ...complete, leaf_hash: '' } }));
+    add('reject_anchor_without_merkle_root', 'The anchor is present but has no merkle_root. An incomplete anchor is refused, not skipped', false, 'anchor_incomplete', KEY.pub, receipt(payload, { anchor: withoutRoot }));
+    add('reject_empty_anchor_object', 'The anchor is an empty object. Only an absent or null anchor means that there is none', false, 'anchor_incomplete', KEY.pub, receipt(payload, { anchor: {} }));
+}
+// A v2 anchor whose leaf is right still has to lead to the root it names, within
+// the 20 steps the format allows. (reject_tampered_anchor above is a legacy anchor,
+// which is refused before its proof is looked at.)
+{
+    const payload = { receipt_id: 'tr_v2_wrong_proof', issuer: 'ep:demo' };
+    const own = leafV2(canon(payload));
+    const siblings = Array.from({ length: 21 }, (_, i) => sha(`ep-sibling-v2-${i}`));
+    add('reject_v2_anchor_that_does_not_reach_its_root', 'The leaf of the v2 anchor belongs to this receipt, but its proof leads to another root', false, 'tampered_anchor', KEY.pub, receipt(payload, { anchor: { alg: 'EP-MERKLE-v2', leaf_hash: own, merkle_proof: [{ hash: siblings[0], position: 'right' }], merkle_root: branchV2(own, siblings[1]) } }));
+    add('reject_v2_anchor_with_21_steps', 'Every step of the v2 proof is right, but there are 21 of them and the format allows 20', false, 'anchor_too_long', KEY.pub, receipt(payload, { anchor: { alg: 'EP-MERKLE-v2', leaf_hash: own, merkle_proof: siblings.map((hash) => ({ hash, position: 'right' })), merkle_root: siblings.reduce(branchV2, own) } }));
+}
+// Numbers outside the canonicalization profile are tested in canonicalization.v1.json,
+// as raw text: a suite that held such a number could not be canonicalized itself,
+// and evaluators do that to pin it by digest.
+// signature.algorithm is not covered by the signature, so a verifier has to
+// compare it with the one algorithm this version defines.
+{
+    const doc = receipt({ receipt_id: 'tr_other_algorithm', issuer: 'ep:demo' });
+    doc.signature.algorithm = 'ES256';
+    add('reject_other_signature_algorithm_label', 'A genuine Ed25519 signature that is labelled ES256. EP-RECEIPT-v1 defines Ed25519 only', false, 'unsupported_signature_algorithm', KEY.pub, doc);
+}
 const out = {
     suite: 'EP-RECEIPT-v1',
     vectors_version: '1.0.0',
     description: 'Canonical cross-language conformance vectors for the EMILIA Protocol authorization-receipt format (EP-RECEIPT-v1). An EP-conformant verifier MUST return expect.valid for every vector. Used to prove the JS, Python, and Go reference verifiers agree.',
-    algorithm: { signature: 'Ed25519', canonicalization: 'recursive key-sorted JSON (RFC 8785-style)', anchor: 'SHA-256 sorted-pair Merkle' },
+    algorithm: { signature: 'Ed25519', canonicalization: 'recursive key-sorted JSON (RFC 8785-style)', anchor: 'EP-MERKLE-v2 (domain-separated SHA-256, leaf bound to the payload)' },
     count: V.length,
     vectors: V,
 };

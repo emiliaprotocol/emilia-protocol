@@ -2,7 +2,7 @@
   "suite": "EP-TRUST-RECEIPT-v1 (§6.2)",
   "profile": "Executable §6.2 Trust Receipt vectors (real Class-A WebAuthn + Ed25519 log checkpoint + Merkle inclusion). verifyTrustReceipt(receipt, {approverKeys, logPublicKey}) must return expect.valid.",
   "vectors_version": "1.0.0",
-  "count": 16,
+  "count": 48,
   "vectors": [
     {
       "id": "accept_valid_receipt",
@@ -1334,6 +1334,3019 @@
           }
         },
         "log_public_key": "MCowBQYDK2VwAyEAxZ-FbvVPtHT3p0Z1EagkrJqzGcfL-jH2pWARYMS-dYg",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "accept_two_of_two_approvals",
+      "description": "Two approvals are required and two different people gave them. The vectors with two approvers below differ from this one in a single point.",
+      "expect": {
+        "valid": true
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:8YCqwJ1eNTs",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "0EJLTR5dzhb4YHvW4KHimw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "FEcKokfztxxAfpQ0Vcv1eA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:91eb042524f3138ac62f5142597099e2d3f2ddcdd118453b35fbdb031e7f2b09",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoia2VzRUpTVHpFNHJHTDFGQ1dYQ1o0dFB5M2MzUkdFVTdOZnZiQXg1X0t3ayIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIEX3tgkMPJ8bpIy5FolhhVYizDkSsRnYDh4gBhKon-SRAiBF3AB7y4-uA2WQcTdS0n6C2bka7be-cFiib9f7RyxBRg"
+            },
+            "signature": "MEQCIEX3tgkMPJ8bpIy5FolhhVYizDkSsRnYDh4gBhKon-SRAiBF3AB7y4-uA2WQcTdS0n6C2bka7be-cFiib9f7RyxBRg"
+          },
+          {
+            "context_hash": "sha256:f4e71c4c1a6859af64ed0647402bf6ea69cd607a1750eb9bf4db12b5a79791a2",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiOU9jY1RCcG9XYTlrN1FaSFFDdjI2bW5OWUhvWFVPdWI5TnNTdGFlWGthSSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIADN9hsm5dPQlvZsYsCZBz3ZtwWY7pvwe1oQPdMFGtdbAiBw50DZjhMClwOMuTHSa_er_7pi872EPrOF2pIBgxfkdw"
+            },
+            "signature": "MEQCIADN9hsm5dPQlvZsYsCZBz3ZtwWY7pvwe1oQPdMFGtdbAiBw50DZjhMClwOMuTHSa_er_7pi872EPrOF2pIBgxfkdw"
+          }
+        ],
+        "consumption": {
+          "nonce": "AIUrB3Uir3IJq4e8Ez7FIQ",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:25068d292f812bbe62756cdca4e63a27539bbf3fdf7bbd9f7b7b96654dda9ef9",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:25068d292f812bbe62756cdca4e63a27539bbf3fdf7bbd9f7b7b96654dda9ef9",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "8NeZQVPQLyYyKhmpWyeCVtTkrjxu1KQAG5rwKG_QtdYVCY-iBBkhAh-Hc-G5LZ6mO344wGKrpK4jFsb0Ox-yBA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVvuKow8h1GK6FhpOfhNoiFhDGgPpvrNqzuOQeUTKN47cidN5YBG7-cYawoj3B0FdHkrbIBCaA53EfiU3rWfGsA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7h_fVhLE4KWCudJzibWpp1soD_CR3V41H96czwbSEGEBnBbDRp3M_koE7aCJK27puvGEAgHZXn0lWK2EM_pMow",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAHrWBYt4dY2jMT9pOLpjUyUFxsFtmXwOqBB2UtP9ZToM",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "accept_two_of_three_approvals",
+      "description": "Three people were asked, two approvals are required and two were given. The third context stays unsigned, and that is allowed.",
+      "expect": {
+        "valid": true
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:YFmv1kj-loM",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "IJVOgIvOZ0QJvZcnR8hFKQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "YHeTPM7fML9QPPhDOxcXlg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cro",
+            "approver_index": 3,
+            "required_approvals": 2,
+            "nonce": "1RKVtXP7DvrYvYL_SgetdA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:1c9e242c01059c56660ca6a615addd57e816c2586ba1757bedb662b4a3aef508",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSEo0a0xBRUZuRlptREthbUZhM2RWLWdXd2xocm9YVjc3YlppdEtPdTlRZyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQD6EheZhHJILXuUNMIRCnd3dPgDjeqj3gtp250VF6-SJQIgB3ybN31fA3We3NmACHCkdiYF-5MLpUZ9VoZ5T-Ge7mI"
+            },
+            "signature": "MEUCIQD6EheZhHJILXuUNMIRCnd3dPgDjeqj3gtp250VF6-SJQIgB3ybN31fA3We3NmACHCkdiYF-5MLpUZ9VoZ5T-Ge7mI"
+          },
+          {
+            "context_hash": "sha256:a24f695e1d2aa5dd560e2578013e7f4b1657c2ec85c274f5dc5da9764959524f",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoib2s5cFhoMHFwZDFXRGlWNEFUNV9TeFpYd3V5RnduVDEzRjJwZGtsWlVrOCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCG2IiY9IfkvRPy1rYW6Kdf41oxdieGRucfV3MkSEs70QIgBN8eyQKYs9XiyHz-yTDykvRDhdWyQwy18lLe1XtGSOU"
+            },
+            "signature": "MEUCIQCG2IiY9IfkvRPy1rYW6Kdf41oxdieGRucfV3MkSEs70QIgBN8eyQKYs9XiyHz-yTDykvRDhdWyQwy18lLe1XtGSOU"
+          }
+        ],
+        "consumption": {
+          "nonce": "GJ0bnwCEbtPPXrzjc4w3dQ",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:4aa5b844dcfbbdb8eb3bd5e83004bdc19337d709bad0d83f1b13fcbba437999b",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:4aa5b844dcfbbdb8eb3bd5e83004bdc19337d709bad0d83f1b13fcbba437999b",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "GxB07EA3QRL8FIA5mEI4ADB_0Y9w30lp2qQ5NW9FWvSlWqkXTkXB9he7f15MReKo2uUXTNnUUH6iLViv_TedCg"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEkLPeIUxS0Jn7FTrPGl9b3rvfWbYfkRLHEd6hKFgu_gBCvatxxKPm5Q20FO7siYJT85yz2KI_jCt_G_b3TTZzWA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEM6oN5xOAd-2zu8Vsp329FIONqdXC3JupPWLCl6guFmXqd3w2QHsIzYtH_TDSCpRR5QAzRMGPdov0s4CTrAA6yQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAMTgTotMyN9RxpZ4xVaRSriS6gMWqlinH97bSf1MuvhY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_action_hash_of_another_action",
+      "description": "The receipt states the hash of another action than the one it carries.",
+      "failure_class": "action_hash",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:NLMxL--yt9M",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:d2adc276fcb33fa81b5993f26e60ab7309d7b69b6b47d7a4431fb874d8166fb7",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "xFup0e-zIhAQiwv1j64vJQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:82eca95c9ab27b0a65f56d4f908495db52ac2814d286249717f71f1487d766e6",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZ3V5cFhKcXlld3BsOVcxUGtJU1YyMUtzS0JUU2hpU1hGX2NmRklmWFp1WSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCH93Zs0dto9Pq6YlbedrJdGa9qeB2Vk3r-e9WmH-8zigIgSee5j2Rn4EAxzUjp4cAgGCtbMpWK8D-yJ-CVJIZeVQs"
+            },
+            "signature": "MEUCIQCH93Zs0dto9Pq6YlbedrJdGa9qeB2Vk3r-e9WmH-8zigIgSee5j2Rn4EAxzUjp4cAgGCtbMpWK8D-yJ-CVJIZeVQs"
+          }
+        ],
+        "consumption": {
+          "nonce": "H1sk0X2Tj_l0_-xy42Cf7g",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:cc9cf62c3fe9cf3037c42c274f9bd600d610affa361d63af04ef79b22a9fe3a7",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:cc9cf62c3fe9cf3037c42c274f9bd600d610affa361d63af04ef79b22a9fe3a7",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "RXK9kHpy5dENCf-kKOMlFoXRymoMONgD4Y0rkgxoQcQcmbNt93PvkQzr1KQKR2dOlH1xPVjf0xVBJiHvhE_BCA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFs8znglMqN4rn2qzWXa0N2_j50LT8ZxyG706Kire2w6oTjwfF15-88lQbfPL5FAc0pqfPibr4ZIa4Kd_WXaglA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAVgNbpEAWxczjumxcH1S2Q55EbvAqxQbN6Mu91eSDj1U",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_of_another_action",
+      "description": "The director approved 82,000 USD. The receipt says that 820,000 USD were released.",
+      "failure_class": "context_commitments",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:-7RehIfw0Tk",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 820000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:d2adc276fcb33fa81b5993f26e60ab7309d7b69b6b47d7a4431fb874d8166fb7",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "7zTlATtHvjcYh_yzDyuF2g",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:6a0806ca9a971d6d2dd26cac343971ed2f5d50da9589489060730ec9fb6780f6",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiYWdnR3lwcVhIVzB0MG15c05EbHg3UzlkVU5xVmlVaVFZSE1PeWZ0bmdQWSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIDllgaP-vaikk5huEXnegQR4SEL5dzJnXM8tUNlOg1dwAiB3eiYmPp8JuTX2d3frM8LmA-isrDy08cFp_ViBcSn_TQ"
+            },
+            "signature": "MEQCIDllgaP-vaikk5huEXnegQR4SEL5dzJnXM8tUNlOg1dwAiB3eiYmPp8JuTX2d3frM8LmA-isrDy08cFp_ViBcSn_TQ"
+          }
+        ],
+        "consumption": {
+          "nonce": "dBlS6SnsocguaQFUh06IFg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:77067cb5f22de48a66c86b654b2b40676312221769401cf0bff6dd6f26b7b8f1",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:77067cb5f22de48a66c86b654b2b40676312221769401cf0bff6dd6f26b7b8f1",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "Yi9HF1rLHiEEyDoOEC04EALWZbZydkdILjPyXd87v9uZbkG-wagegMo9PzNTE-oCiLSzCp1wl71yLTdH2uGTAQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4lxTjFw8rW1z2-WAmGBVXFZHbbDWNoM2nYMvFy2Fo3-B-5E7PWMHMavrl_MUS7b6oLWWDe8M5q4OE52B1fvQDA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAXkSyLSrBbs8OERihHPtJY-Wovxxq3H7HE5uZfqeAwTU",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approvals_under_different_policies",
+      "description": "Two people approved the same action, but each under another policy.",
+      "failure_class": "context_commitments",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:f79yQ6mHAI0",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "p52--jHpXKpl3dP8wNlx8w",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:a0b699e8e7291e78258ee3659895259d2a16bf176350328999175e3fb4f4ef8f",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "VsMbhB0Vz6FkyI9Q-JFDSA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:3057ff97091538d4ba11c3ad8b7de025a9b09e97fd0c5ad006fa3c097f146f0a",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiTUZmX2x3a1ZPTlM2RWNPdGkzM2dKYW13bnBmOURGclFCdm84Q1g4VWJ3byIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDw9K1itKCuoCy5fQ9RvWC97P-69pa8xZbDXKsTRyQT-gIhAPPro0o7WA2HSrh3Nvb2XkPHVHBO5okXM9PolP77rHzA"
+            },
+            "signature": "MEYCIQDw9K1itKCuoCy5fQ9RvWC97P-69pa8xZbDXKsTRyQT-gIhAPPro0o7WA2HSrh3Nvb2XkPHVHBO5okXM9PolP77rHzA"
+          },
+          {
+            "context_hash": "sha256:9919cc31016ab6b3dda224f8be7f4a578ad24ea1e9d0cf5d0c5130a7fdc2aad2",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibVJuTU1RRnF0clBkb2lUNHZuOUtWNHJTVHFIcDBNOWRERkV3cF8zQ3F0SSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIGmathE1TeG3QJ55ZAdfRCaH0KS-SPtajq-1sIHdj_wIAiA0Lmn_ApKsWsUVdM2S3Xit22-uSDrmdIPIL9Xe2Ty5ZA"
+            },
+            "signature": "MEQCIGmathE1TeG3QJ55ZAdfRCaH0KS-SPtajq-1sIHdj_wIAiA0Lmn_ApKsWsUVdM2S3Xit22-uSDrmdIPIL9Xe2Ty5ZA"
+          }
+        ],
+        "consumption": {
+          "nonce": "fQCueH3zLVUPidbMMlpfnw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:56a293c03da9e99e3564fd99e882006bdf52e9f27fd2c3beed5dd5a50c119304",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:56a293c03da9e99e3564fd99e882006bdf52e9f27fd2c3beed5dd5a50c119304",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "roR-EOXwl71Us5c1uClEn44c9n9mH146c81I_asLCvUV-DsqgDtMb_CUF0KVCQ3egRFJNesIhB7_GVSFV6HgAQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEkeH0WsM8Cf68DeTrsyIYYgEE_g7Zq-vPVpW_2inBLNHuMo8wFr4B5ATB1UVzj1BIBtAHD-rCuhwNqWgH1D1Nzg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUBGAHf29Jw-gYU1oThpTzFxdCljJAL_PQ_RU2iGLBXKKsfv0A5cP1YswjCFe9wtPyLiICChsF7JpfjTVLm2_BA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAwVOvcTbhNB5Z0I4QNq4no1XwDa1-EILYuZb0XGhFOwY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_without_a_policy",
+      "description": "The signed context names no policy hash, so nobody can tell which rules the approval was given under.",
+      "failure_class": "context_commitments",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:dMucad8v5xg",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "v_3wXdf0MIHKbMPuL2tLZw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:ffa988e62542e680824979ad15c89450bde1d5e7c4b7e35531339134e61d2af9",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiXzZtSTVpVkM1b0NDU1htdEZjaVVVTDNoMWVmRXQtTlZNVE9STk9ZZEt2ayIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIGolPosT1q9Hkya-KvDICp4JJmK1uZ4qZH4VG4lpRXLNAiEAvTf2rlWs78zYdE02qC6q4kvgEc_thTZZQr95DaVY_0w"
+            },
+            "signature": "MEUCIGolPosT1q9Hkya-KvDICp4JJmK1uZ4qZH4VG4lpRXLNAiEAvTf2rlWs78zYdE02qC6q4kvgEc_thTZZQr95DaVY_0w"
+          }
+        ],
+        "consumption": {
+          "nonce": "ExPFRPy4FsdNeIyBlOz0Yw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:2c2ffe548cd1f8a1ccf18aa6a07d02f6e33f23cbc488ba5deff37732ecd0e279",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:2c2ffe548cd1f8a1ccf18aa6a07d02f6e33f23cbc488ba5deff37732ecd0e279",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "mqh_mdU2mvPb6Uw7SZa1UiQlZ8ewxF7FoxeCxgGMLoBP_qQ4w7yFo1vQboi8EALuyv9ALWzIm0bWhGgcNbkqDA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhmemwIanFZ-wbCe22Sr4TSDNaPT1oYKUhIKRyp7JeFHA8viZbGHgEh0D-QSQ3QptVbl70lKtjJR1Hfpef27r4Q",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAufPaoYGcSII8uO7zY3DGQiC13yYPmXX-CrlZpRzp_pw",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_context_that_names_nobody",
+      "description": "One approval is required and the director gave it. A second, unsigned context does not say who was asked.",
+      "failure_class": "context_commitments",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:pLfwXsii5dI",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "zGeqWP3oIkEgjixPEHtMBA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver_index": 2,
+            "required_approvals": 1,
+            "nonce": "aGpYPgLhCGLdE46jYcOrfw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:7edcef3f83b2288ad5aa59d9c8e4bb23fa7b3ec6b403a6d05b5fb88519a7b5db",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZnR6dlA0T3lLSXJWcWxuWnlPUzdJX3A3UHNhMEE2YlFXMS00aFJtbnRkcyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCosVZe5Klqk6vLyCzxQD5dO6TI0ACwsz8AIRHLDB01tAIgXbcyg5DRDC70EkZf3825ueIGCjScRAncPMenIV-vsNw"
+            },
+            "signature": "MEUCIQCosVZe5Klqk6vLyCzxQD5dO6TI0ACwsz8AIRHLDB01tAIgXbcyg5DRDC70EkZf3825ueIGCjScRAncPMenIV-vsNw"
+          }
+        ],
+        "consumption": {
+          "nonce": "_ts4Fn0GS0UmE72fWVNBjA",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:f6223bf54d980fb574485f9051a52031b87191ea6b1594f4435d65e3ab234bbc",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:f6223bf54d980fb574485f9051a52031b87191ea6b1594f4435d65e3ab234bbc",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "eBppduvkYlFXtglQeLcwa3k9Jq0UydpRpsQv_33JgKeKvoDHJtWA7i3g-eP4BUyp52-6nirl_qSHdzmkAT0UCQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzdLv89XriTvlBxqPMcRXgmcOkftyk8V1O9YZ37J1TCDw1aAYqwO52eAwi1t-Q_G5Q9iC1SiwkpphtgigwMgN1A",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEADXKZwh-Hrk9ujCBCCj3CyZfUw-vwmWEvQdudndegKFI",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_signed_with_another_persons_key",
+      "description": "The context names the director. The signature is genuine, but it was made with the key that is pinned for the CFO.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:uPoqRjqKT_0",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "j4HzDAWNB_4_V1NdftORgg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:1230f935cece15f3aca0ae8171658592c54aac2d8d734e0bfda1ad9788042183",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiRWpENU5jN09GZk9zb0s2QmNXV0Zrc1ZLckMyTmMwNExfYUd0bDRnRUlZTSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQDFADGfHjSe5ctUsRSZXje-4ujpm2M1Arbp_VR5XzOO8QIgOLkE82qeR4fX_nYFappFxKC326zwpJzUpUARz0V1TIg"
+            },
+            "signature": "MEUCIQDFADGfHjSe5ctUsRSZXje-4ujpm2M1Arbp_VR5XzOO8QIgOLkE82qeR4fX_nYFappFxKC326zwpJzUpUARz0V1TIg"
+          }
+        ],
+        "consumption": {
+          "nonce": "JXWhtxb929b1houLFtKqqw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:e1c208013acd12a8a35339f57c9f08925137121dd558e42bb64f4ac6e16d8ee7",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:e1c208013acd12a8a35339f57c9f08925137121dd558e42bb64f4ac6e16d8ee7",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "D6AJNTIccAl60qCUVt8PtitlU2gcQnkQHmGCIqFNhu6xVGeIFzWt-sl3h44Xi8sqypq-KmwYzhhKwc59Xr3WBQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKWjSZcOdvXtIbSihvpBg1M9h7-DuvuO-13Q-AqSnHJ58efZ_FwxdEe-EmcNXjvxDuzGi8fMX67QUousGwYv09g",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEADHdM6SxXrOvoE3PjNGoDrs3f_BhfFGai9vedO8stEzY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_pinned_key_that_names_nobody",
+      "description": "The pinned entry of the key does not say whose key it is, so the signature shows nothing about the director.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:Qai2OOCDzwc",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "7Tv9MxYcF-EKKyq59SuqhQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:26bde9caedc3f6606b135145eed266db8392c6657930a97fef2812ef4ac3cf87",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSnIzcHl1M0Q5bUJyRTFGRjd0Sm0yNE9TeG1WNU1LbF83eWdTNzByRHo0YyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDPjWRsJhf7gIgrx1-yvXA3_PkIDxZ65i3ZmyxFHEQQ9wIhAOHD01-Oi1NozpKposlEGYWk3YHpz-KaTnKjC6FHIGrq"
+            },
+            "signature": "MEYCIQDPjWRsJhf7gIgrx1-yvXA3_PkIDxZ65i3ZmyxFHEQQ9wIhAOHD01-Oi1NozpKposlEGYWk3YHpz-KaTnKjC6FHIGrq"
+          }
+        ],
+        "consumption": {
+          "nonce": "4RffFyvuPq_8DsY-D6rG2w",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:eac6c5d3c718a146b0f1e0f0cc6bcb5272ef9e50df955dd5b478fb25ebb07369",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:eac6c5d3c718a146b0f1e0f0cc6bcb5272ef9e50df955dd5b478fb25ebb07369",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "x6sO38ncoyy9DPf9n9Yz-aVzbaciOgw7jrkFhoLgXtUkMIIq0khSv0cVf3bBxQrUMQmV7q-u_uEDM1fEwQfyDQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5wdlQOCJsm9xTJI706kz3AlW8ClfSgSYZJp65O_SSNnqHzYTsm4-32r5B-ZlEArAm9xXwf_Gs6PJiNj3MIWEtQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAbWM_QYHcTc86tnpdtqAfQU6xmY9Q-QJbL76WDb4U1AY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_signature_of_another_key",
+      "description": "The signoff names the pinned key of the director, but another key made the signature.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:RjzckG8lj_s",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "DtFb83_vka9wb0tNBWy1BQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:9767c984a6743d7c31aa4d45392d4a29fee6dde828808376797a012d99f87ca6",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibDJmSmhLWjBQWHd4cWsxRk9TMUtLZjdtM2Vnb2dJTjJlWG9CTFpuNGZLWSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDeZuXbpQSxHhKhPL50lnINjuAtT0J_VvwEcpxrM1uc3gIhAJJtn_rwh-KhgBFvT3txKkuBSZ4PRt6oMyxZt80tV7qq"
+            },
+            "signature": "MEYCIQDeZuXbpQSxHhKhPL50lnINjuAtT0J_VvwEcpxrM1uc3gIhAJJtn_rwh-KhgBFvT3txKkuBSZ4PRt6oMyxZt80tV7qq"
+          }
+        ],
+        "consumption": {
+          "nonce": "VrY6uuXg0c0ZwkBNvqruJA",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:13f5816e15e934bae2beb92b67819758fa245bcc18c67c3520c4a4a4cca04dfa",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:13f5816e15e934bae2beb92b67819758fa245bcc18c67c3520c4a4a4cca04dfa",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "01HYwsYuoSQPbsvru5TTAzy69sZCXw-ozjIjFcER5G0TH60U9ez_tFeGdOfV1_DS90wxQEa3wI7QOyNGwqHqDw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuZEF-1_UzZbDz_-SOOUHV0tZfMOmKWO0_AuIOapfe72uLhbeQrYV_AGEm4cD6Q1BF52230paYF46ZP--eAk-5A",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAUjdJ5HBQ_7QofcSLN0eZ6OkpMiwwTQ0zFKuNDNJE5rQ",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_signature_over_another_context",
+      "description": "The director signed another request with the same key. That signature was copied into this approval.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:wnRvSQsKdnE",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "rggaGuESd7GLEp_jejcFtA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:b6255ee266f8d1b28cc4e7a899a1788b8610552075e489794d938134c19d2680",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoicm5SU2h2YXZreDBFQkc2VXpDZjlWUlItREl3ZGFNSUNhQUl3anpuWFVqNCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQD8TrBzEGfCETouw0K-PrgaYpI9BlxrIfFluR8yXeu_YwIgNOipVk3u-69sI0nF6_-Xs75tQQdeJFLVwLF81tk6mh0"
+            },
+            "signature": "MEUCIQD8TrBzEGfCETouw0K-PrgaYpI9BlxrIfFluR8yXeu_YwIgNOipVk3u-69sI0nF6_-Xs75tQQdeJFLVwLF81tk6mh0"
+          }
+        ],
+        "consumption": {
+          "nonce": "x1mTfONq8V-BpAteaXkp7A",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:044a34db817ed5b5fc4004120fdb62a77d2c1ee5219afaa9359227b7b367fd37",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:044a34db817ed5b5fc4004120fdb62a77d2c1ee5219afaa9359227b7b367fd37",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "5wKi305LXbKq0KgoZwL6gRf4i03-sE118C1TVW8MtrCEHC03TdIpvV9ZvXYFR3OliI5BV4mr_VcdqBA_UfAXBg"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErFrW_pK-zK-fl8xWV3mU2ra4qfrBO5ejmt7TsHtFvG1oQxizvbVpsaj2clTJtim8fyy3oIrhXtp1aZAPH-DYTg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEATRHj2JwFK7SW_mPJvQqXXVTNXev_bnAcWfvG_O_GEHc",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approver_key_not_yet_valid",
+      "description": "The key was enrolled two minutes after the approval was issued. It was valid at signed_at, but issued_at decides.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:SxUR9XoRby0",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "9qjJmE6fqU6t3kg8QMT6aQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:d92c12be4d7aa355b5d91ec9bcba2359ae7fdbd610d388ae86be5918e142c844",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiMlN3U3ZrMTZvMVcxMlI3SnZMb2pXYTVfMjlZUTA0aXVocjVaR09GQ3lFUSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCbvDoSkonJzUctTPrFO7kuZgSXY1_Ayr7hhDWOCo3nugIgSXPgGdie2u0yMPv4JzsgQHRsttodfPvR-nrK3Y4hHQI"
+            },
+            "signature": "MEUCIQCbvDoSkonJzUctTPrFO7kuZgSXY1_Ayr7hhDWOCo3nugIgSXPgGdie2u0yMPv4JzsgQHRsttodfPvR-nrK3Y4hHQI"
+          }
+        ],
+        "consumption": {
+          "nonce": "55ZYQU3Uonwz_6zdmZJnpw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:dd8a427c661e2690286910db14c4765dc6deba613d697eb285189cf1a62d4321",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:dd8a427c661e2690286910db14c4765dc6deba613d697eb285189cf1a62d4321",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "p17UkjZqX-lgumwYmVzjbrCEJkfdsmQflftIni6yzgrRxt3qcDbLmcFgtIeN3UrXJqznNSFXqQ486gDbMFEhAQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6dTWagX375zaKxJosgTSWiIvVwU5nGXUNNuUhofTriiWuG4bq1jKh-myMCbDuhFnMGEEExPpKturqW7oDowwvg",
+            "key_class": "A",
+            "valid_from": "2026-06-13T11:02:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAq6iqI74WutBIQaDE5YleftuKqNut7o4boebLOgH9ycQ",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approver_key_no_longer_valid",
+      "description": "The validity of the key ended one second before the approval was issued.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:bgbZAehXbrk",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "USBU_h0dIKLID5py9_d0Hg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:a24faee66fb671be6a57ca3934900726c5c4c1c4e05a29e2d16969497bb5ade9",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoib2stdTVtLTJjYjVxVjhvNU5KQUhKc1hFd2NUZ1dpbmkwV2xwU1h1MXJlayIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQC119uJdIOnIM9Glri_k0PmbiL-lhyOw3qq9p-qlafPYgIgXSZApWr-VNNaBIfTlMRDQGWpbdFBNXXaoDkMQ5P5a50"
+            },
+            "signature": "MEUCIQC119uJdIOnIM9Glri_k0PmbiL-lhyOw3qq9p-qlafPYgIgXSZApWr-VNNaBIfTlMRDQGWpbdFBNXXaoDkMQ5P5a50"
+          }
+        ],
+        "consumption": {
+          "nonce": "dPth9XyMytLcRes0a34eGg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:985de5ddaf389ecfeae91ec86785620383066522266ad5cdc93cb026b4ecb93c",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:985de5ddaf389ecfeae91ec86785620383066522266ad5cdc93cb026b4ecb93c",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "-Sjnj6pjIbDdjc9o3x_O8vmZLDK6mN0U0pnIjQugFwjbNPNUWq498mNoJnyEhlyHcbnh97loqtmWs3CSPYOaAQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEl1sgbXdwA4i5Eegghdffqo7VFrQyGUXTz0q2PeZcAYnbhAUS3HI1_7wG7t2ej-dieMyb3YisvKhvfqmuQNMsSA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2026-06-13T10:59:59Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAsQKgZ2EEEfGxSm8cJ-co5OZBgApBNjETp1EKVSHvZfw",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_unreadable_compromise_marker",
+      "description": "The pinned entry marks the key as compromised, but the time cannot be read. The key counts as compromised all the same.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:mxRMHUQ_1eY",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "H3ZHrxXYBl3274S22BmqBQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:c2259a8ca0ecd386d95e40176a16379f5bdf63171efa13dbb1d2fe25a157b7d1",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoid2lXYWpLRHMwNGJaWGtBWGFoWTNuMXZmWXhjZS1oUGJzZEwtSmFGWHQ5RSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDlArc_n39gSgFz6ei6nMYNjVUGkUKEH987GnBNmYoQuwIhAIS2pY7P3aZFKhOPRYZrGKMDMGa9RpIrNftb4TvJhMLK"
+            },
+            "signature": "MEYCIQDlArc_n39gSgFz6ei6nMYNjVUGkUKEH987GnBNmYoQuwIhAIS2pY7P3aZFKhOPRYZrGKMDMGa9RpIrNftb4TvJhMLK"
+          }
+        ],
+        "consumption": {
+          "nonce": "engbgr9dhzldkDT5W0ODSg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:7e4bd1d4f4a6cc0558f56caa2c535106289ec816e4f6eafd25fc6f4ac4a5b673",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:7e4bd1d4f4a6cc0558f56caa2c535106289ec816e4f6eafd25fc6f4ac4a5b673",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "3IBLKKUoFZtn7cLOE52nfCVZyFjOHTj1a6Wgye9WDlphiP3qLpKZEP_6EARthM-dY3Xk2h6E79fg5TFtSlexAg"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4SW6SjbgPC0V2lnSz533llsSyAfdfyfdMXDiNxRIpRLriT5BUeZm-p-luxV2YrnUxET-erUhBnSKtKZXViE_Ag",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z",
+            "compromised_at": "last Friday"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAl2sWWTtD0-4uiFBQ_j3qStdrE_kOzqnJ7As5CQPW4Es",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_without_user_presence",
+      "description": "The authenticator reports that nobody was present when it signed.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:ZTD8GdkWcH8",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "i5uo_dtiFXtuRLT2YOVdHQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:1dcc9bfb7e7aa967becdf47202ff093de073ea7fcdd2bd3a48c4ba1a63f8dfda",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMEAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSGN5Yi0zNTZxV2UtemZSeUF2OEpQZUJ6Nm5fTjByMDZTTVM2R21QNDM5byIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQD3s9iz3isKxG98A8gC7PK9LX9rdn43JdJ0eDgKZyb9kwIgQA8DKfxrgzuzIIYNEYfxirNVJChq_iXZWnAT9ypAW7E"
+            },
+            "signature": "MEUCIQD3s9iz3isKxG98A8gC7PK9LX9rdn43JdJ0eDgKZyb9kwIgQA8DKfxrgzuzIIYNEYfxirNVJChq_iXZWnAT9ypAW7E"
+          }
+        ],
+        "consumption": {
+          "nonce": "rOxOjRtX1XXMh2CrVfga3Q",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:09e48d0789c990bbd1b036487332b551e07410b3eba4c1e2a18620784632b4ff",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:09e48d0789c990bbd1b036487332b551e07410b3eba4c1e2a18620784632b4ff",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "hdv3_U3Tj1KUGniojFm81C10P8q_qtBcP1f8GByjde_w4MLoiEVLI_ovolKtFZXxbZqRM4iilx1L-Dd8zRBXDw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECSMd8UT0PbS_nwI8f2rQ0Yvbgxon63rhQkH8eGBlpm1KU0jzQnkGx8t0RuolHByD-KWjU6sGp3BuWJ93jRFa_Q",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAGpuN0V1Rt60t2sFb8EK2PZORtBDAuXtX1Lir8x30jbY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_without_user_verification",
+      "description": "The authenticator reports that it checked neither biometrics nor a PIN, so anybody holding the device could have signed.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:c9lxFx7T6pM",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "ofPQkagU37wCnkl2mRWKxg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:3633c4fdf89eddf306fed98ca849a9371c74adc8caac32b2c65817ca0c88d261",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMBAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiTmpQRV9maWUzZk1HX3RtTXFFbXBOeHgwcmNqS3JES3l4bGdYeWd5STBtRSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCICmLi99lbB9V-Od_AtSiN_a3Hpxe9IV1MwrZ6p7kU6fAAiEAwC_CYFKET6hedPs_WItMOC1vC5S2FT1ebUCuJTCKlqY"
+            },
+            "signature": "MEUCICmLi99lbB9V-Od_AtSiN_a3Hpxe9IV1MwrZ6p7kU6fAAiEAwC_CYFKET6hedPs_WItMOC1vC5S2FT1ebUCuJTCKlqY"
+          }
+        ],
+        "consumption": {
+          "nonce": "g2pyGpzlNqeVUwKt-9znkg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:0f87ed260a3b3f259d89b797f69f71e250b9cf222ff1135b5b43e5dacff705ac",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:0f87ed260a3b3f259d89b797f69f71e250b9cf222ff1135b5b43e5dacff705ac",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "nC4YEn1XSvHAyHLrevw-e-cnz75FPrgy01JwjPuMYU4fp2k2-zlISDrNImQlmXVEwDRrhX-yQQ2lRTLUB3ZjAA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECkv1D4R4srs-LWuSJqfbrhPLhxmNKfPkS-KCNaie2JrlfPH6HUg8cZqItEZAW7HNjJayRhj3vuv-5DoES2b87Q",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAts_wh1ryyH0AQjly2i_ybxRanFlHCJ9gFsszdrXSOkA",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_passkey_registration_as_approval",
+      "description": "The signed ceremony is the registration of a passkey, not the approval of an action.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:_0CHPeH5I98",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "poxV4722hoOvd_SGtmvBbw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:86b4282d06a0bec875c6c0c2d93100b333947432aa0e1f8330c3a69dc33d0b38",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiaHJRb0xRYWd2c2gxeHNEQzJURUFzek9VZERLcURoLURNTU9tbmNNOUN6ZyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIE4s_d4IhS2lbJOEW9QUNEs81kr--LRUcRP2YBM8-KBIAiEAqQfacRoPx1xM6SlH35HABDjXQmXl6tUeDQ5TXVqR2ik"
+            },
+            "signature": "MEUCIE4s_d4IhS2lbJOEW9QUNEs81kr--LRUcRP2YBM8-KBIAiEAqQfacRoPx1xM6SlH35HABDjXQmXl6tUeDQ5TXVqR2ik"
+          }
+        ],
+        "consumption": {
+          "nonce": "OsKracC50wZcHNZyNhchSg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:0cec7d496cf7ce961e34bcb0e846329b543b73d32875e315af4cc68428e4d3e3",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:0cec7d496cf7ce961e34bcb0e846329b543b73d32875e315af4cc68428e4d3e3",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "nIfQ_ganEsTpGalneU2qpgZ_aTjouX3KcLaQKgDcvZO9t5yfSPH4byIuIdQexQGL0Co-mwU7PquBR4gfNjOsCw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECOr6XVRgQVBgp6SZxpJmYK-uPl5h1iRObhG0FFu24WzANQoJjDGbxCGQLU_uq03UBVgXUHPwZiIP434POBwrxQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAbr2iRcs7WHiwEwq3eNlt1pLetaSk2sJArc94ddqOy8M",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_made_for_another_relying_party",
+      "description": "The passkey signed for another relying party than the one the verifier pins.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:Lum6orw3lTE",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "-AoG5NUa7obvRGqsMei6oA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:adf406e459e4806e067762adc07e879cfd77cdda846efe723dd78010b89cc95e",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "ZFzWKBle0ekRrndom63CQDlaPIZNvsWszp06nIaIHm0FAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoicmZRRzVGbmtnRzRHZDJLdHdINkhuUDEzemRxRWJ2NXlQZGVBRUxpY3lWNCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIAUvZOf1566-eJe2IIj-c-fFzGDiy1mWtty35GQCcq1cAiBVY44Jk9zjDuVVISsNs1h0gPsuLgQA5aMib0xUxOpsWA"
+            },
+            "signature": "MEQCIAUvZOf1566-eJe2IIj-c-fFzGDiy1mWtty35GQCcq1cAiBVY44Jk9zjDuVVISsNs1h0gPsuLgQA5aMib0xUxOpsWA"
+          }
+        ],
+        "consumption": {
+          "nonce": "WRJrzH6V3Cj8pLEuEzV46g",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:f448dc10933bcb2517adb6dbef1f57981712087e3998c03c0319856de43c90e9",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:f448dc10933bcb2517adb6dbef1f57981712087e3998c03c0319856de43c90e9",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "SCm9cwn3iiou-ZfzG8JbTaU_jOCwJiHc1FUD2DECIibyFzTMI2JMWUgGQ9LKKZwKaUErcdOnC9MBztVjPSGJAA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFBSHABLHB-VS5esPRdBSXOsTAMFyxkfxjA2bFriqJAXTfVCTXs1fkE1nOS4t03v-K4k-nKnyXWiCgqFPcjVJDQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAoft1xthGv_anzzrg6VM9uUMgAHYi0U6H3dRj-HVdtaY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      },
+      "verify_opts": {
+        "rpId": "rp",
+        "allowedOrigins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_made_on_another_origin",
+      "description": "The approval was given on a page that is not among the origins the verifier allows.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:WHorE_htfro",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "QzJmNJCwDWxwa73oEdojNg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:8c74000f71087773442edb42b2e9cdef3c92b657b55c66e99fb0f01cfe7a3c88",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiakhRQUQzRUlkM05FTHR0Q3N1bk43enlTdGxlMVhHYnBuN0R3SFA1NlBJZyIsIm9yaWdpbiI6Imh0dHBzOi8vb3RoZXIuZXhhbXBsZSIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+              "signature": "MEQCIFIn5a0ba1AVG93ex5v2e7hA3Qznv7vdiRgL2Qe9xJ-lAiBZSK-H-060bIlQiyaMgM67JG_bHJ1Gavk-Du492jXRrA"
+            },
+            "signature": "MEQCIFIn5a0ba1AVG93ex5v2e7hA3Qznv7vdiRgL2Qe9xJ-lAiBZSK-H-060bIlQiyaMgM67JG_bHJ1Gavk-Du492jXRrA"
+          }
+        ],
+        "consumption": {
+          "nonce": "S0lz90hIGyIcHgE9w6Gk9A",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:f441d11a66f00d7cb642a482a9c7d1246be0060650bfc4a38f5d9d5f12544c70",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:f441d11a66f00d7cb642a482a9c7d1246be0060650bfc4a38f5d9d5f12544c70",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "9_hNFiJwqri1C2D-OXMyOCziYpKQF4H7-i7tOm3ic0vCHFygH6hwxsZM5N5A_HneiObv19z87UWdBpkqs2P4AQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEw4P6G8Qu2evwrjwuYcBsCKfCYLcPVKsmfQptzM3rxQHL7WkxjR_Uv6TLJkQWPM0yDMDo5rgPE_QyOGQvdl6yfg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEA71yXQUnN2Dv1Zrt4XFZDyoG9RoOfLt5zc2mpmboZyQU",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      },
+      "verify_opts": {
+        "rpId": "rp",
+        "allowedOrigins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_second_signoff_that_does_not_verify",
+      "description": "One approval is required and the director gave it. The signature of the CFO beside it is not genuine.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:_MxMqNHMySE",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "gXEPzuulD7E5gW6YAx5myA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 1,
+            "nonce": "6sc7kLUQvG5VyPQMIYmEiA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:9211e89d34175b8e67d880235fa9214af00ed57d455bdd95dbe4455f59c53bc9",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoia2hIb25UUVhXNDVuMklBalg2a2hTdkFPMVgxRlc5MlYyLVJGWDFuRk84ayIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIGs0yN-sLs-nQJ3FOr_G5W3_gL1bWrQyKuppKPM9AaqaAiEAoPg0HulF5485Whh4Kdw_29XGDlumQHrI386W4UKd5kI"
+            },
+            "signature": "MEUCIGs0yN-sLs-nQJ3FOr_G5W3_gL1bWrQyKuppKPM9AaqaAiEAoPg0HulF5485Whh4Kdw_29XGDlumQHrI386W4UKd5kI"
+          },
+          {
+            "context_hash": "sha256:f7d93b560bebbc825db9b66a91e5b8844c1e406ccddf5d76e76d9b1155e947a1",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiOTlrN1ZndnJ2SUpkdWJacWtlVzRoRXdlUUd6TjMxMTI1MjJiRVZYcFI2RSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCMdlIT1BWBugy8UCz7rh3QBIoHqrwxNsTQ07SwmSk7zwIgITFoM5sZQ8sygJCjkWKxs0w2nwkLhy5-BIZRyZ2x4IU"
+            },
+            "signature": "MEUCIQCMdlIT1BWBugy8UCz7rh3QBIoHqrwxNsTQ07SwmSk7zwIgITFoM5sZQ8sygJCjkWKxs0w2nwkLhy5-BIZRyZ2x4IU"
+          }
+        ],
+        "consumption": {
+          "nonce": "b2IZ8xLMqYrkdNG2lxVUMw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:20d1ce20b03cd2af6990d7eb3faae50cb09c0ebd1d8438ec413228efe83bd682",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:20d1ce20b03cd2af6990d7eb3faae50cb09c0ebd1d8438ec413228efe83bd682",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "9L2cuZza7Fw4U7mZ2Eu0Rvt-Fzx3S25loq3H1eWifBmAV1RgCO7t7yXNk201JjKAOLbKKuzAFMxnSu_mDWP6CQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqVvWWKVvBuNOnPnEIbG8GNo4bR9t2UBv4Q0zyBwc-XbnZPt_UeS_x5r0lTfYj3NIWkqn_3L_KqRVJjC2tZGoUw",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEv7Lp9--9jLVp-4_MFcR6f6wbT6oE3gCFXQAK4xYcQZnJW7kZgT8wmiOoJ8_BpG1LjYjAYQEfWWP5WbK9KrXucA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAIv1YPgTtF2WQfg90EX8yMPOKzxrKwCCji7W1tDuyDZM",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_second_signoff_with_an_unknown_key",
+      "description": "One approval is required and the director gave it. The signoff beside it names a key that the verifier has not pinned.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:rhBnMp2fgs8",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "9rwF3XuYMSIc48hte5vWaw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 1,
+            "nonce": "VVMtdlyiaRW4ZOkYuROlYw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:daabc6f35d05807285e37c680f533dd908b465fb24cf768827396f0aa5aac5ae",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiMnF2RzgxMEZnSEtGNDN4b0QxTTkyUWkwWmZza3ozYUlKemx2Q3FXcXhhNCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIDiAWBzmee0YwsC0DQmgwHQoSUFsEE4EN0vR_Euva7ApAiBaofz0KERKXk0DFRsyXUZIGuH-Tzh12yks9GoiNK8YXg"
+            },
+            "signature": "MEQCIDiAWBzmee0YwsC0DQmgwHQoSUFsEE4EN0vR_Euva7ApAiBaofz0KERKXk0DFRsyXUZIGuH-Tzh12yks9GoiNK8YXg"
+          },
+          {
+            "context_hash": "sha256:5820f3bae7d5a98666a30bf0a30bf54f7edbb949cb8acfc73468fef97293c582",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiV0NEenV1ZlZxWVptb3d2d293djFUMzdidVVuTGlzX0hOR2otLVhLVHhZSSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDaS7he14TzFcI7dyAMTIn53lTU7sRxjFMqTuKjXFO13QIhAPSFP4CajpgFHUpA8m83lfw1cy4ww2etTllnvysmHkyM"
+            },
+            "signature": "MEYCIQDaS7he14TzFcI7dyAMTIn53lTU7sRxjFMqTuKjXFO13QIhAPSFP4CajpgFHUpA8m83lfw1cy4ww2etTllnvysmHkyM"
+          }
+        ],
+        "consumption": {
+          "nonce": "yXR8JUdsRyEKX2VTvDYxkw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:73e65c26170ed7bc2abcb5cde188282ca395fa3d8f0fa82abbe8ab9acf27a818",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:73e65c26170ed7bc2abcb5cde188282ca395fa3d8f0fa82abbe8ab9acf27a818",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "nObqKHU0QHiE8UMIQaX90gaqIk5rq9VcoJICAfTFJSaLuSeGnmwcXuukXVzL_A3flIjL231lN6kz3dXcLpdaBw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEh2EgHVyMm4HxWYLvLJ5BmuM01RF9yNEj1UgqnjGA6xHSbaf-RPI1MoLoDwLTxVdi-OFhkICYdGfq6dzhzHupYA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAtTpnNtVF6FebZ12BLjYUcGUZiI1QhhPXkpUR_vIdJmE",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_second_signoff_without_its_context",
+      "description": "One approval is required and the director gave it. The signoff beside it belongs to a context that the receipt does not contain.",
+      "failure_class": "signoff_signatures",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:JHQ3W4lB_h8",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "ighYuas7vf9y1Mdy6FEICQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:b0be590a2106226754dd374679aec3dfd7f43b5a73448b9ef360b616696664c1",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoic0w1WkNpRUdJbWRVM1RkR2VhN0QzOWYwTzFwelJJdWU4MkMyRm1sbVpNRSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIGWJyp_LhHNBkqmUOxrw8QnfO26nyXbcU04nJzZV0gC9AiAsigkRDlqskvCpUD_CRqtHozI7fBygaERyyS4Mkj8h6A"
+            },
+            "signature": "MEQCIGWJyp_LhHNBkqmUOxrw8QnfO26nyXbcU04nJzZV0gC9AiAsigkRDlqskvCpUD_CRqtHozI7fBygaERyyS4Mkj8h6A"
+          },
+          {
+            "context_hash": "sha256:af6612f80eae1118feecb83463cc5423b24c06c4a33c23b50895393777e813e8",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoicjJZUy1BNnVFUmotN0xnMFk4eFVJN0pNQnNTalBDTzFDSlU1TjNmb0UtZyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQCR5AdeeCWVQ4bhnKm9q47swlI6O0reGNz_ff375eGxswIhAL2V5FQpbIyY1TB8vS2iWb3kf6_PWtwbnvxevm4JdLI2"
+            },
+            "signature": "MEYCIQCR5AdeeCWVQ4bhnKm9q47swlI6O0reGNz_ff375eGxswIhAL2V5FQpbIyY1TB8vS2iWb3kf6_PWtwbnvxevm4JdLI2"
+          }
+        ],
+        "consumption": {
+          "nonce": "VF6-K0P1Z5sG6MI1aBI0bg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:00004b07badacbf6c3da2f92532db0ed1c7a314e7e700ad259a9cabe9b5a7f96",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:00004b07badacbf6c3da2f92532db0ed1c7a314e7e700ad259a9cabe9b5a7f96",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "8png6O0m9e5fg53nXSMohirSkdn4yfa-LEOW9ueQONx7is7RjgmDjh8TqqkTSUAYdGkvpd02WWpetX1BsxJFCw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZb8LtzO6vBx124HT6PQZcLX7PxYSzTP0VtXvdBf0wpVaj327WF2gd_u1LpmMz0cV9wUSk8lTQTLbNakDw96IDw",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExVfXYziHJOtgAPWR1Zi1Jvc61fw3kQbhJYW7Vo36kYkxJ69HWPriSangWpg0RqvlmgDFvIWRtNRoON2BvIieIg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEA_mWw4N6uhknFwz3i13F9c_ovQdgoaRc9N5FKu-RiF74",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_self_approval_beside_second_approver",
+      "description": "Two approvals are required. One comes from the director, who asked for the action himself; only the other one comes from somebody else.",
+      "failure_class": "sod",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:moHv4ScZq5g",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:approver:dir",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:61d53972c410f046e1198ca3406120d24b26c10743bbbe42e7f8dcb1117bc13b",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:61d53972c410f046e1198ca3406120d24b26c10743bbbe42e7f8dcb1117bc13b",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:approver:dir",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "DfgHArc9unV1Aw33qhhx4A",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:61d53972c410f046e1198ca3406120d24b26c10743bbbe42e7f8dcb1117bc13b",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:approver:dir",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "KsYQx6WYJEl5z8VZtOQuyw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:717e42363ca0a6bfbd2d709b8407d49b219a57a17997fa14bacdc10a3e59895d",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiY1g1Q05qeWdwci05TFhDYmhBZlVteUdhVjZGNWxfb1V1czNCQ2o1WmlWMCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIBA8OoEQomFROLTZk1RW2V6oaCHeTmbz11BEdOjzrrBbAiBatfehx7dFqdgfVELcdughnhXCcYNpJlxM-SaWWdVGhQ"
+            },
+            "signature": "MEQCIBA8OoEQomFROLTZk1RW2V6oaCHeTmbz11BEdOjzrrBbAiBatfehx7dFqdgfVELcdughnhXCcYNpJlxM-SaWWdVGhQ"
+          },
+          {
+            "context_hash": "sha256:475b14a7575338c9c4649f74681ef75a158b5d8cbc549b7aaaee9c14e5ec49a9",
+            "key_class": "A",
+            "approver_key_id": "ep:key:cfo#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiUjFzVXAxZFRPTW5FWko5MGFCNzNXaFdMWFl5OFZKdDZxdTZjRk9Yc1NhayIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQDj_lebami4Ojv6Hr3Ptrsv7AObQIhkVKcKOCWA4yNIGQIgYAc44U1Qi3WzifqSz46eK3AXjTAEywMKPA7WSimFkQc"
+            },
+            "signature": "MEUCIQDj_lebami4Ojv6Hr3Ptrsv7AObQIhkVKcKOCWA4yNIGQIgYAc44U1Qi3WzifqSz46eK3AXjTAEywMKPA7WSimFkQc"
+          }
+        ],
+        "consumption": {
+          "nonce": "bbrrnNcFiugJmbhTDQUj6g",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:0e6445b4fae97161aa8ed272e55fac5f66ae5195ed6eaf96820c75699e494d14",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:0e6445b4fae97161aa8ed272e55fac5f66ae5195ed6eaf96820c75699e494d14",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "IGEN5aoLnIjfoZPzK8hIaD6V0Q6rKDNmDb_muxLhHQVpzvSWX3niT8JSHgWvcaAGMYln_OZqOOsz8Mv5xmyrAQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK_8DvNUQcWOqW6H3EJog_SQRXYQUUHdEixo80IcUyh8fanneMYndniNytUy_ppGDvBr3G-KY0joVSzJybKNmpg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:cfo#1": {
+            "approver_id": "ep:approver:cfo",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5ECIvLmGwU6WdE_-f4MRaKpSr5Y8z5HVe8JbSYX1IALjBkmoN9-HsxCc-dbeLmlb5ZZW0fPuWGwfOh-4uR34PA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAq3D96jhY3njJ0PyN_q6QCIMfZ6oeitD_x-Mz3SSEpSU",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_one_person_in_two_seats",
+      "description": "Two approvals are required. The director gave both, with two different keys that are both pinned for him.",
+      "failure_class": "sod",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:tobdbJ7cTeQ",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "6DfxdvSwg2KZim-y5NvScg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "0Wbm5VoubY9WGFhYrsdPMg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:4d9ed21dd2d4edd543527554559a4b8bfb64743f93de48e9c55cc65791adfb5a",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiVFo3U0hkTFU3ZFZEVW5WVVZacExpX3RrZEQtVDNranB4VnpHVjVHdC0xbyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQDCWgynFLWX95Nl3F9Acv212I7mGlTL-VkzcFWxQyAIFwIhAMswSO2boDpc3PYbk4mgASsi_wPOGzbF_9EIz-a5dLDU"
+            },
+            "signature": "MEYCIQDCWgynFLWX95Nl3F9Acv212I7mGlTL-VkzcFWxQyAIFwIhAMswSO2boDpc3PYbk4mgASsi_wPOGzbF_9EIz-a5dLDU"
+          },
+          {
+            "context_hash": "sha256:5b32114fefa4bed023fad8f2b8d6b25abcb7df51222fc807a148bd2881abd234",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#2",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiV3pJUlQtLWt2dEFqLXRqeXVOYXlXcnkzMzFFaUw4Z0hvVWk5S0lHcjBqUSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIFcEm7cyLQKng7ZwgCKT55pR9lNy21GyphL5WhOpiyHaAiAjwxCj79punScs27_brS2v-1M23wkXwHkD1ieEUKbMWQ"
+            },
+            "signature": "MEQCIFcEm7cyLQKng7ZwgCKT55pR9lNy21GyphL5WhOpiyHaAiAjwxCj79punScs27_brS2v-1M23wkXwHkD1ieEUKbMWQ"
+          }
+        ],
+        "consumption": {
+          "nonce": "aUPIya_4o1eosBcnH84n0g",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:61e36510fa62788139493a6d3d057282996e55d9be956a408caa3d715413764c",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:61e36510fa62788139493a6d3d057282996e55d9be956a408caa3d715413764c",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "UBv6qqDiWQc4_yCS8ryRg9YQdY4azPzD53kzmHlno3nM3d_ItXipnmWd-dfzpmwCP-mGs_KgdIUuS_3BlS4BBA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtrnUmsfKy66-X2UjqBYk8uYe1-lPFnkNdOdzujg2VuiYhfity44kMdrkL2sFn2ON0XeEMVneIXK9LswpL55CSQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          },
+          "ep:key:dir#2": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElQ_g5Y83YvVDNkSPH4Jor9Z_7aPx2NmmX7zymCD-Ci4saLzucWEmlra26M0_bOxBh6itvdno4YN1kAsinXB-tg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEARk1FQWKVMkSZySQX9j10WtyogbsJYnkLKwMFo-4djWQ",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_fewer_approvals_than_required",
+      "description": "Two approvals are required and two people were asked. Only the director signed.",
+      "failure_class": "sod",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:o4-fx2Db1v8",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 2,
+            "nonce": "ysVNVrC0jkTr4c-Skr-iWw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          },
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:cfo",
+            "approver_index": 2,
+            "required_approvals": 2,
+            "nonce": "uyYGBmH35yzfebRTFIXNNg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:343dc226de6928268ea04782e7f21e08a7a43f1183db7582e5e83d3d8f0c5d55",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiTkQzQ0p0NXBLQ2FPb0VlQzVfSWVDS2VrUHhHRDIzV0M1ZWc5UFk4TVhWVSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQCt_03pg2Uxtr-mAEUHf2nBtKx2dDSgcjqKBRj7Eeo6fwIhAMbYdpdgDBrAA3vi9Lep6ZqIhHjuxjCmmnCQAKXdyJ-J"
+            },
+            "signature": "MEYCIQCt_03pg2Uxtr-mAEUHf2nBtKx2dDSgcjqKBRj7Eeo6fwIhAMbYdpdgDBrAA3vi9Lep6ZqIhHjuxjCmmnCQAKXdyJ-J"
+          }
+        ],
+        "consumption": {
+          "nonce": "CnDW7wA0SP9en_GBoC99sw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:d2c1a479d4fa1a412afa41a7ab045b663b7fafad588913e8aa0171f344167baf",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:d2c1a479d4fa1a412afa41a7ab045b663b7fafad588913e8aa0171f344167baf",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "v2Fb2ZBxK8WXpaF1PnxEV2xfbl_jpfdnmXchNvLYyKHjckEqpTGQkPKcFmjCTYnOr6DgISDooFv4QBspEyldCw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsE-8-lOjIoriioZ7RMqyZhutHMGtyB_A-Vp4jI3TlF3O6LUPm92hKR5qkBaO0QozcAQjNOggi-QVgbs2sIChhg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAAywv6TbF9kjPvR5FlJXSoWgrIzZapfsNyyG2paX7SE4",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_unknown_decision",
+      "description": "The director signed a context whose decision is \"abstained\". Only \"approved\", or no decision member at all, is an approval.",
+      "failure_class": "sod",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:r3r7hJc5YAg",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "j5m2_zK3ZYDtAakxS3Hm3A",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z",
+            "decision": "abstained"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:1d01a4e01506c67d9139a4e4b185f324b244f368cab089fed38bd22d63c04bb0",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSFFHazRCVUd4bjJST2FUa3NZWHpKTEpFODJqS3NJbi0wNHZTTFdQQVM3QSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQDTlM4GrsfWTuiK8yTyUq8UkKSrgYhl0e2EXonVSSOZgAIgKpQSgOOwZNdYwVLXUvDL7GzQ6UjG_6uHSczmSHmD2dU"
+            },
+            "signature": "MEUCIQDTlM4GrsfWTuiK8yTyUq8UkKSrgYhl0e2EXonVSSOZgAIgKpQSgOOwZNdYwVLXUvDL7GzQ6UjG_6uHSczmSHmD2dU"
+          }
+        ],
+        "consumption": {
+          "nonce": "f-Ytxs_kuAkHbaIfWrUSMw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:a9441b091c67718dafd31b4f882495b61db238346163ec1e31893385942fbd00",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:a9441b091c67718dafd31b4f882495b61db238346163ec1e31893385942fbd00",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "wyMjV6m86OkNmDs2YlvkxmlLaOVCpspzyV7HX_J3WDCMR--AMBLuLHt8CGX6yl9uxbTt5zndjPwHonOC_HY7AQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcpSoKqXyePiZK5sne-2LORKCako3kBXE6mQiWBlEimTlhEttBoeMUT9ld6CbiNk0xEqQrDWXLND6r2jKouZ05w",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAjDU3gR0-w39MCb3ZzoYaGHMnlPPOjIQLCzEpiDzzayw",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_receipt_id_changed_after_logging",
+      "description": "The receipt was logged and then given a new receipt_id. No approver signs that member, so only the log entry shows the change.",
+      "failure_class": "inclusion",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:X3_DBHf70EQ",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "mqm2ymUkK1yDumENPGCU6g",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:51606cc6328904688e35c01b16ad48a9689ce31a403da3e269ff04842300a221",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiVVdCc3hqS0pCR2lPTmNBYkZxMUlxV2ljNHhwQVBhUGlhZjhFaENNQW9pRSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQD4_jBXnOt3OZdXfjLuHQixA6FRZku0Mi5sGi2W2Bs7TQIhANjr6hmzbtLZWbkXkmvluABwISw7c04nl0KKv8C2Vplf"
+            },
+            "signature": "MEYCIQD4_jBXnOt3OZdXfjLuHQixA6FRZku0Mi5sGi2W2Bs7TQIhANjr6hmzbtLZWbkXkmvluABwISw7c04nl0KKv8C2Vplf"
+          }
+        ],
+        "consumption": {
+          "nonce": "w0ZWz-AufZ4MSnFo7kuNgg",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:0175b8272a3a7d0d301545beaf379c3f62d475cbd503a3267d5d8842a0e1df5e",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:0175b8272a3a7d0d301545beaf379c3f62d475cbd503a3267d5d8842a0e1df5e",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "6EN1v2cm6So9ehTlFdnRVi1gs64ALHBEpGrscwlXDKSDtZDxbjhzTx40Hx1YuoK3wzEyKEqQKzdeWA_C0_GAAw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZScQt4MDJjELvYGVnhyvJct80BnSffhMV8uGWv6SbPwMK9aguNRLMPYDt2E569gDzmzfp1TOveohVua1-1c86A",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAPqMVeYsDGRiVMpgydsEyVu-89Fb4treiiJ9xFGOHtuo",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_signed_after_it_expired",
+      "description": "The approval ran out at 18:00:00 and was signed one second later.",
+      "failure_class": "windows",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:PpB28ynnNhQ",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "rhuQEPSUGop0Xgsp8K-vtA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:b4c8e31d1a3d98e14b5d782d385c5eed662fcd20a50f5b15b268cbb918ad271d",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T18:00:01.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoidE1qakhSbzltT0ZMWFhndE9GeGU3V1l2elNDbEQxc1ZzbWpMdVJpdEp4MCIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEQCIGcX4ufFUB2Nj1LnbDwpRf-0I1wsjq_ckRWaDRBRNgmgAiAOXRZBJV4sFUcX9tWPNTWqkWkUfSfekfpdWVl8S-YT7w"
+            },
+            "signature": "MEQCIGcX4ufFUB2Nj1LnbDwpRf-0I1wsjq_ckRWaDRBRNgmgAiAOXRZBJV4sFUcX9tWPNTWqkWkUfSfekfpdWVl8S-YT7w"
+          }
+        ],
+        "consumption": {
+          "nonce": "bT0OY11AhuwWuGz8mTaTqQ",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:0e28975eeb83adc72bc1669b38b5ac26db314b4dda7a0cee21465b167ae9c8a9",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:0e28975eeb83adc72bc1669b38b5ac26db314b4dda7a0cee21465b167ae9c8a9",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "CoauE7rQDkitktvKayeI1Y2GL-0gI2k0EtUdBJX1y1cx2kxK_fTgu-9Zax_USjQFmqDqsugbqqm6YvoQH1LPAg"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUIiIp_3LPQwdZQVk1vTWRVjX4iu075kvU8Zr-zUqj4-eWBf8TewEc0DiIRObA7PyLs0btNnD_Ty6fQE2VGkypQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAG2Se7putBqMdPWD59yVSqvYyDWaPwhprwjz6F-MPzBg",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_approval_signed_before_it_was_issued",
+      "description": "The approval was issued at 11:00:00, and signed_at is one second earlier.",
+      "failure_class": "windows",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:QmQinejGWHI",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "YbAfNOQLJIi_uPsXTiPRqw",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:372615f45c5240bd9877e561d3a458832995d7ff29ee7f5287c1e2633a311812",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T10:59:59.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiTnlZVjlGeFNRTDJZZC1WaDA2UllneW1WMV84cDduOVNoOEhpWXpveEdCSSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIBGYoFb-WyIxEumaR4Cj696OSU5VJDTntCVdrCHccxgFAiEA_y3LNJl5X340o2LO005PrlsOEPg6RZWOppix9W4IXyk"
+            },
+            "signature": "MEUCIBGYoFb-WyIxEumaR4Cj696OSU5VJDTntCVdrCHccxgFAiEA_y3LNJl5X340o2LO005PrlsOEPg6RZWOppix9W4IXyk"
+          }
+        ],
+        "consumption": {
+          "nonce": "yS6hesbek6C7QHAGjZb9-w",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:6e73c2cd0c6c363170a4906f02992637cb4d3886023dc77c95e7ec4697e8c32b",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:6e73c2cd0c6c363170a4906f02992637cb4d3886023dc77c95e7ec4697e8c32b",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "WEpzegKdLBkpz1VfyRPHaRxEtRNjiJfFdk6VlOD4CzxDzKqlfRs7e3LMEZ_PZ_ySq9-J1aWUSa8bgRTDV1_EDw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3kM9Ux1K4ID4D-9DoJiPccDZ4AViwG0yWqysffJHOhSwzvOSCyReX7Sm3Wq5cMlU5KPZDetP9Ht0ABlZkLYoeg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEANJUgyxEFa7IfTH6mqOzRB4xwvi3Fzp1blwDSxdeEUgU",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_commit_after_approval_expired",
+      "description": "The approval was signed in time and ran out at 18:00:00. The action was committed one second later.",
+      "failure_class": "windows",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:KclS2nwwDn0",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "fpiSYGUoYMOG2hCybuSdMA",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:83cc2816f2eaba7431d8c638bea8022dbfef9e3f8c991dec9e07ccaee69b0698",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZzh3b0Z2THF1blF4Mk1ZNHZxZ0NMYl92bmotTW1SM3NuZ2ZNcnVhYkJwZyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQCHt3ePpaZxM2n_neMM6n-XNGjG3_BvN0c3gKlRiQGaJgIgMtB2Gx9xGyXjQy8rHUk4dEfKwyMqV6HNcrlmO1fiq9o"
+            },
+            "signature": "MEUCIQCHt3ePpaZxM2n_neMM6n-XNGjG3_BvN0c3gKlRiQGaJgIgMtB2Gx9xGyXjQy8rHUk4dEfKwyMqV6HNcrlmO1fiq9o"
+          }
+        ],
+        "consumption": {
+          "nonce": "oibeUnwbmErnj9Hc_LglKw",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T18:00:01.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:1865f5929e77f05219f8d8a23a51b136554959d6afac983f672841e8ed74ea01",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:1865f5929e77f05219f8d8a23a51b136554959d6afac983f672841e8ed74ea01",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "lVUShzRL_9gfVU8eKWKc5COPxkA0ch4eUBCUHNIvL1F45vNygkuVAh6rPLD0c_xi6myuWXicEc1bsu7YURqFAw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBZYzuypmt36OoCLdzV0Rphs3L8zSEsu6CXd1v9ngMUqRMZBYTis4Pvo5-sPed7HZEOb65LQOjoiGk7Ehxc2bwg",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEA_suaDgKJY2Xh6QBc3tcEeD8HE8i4ex8UIm0FyK59VOw",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_commit_before_approval_was_issued",
+      "description": "The action was committed one second before the approval was issued, so it was approved after the fact.",
+      "failure_class": "windows",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:HgEbQ6kc0-s",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "fXDdS3VQ_weDsRJjs2daCQ",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:64c13f29c1725afd41754e729404f5635074e2d70ceabfb1b3b5978f721a5758",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWk1FX0tjRnlXdjFCZFU1eWxBVDFZMUIwNHRjTTZyLXhzN1dYajNJYVYxZyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEYCIQD0soxaiLKCaEJNPUZbN-DeLGNwAS9mP6YF5sR2clMLYQIhAMnz69V9rE7jCMXvXkuhygSBYlRHHzkGdgEpzivowXv3"
+            },
+            "signature": "MEYCIQD0soxaiLKCaEJNPUZbN-DeLGNwAS9mP6YF5sR2clMLYQIhAMnz69V9rE7jCMXvXkuhygSBYlRHHzkGdgEpzivowXv3"
+          }
+        ],
+        "consumption": {
+          "nonce": "Y0sViQgNpbgiKEI81MoRzA",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T10:59:59.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:f8d8ce82a449c5cea8c2e1b1408b39d1eec10471ff92031f57899114e2129022",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:f8d8ce82a449c5cea8c2e1b1408b39d1eec10471ff92031f57899114e2129022",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "RA5-5icAJzQ6FCFWluVICrsksmU2K4lXhlDtbZCpW7whxpyq8EsIOl0tlMncCDBpiw7m0-OsWeiW-W0tAD7dCA"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmh2m2cIO5vWr6szSMO2t4uj8OWY35l5MtuzsD9yEuvbE-9Ft2_xQ_oGI0dTeE4AhN-Fr_YAif45IdMwE-3dfOA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEAiyNfthhPzDELD5DL_8ts-mo5vP3X_a5M1PxaD1L-OAE",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "reject_missing_commit_time",
+      "description": "The receipt does not say when the action was committed, so nobody can tell whether the approval was still valid.",
+      "failure_class": "windows",
+      "expect": {
+        "valid": false
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:ASTB3nqyRhg",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "1XbzHFNbdKPfMGKdmEwbzg",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:833e733b15423791642fa86d7bea40bf0cbd044b539130e6b35ce4bb6c9c5557",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZ3o1ek94VkNONUZrTDZodGUtcEF2d3k5QkV0VGtURG1zMXprdTJ5Y1ZWYyIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCIQDyJHmyNNopcwHyf_d5ZgOIsO7Sh08_B0CJS_02aV9ICQIgcMHBDJB22zTdP1eGjKICG41lS6GIaWAjkrxszh3fn8Y"
+            },
+            "signature": "MEUCIQDyJHmyNNopcwHyf_d5ZgOIsO7Sh08_B0CJS_02aV9ICQIgcMHBDJB22zTdP1eGjKICG41lS6GIaWAjkrxszh3fn8Y"
+          }
+        ],
+        "consumption": {
+          "nonce": "QpnGmnwc-v6v3Tmf-1Ydcw",
+          "state": "COMMITTED"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:1744d34ac7fd362c1d979fb8a38c0b33a23347ec926859d12994bdf25e6fb95d",
+          "leaf_index": 0,
+          "inclusion_path": [],
+          "checkpoint": {
+            "tree_size": 1,
+            "root_hash": "sha256:1744d34ac7fd362c1d979fb8a38c0b33a23347ec926859d12994bdf25e6fb95d",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "yO1TqXXpfT7VbeBxc_dGLTKjKEd8vdnAepIRJer3fTfNAoIZi_KGwaUCFpk6UhWBCi_hS6-q_d2L9-EqV2YeDw"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqOmbn3If4tDa9qUtb_BVb5tENIKj9jYPwnV1BnFqXJqiJZNtQPQ3tAyW3wx1SpFYZNljAHmvJpQ_fcba8n8asA",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEA-Fh9BOadme0OVfNxf51hwxRY1XubSyuN-lZK6cWXCcw",
         "rp_id": "rp",
         "allowed_origins": [
           "https://test.emilia"

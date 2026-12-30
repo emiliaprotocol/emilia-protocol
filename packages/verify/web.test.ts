@@ -14,6 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import * as nodeV from './index.js';
 import * as webV from './web.js';
@@ -466,5 +467,13 @@ test('signoff: run 12 random key pairs — DER→raw conversion never diverges',
   for (let i = 0; i < 12; i++) {
     const { signoff, spki } = makeSignoff();
     await assertEquivalentSignoff(signoff, spki, { rpId: 'emiliaprotocol.ai' }, true);
+  }
+});
+
+test('receipt: both builds give the published answer to every official EP-RECEIPT-v1 vector', async () => {
+  const { vectors } = JSON.parse(readFileSync(new URL('../../conformance/vectors/receipts.v1.json', import.meta.url), 'utf8'));
+  for (const { id, document, public_key: publicKey, expect } of vectors) {
+    assert.equal(nodeV.verifyReceipt(document, publicKey).valid, expect.valid, `Node: ${id}`);
+    assert.equal((await webV.verifyReceipt(document, publicKey)).valid, expect.valid, `browser: ${id}`);
   }
 });

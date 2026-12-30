@@ -8,6 +8,23 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### The official vectors notice a missing safety rule
+
+- `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`
+  from 14 to 21 and `quorum.v1.json` from 24 to 30; the corpus now has 385
+  vectors in the same 21 suites. Before, a verifier could leave out expiry, the
+  named approver, the validity of a key, the approved action or policy,
+  self-approval, the number of approvals, or user presence and still pass. Now
+  each of these rules has a vector in which nothing else is wrong. The vectors
+  published earlier are unchanged, byte for byte.
+- `CONFORMANCE.md` says what passing a vector file shows and what it does not.
+  The former claim "EP-RECEIPT-v1 conformant — vectors v1.0.0" is replaced by one
+  that names the file, the number of vectors and the SHA-256 of the file.
+- What to change: run your verifier against the three files again. A claim made
+  over the earlier files still holds for those files only. The
+  verifiers in this repository passed the new §6.2 and quorum vectors unchanged;
+  the three vectors with an incomplete anchor need their next release.
+
 ### An incomplete anchor makes a receipt invalid
 
 - `docs/trust-receipt-spec.md` and `/spec/trust-receipt` say that an anchor needs
