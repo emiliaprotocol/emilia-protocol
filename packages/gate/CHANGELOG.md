@@ -56,18 +56,30 @@ change. Publish that first, then move this package's pin to it.
 
 - A gate built without a manifest now compares every field of `observedAction` with the
   receipt. The receipt must sign each one, with the same value. A field that it does not
-  sign, an empty `observedAction`, and one that is `undefined`, `null` or not a plain
-  object, are refused as `execution_binding_failed`. The same holds for every other action
-  without a list of `required_fields`. An action with such a list compares its list, as
-  before.
+  sign, an empty `observedAction`, one with more than 256 members, and one that is
+  `undefined`, `null` or not a plain object, are refused as `execution_binding_failed`. The
+  same holds for every other action without a list of `required_fields`. At Class A and
+  quorum the people must have signed each of these fields too, not only the issuer
+  (`assurance_too_low`).
+- An action with such a list compares its list, as before. In addition, a field outside the
+  list that both the receipt and `observedAction` state must have the same value in both. The
+  default manifest does not list `counterparty_name`, for example: a payment to a payee of
+  another name than the approved one is now refused when you pass the name.
 - `gateMcpTool()` without the option `observedAction` compares the arguments of the tool.
   On a gate without a manifest each of them has to be signed, and a call without arguments
-  is refused. The members that carry the receipt are not counted as arguments any more.
+  is refused. The members that carry the receipt are not counted as arguments any more. An
+  option that is there and `undefined` or `null` is refused, like a lookup that finds nothing.
+- `run()`, `guard()`, `route()` and `gateMcpTool()` compare `observedAction` once more right
+  before the action runs. If the object was edited in place meanwhile, the call is refused as
+  `observed_action_changed`, and the receipt can be used again.
 - A capability is compared with the scope that its issuer signed, as before. `check()`
-  called directly with a `capability` compares the fields with the base receipt.
+  called directly with a `capability` compares the fields with the base receipt. A call that
+  passes a capability and an `observedAction` of `undefined` or `null` is refused
+  (`execution_binding_failed`). The action in the capability no longer stands in for it.
 - **What to change:** pass the facts under the names that your receipts sign, and only
-  those. Leave the option out if you have no facts: then only the action type is compared,
-  as before. The README says what that leaves open. If you call `check()` and
+  those. A whole row of your database can have a column that is named like a signed field and
+  means something else. Leave the option out if you have no facts: then only the action type
+  is compared, as before. The README says what that leaves open. If you call `check()` and
   `recordExecution()` yourself, give both the same `observedAction`, or the reliance packet
   says `do_not_rely` (`execution_fields_not_bound`).
 
@@ -89,13 +101,28 @@ change. Publish that first, then move this package's pin to it.
   action type. Only a direct member counts.
 - An action-control manifest compares the whole action, as before. Pass every field that
   was approved: for a hosted payment also `counterparty_name` and `action_caid`.
-- The examples in the README run on a hosted approval, and a table says what to fill in.
+- The examples in the README run on a hosted approval, and a table says what to fill in and
+  how long an approval counts. Each of them looks the payment up once and releases what was
+  compared. **If you copied the example for a function or for an MCP tool, copy it again.**
+  The MCP example now also works with the MCP SDK, which passes on only the arguments that a
+  tool declares.
+
+### Fixed: a record that is more than data does not use up the approval
+
+- `run()` reserved the receipt and then threw (`DataCloneError`) when a field of
+  `observedAction` held a function or a promise. Nothing ran, but the receipt could not be
+  used again. Such an observation is now refused as `observed_action_invalid` before anything
+  is reserved.
 
 ### Added
 
 - A refusal says which field is missing or different: in `detail` of the authorization, in
   `rejected.detail` of the 428 body, in the error of `guard()` and of the adapters, and in
-  the answer of a wrapped MCP tool. `reason` stays the code that programs compare.
+  the answer of a wrapped MCP tool. `reason` stays the code that programs compare. For
+  `assurance_too_low` it says why the approval does not count, for example
+  `assurance_approval_expired`.
+- A tool that is wrapped with `gateMcpTool()` gets what was compared as its third argument.
+  Act on that object instead of looking the action up again.
 - `observedAction` and `receipt` of `gateMcpTool()` may be async functions.
 - `createEg1Harness({ audience })` makes test receipts for a gate that sets `audience`.
 
