@@ -1221,6 +1221,12 @@ A field that the list does not name is not required. But where the receipt state
 than the approved one is refused, although the default list does not have that field. What only one
 of the two states is not compared: list every field that matters.
 
+What the claim says about the approval or its evaluation is left out of this, so that a record
+with a column of the same name still runs: `outcome`, `approver`, `approver_key_id`,
+`approver_public_key`, `signoff`, `quorum`, `observed_decision`, `enforcement_mode`, `policy_id`,
+`policy_hash`, `action_hash`, `before_state_hash` and `after_state_hash`. Such a member is compared
+when the list names it or `claim.canonical_action` signs it.
+
 With a [capability](#capability-receipts) whose signed scope matches the action, the scope decides.
 Only the listed fields are compared with the base receipt, so another `counterparty_name` can run. A
 record that is edited in place while the store answers does not run, and by then the spend is used up

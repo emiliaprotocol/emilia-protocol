@@ -279,6 +279,28 @@ test('REGRESSION: an outcome or approver column of a record is not held against 
   }
 });
 
+test('REGRESSION: a record column is not held against what the hosted claim says about the evaluation', async () => {
+  const members = [
+    'observed_decision', 'enforcement_mode', 'policy_id', 'policy_hash', 'action_hash', 'before_state_hash', 'after_state_hash',
+  ];
+  const signed = signedAs(WIRE);
+  const hosted = {
+    ...signed, observed_decision: 'allow', enforcement_mode: 'enforce', policy_id: 'policy-1', policy_hash: 'p1',
+    before_state_hash: 'b1', after_state_hash: 'a1',
+  };
+  for (const name of members) {
+    const attempt = (fields: string[], claim: object) => wire(fields, { receipt: receipt(claim), observedAction: { ...WIRE, [name]: 'own' } });
+    assert.equal(await attempt(LISTED, hosted), 'paid', name);
+    // Listed by a manifest, such a member is a fact.
+    assert.equal(await attempt([...LISTED, name], hosted), `different in observedAction and in the receipt: "${name}"`, name);
+    // So it is when the signed action has it.
+    const action = signedAs({ ...WIRE, [name]: 'signed' });
+    assert.equal(await attempt(LISTED, { ...hosted, ...action, ...(name === 'action_hash' ? {} : { [name]: 'signed' }) }),
+      name === 'action_hash' ? 'signed twice with different values, in claim and in claim.canonical_action: "action_hash"'
+        : `different in observedAction and in the receipt: "${name}"`, name);
+  }
+});
+
 test('REGRESSION: the caller does not decide how long the comparison takes', async () => {
   // The members of an observation can come from whoever calls. This counts how often one of
   // them is looked at.

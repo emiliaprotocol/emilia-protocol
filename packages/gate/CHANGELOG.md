@@ -65,9 +65,11 @@ change. Publish that first, then move this package's pin to it.
   list that both the receipt and `observedAction` state must have the same value in both. The
   default manifest does not list `counterparty_name`, for example: a payment to a payee of
   another name than the approved one is now refused when you pass the name. What the claim
-  says about the approval (`outcome`, `approver`, `approver_key_id`, `approver_public_key`,
-  `signoff`, `quorum`) is not such a field, so a record with a column of that name still
-  runs, unless the list names it or `claim.canonical_action` signs it.
+  says about the approval or its evaluation (`outcome`, `approver`, `approver_key_id`,
+  `approver_public_key`, `signoff`, `quorum`, `observed_decision`, `enforcement_mode`,
+  `policy_id`, `policy_hash`, `action_hash`, `before_state_hash`, `after_state_hash`) is not
+  such a field, so a record with a column of that name still runs, unless the list names it or
+  `claim.canonical_action` signs it.
 - `gateMcpTool()` without the option `observedAction` compares the arguments of the tool.
   On a gate without a manifest each of them has to be signed, and a call without arguments
   is refused. The members that carry the receipt are not counted as arguments any more. An

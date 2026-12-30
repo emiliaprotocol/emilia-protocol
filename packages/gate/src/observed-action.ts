@@ -15,12 +15,15 @@ import {
 const MAX_OBSERVED_MEMBERS = 256;
 
 /**
- * Claim members that say something about the approval and not about the action, as in
- * `@emilia-protocol/require-receipt`. Outside a manifest's list, and unless the signed action
- * has them too, a column of the same name in a record is not held against them.
+ * Claim members that say something about the approval or its evaluation and not about the
+ * action: those of `@emilia-protocol/require-receipt`, and those of the hosted receipt's
+ * claim. Outside a manifest's list, and unless the signed action has them too, a column of the
+ * same name in a record is not held against them.
  */
 const APPROVAL_ENVELOPE_FIELDS: ReadonlySet<PropertyKey> = new Set([
   'outcome', 'approver', 'approver_key_id', 'approver_public_key', 'signoff', 'quorum',
+  'observed_decision', 'enforcement_mode', 'policy_id', 'policy_hash', 'action_hash',
+  'before_state_hash', 'after_state_hash',
 ]);
 
 type FieldRead =
