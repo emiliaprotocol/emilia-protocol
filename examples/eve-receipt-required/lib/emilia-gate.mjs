@@ -34,7 +34,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:0bae389a52910874
+//   source: @emilia-protocol/require-receipt@0.9.1  ·  content-sha256:d3846c25d2e1fa0d
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -1818,7 +1818,9 @@ export function findActionRequirement(manifest, selector = {}) {
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
  * Throws when it is built with an assurance level that is not exactly
- * `software`, `class_a` or `quorum`.
+ * `software`, `class_a` or `quorum`. Give every route an `action`: without one it
+ * accepts a receipt for any action. An `action` function that returns no name
+ * refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export function requireEmiliaReceipt(opts = {}) {
@@ -1841,7 +1843,12 @@ export function requireEmiliaReceipt(opts = {}) {
             }
             return res.status(status).json(receiptChallenge(action, 'No EMILIA receipt presented.', challengeOpts));
         }
-        const v = verifyEmiliaReceipt(doc, { ...opts, action });
+        // An `action` function that finds no name leaves nothing to compare the receipt
+        // with. A receipt for any other action would then open this route.
+        const unnamed = typeof opts.action === 'function' && (typeof action !== 'string' || action.trim() === '');
+        const v = unnamed
+            ? { ok: false, reason: 'action_not_named' }
+            : verifyEmiliaReceipt(doc, { ...opts, action });
         if (!v.ok) {
             res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
             if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {
@@ -1999,6 +2006,7 @@ const TIER_RANK = { software: 0, class_a: 1, quorum: 2 };
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
@@ -2083,6 +2091,11 @@ export function makeReceiptGate(opts = {}) {
      */
     async function check(receipt, { target, observedAction, } = {}) {
         const boundAction = boundActionFor(target);
+        // An `action` function that finds no name leaves nothing to compare a receipt
+        // with. A receipt for any other action would then open this call.
+        if (typeof boundAction !== 'string' || boundAction.trim() === '') {
+            return refuse('', 'action_not_named');
+        }
         let observedHash;
         if (observedAction !== undefined) {
             try {

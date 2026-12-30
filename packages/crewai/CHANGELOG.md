@@ -15,6 +15,8 @@
   generator, or a tool of another framework.
 - An unknown `assurance_class` still raises `ValueError` when the gate is built; the
   message now names the reason `assurance_class_unknown`.
+- `ReceiptGate` refuses a call when its `action` function returns no name
+  (`action_not_named`).
 
 ### Added
 

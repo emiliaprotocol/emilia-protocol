@@ -179,7 +179,7 @@ test('REGRESSION: the MCP wrappers refuse a tool that the manifest does not list
     assert.equal(one.isError, true);
     assert.equal(one._emilia.status, 403);
     assert.equal(one._emilia.reason, REASON);
-    assert.match(one.content[0].text, /the gate manifest does not list it/);
+    assert.match(one.content[0].text, /No receipt can open this call: the gate manifest has no entry for it/);
     const tools = gateMcpTools(gateFor(), { wier: handler, read_balance: handler });
     assert.equal((await tools.wier({})).isError, true);
     assert.equal(calls, 0);
@@ -359,9 +359,26 @@ test('the evidence tells a listed harmless action from an unlisted one', async (
     assert.equal(search.evidence.manifest_action_id, null);
     assert.equal(search.evidence.required_tier, null);
 });
+test('REGRESSION: without a manifest, a call that names no action is not opened by a receipt for another one', async () => {
+    const gate = gateFor({ manifest: null });
+    for (const selector of [{}, undefined, null, { protocol: 'mcp', tool: 'delete_repo' }, { action_type: '' }]) {
+        let effects = 0;
+        const out = await gate.run({ selector, receipt: receipt() }, async () => { effects += 1; });
+        assert.equal(out.ok, false);
+        assert.equal(out.status, 403);
+        assert.equal(out.authorization.reason, 'action_not_named');
+        assert.equal(effects, 0);
+    }
+    const named = { action_type: 'payment.release', protocol: 'mcp', tool: 'wire' };
+    assert.equal((await gate.run({ selector: named }, async () => 'paid')).authorization.reason, 'receipt_required');
+    assert.equal((await gate.run({ selector: named, receipt: receipt() }, async () => 'paid')).result, 'paid');
+    const wrapped = gateMcpTool(gate, { tool: 'wire', action: 'payment.release' }, async () => ({ paid: true }));
+    assert.equal((await wrapped({ _emilia_receipt: receipt() })).paid, true);
+});
 test('monitoring and the oversight report name the refusal', async () => {
-    for (const reason of [REASON, 'action_not_guarded'])
+    for (const reason of [REASON, 'action_not_guarded', 'action_not_named']) {
         assert.equal(classifyDenialReason(reason), 'action_unlisted');
+    }
     const gate = gateFor();
     await gate.check({ selector: { protocol: 'mcp', tool: 'wier' } });
     const pack = buildArt14EvidencePack(gate.evidence.all(), {

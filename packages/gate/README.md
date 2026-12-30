@@ -1247,6 +1247,10 @@ The reliance packet of a call that ran without a receipt, listed or not, says
 `do_not_rely` and names the reason (`not_guarded`). It never states that a
 receipt was present, was strong enough or was used up.
 
+A gate built without any manifest asks a receipt for every call and compares it
+with the `action_type` of the selector. A selector without one is refused
+(`action_not_named`), because a receipt for any other action would fit it.
+
 ## Framework adapters
 
 ```js

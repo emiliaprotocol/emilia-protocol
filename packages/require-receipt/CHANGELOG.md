@@ -22,6 +22,14 @@ All notable changes to `@emilia-protocol/require-receipt` are documented here.
 - What to change: if your program now stops at start-up with one of these
   reasons, correct the option. Leaving it out still means `software`.
 
+### Security: a call without an action name is refused
+
+- `makeReceiptGate` and `requireEmiliaReceipt` take `action` as text or as a
+  function. A function that returns no name refuses the call
+  (`action_not_named`). A receipt for any other action opened such a call before.
+- What to change: nothing if your function names every action. If a route now
+  answers `action_not_named`, add its action to the function.
+
 ### Security: an approver key counts only as a named entry of your directory
 
 - A receipt names the approver key that signed it. `evaluateReceiptAssurance`,

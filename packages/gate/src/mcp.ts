@@ -72,8 +72,9 @@ export function gateMcpTool(gate, o: GateMcpToolOptions = {}, handler) {
     isError: true,
     content: [{
       type: 'text',
-      text: `EMILIA Gate refused "${tool}": ${reason}. ${reason === 'action_not_in_manifest'
-        ? 'No receipt can open this tool: the gate manifest does not list it. The operator must list it first.'
+      // A 403 is a refusal that no receipt lifts; its challenge says what has to change.
+      text: `EMILIA Gate refused "${tool}": ${reason}. ${status === 403
+        ? (body as any)?.required?.how
         : 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.'}`,
     }],
     _emilia: {

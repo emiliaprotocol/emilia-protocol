@@ -390,6 +390,9 @@ class ReceiptGate:
         when the caller proves execution never began. Prefer ``run``.
         """
         bound = self.bound_action_for(target)
+        if not isinstance(bound, str) or not bound.strip():
+            # An action function that finds no name leaves nothing to compare a receipt with.
+            return {"ok": False, "reason": "action_not_named", "action": bound}
         if receipt is None:
             return {"ok": False, "reason": "receipt_required", "action": bound}
         try:

@@ -63,6 +63,7 @@ export { receiptAssuranceTier };
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
@@ -147,6 +148,11 @@ export function makeReceiptGate(opts = {}) {
      */
     async function check(receipt, { target, observedAction, } = {}) {
         const boundAction = boundActionFor(target);
+        // An `action` function that finds no name leaves nothing to compare a receipt
+        // with. A receipt for any other action would then open this call.
+        if (typeof boundAction !== 'string' || boundAction.trim() === '') {
+            return refuse('', 'action_not_named');
+        }
         let observedHash;
         if (observedAction !== undefined) {
             try {

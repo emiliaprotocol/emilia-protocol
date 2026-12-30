@@ -474,6 +474,11 @@ const NO_RECEIPT_OPENS: Record<string, { title: string; how: string }> = {
     how: 'No receipt can open this call: the gate manifest has no entry for it. The operator must list the '
       + 'action, with receipt_required: false if it is harmless.',
   },
+  action_not_named: {
+    title: 'action not named',
+    how: 'No receipt can open this call: this gate has no manifest, and the selector does not say which action a '
+      + 'receipt must be for. The operator must give the selector an action_type, or the gate a manifest.',
+  },
   action_not_guarded: {
     title: 'action not guarded',
     how: 'No receipt can open this call: the caller accepts only an action that needs a receipt, and the gate '
@@ -1740,6 +1745,11 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         // The evidence log keeps plain JSON, which has no field without a value.
         selector: Object.fromEntries(Object.entries(selector).filter(([, value]) => value !== undefined)),
       });
+    }
+    // Without a manifest, only the selector says what a receipt must be for. If it
+    // does not, a receipt for any other action would open this call.
+    if (!manifest && !action) {
+      return decide(false, NO_RECEIPT_OPENS_STATUS, 'action_not_named', { required_tier: null });
     }
     // The manifest lists this action as harmless, or the operator lets unlisted
     // actions pass. No receipt is checked, and the evidence says so. A runtime

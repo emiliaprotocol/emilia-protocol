@@ -29,9 +29,13 @@ This package follows [Semantic Versioning](https://semver.org/).
   had already run.
 - A receipt program refuses an action for which the manifest asks no receipt,
   instead of certifying that a receipt was matched.
+- A gate built without a manifest refuses a call whose selector has no
+  `action_type` (`action_not_named`). It accepted a receipt for any action there.
 - **What to change:** list every action your gate sees. A harmless one gets an
   entry with `receipt_required: false`. Or build the gate with
-  `unlistedActions: 'pass'` if you accept that unlisted actions run unguarded.
+  `unlistedActions: 'pass'` if you accept that unlisted actions run unguarded. On a
+  gate without a manifest, give every selector its `action_type`; for
+  `gateMcpTool()` that is the `action` option.
 - **Check your web routes.** The first web example in the README wrapped a route
   that no default entry covers, so that route was not guarded. If you copied it,
   add an entry for your route as the new example shows, and call the route once

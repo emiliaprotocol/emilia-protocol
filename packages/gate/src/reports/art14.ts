@@ -35,6 +35,7 @@ export const ART14_HONESTY_NOTICE =
 const FAILING_PREDICATE_BY_REASON = {
   receipt_required: 'authorization_receipt_present',
   action_not_in_manifest: 'action_listed_in_manifest',
+  action_not_named: 'action_named_by_the_call',
   action_not_guarded: 'action_requires_receipt',
   replay_refused: 'one_time_consumption',
   consumption_store_lacks_reserve: 'one_time_consumption',

@@ -1106,7 +1106,9 @@ export function findActionRequirement(manifest, selector = {}) {
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
  * Throws when it is built with an assurance level that is not exactly
- * `software`, `class_a` or `quorum`.
+ * `software`, `class_a` or `quorum`. Give every route an `action`: without one it
+ * accepts a receipt for any action. An `action` function that returns no name
+ * refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export function requireEmiliaReceipt(opts = {}) {
@@ -1129,7 +1131,12 @@ export function requireEmiliaReceipt(opts = {}) {
             }
             return res.status(status).json(receiptChallenge(action, 'No EMILIA receipt presented.', challengeOpts));
         }
-        const v = verifyEmiliaReceipt(doc, { ...opts, action });
+        // An `action` function that finds no name leaves nothing to compare the receipt
+        // with. A receipt for any other action would then open this route.
+        const unnamed = typeof opts.action === 'function' && (typeof action !== 'string' || action.trim() === '');
+        const v = unnamed
+            ? { ok: false, reason: 'action_not_named' }
+            : verifyEmiliaReceipt(doc, { ...opts, action });
         if (!v.ok) {
             res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
             if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {

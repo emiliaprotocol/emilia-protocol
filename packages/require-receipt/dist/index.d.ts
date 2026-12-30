@@ -204,7 +204,9 @@ export declare function findActionRequirement(manifest: AnyRecord, selector?: Se
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
  * Throws when it is built with an assurance level that is not exactly
- * `software`, `class_a` or `quorum`.
+ * `software`, `class_a` or `quorum`. Give every route an `action`: without one it
+ * accepts a receipt for any action. An `action` function that returns no name
+ * refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export declare function requireEmiliaReceipt(opts?: ReceiptGateOptions): (req: AnyRecord, res: AnyRecord, next: () => unknown) => any;
