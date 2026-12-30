@@ -474,14 +474,20 @@ describe('Operational Failure Modeling', () => {
       _internals._idempotencyCache.clear();
 
       let insertCount = 0;
+      let storedCommit = null;
       const client = buildEvaluationClient({
         commits: () => ({
           select: vi.fn().mockReturnThis(),
-          insert: vi.fn().mockImplementation(() => {
+          insert: vi.fn().mockImplementation((record) => {
             insertCount++;
+            storedCommit = record;
             return Promise.resolve({ data: null, error: null });
           }),
           eq: vi.fn().mockReturnThis(),
+          neq: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+          // A retry gets the first commit back only while a check accepts it.
+          maybeSingle: vi.fn().mockImplementation(async () => ({ data: storedCommit, error: null })),
         }),
       });
       // protocol_events — fire-and-forget

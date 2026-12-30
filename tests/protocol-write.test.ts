@@ -348,7 +348,7 @@ describe('command routing', () => {
     });
 
     expect(result).toEqual(expected);
-    expect(mockIssueCommit).toHaveBeenCalledWith({ entity_id: 'ent_1', action_type: 'install' });
+    expect(mockIssueCommit).toHaveBeenCalledWith({ entity_id: 'ent_1', action_type: 'install' }, expect.any(Function));
   });
 
   it('verify_commit routes to verifyCommit', async () => {

@@ -128,6 +128,12 @@ beforeEach(() => {
 });
 
 describe('POST /api/trust/gate security boundary', () => {
+  it('asks for a new commit on every request, because a decision can be used once', async () => {
+    await POST(request({ entity_id: 'caller-1', action: 'transact' }) as any);
+
+    expect(mocks.protocolWrite).toHaveBeenCalledWith(expect.objectContaining({ type: 'issue_commit', fresh: true }));
+  });
+
   it.each([
     {
       name: 'delegation agent is not the authenticated caller',

@@ -26,7 +26,7 @@ Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers all 17 comma
 | `parent_event_hash` | string | Hash of previous event for this aggregate (reserved for event chaining) |
 | `payload_hash` | string | `SHA-256(JSON.stringify(payload, sorted_keys))` |
 | `actor_authority_id` | string | Resolved actor ID from command |
-| `idempotency_key` | string | `SHA-256(command.type + actor + JSON.stringify(input))`; unique per call for commands that run on every call (see [Idempotency](../api/COMMANDS.md#idempotency)) |
+| `idempotency_key` | string | Unique per run: SHA-256 over the command and a random UUID (see [Idempotency](../api/COMMANDS.md#idempotency)) |
 | `created_at` | ISO 8601 string | Timestamp of event creation |
 
 #### Persistence Guarantee

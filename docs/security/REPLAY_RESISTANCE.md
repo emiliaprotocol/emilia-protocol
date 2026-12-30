@@ -108,15 +108,17 @@ await supabase
 
 ## 5. Idempotency
 
-**Mechanism**: Content-addressed deduplication. `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(input))` produces a deterministic key for each unique command.
+**Mechanism**: Content-addressed deduplication of writes. `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(input))` produces a deterministic key for each unique command.
 
-**Cache**: In-memory `Map` with 10-minute TTL. If a command with the same idempotency key is received within the TTL, the cached result is returned with `_idempotent: true` flag.
+**Cache**: In-memory `Map` with 10-minute TTL, one per server process. If a write with the same idempotency key is received by the same process within the TTL, the cached result is returned with `_idempotent: true` flag.
+
+**Not cached**: Checks and one-time uses run on every call, so a revoked, used or expired commit or handshake is refused. A repeated `issue_commit` returns the first commit only while a check accepts it. Every approved `/api/trust/gate` request issues a new commit, because a gate decision can be used only once. See [Idempotency](../api/COMMANDS.md#idempotency).
 
 **Additional dedup**: Handshake initiation supports an explicit `idempotency_key` parameter. If provided and a handshake with that key already exists, the existing handshake is returned instead of creating a duplicate.
 
 **Properties**:
-- Same command + same actor + same input = same key = same result.
-- Prevents accidental duplicate submissions.
+- Same write + same actor + same input, on the same server within the TTL = same result.
+- Prevents accidental duplicate submissions on one server. On another server, or after the TTL, the write runs again.
 - Does not prevent intentionally different commands (different input = different key).
 
 ## 6. Downstream Action Coupling

@@ -326,7 +326,7 @@ Every command passes through these stages in `protocolWrite()`:
 5. `computeIdempotencyKey()` -- SHA-256 of `type:actor:JSON(input)`, checked against 10-minute TTL cache if the command may be cached (see [Idempotency](#idempotency))
 6. `HANDLERS[command.type](command)` -- delegate to canonical function
 7. `buildProtocolEvent()` -- construct append-only event record
-8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected)
+8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected). For `issue_commit`, steps 7 and 8 run inside step 6, before the commit is stored
 9. `setIdempotencyCache()` -- cache result for dedup, for the same commands as step 5
 10. `emitTelemetry()` -- structured observability log (fire-and-forget)
 11. Return result projection
@@ -335,7 +335,12 @@ Every command passes through these stages in `protocolWrite()`:
 
 Idempotency key: `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(input))`
 
-`IDEMPOTENT_COMMANDS` in `lib/protocol-write.ts` lists the commands that may be cached. If one of them is submitted again within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+`IDEMPOTENT_COMMANDS` in `lib/protocol-write.ts` lists the commands that may be cached. If one of them is submitted to the same server again within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+
+`issue_commit` is cached with two limits:
+
+- The first commit is returned only while a check accepts it. Once it has been revoked or used, or has expired, a new commit is issued.
+- `/api/trust/gate` sets `fresh: true`, so every approved gate request issues a new commit. A gate decision can be used only once.
 
 Every other command runs on every call, because its answer depends on the current state:
 
@@ -343,4 +348,6 @@ Every other command runs on every call, because its answer depends on the curren
 - `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
 - `signoff_challenge_view`: every view is recorded.
 
-Each of these runs is recorded as its own event, with its own `idempotency_key`. A check of an unknown commit is not recorded. A new command is not cached until it is added to the list.
+A new command is not cached until it is added to the list.
+
+Every run is recorded as its own event, with its own `idempotency_key`: the key above, hashed together with a random UUID. An identical command therefore also works on another server and after 10 minutes. Two kinds of run record nothing: a check of an unknown commit, and a scheduled run that finds nothing to change.

@@ -64,7 +64,12 @@ export interface ProtocolCommand {
   input?: any;
   actor?: any;
   requestMeta?: { role?: string; source?: string; [key: string]: unknown };
+  /** Run the command even if an identical one was just answered. */
+  fresh?: boolean;
 }
+
+/** Appends the event of the current run. A handler may call it before it changes state. */
+type RecordEvent = (aggregateId: string) => Promise<void>;
 
 // ── Command Type Constants ──────────────────────────────────────────────────
 
@@ -236,6 +241,7 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
  *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
  *     to be refused;
  *   - signoff_challenge_view: every view is recorded.
+ * issue_commit is listed with a condition, see isStillCurrent().
  */
 const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
   COMMAND_TYPES.SUBMIT_RECEIPT,
@@ -657,7 +663,7 @@ const VALIDATORS: Record<string, (command: ProtocolCommand) => void> = {
 // Each handler delegates to the existing canonical function and returns
 // { result, aggregateId } so the protocol layer can build the event.
 
-const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
+const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEvent) => Promise<any>> = {
   async [COMMAND_TYPES.SUBMIT_RECEIPT](command: ProtocolCommand) {
     const result = await canonicalSubmitReceipt(command.input, command.actor);
     return {
@@ -683,8 +689,8 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
     };
   },
 
-  async [COMMAND_TYPES.ISSUE_COMMIT](command: ProtocolCommand) {
-    const result = await issueCommit(command.input);
+  async [COMMAND_TYPES.ISSUE_COMMIT](command: ProtocolCommand, recordEvent?: RecordEvent) {
+    const result = await issueCommit(command.input, recordEvent);
     return {
       result,
       aggregateId: result.commit_id || 'unknown',
@@ -1092,6 +1098,16 @@ async function appendProtocolEvent(event: ProtocolEvent): Promise<void> {
   }
 }
 
+/**
+ * May this cached result still be returned? A commit only while a check accepts
+ * it. Once it was revoked, used or expired, the command runs again and issues a
+ * new one.
+ */
+async function isStillCurrent(command: ProtocolCommand, cachedResult: any): Promise<boolean> {
+  if (command.type !== COMMAND_TYPES.ISSUE_COMMIT) return true;
+  return (await verifyCommit(cachedResult.commit_id)).valid;
+}
+
 // ── The Protocol Write Function ─────────────────────────────────────────────
 
 /**
@@ -1116,6 +1132,7 @@ async function appendProtocolEvent(event: ProtocolEvent): Promise<void> {
  * @param {object} command.input - Type-specific input data
  * @param {object|string} command.actor - The acting entity (object from auth middleware or string ID)
  * @param {object} [command.requestMeta] - Request metadata (role, source, ip, etc.)
+ * @param {boolean} [command.fresh] - Run even if an identical command was just answered
  * @returns {Promise<object>} The result projection from the underlying canonical function
  * @throws {ProtocolWriteError} On validation failure, invariant violation, or unknown command
  */
@@ -1174,10 +1191,10 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
 
   // ── Step 5: Ensure idempotency ──
   const commandKey = computeIdempotencyKey(command);
-  const idempotent = IDEMPOTENT_COMMANDS.has(command.type);
+  const idempotent = IDEMPOTENT_COMMANDS.has(command.type) && !command.fresh;
   if (idempotent) {
     const cachedResult = checkIdempotencyCache(commandKey);
-    if (cachedResult !== null) {
+    if (cachedResult !== null && await isStillCurrent(command, cachedResult)) {
       return { ...cachedResult, _idempotent: true };
     }
   }
@@ -1190,7 +1207,25 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
     throw new ProtocolWriteError(`No handler for command type: ${command.type}`, { code: 'NO_HANDLER', status: 500 });
   }
 
-  const handlerResult = await handler(command);
+  let protocolEvent = null as ProtocolEvent | null;
+  const recordEvent: RecordEvent = async (eventAggregateId) => {
+    const event = buildProtocolEvent({
+      aggregateType: COMMAND_TO_AGGREGATE[command.type],
+      aggregateId: eventAggregateId,
+      commandType: command.type,
+      payload: command.input || {},
+      actorAuthorityId: authority.id,
+      // idempotency_key is UNIQUE in protocol_events, and an identical command
+      // can run again: on every call, on another server or after ten minutes.
+      // So every run records its event under its own key.
+      idempotencyKey: sha256(`${commandKey}:${crypto.randomUUID()}`),
+      parentEventHash: null,
+    });
+    await appendProtocolEvent(event);
+    protocolEvent = event;
+  };
+
+  const handlerResult = await handler(command, recordEvent);
   const { result, aggregateId, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
 
   // If the canonical function returned an error (not thrown), propagate it
@@ -1199,21 +1234,10 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 7-8: Build and append protocol event ──
-  // Skip if the handler already wrote the event atomically (e.g., via RPC).
-  let protocolEvent: ProtocolEvent | null = null;
-  if (!_protocolEventWritten && !_skipProtocolEvent) {
-    protocolEvent = buildProtocolEvent({
-      aggregateType: COMMAND_TO_AGGREGATE[command.type],
-      aggregateId,
-      commandType: command.type,
-      payload: command.input || {},
-      actorAuthorityId: authority.id,
-      // idempotency_key is UNIQUE in protocol_events. A command that runs on
-      // every call is recorded on every call, so each event needs its own key.
-      idempotencyKey: idempotent ? commandKey : sha256(`${commandKey}:${crypto.randomUUID()}`),
-      parentEventHash: null,
-    });
-    await appendProtocolEvent(protocolEvent);
+  // Skip if the handler already recorded the event, before the state change or
+  // atomically with it (e.g., via RPC).
+  if (!protocolEvent && !_protocolEventWritten && !_skipProtocolEvent) {
+    await recordEvent(aggregateId);
   }
 
   // ── Step 9: Cache for idempotency ──

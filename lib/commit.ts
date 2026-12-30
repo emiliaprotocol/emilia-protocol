@@ -490,6 +490,9 @@ interface CustodySigner {
 /**
  * Issue a new EP Commit: evaluate policy, sign, and store.
  *
+ * @param recordEvent - Records the issue. Called before the commit is stored, so
+ *   that no commit exists without its event (docs/architecture/EVENT_MODEL.md).
+ *   If it fails, no commit is stored.
  * @returns The signed commit object
  */
 export async function issueCommit({
@@ -503,7 +506,7 @@ export async function issueCommit({
   context = null,
   policy = null,
   expiry_ms = DEFAULT_EXPIRY_MS,
-}: IssueCommitParams): Promise<CommitRecord> {
+}: IssueCommitParams, recordEvent?: (commit_id: string) => Promise<void>): Promise<CommitRecord> {
   // ── Validate inputs ──
   if (!entity_id) {
     throw new CommitError('entity_id is required', 400, 'VALIDATION_ERROR');
@@ -702,6 +705,7 @@ export async function issueCommit({
   // ── Store in DB — trust-bearing, MUST fail closed ──
   // A commit that exists only in memory cannot be verified, revoked, or audited.
   const supabase = requireServiceClient();
+  await recordEvent?.(commit_id);
   const { error } = await supabase
     .from('commits')
     .insert(commitRecord);

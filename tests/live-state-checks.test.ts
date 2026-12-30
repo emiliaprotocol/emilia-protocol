@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Checks report the state at the time of the call.
+ * Checks report the state at the time of the call, and an identical request
+ * works on every server and never returns a commit that a check refuses.
  *
  * Runs the real protocolWrite() pipeline with the real commit and handshake
  * code over an in-memory database. The database enforces the rule that matters
  * here: protocol_events.idempotency_key is UNIQUE (032_protocol_events.sql).
  *
  * The idempotency cache is never cleared between a check and its repeat. A new
- * commit or handshake per test keeps the tests apart.
+ * commit, handshake or request per test keeps the tests apart. onAnotherServer()
+ * empties the cache, because every server process has its own.
  */
 
 import crypto from 'node:crypto';
@@ -59,6 +61,7 @@ function query(name: string) {
     insert: async (row: Row) => insertRow(name, row),
     eq: (column: string, value: unknown) => { filters.push((row) => row[column] === value); return chain; },
     neq: (column: string, value: unknown) => { filters.push((row) => row[column] !== value); return chain; },
+    gte: () => chain,
     maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
     single: async () => ({ data: run()[0] ?? null, error: null }),
     then: (resolve: any, reject: any) => Promise.resolve({ data: run(), error: null }).then(resolve, reject),
@@ -92,6 +95,10 @@ async function rpc(name: string, args: Row) {
 
 vi.mock('../lib/supabase.js', () => ({
   getServiceClient: () => ({ from: query, rpc }),
+}));
+
+vi.mock('../lib/canonical-evaluator.js', () => ({
+  canonicalEvaluate: async () => ({ score: 90, policyResult: { pass: true, failures: [], warnings: [] } }),
 }));
 
 import { fulfillCommit, _internals as commitInternals } from '../lib/commit.js';
@@ -258,6 +265,108 @@ describe('a handshake check reports the current state', () => {
     table('handshakes').find((row) => row.handshake_id === handshake_id)!.status = 'revoked';
 
     expect((await checkHandshake(handshake_id)).outcome).toBe('rejected');
+  });
+});
+
+// ── Identical requests ──────────────────────────────────────────────────────
+
+describe('an identical request', () => {
+  const onAnotherServer = () => _internals._idempotencyCache.clear();
+
+  /** A request for a five-minute commit that can be repeated exactly, and that no other test sends. */
+  function commitRequest(options: { fresh?: boolean } = {}) {
+    const input = {
+      entity_id: 'agent-1',
+      action_type: 'install',
+      scope: { request: crypto.randomUUID() },
+      expiry_ms: 5 * MINUTE,
+    };
+    return () => protocolWrite({ type: COMMAND_TYPES.ISSUE_COMMIT, actor: 'agent-1', input, ...options });
+  }
+
+  /** The issue of every stored commit is recorded exactly once. */
+  const expectEveryIssueRecorded = () => {
+    const recorded = table('protocol_events')
+      .filter((event) => event.command_type === 'issue_commit')
+      .map((event) => event.aggregate_id);
+    expect(recorded.sort()).toEqual(table('commits').map((commit) => commit.commit_id).sort());
+  };
+
+  it('returns the first commit while a check accepts it', async () => {
+    const request = commitRequest();
+    const first = await request();
+
+    expect(await request()).toEqual({ ...first, _idempotent: true });
+    expect(table('commits')).toHaveLength(1);
+    expectEveryIssueRecorded();
+  });
+
+  it.each([
+    ['revoked', (commit_id: string) => protocolWrite({
+      type: COMMAND_TYPES.REVOKE_COMMIT,
+      actor: 'agent-1',
+      input: { commit_id, reason: 'no longer needed' },
+    })],
+    ['fulfilled', (commit_id: string) => fulfillCommit(commit_id)],
+    ['past its expiry', async () => { vi.setSystemTime(START.getTime() + 6 * MINUTE); }],
+  ])('issues a new commit when the first one is %s', async (_label, change) => {
+    const request = commitRequest();
+    const first = await request();
+    await change(first.commit_id);
+
+    const second = await request();
+
+    expect(second.commit_id).not.toBe(first.commit_id);
+    expect(await checkCommit(second.commit_id)).toMatchObject({ valid: true, reasons: [] });
+    expectEveryIssueRecorded();
+  });
+
+  it('gets its own commit and event on another server', async () => {
+    const request = commitRequest();
+    const first = await request();
+    onAnotherServer();
+
+    expect((await request()).commit_id).not.toBe(first.commit_id);
+    expect(table('commits')).toHaveLength(2);
+    expectEveryIssueRecorded();
+  });
+
+  it('gets its own commit and event when several arrive at once', async () => {
+    const request = commitRequest();
+
+    const commits = await Promise.all(Array.from({ length: 5 }, request));
+
+    expect(new Set(commits.map((commit) => commit.commit_id)).size).toBe(5);
+    expectEveryIssueRecorded();
+  });
+
+  it('gets its own commit when it asks for a fresh one', async () => {
+    const request = commitRequest({ fresh: true });
+
+    expect((await request()).commit_id).not.toBe((await request()).commit_id);
+    expectEveryIssueRecorded();
+  });
+
+  it('stores no commit when its event cannot be recorded', async () => {
+    db.eventLogDown = true;
+
+    await expect(commitRequest()()).rejects.toMatchObject({ code: 'EVENT_PERSISTENCE_FAILED' });
+    expect(table('commits')).toHaveLength(0);
+  });
+
+  it('is recorded on another server for other writes too', async () => {
+    table('entities').push({ id: 'uuid-1', entity_id: 'agent-1' });
+    const report = () => protocolWrite({
+      type: COMMAND_TYPES.FILE_REPORT,
+      actor: 'anonymous',
+      input: { entity_id: 'agent-1', report_type: 'other', description: 'the same report' },
+    });
+    const first = await report();
+    onAnotherServer();
+    const second = await report();
+
+    expect(eventsFor(first.report_id)).toHaveLength(1);
+    expect(eventsFor(second.report_id)).toHaveLength(1);
   });
 });
 
