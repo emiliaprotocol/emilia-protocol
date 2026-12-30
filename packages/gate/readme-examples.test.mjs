@@ -5,6 +5,9 @@
 //
 // Only two things are replaced: package names resolve to this checkout, and the
 // services an example names (a store, a payment system, a client) are stand-ins.
+//
+// The payment examples run twice: with receipts of an issuer of your own, and with a
+// genuine approval of the EMILIA hosted service (see hosted-approval.test.ts).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -45,8 +48,8 @@ async function runExample(code, standIns, keep = []) {
 }
 
 // --- one trusted issuer, and one person who signs at the README's web address ---
-const RP_ID = 'approvals.example.com';
-const ORIGIN = `https://${RP_ID}`;
+const RP_ID = 'emiliaprotocol.ai';
+const ORIGIN = 'https://www.emiliaprotocol.ai';
 const APPROVER = 'ep:approver:cfo';
 const AUDIENCE = 'ep:org:acme:production';
 const issuer = crypto.generateKeyPairSync('ed25519');
@@ -94,49 +97,129 @@ class SharedStore extends MemoryConsumptionStore {
   ownershipFenced = true;
   permanentConsumption = true;
 }
-const pins = () => ({
-  ISSUER_PUBKEY_B64U: spki(issuer.publicKey),
-  MY_AUDIENCE: AUDIENCE,
-  ENROLLED_APPROVER_KEYS: {
-    'cfo-passkey': { approver_id: APPROVER, key_class: 'A', public_key: spki(passkey.publicKey) },
-  },
-  sharedConsumptionStore: new SharedStore(),
-});
+const HOSTED = JSON.parse(readFileSync(new URL('./fixtures/hosted-approvals.json', import.meta.url), 'utf8'));
+const APPROVED = HOSTED.acme.receipt.payload.claim.canonical_action;
+/** The payment of the README, as the payment system describes it. */
 const PAYMENT = {
   action_type: 'payment.release', amount_usd: 40000, currency: 'USD',
-  payment_instruction_id: 'pi_123', beneficiary_account_hash: 'sha256:...',
+  payment_instruction_id: 'pi_123', beneficiary_account_hash: APPROVED.beneficiary_account_hash,
 };
+
+/** Who approves: what the README tells you to fill in, one approval of PAYMENT, and the same one for somebody else. */
+const OWN_ISSUER = {
+  name: 'an issuer of your own',
+  clock() {},
+  pins: () => ({
+    ISSUER_PUBKEY_B64U: spki(issuer.publicKey),
+    MY_AUDIENCE: AUDIENCE,
+    ENROLLED_APPROVER_KEYS: { 'cfo-passkey': { approver_id: APPROVER, key_class: 'A', public_key: spki(passkey.publicKey) } },
+    BENEFICIARY_ACCOUNT_HASH: PAYMENT.beneficiary_account_hash,
+    sharedConsumptionStore: new SharedStore(),
+  }),
+  approval: () => approvedReceipt(PAYMENT),
+  foreign: () => approvedReceipt(PAYMENT, 'ep:org:mallory:production'),
+};
+const HOSTED_SERVICE = {
+  name: 'the EMILIA hosted service',
+  // The approval was signed when the fixture was made: twenty seconds ago, for these tests.
+  clock: (t) => t.mock.method(Date, 'now', () => Date.parse(HOSTED.acme.receipt.payload.created_at) + 20_000),
+  pins: () => ({
+    ISSUER_PUBKEY_B64U: HOSTED.issuer_public_key,
+    MY_AUDIENCE: HOSTED.acme.audience,
+    ENROLLED_APPROVER_KEYS: {
+      [HOSTED.acme.approver.credential_id]: {
+        approver_id: HOSTED.acme.approver.approver_id, key_class: 'A', public_key: HOSTED.acme.approver.public_key_spki,
+      },
+    },
+    BENEFICIARY_ACCOUNT_HASH: APPROVED.beneficiary_account_hash,
+    sharedConsumptionStore: new SharedStore(),
+  }),
+  approval: () => structuredClone(HOSTED.acme.receipt),
+  foreign: () => structuredClone(HOSTED.mallory.receipt),
+};
+const SOURCES = [OWN_ISSUER, HOSTED_SERVICE];
 
 const USE_IT = exampleUnder('### Use it');
 /** The `trust` object that the later examples reuse, taken from the first one. */
-async function trustFromReadme() {
+async function trustFromReadme(source = OWN_ISSUER) {
   const { trust } = await runExample(USE_IT, {
-    ...pins(), receipt: approvedReceipt(PAYMENT), releasePayment: async () => 'paid', console: { log() {} },
+    ...source.pins(), receipt: source.approval(), releasePayment: async () => 'paid', console: { log() {} },
   }, ['trust']);
   return { ...trust, store: new SharedStore() };
 }
 
-test('"Use it" releases an approved payment once and prints rely', async () => {
-  const printed = [];
+for (const source of SOURCES) {
+  test(`"Use it" releases an approved payment once and prints rely, with ${source.name}`, async (t) => {
+    source.clock(t);
+    const printed = [];
+    const paid = [];
+    const standIns = {
+      ...source.pins(),
+      receipt: source.approval(),
+      releasePayment: async (payment) => { paid.push(payment); return 'paid'; },
+      console: { log: (line) => printed.push(line) },
+    };
+    await runExample(USE_IT, standIns);
+    assert.deepEqual(printed, ['rely']);
+    assert.deepEqual(paid, [PAYMENT]);
+    await assert.rejects(runExample(USE_IT, standIns), (body) => body.status === 428, 'the receipt works once');
+    await assert.rejects(runExample(USE_IT, { ...standIns, receipt: null }), (body) => body.status === 428);
+    const fresh = () => ({ ...standIns, sharedConsumptionStore: new SharedStore() });
+    await assert.rejects(
+      runExample(USE_IT, { ...fresh(), receipt: source.foreign() }),
+      (body) => body.status === 428 && body.detail === 'receipt_rejected:audience_mismatch',
+      'the receipt is for another customer of the same issuer',
+    );
+    await assert.rejects(
+      runExample(USE_IT.replace('amount_usd: 40000', 'amount_usd: 40001'), fresh()),
+      (body) => body.detail === 'execution_binding_failed' && body.rejected.detail.endsWith(': "amount_usd"'),
+      'the comment in the example says where the field is named',
+    );
+    assert.equal(paid.length, 1);
+  });
+}
+
+test('the action-control example runs on a hosted approval, with the whole approved action', async (t) => {
+  HOSTED_SERVICE.clock(t);
+  const example = exampleUnder('### With an action-control manifest');
   const paid = [];
-  const standIns = {
-    ...pins(),
-    receipt: approvedReceipt(PAYMENT),
-    releasePayment: async (payment) => { paid.push(payment); return 'paid'; },
-    console: { log: (line) => printed.push(line) },
+  const run = async (code) => {
+    const { BENEFICIARY_ACCOUNT_HASH } = HOSTED_SERVICE.pins();
+    const { out } = await runExample(code, {
+      trust: await trustFromReadme(HOSTED_SERVICE), receipt: HOSTED_SERVICE.approval(), BENEFICIARY_ACCOUNT_HASH,
+      ACTION_CAID: APPROVED.action_caid, releasePayment: async (payment) => { paid.push(payment); },
+    }, ['out']);
+    return out;
   };
-  await runExample(USE_IT, standIns);
-  assert.deepEqual(printed, ['rely']);
-  assert.deepEqual(paid, [PAYMENT]);
-  await assert.rejects(runExample(USE_IT, standIns), (body) => body.status === 428, 'the receipt works once');
-  await assert.rejects(runExample(USE_IT, { ...standIns, receipt: null }), (body) => body.status === 428);
-  await assert.rejects(
-    runExample(USE_IT, { ...standIns, receipt: approvedReceipt(PAYMENT, 'ep:org:mallory:production') }),
-    (body) => body.status === 428 && body.detail === 'receipt_rejected:audience_mismatch',
-    'the receipt is for another customer of the same issuer',
-  );
+  assert.equal((await run(example)).packet.verdict, 'rely');
+  assert.deepEqual(paid, [APPROVED]);
+  for (const line of ["  counterparty_name: 'Example Supplies',\n", /  action_caid: ACTION_CAID,.*\n/]) {
+    const refused = await run(example.replace(line, ''));
+    assert.equal(refused.body.detail, 'receipt_rejected:action_hash_mismatch');
+    assert.match(refused.body.rejected.detail, /not given by observedAction: "(counterparty_name|action_caid)"$/);
+  }
   assert.equal(paid.length, 1);
 });
+
+for (const source of SOURCES) {
+  test(`the example without a manifest compares what the payment system describes, with ${source.name}`, async (t) => {
+    source.clock(t);
+    const example = exampleUnder('### A gate without a manifest');
+    const run = async (payment) => {
+      const paid = [];
+      const { out } = await runExample(example, {
+        trust: await trustFromReadme(source), receipt: source.approval(),
+        paymentSystem: { describe: async () => payment, release: async (released) => { paid.push(released); } },
+      }, ['out']);
+      assert.deepEqual(paid, out.ok ? [payment] : []);
+      return out.ok ? 'paid' : out.body.rejected.detail;
+    };
+    assert.equal(await run(PAYMENT), 'paid');
+    assert.equal(await run({ ...PAYMENT, amount_usd: 1 }), 'different in observedAction and in the receipt: "amount_usd"');
+    assert.equal(await run({ ...PAYMENT, memo: 'rush' }), 'not signed by the receipt: "memo"');
+    assert.equal(await run(undefined), 'observedAction has no value, so nothing can be compared');
+  });
+}
 
 /** Enough of Express for the example: middleware in order, JSON body, one response. */
 function miniExpress() {
@@ -184,15 +267,16 @@ async function overHttp(app, use) {
 const installedExpress = await import('express').then((module) => module.default, () => null);
 const WEB = exampleUnder('## Framework adapters');
 
-for (const [label, express, exercise] of [
+for (const source of SOURCES) for (const [label, express, exercise] of [
   ['a stand-in for Express', miniExpress, (app, use) => use(app.request)],
   ['the installed Express', installedExpress, overHttp],
 ]) {
-  test(`the web example really guards its route, with ${label}`, { skip: express ? false : 'Express is not installed' }, async () => {
+  test(`the web example really guards its route, with ${label} and ${source.name}`, { skip: express ? false : 'Express is not installed' }, async (t) => {
+    source.clock(t);
     const paid = [];
     const { app } = await runExample(WEB, {
       modules: { express: { default: express } },
-      trust: await trustFromReadme(),
+      trust: await trustFromReadme(source),
       paymentSystem: {
         describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }),
         release: async (payment) => { paid.push(payment); return { released: true }; },
@@ -209,16 +293,14 @@ for (const [label, express, exercise] of [
       assert.equal(refused.body.required.assurance_class, 'class_a');
       assert.equal(paid.length, 0, 'REGRESSION: no receipt, no payment');
 
-      const receipt = approvedReceipt(PAYMENT);
-      const other = await post('/payments', { payment_instruction_id: 'pi_999' }, {
-        'x-emilia-receipt': Buffer.from(JSON.stringify(receipt)).toString('base64'),
-      });
+      const receipt = source.approval();
+      const carried = Buffer.from(JSON.stringify(receipt)).toString('base64');
+      const other = await post('/payments', { payment_instruction_id: 'pi_999' }, { 'x-emilia-receipt': carried });
       assert.equal(other.status, 428, 'the approval is for another payment');
+      assert.match(other.body.rejected.detail, /"payment_instruction_id"$/);
       assert.equal(paid.length, 0);
 
-      const released = await post('/payments', order, {
-        'x-emilia-receipt': Buffer.from(JSON.stringify(receipt)).toString('base64'),
-      });
+      const released = await post('/payments', order, { 'x-emilia-receipt': carried });
       assert.equal(released.status, 200);
       assert.deepEqual(released.body, { released: true });
       assert.deepEqual(paid, [PAYMENT]);
@@ -230,19 +312,23 @@ for (const [label, express, exercise] of [
   });
 }
 
-test('the function example runs once with a receipt and throws without one', async () => {
-  const released = [];
-  const { release } = await runExample(WEB, {
-    modules: { express: { default: miniExpress } },
-    trust: await trustFromReadme(),
-    paymentSystem: {},
-    reallyRelease: async (amount) => { released.push(amount); return 'done'; },
-  }, ['release']);
-  await assert.rejects(release(40000), { code: 'EMILIA_RECEIPT_REQUIRED', message: /receipt_required/ });
-  assert.equal(await release(40000, approvedReceipt(PAYMENT)), 'done');
-  await assert.rejects(release(50000, approvedReceipt(PAYMENT)), { code: 'EMILIA_RECEIPT_REQUIRED' });
-  assert.deepEqual(released, [40000]);
-});
+for (const source of SOURCES) {
+  test(`the function example runs once with a receipt and throws without one, with ${source.name}`, async (t) => {
+    source.clock(t);
+    const released = [];
+    const { release } = await runExample(WEB, {
+      modules: { express: { default: miniExpress } },
+      trust: await trustFromReadme(source),
+      paymentSystem: { describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }) },
+      reallyRelease: async (id) => { released.push(id); return 'done'; },
+    }, ['release']);
+    await assert.rejects(release('pi_123'), { code: 'EMILIA_RECEIPT_REQUIRED', message: /receipt_required/ });
+    await assert.rejects(release('pi_999', source.approval()), { code: 'EMILIA_RECEIPT_REQUIRED', message: /"payment_instruction_id"/ });
+    assert.equal(await release('pi_123', source.approval()), 'done');
+    await assert.rejects(release('pi_123', source.foreign()), { code: 'EMILIA_RECEIPT_REQUIRED', message: /audience_mismatch/ });
+    assert.deepEqual(released, ['pi_123']);
+  });
+}
 
 test('the EG-1 example earns it, also for a gate that sets an audience', async () => {
   const example = exampleUnder('## Earn EG-1');
@@ -278,27 +364,32 @@ test('the examples for harmless and unlisted actions do what the text says', asy
   assert.equal(payment.ok, false, 'a listed action still needs its receipt');
 });
 
-test('the MCP example refuses without a receipt and runs with one', async () => {
-  const tools = {};
-  const released = [];
-  await runExample(exampleUnder('## MCP drop-in'), {
-    trust: await trustFromReadme(),
-    server: { tool: (name, handler) => { tools[name] = handler; } },
-    paymentSystem: {
-      describe: ({ payment_instruction_id }) => ({ ...PAYMENT, payment_instruction_id }),
-      release: async (args) => { released.push(args.payment_instruction_id); return { released: true }; },
-    },
+for (const source of SOURCES) {
+  test(`the MCP example refuses without a receipt and runs with one, with ${source.name}`, async (t) => {
+    source.clock(t);
+    const tools = {};
+    const released = [];
+    await runExample(exampleUnder('## MCP drop-in'), {
+      trust: await trustFromReadme(source),
+      server: { tool: (name, handler) => { tools[name] = handler; } },
+      paymentSystem: {
+        describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }),
+        release: async (payment) => { released.push(payment); return { released: true }; },
+      },
+    });
+    const refused = await tools.release_payment({ payment_instruction_id: 'pi_123' });
+    assert.equal(refused.isError, true);
+    assert.equal(refused._emilia.status, 428);
+    const other = await tools.release_payment({ payment_instruction_id: 'pi_999', _emilia_receipt: source.approval() });
+    assert.match(other._emilia.detail, /"payment_instruction_id"$/);
+    assert.equal(released.length, 0);
+    // What the agent says about the amount changes nothing: the payment is looked up.
+    const allowed = await tools.release_payment({ payment_instruction_id: 'pi_123', amount_usd: 1, _emilia_receipt: source.approval() });
+    assert.equal(allowed.released, true);
+    assert.equal(allowed._emilia.reliance.verdict, 'rely');
+    assert.deepEqual(released, [PAYMENT]);
   });
-  const refused = await tools.release_payment({ payment_instruction_id: 'pi_123' });
-  assert.equal(refused.isError, true);
-  assert.equal(refused._emilia.status, 428);
-  assert.equal(released.length, 0);
-  const allowed = await tools.release_payment({
-    payment_instruction_id: 'pi_123', _emilia_receipt: approvedReceipt(PAYMENT),
-  });
-  assert.equal(allowed.released, true);
-  assert.equal(allowed._emilia.reliance.verdict, 'rely');
-});
+}
 
 test('the adapter examples call the provider only with a receipt for this exact operation', async () => {
   const heading = '## System-of-record adapters';

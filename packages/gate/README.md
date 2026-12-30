@@ -481,13 +481,14 @@ node custody-demo.mjs             # rotate, revoke a compromised issuer key live
 ```js
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 
-// Whom this gate trusts. The examples further down reuse this object.
+// Whom this gate trusts. The values in capitals are yours to fill in: see the table below.
+// The examples further down reuse this object.
 const trust = {
   trustedKeys: [ISSUER_PUBKEY_B64U],     // issuers whose receipts you accept
-  audience: MY_AUDIENCE,                 // the value that names you in receipts, see below
-  approverKeys: ENROLLED_APPROVER_KEYS,  // { keyName: { approver_id, key_class: 'A', public_key } }
-  rpId: 'approvals.example.com',         // where your approvers sign with their passkey
-  allowedOrigins: ['https://approvals.example.com'],
+  audience: MY_AUDIENCE,                 // the value that names you in receipts
+  approverKeys: ENROLLED_APPROVER_KEYS,  // the passkeys of the people who may approve
+  rpId: 'emiliaprotocol.ai',             // where they approve: here, on the hosted service
+  allowedOrigins: ['https://www.emiliaprotocol.ai'],
   store: sharedConsumptionStore,         // durable + ownership-fenced + permanent
   maxAgeSec: 900,
 };
@@ -499,7 +500,7 @@ const observedAction = {
   amount_usd: 40000,
   currency: 'USD',
   payment_instruction_id: 'pi_123',
-  beneficiary_account_hash: 'sha256:...',
+  beneficiary_account_hash: BENEFICIARY_ACCOUNT_HASH, // 'sha256:' and 64 hex digits
 };
 
 const out = await gate.run({
@@ -512,9 +513,25 @@ const out = await gate.run({
   return releasePayment(observedAction);
 });
 
-if (!out.ok) throw out.body; // 428 Receipt Required
+if (!out.ok) throw out.body; // 428 Receipt Required; out.body.rejected.detail names the field
 console.log(out.packet.verdict); // "rely"
 ```
+
+**What to fill in.** With these values the example runs as it stands on a payment approval of
+the EMILIA hosted service (`EP-APPROVAL-v1`) that was given for exactly this payment:
+
+| Value | Where it comes from |
+|---|---|
+| `ISSUER_PUBKEY_B64U` | The service's signing key: the `public_key` of `ep-signing-key-1` at `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`. Copy it into your configuration once. |
+| `MY_AUDIENCE` | `ep:org:<organization id>:<environment>`. The paragraph on `audience` below says where you find it. |
+| `ENROLLED_APPROVER_KEYS` | One entry for each passkey: `{ '<credential_id>': { approver_id, key_class: 'A', public_key } }`. An approval names its passkey by the `credential_id`, so the entry needs exactly this name. The answer to the enrollment has `credential_id` and `approver_id`, but not the public key: keep `response.publicKey` of the registration that the browser made. |
+| `receipt` | The signed approval: `receipt` in the answer of `GET /api/v1/approvals/<request_id>` once its `status` is `approved`. [How to ask for one](../../docs/RECEIPT-REQUIRED.md#ep-approval-v1-acquisition). It counts for 15 minutes from the moment you asked for it (`maxAgeSec`). |
+| `sharedConsumptionStore` | Your durable store, see [Production custody](#production-custody). |
+| `BENEFICIARY_ACCOUNT_HASH` | The hash of the payee's account from your own records, the one you asked the approval for. |
+
+With an issuer of your own, pin its key and name each entry as your receipts do in
+`approver_key_id`. `rpId` and `allowedOrigins` are then the site where your approvers use their
+passkey, such as `approvals.example.com` and `https://approvals.example.com`.
 
 **`audience`: only receipts that are for you.** An issuer key says who issued a receipt,
 not for whom. The EMILIA hosted service signs for all its customers with one key, so every
@@ -1217,6 +1234,39 @@ import { createGate } from '@emilia-protocol/gate';
 const gate = createGate({ ...trust, manifest });
 ```
 
+### With an action-control manifest
+
+`createDefaultActionControlManifest()` and the manifest at
+`https://www.emiliaprotocol.ai/.well-known/agent-action-control.json` compare the whole action, not
+only the listed fields. `observedAction` must then be exactly the action that was approved: every
+field of it, and no other. For a payment approval of the EMILIA hosted service these are seven,
+with `counterparty_name` and `action_caid`:
+
+```js
+import { createDefaultActionControlManifest, createTrustedActionFirewall } from '@emilia-protocol/gate';
+
+const gate = createTrustedActionFirewall({ ...trust, manifest: createDefaultActionControlManifest() });
+
+const observedAction = {
+  action_type: 'payment.release',
+  amount_usd: 40000,
+  currency: 'USD',
+  payment_instruction_id: 'pi_123',
+  beneficiary_account_hash: BENEFICIARY_ACCOUNT_HASH,
+  counterparty_name: 'Example Supplies',
+  action_caid: ACTION_CAID, // 'canactid:1:payment.release.1:...', kept from your request for the approval
+};
+
+const out = await gate.run({
+  selector: { protocol: 'mcp', tool: 'release_payment' },
+  receipt,
+  observedAction,
+}, () => releasePayment(observedAction));
+```
+
+With one of them missing or different, or with one more, the call is refused as
+`receipt_rejected:action_hash_mismatch`, and `out.body.rejected.detail` names the field.
+
 ## Actions the manifest does not list
 
 Gate denies by default. A call whose selector matches no manifest entry is
@@ -1353,19 +1403,17 @@ app.post(
   ),
 );
 
-// 2) Wrap any function
+// 2) Wrap any function. The payment is looked up again: the caller only names it.
 const release = gate.guard(reallyRelease, {
-  selector: () => ({ tool: 'release_payment', protocol: 'mcp' }),
-  receipt: (_amount, r) => r,
-  observedAction: (amount) => ({
-    action_type: 'payment.release',
-    amount_usd: amount,
-    currency: 'USD',
-    payment_instruction_id: 'pi_123',
-    beneficiary_account_hash: 'sha256:...',
-  }),
+  selector: { protocol: 'mcp', tool: 'release_payment' },
+  receipt: (_paymentId, receipt) => receipt,
+  observedAction: (paymentId) => paymentSystem.describe(paymentId),
 });
+// await release('pi_123', receipt);
 ```
+
+`paymentSystem` is yours. `describe()` returns the facts under the names that the receipt signs:
+for a hosted approval at least the five in `required_fields`.
 
 A caller sends the receipt in the `X-EMILIA-Receipt` header (base64 of its JSON)
 or as `emilia_receipt` in the JSON body. Without one the route answers 428 and
@@ -1391,8 +1439,8 @@ const gate = createTrustedActionFirewall(trust); // `trust` is defined under "Us
 
 server.tool('release_payment', gateMcpTool(
   gate,
-  { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args) },
-  async (args) => paymentSystem.release(args),
+  { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args.payment_instruction_id) },
+  async (args) => paymentSystem.release(await paymentSystem.describe(args.payment_instruction_id)),
 ));
 // No valid receipt -> a structured MCP error ({ isError, _emilia.challenge }).
 // On success -> the tool result with { _emilia: { execution, reliance } } attached.

@@ -89,6 +89,7 @@ change. Publish that first, then move this package's pin to it.
   action type. Only a direct member counts.
 - An action-control manifest compares the whole action, as before. Pass every field that
   was approved: for a hosted payment also `counterparty_name` and `action_caid`.
+- The examples in the README run on a hosted approval, and a table says what to fill in.
 
 ### Added
 
