@@ -335,8 +335,10 @@ async function openKey(text, passphrase) {
 export {
   ABOUT_AN_ORDER,
   COMMITMENT_TYPE,
+  COSTS_MONEY,
   KEY_PREFIX,
   MAX_HOLD_DAYS,
+  PEOPLE_ONLY,
   SAYS,
   WHY,
   amounts2 as amounts,

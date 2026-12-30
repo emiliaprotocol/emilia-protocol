@@ -461,6 +461,11 @@ suite('an order for a company with no account', () => {
       expect((await show(link)).body.approved_at).toEqual(expect.any(String));
       expect(decodeJwt((await accept(link)).body.accepted.record).approved_at).toEqual(expect.any(Number));
     });
+    it('asks for an order that says it costs 0, as for one above the limit', async () => {
+      for (const amount of ['0', '0.00']) {
+        expect((await ask(await sign({ job: `PO-${amount}`, total: usd(amount) }))).body).toMatchObject({ state: 'person_must_approve', approve: expect.stringContaining('/company/approve#') });
+      }
+    });
     it('ends the order when that person says no', async () => {
       const passkey = await passkeyFor(northwind, dana);
       const instruction = await sign({ total: usd('6000') });

@@ -36,9 +36,12 @@ runs this example against the real service.
 
 - The seller names the buyer from its own customer records, never from the
   message.
-- An agent never changes the bank account a company is paid into on its own. Its
-  person approves every `supplier.bank_account.change` with a passkey, whatever
-  the terms of either company say.
+- An agent never changes an order, or the bank account a company is paid into, on
+  its own. Its person approves every `order.change` and every
+  `supplier.bank_account.change` with a passkey, whatever the terms of either
+  company say.
+- Say what an order or a quote costs. Where there is a limit, a person approves
+  one without a `total`, or with a total of 0.
 - Anything other than a clear yes means do not write the order. When EMILIA
   cannot find out, it says so, and nothing is taken.
 - A clearing is for one job, once, within five minutes. If the answer gets lost,

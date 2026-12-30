@@ -43,7 +43,7 @@ function RuleFields({ label, hint, always }: { label: string; hint: string; alwa
       <label className={css.field}><span>{label}</span>
         <select name="rule" value={always ? 'always' : kind} onChange={(event) => setKind(event.target.value)}>
           {!always && <option value="over">Above an amount</option>}<option value="always">Always</option>{!always && <option value="never">Never</option>}
-        </select><small>{always ? 'A person approves every change of bank account with a passkey. Neither company can turn this off.' : hint}</small></label>
+        </select><small>{always ? 'A person approves every one of these with a passkey. Neither company can turn this off.' : hint}</small></label>
       {!always && kind === 'over' && <div className={css.pair}><Field label="Amount" name="amount" inputMode="decimal" placeholder="5000" /><Field label="Currency" name="currency" defaultValue="USD" maxLength={3} /></div>}
     </>
   );
@@ -120,7 +120,7 @@ function TermsPanel({ apiKey, mine, reload, domain }: Panel & { domain: string }
             <button type="button" className={css.link} onClick={() => setRows([...rows, ['', 'text']])}>Add a detail</button>
             {rows.length > 1 && <button type="button" className={css.link} onClick={() => setRows(rows.slice(0, -1))}>Remove the last one</button>}
           </div>
-          <RuleFields label="Must a person at the other company approve?" always={mine.always_a_person.includes(action)} hint="Either company can ask for this. The stricter one counts. Without a cost, or in another currency, a person must approve." />
+          <RuleFields label="Must a person at the other company approve?" always={mine.always_a_person.includes(action)} hint="Either company can ask for this. The stricter one counts. Without a cost, in another currency, or for an order or quote of 0, a person must approve." />
           <div className={css.two}><Button busy={busy} type="submit">Save</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
       )}
@@ -185,7 +185,7 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
           <Field label="Agent name" name="agent" maxLength={100} />
           <Field label="Acts for" name="email" type="email" placeholder={`name@${data.company.domain}`} hint="The person’s work sign-in address." />
           <ActionSelect actions={mine.actions} value={action} onChange={setAction} />
-          <RuleFields label="Must this person approve?" always={mine.always_a_person.includes(action)} hint="They see the exact details and approve with a passkey. Without a cost, or in another currency, they always must." />
+          <RuleFields label="Must this person approve?" always={mine.always_a_person.includes(action)} hint="They see the exact details and approve with a passkey. Without a cost, in another currency, or for an order or quote of 0, they always must." />
           <label className={css.field}><span>The agent&rsquo;s public key</span><textarea name="public_key" required spellCheck={false} placeholder='{"kty":"OKP","crv":"Ed25519","x":"…"}' /><small>The agent makes the pair and keeps the private half. Never paste the private half here.</small></label>
           <div className={css.two}><Button busy={busy} type="submit">Add the agent</Button><button type="button" className={css.link} onClick={() => setOpen(false)}>Cancel</button></div>
         </form>
