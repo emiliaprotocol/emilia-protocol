@@ -123,7 +123,7 @@ function refuse(reason, { binding, challenge } = {}) {
  * @param {number} [options.maxCarrierBytes]
  * @param {string[]} [options.requiredFields]
  * @param {object} [options.store]           atomic reserve/commit/release consumption store
- * ...plus every `makeReceiptGate` option (trustedKeys, assuranceClass, maxAgeSec, …)
+ * ...plus every `makeReceiptGate` option (trustedKeys, audience, assuranceClass, maxAgeSec, …)
  */
 export function createExternalAuthorizer(options = {}) {
   const {

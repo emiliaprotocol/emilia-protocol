@@ -367,3 +367,24 @@ test('REGRESSION: a misspelled assurance level is refused at construction', () =
     }
   }
 });
+
+test('HOSTILE: a receipt that the same issuer signed for somebody else is refused', async () => {
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'authorized'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    const { authorizer, store } = newAuthorizer(options);
+    const binding = authorizer.bindingFor(request(null));
+    const decision = await authorizer.authorize(request(
+      mintReceipt(binding.boundAction, binding.canonicalAction, { audience }),
+    ));
+    assert.equal(decision.ok ? 'authorized' : decision.reason, expected);
+    assert.equal(decision.status, expected === 'authorized' ? 200 : RECEIPT_REQUIRED_STATUS);
+    assert.deepEqual(store.verbs(), expected === 'authorized' ? ['reserve'] : []);
+  }
+  assert.throws(() => newAuthorizer({ audience: '' }), { code: 'audience_option_invalid' });
+});

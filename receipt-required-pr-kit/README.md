@@ -59,9 +59,10 @@ On top of that, `execution_binding.required_fields` in the manifest names the ma
 This kit will **not** accept a self-signed (inline-key) receipt for a destructive action by default. Posture is set by env, read at call time:
 
 - **`EMILIA_TRUSTED_KEYS`** (comma-separated base64url SPKI) — the issuer key(s) you trust. Set this for production. Receipts not signed by a pinned key are refused.
+- **`EMILIA_AUDIENCE`** (comma-separated) — the value that names you in receipts, `ep:org:<organization id>:<environment>` for the EMILIA hosted service. Set it when your issuer serves others with the same key. A receipt for somebody else is refused (`audience_mismatch`), and without the setting every receipt that names an audience is refused (`audience_unpinned`).
 - **No trusted keys + no inline opt-in → fails closed.** The action is refused (`receipt_enforcement_misconfigured`); it never runs under an untrusted key. For a destructive operation, refusing is the safe outcome.
 - **`EMILIA_ALLOW_INLINE_KEY=1`** — accept inline (self-signed) receipt keys, and use the local demo approver in `demo-approver.js`. **Local demos only.** It is ignored outright when `NODE_ENV=production`, and `demo-approver.js` refuses to load there at all, so the demo escape cannot survive into a production image.
 - **`EMILIA_APPROVER_KEYS_JSON`** — relying-party-owned directory of enrolled approver keys. Each entry names its pinned `public_key`, `key_class`, and `approver_id`; receipt-supplied roles never establish human assurance.
 - **`EMILIA_RP_ID`** and **`EMILIA_ALLOWED_ORIGINS`** — the WebAuthn RP ID and comma-separated origin allowlist used to verify the human ceremony. A Class-A action fails closed when any of these three assurance inputs is absent or malformed.
 
-Production checklist: pin `EMILIA_TRUSTED_KEYS`; configure the approver directory, RP ID, and origins; leave `EMILIA_ALLOW_INLINE_KEY` unset; configure a durable replay `store` if you run more than one instance; serve the manifest and set `EMILIA_MANIFEST_URL`.
+Production checklist: pin `EMILIA_TRUSTED_KEYS`; set `EMILIA_AUDIENCE` if your issuer names one; configure the approver directory, RP ID, and origins; leave `EMILIA_ALLOW_INLINE_KEY` unset; configure a durable replay `store` if you run more than one instance; serve the manifest and set `EMILIA_MANIFEST_URL`.
