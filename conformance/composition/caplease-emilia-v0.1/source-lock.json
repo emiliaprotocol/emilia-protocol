@@ -35,11 +35,11 @@
       },
       {
         "path": "packages/gate/dist/execution-binding.js",
-        "sha256": "8dca7c6951bf1315d2ec97484c8ef66ea12a851a937920f82560370bb881dbb5"
+        "sha256": "3c33919ca64849cee93ba84f01dcf3d1519030bfbd5a15d1785e805bb98018cd"
       },
       {
         "path": "packages/gate/execution-binding.js",
-        "sha256": "c582d5f664fab491dd880bc3b3765cb06d124be3914e4473df79e8d6f40631d4"
+        "sha256": "f40fb0c857069fc2e0bd3088285e750f7cb3c28c0cea35db88d46ebf73537e19"
       }
     ]
   }

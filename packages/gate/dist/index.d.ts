@@ -42,7 +42,8 @@ export { createKeyRegistry, asKeyRegistry } from './key-registry.js';
 export { classifyRetention, buildRetentionExport, RETENTION_EXPORT_VERSION } from './retention.js';
 export { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest };
 export { ACTION_CONTROL_MANIFEST_VERSION, ACTION_CONTROL_SCHEMA_URL, ACTION_CONTROL_CONFORMANCE_LEVEL, ACTION_CONTROL_DEFAULTS, ACTION_CONTROL_EVIDENCE_PROFILES, ACTION_CONTROL_CONFORMANCE_CHECKS, toActionControl, createDefaultActionControlManifest, findActionControl, resolveActionControl, validateActionControlManifest, } from './action-control-manifest.js';
-export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical, materialFieldsFor, verifyExecutionBinding } from './execution-binding.js';
+export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical } from './execution-binding.js';
+export { materialFieldsFor, verifyExecutionBinding, type ExecutionBinding } from './observed-action.js';
 export { RELIANCE_PACKET_VERSION, ADMISSIBILITY_VERDICTS, buildReliancePacket } from './reliance-packet.js';
 export * from './claim-assurance-result.js';
 export { EXTERNAL_VERIFICATION_STATEMENT_VERSION, EXTERNAL_VERIFICATION_DOMAIN, externalVerificationDigest, signExternalVerificationStatement, verifyExternalVerificationStatement, } from './reports/external-verification.js';
@@ -412,7 +413,14 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         action: any;
         requirement: any;
         evidence: any;
-        challenge?: ReturnType<typeof receiptChallenge>;
+        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
         header?: string;
         _runtime_cycle_id?: any;
     }>;
@@ -563,7 +571,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         ok: boolean;
         status: any;
         reason: any;
-        body: {
+        body: ({
             type: string;
             title: string;
             status: any;
@@ -591,7 +599,12 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
                 how: string;
                 learn_more: string;
             };
-        } | undefined;
+        } & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        }) | undefined;
         authorization: {
             allow: any;
             status: any;
@@ -599,7 +612,14 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
             action: any;
             requirement: any;
             evidence: any;
-            challenge?: ReturnType<typeof receiptChallenge>;
+            /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+            detail?: string;
+            challenge?: ReturnType<typeof receiptChallenge> & {
+                rejected?: {
+                    reason: string;
+                    detail: string;
+                };
+            };
             header?: string;
             _runtime_cycle_id?: any;
         };
@@ -747,7 +767,14 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         action: any;
         requirement: any;
         evidence: any;
-        challenge?: ReturnType<typeof receiptChallenge>;
+        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
         header?: string;
         _runtime_cycle_id?: any;
     }>;
@@ -898,7 +925,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         ok: boolean;
         status: any;
         reason: any;
-        body: {
+        body: ({
             type: string;
             title: string;
             status: any;
@@ -926,7 +953,12 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
                 how: string;
                 learn_more: string;
             };
-        } | undefined;
+        } & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        }) | undefined;
         authorization: {
             allow: any;
             status: any;
@@ -934,7 +966,14 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
             action: any;
             requirement: any;
             evidence: any;
-            challenge?: ReturnType<typeof receiptChallenge>;
+            /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+            detail?: string;
+            challenge?: ReturnType<typeof receiptChallenge> & {
+                rejected?: {
+                    reason: string;
+                    detail: string;
+                };
+            };
             header?: string;
             _runtime_cycle_id?: any;
         };

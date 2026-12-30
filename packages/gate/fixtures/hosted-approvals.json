@@ -1,0 +1,483 @@
+{
+  "note": "Two EP-APPROVAL-v1 payment approvals and one trust receipt, signed by the real route code of the hosted service over a stand-in for its database, with keys made for that one run. The private keys were never written. Written by EP_WRITE_GATE_FIXTURE=1 npx vitest run tests/gate-hosted-approval.test.ts",
+  "issuer_public_key": "MCowBQYDK2VwAyEAW6djwNY1CLEtAt-bk-DInicOYzByEIPpyuaE5Kkwo_E",
+  "rp": {
+    "rp_id": "emiliaprotocol.ai",
+    "origin": "https://www.emiliaprotocol.ai"
+  },
+  "acme": {
+    "audience": "ep:org:org_acme:production",
+    "approver": {
+      "approver_id": "approver:acme",
+      "credential_id": "972Y-4pKNZaVA62or7ELngw_KcjYLzlgnEYyjocPMec",
+      "public_key_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFIVtXNWn_btEUs_q6wLPeyMMMr6mvoQNrLcdAAxk1o241nKKFI_t8l7j_TmsyBYTaZ8GBERQpPr1k4bcIONG5g"
+    },
+    "receipt": {
+      "@version": "EP-RECEIPT-v1",
+      "payload": {
+        "receipt_id": "tr_3d39b6bd0f3f471210a8293b08fc10c1",
+        "issuer": "ep_operator_emilia_primary",
+        "audience": "ep:org:org_acme:production",
+        "protocol_version": "EP-CORE-v1.0",
+        "profile": "EP-APPROVAL-v1",
+        "request_id": "apr_6c34da1fd7e466c99d70e7f8787f7a86",
+        "claim": {
+          "action_type": "payment.release",
+          "canonical_action": {
+            "action_type": "payment.release",
+            "amount_usd": 40000,
+            "currency": "USD",
+            "payment_instruction_id": "pi_123",
+            "beneficiary_account_hash": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53",
+            "counterparty_name": "Example Supplies",
+            "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04"
+          },
+          "action_hash": "sha256:ea5bed2a52683ceea1cfffe5838791e9d48057860db05f3a57d47c6d59553511",
+          "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+          "challenge_hash": "sha256:9bee4380c97f08f0535389a53cdb7995f654f0e4d25f8402f449a71cf0573280",
+          "source_receipt_action_hash": "df7e5efca83fb47d91067d13df85cf354dc4759bdc50f8f15bd6788ac428c682",
+          "source_receipt_action": {
+            "organization_id": "org_acme",
+            "actor_id": "ep:cloud-key:key_acme",
+            "action_type": "large_payment_release",
+            "target_resource_id": "pi_123",
+            "before_state_hash": null,
+            "after_state_hash": null,
+            "policy_id": "policy_default_large_payment_release",
+            "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+            "authority": {
+              "authority_id": null,
+              "authority_verdict": "registry_unavailable",
+              "authority_result_hash": "sha256:b4ac50b5784fd8551b7356594a4f1155cabcdc5a80b6e0b720681662ebd4815c",
+              "authority_registry_head": null,
+              "authority_registry_epoch": null,
+              "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578"
+            },
+            "nonce": "nonce_dc095efb5745de719cfb9690",
+            "expires_at": "2026-12-30T08:33:10.710Z",
+            "requested_at": "2026-12-30T07:33:10.710Z",
+            "acquisition_scope": {
+              "tenant_id": "org_acme",
+              "environment": "production",
+              "request_id": "apr_6c34da1fd7e466c99d70e7f8787f7a86",
+              "request_digest": "sha256:d3c0ee70f4b2456ec85c5e2612771b8abc199feccd82d0e12551a5d9cb24c188",
+              "action_hash": "sha256:ea5bed2a52683ceea1cfffe5838791e9d48057860db05f3a57d47c6d59553511",
+              "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+              "challenge_hash": "sha256:9bee4380c97f08f0535389a53cdb7995f654f0e4d25f8402f449a71cf0573280"
+            },
+            "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+            "caid_digest": "sha256:26e8c9aad05d111c5999bcc26710f85366bf2ac41b3bc7aacc471772ea66fb4e",
+            "caid_action": {
+              "action_type": "payment.release.1",
+              "amount": "40000",
+              "currency": "USD",
+              "beneficiary_account": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53",
+              "payment_instruction_id": "pi_123",
+              "memo": "Example Supplies"
+            },
+            "amount": 40000,
+            "currency": "USD",
+            "target_changed_fields": [],
+            "display_summary": "Release USD 40000 to Example Supplies",
+            "counterparty_name": "Example Supplies",
+            "payment_destination_hash": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53"
+          },
+          "request_scope": {
+            "tenant_id": "org_acme",
+            "environment": "production",
+            "request_digest": "sha256:d3c0ee70f4b2456ec85c5e2612771b8abc199feccd82d0e12551a5d9cb24c188"
+          },
+          "outcome": "allow_with_signoff",
+          "approver": "approver:acme"
+        },
+        "authorization": {
+          "status": "approved",
+          "signoff_required": true,
+          "approver_id": "approver:acme",
+          "approved_at": "2026-12-30T07:33:10.714Z",
+          "approver_key_class": "A",
+          "class_a_decision_evidence_digest": "sha256:eb91f80473aa1746af2bc4213197688b17888d7c85edb7d8523d748b2a164d0c",
+          "class_a_decision_evidence": {
+            "decision": "approved",
+            "signoff_id": "sig_168bd521e04291fda6b5bc9aba82c209",
+            "approver_id": "approver:acme",
+            "action_hash": "df7e5efca83fb47d91067d13df85cf354dc4759bdc50f8f15bd6788ac428c682",
+            "decided_at": "2026-12-30T07:33:10.714Z",
+            "key_class": "A",
+            "credential_id": "972Y-4pKNZaVA62or7ELngw_KcjYLzlgnEYyjocPMec",
+            "context_hash": "sha256:4abe66b9ad7328ece76fc901fb892b6baa11603acc59c1cb001a3af8a6ce6e06",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "df7e5efca83fb47d91067d13df85cf354dc4759bdc50f8f15bd6788ac428c682",
+                "policy_id": "policy_default_large_payment_release",
+                "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+                "initiator": "ep:cloud-key:key_acme",
+                "approver": "approver:acme",
+                "approver_index": 1,
+                "required_approvals": 1,
+                "nonce": "sig_168bd521e04291fda6b5bc9aba82c209",
+                "issued_at": "2026-12-30T07:33:10.711Z",
+                "expires_at": "2026-12-30T07:38:10.711Z",
+                "decision": "approved",
+                "display_hash": "sha256:0261f3d34841d4702f93fd86babf2078777d41fdd3c05cb7f5709d8053126ca9",
+                "ceremony": {
+                  "confirmation_hash": "sha256:19742866b4c54d2650949b7d79b19c268883dba6633d1f3e8c5d47c8b2df3443",
+                  "max_approvals": 5,
+                  "minimum_review_ms": 3000,
+                  "policy_digest": "sha256:baf496e3627cb9304098abc904ee3ef79b7df4ddbc88a8e6f225952f5820e06c",
+                  "profile": "EP-SIGNOFF-CEREMONY-v1",
+                  "review_started_at": "2026-12-30T07:33:00.711Z",
+                  "window_seconds": 3600
+                }
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAAAA",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiU3I1bXVhMXpLT3puYjhrQi00a3JhNm9SWURyTVdjSExBQm82LUtiT2JnWSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIn0",
+                "signature": "MEYCIQDw1T-340ac39MKdWVbCJad-ak9-4k2lIyhEBUZVVOm1wIhAJdZ_K8v9dhRAolZacF2kthibkSOvA3_19gAmPfosZHP"
+              }
+            }
+          }
+        },
+        "signoff": {
+          "@type": "ep.signoff",
+          "context": {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "df7e5efca83fb47d91067d13df85cf354dc4759bdc50f8f15bd6788ac428c682",
+            "policy_id": "policy_default_large_payment_release",
+            "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+            "initiator": "ep:cloud-key:key_acme",
+            "approver": "approver:acme",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "sig_168bd521e04291fda6b5bc9aba82c209",
+            "issued_at": "2026-12-30T07:33:10.711Z",
+            "expires_at": "2026-12-30T07:38:10.711Z",
+            "decision": "approved",
+            "display_hash": "sha256:0261f3d34841d4702f93fd86babf2078777d41fdd3c05cb7f5709d8053126ca9",
+            "ceremony": {
+              "confirmation_hash": "sha256:19742866b4c54d2650949b7d79b19c268883dba6633d1f3e8c5d47c8b2df3443",
+              "max_approvals": 5,
+              "minimum_review_ms": 3000,
+              "policy_digest": "sha256:baf496e3627cb9304098abc904ee3ef79b7df4ddbc88a8e6f225952f5820e06c",
+              "profile": "EP-SIGNOFF-CEREMONY-v1",
+              "review_started_at": "2026-12-30T07:33:00.711Z",
+              "window_seconds": 3600
+            }
+          },
+          "webauthn": {
+            "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAAAA",
+            "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiU3I1bXVhMXpLT3puYjhrQi00a3JhNm9SWURyTVdjSExBQm82LUtiT2JnWSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIn0",
+            "signature": "MEYCIQDw1T-340ac39MKdWVbCJad-ak9-4k2lIyhEBUZVVOm1wIhAJdZ_K8v9dhRAolZacF2kthibkSOvA3_19gAmPfosZHP"
+          }
+        },
+        "approver_key_id": "972Y-4pKNZaVA62or7ELngw_KcjYLzlgnEYyjocPMec",
+        "authenticated_actor": {
+          "type": "cloud_key",
+          "key_id": "key_acme",
+          "subject": "ep:cloud-key:key_acme"
+        },
+        "requester_actor": {
+          "type": "cloud_key",
+          "key_id": "key_acme",
+          "subject": "ep:cloud-key:key_acme"
+        },
+        "subject": "ep:cloud-key:key_acme",
+        "created_at": "2026-12-30T07:33:10.711Z",
+        "expires_at": "2026-12-30T07:48:10.709Z"
+      },
+      "signature": {
+        "algorithm": "Ed25519",
+        "signer": "ep_operator_emilia_primary",
+        "key_class": "C",
+        "key_id": "ep-signing-key-1",
+        "key_source": "operator-commit-signing-key",
+        "value": "DN-YJNzJ5yPu6KeoWmv9kVe3obOFC6qBABbO5rlQMCd-5ITJl2HveBZwgmeOiFEL3LrCqxrRdSJjtEi6xTClBA"
+      },
+      "metadata": {
+        "operator": "ep_operator_emilia_primary",
+        "issued_at": "2026-12-30T07:33:10.711Z",
+        "profile": "EP-APPROVAL-v1"
+      }
+    }
+  },
+  "mallory": {
+    "audience": "ep:org:org_mallory:production",
+    "approver": {
+      "approver_id": "approver:mallory",
+      "credential_id": "pCK45X-66YPd955KS8Y4Wi6egi3w3szZBmS1c39H1-g",
+      "public_key_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUqglwnxQezkm6QaSgqM20G5feHaoPD4Qi4LM7pvS-BGPAUXR1GvAksMCepzRB_sUT03rn78cUKVMXEdIRWlePA"
+    },
+    "receipt": {
+      "@version": "EP-RECEIPT-v1",
+      "payload": {
+        "receipt_id": "tr_7fe9ffb65556cf24f8bd5df7e970960f",
+        "issuer": "ep_operator_emilia_primary",
+        "audience": "ep:org:org_mallory:production",
+        "protocol_version": "EP-CORE-v1.0",
+        "profile": "EP-APPROVAL-v1",
+        "request_id": "apr_7c4796e01c29c4d21ae2210c837f1f11",
+        "claim": {
+          "action_type": "payment.release",
+          "canonical_action": {
+            "action_type": "payment.release",
+            "amount_usd": 40000,
+            "currency": "USD",
+            "payment_instruction_id": "pi_123",
+            "beneficiary_account_hash": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53",
+            "counterparty_name": "Example Supplies",
+            "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04"
+          },
+          "action_hash": "sha256:ea5bed2a52683ceea1cfffe5838791e9d48057860db05f3a57d47c6d59553511",
+          "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+          "challenge_hash": "sha256:9bee4380c97f08f0535389a53cdb7995f654f0e4d25f8402f449a71cf0573280",
+          "source_receipt_action_hash": "d0d92d413d43b4583cbf5a995f7b462a4a3864ac183c3baa03f0070608bc0e66",
+          "source_receipt_action": {
+            "organization_id": "org_mallory",
+            "actor_id": "ep:cloud-key:key_mallory",
+            "action_type": "large_payment_release",
+            "target_resource_id": "pi_123",
+            "before_state_hash": null,
+            "after_state_hash": null,
+            "policy_id": "policy_default_large_payment_release",
+            "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+            "authority": {
+              "authority_id": null,
+              "authority_verdict": "registry_unavailable",
+              "authority_result_hash": "sha256:317c508d4d53a80bcd55bdbb2c3370ae6204f7e8a1d2c0c7246b368fcb7f6470",
+              "authority_registry_head": null,
+              "authority_registry_epoch": null,
+              "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578"
+            },
+            "nonce": "nonce_b69a84fafd8bdd45ac89f5c0",
+            "expires_at": "2026-12-30T08:33:10.717Z",
+            "requested_at": "2026-12-30T07:33:10.717Z",
+            "acquisition_scope": {
+              "tenant_id": "org_mallory",
+              "environment": "production",
+              "request_id": "apr_7c4796e01c29c4d21ae2210c837f1f11",
+              "request_digest": "sha256:594a3ebbd8888a1f6092368c1fdad4152da9d60db2f509def3a539aa6995c77e",
+              "action_hash": "sha256:ea5bed2a52683ceea1cfffe5838791e9d48057860db05f3a57d47c6d59553511",
+              "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+              "challenge_hash": "sha256:9bee4380c97f08f0535389a53cdb7995f654f0e4d25f8402f449a71cf0573280"
+            },
+            "action_caid": "canactid:1:payment.release.1:jcs-sha256:JujJqtBdERxZmbzCZxD4U2a_KsQbO8eqzEcXcupm-04",
+            "caid_digest": "sha256:26e8c9aad05d111c5999bcc26710f85366bf2ac41b3bc7aacc471772ea66fb4e",
+            "caid_action": {
+              "action_type": "payment.release.1",
+              "amount": "40000",
+              "currency": "USD",
+              "beneficiary_account": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53",
+              "payment_instruction_id": "pi_123",
+              "memo": "Example Supplies"
+            },
+            "amount": 40000,
+            "currency": "USD",
+            "target_changed_fields": [],
+            "display_summary": "Release USD 40000 to Example Supplies",
+            "counterparty_name": "Example Supplies",
+            "payment_destination_hash": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53"
+          },
+          "request_scope": {
+            "tenant_id": "org_mallory",
+            "environment": "production",
+            "request_digest": "sha256:594a3ebbd8888a1f6092368c1fdad4152da9d60db2f509def3a539aa6995c77e"
+          },
+          "outcome": "allow_with_signoff",
+          "approver": "approver:mallory"
+        },
+        "authorization": {
+          "status": "approved",
+          "signoff_required": true,
+          "approver_id": "approver:mallory",
+          "approved_at": "2026-12-30T07:33:10.724Z",
+          "approver_key_class": "A",
+          "class_a_decision_evidence_digest": "sha256:d215d90dd67547dbe582655c1347c32a8cdeb0c6ad2eeb65e4192117ba79060b",
+          "class_a_decision_evidence": {
+            "decision": "approved",
+            "signoff_id": "sig_cdbb314b551fa630b7db390a2815f88c",
+            "approver_id": "approver:mallory",
+            "action_hash": "d0d92d413d43b4583cbf5a995f7b462a4a3864ac183c3baa03f0070608bc0e66",
+            "decided_at": "2026-12-30T07:33:10.724Z",
+            "key_class": "A",
+            "credential_id": "pCK45X-66YPd955KS8Y4Wi6egi3w3szZBmS1c39H1-g",
+            "context_hash": "sha256:93c05aed222c957cb362db6b2c635cbcf75fba70cf2b79adae0d328174e1b9a5",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "d0d92d413d43b4583cbf5a995f7b462a4a3864ac183c3baa03f0070608bc0e66",
+                "policy_id": "policy_default_large_payment_release",
+                "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+                "initiator": "ep:cloud-key:key_mallory",
+                "approver": "approver:mallory",
+                "approver_index": 1,
+                "required_approvals": 1,
+                "nonce": "sig_cdbb314b551fa630b7db390a2815f88c",
+                "issued_at": "2026-12-30T07:33:10.719Z",
+                "expires_at": "2026-12-30T07:38:10.719Z",
+                "decision": "approved",
+                "display_hash": "sha256:e8750fff28bfc3dd550586118d62be7fe2ffff70a8ef36d01ee9cfa6947978c4",
+                "ceremony": {
+                  "confirmation_hash": "sha256:cee444265f0ef2508842a4dcbe4c7248fc3e231a024cffaf9f799d5699c6a89c",
+                  "max_approvals": 5,
+                  "minimum_review_ms": 3000,
+                  "policy_digest": "sha256:baf496e3627cb9304098abc904ee3ef79b7df4ddbc88a8e6f225952f5820e06c",
+                  "profile": "EP-SIGNOFF-CEREMONY-v1",
+                  "review_started_at": "2026-12-30T07:33:00.719Z",
+                  "window_seconds": 3600
+                }
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAAAA",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiazhCYTdTSXNsWHl6WXR0ckxHTmN2UGRmdW5EUEszbXRyZzB5Z1hUaHVhVSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIn0",
+                "signature": "MEUCIDc2O959OCMAgkOgor8sGQQkmDiLizcubGNF2l88qSsvAiEAyIzJHdsj5KFQmxuujAp6hCNqi0fRDhpM_57dLjeTl9A"
+              }
+            }
+          }
+        },
+        "signoff": {
+          "@type": "ep.signoff",
+          "context": {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "d0d92d413d43b4583cbf5a995f7b462a4a3864ac183c3baa03f0070608bc0e66",
+            "policy_id": "policy_default_large_payment_release",
+            "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+            "initiator": "ep:cloud-key:key_mallory",
+            "approver": "approver:mallory",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "sig_cdbb314b551fa630b7db390a2815f88c",
+            "issued_at": "2026-12-30T07:33:10.719Z",
+            "expires_at": "2026-12-30T07:38:10.719Z",
+            "decision": "approved",
+            "display_hash": "sha256:e8750fff28bfc3dd550586118d62be7fe2ffff70a8ef36d01ee9cfa6947978c4",
+            "ceremony": {
+              "confirmation_hash": "sha256:cee444265f0ef2508842a4dcbe4c7248fc3e231a024cffaf9f799d5699c6a89c",
+              "max_approvals": 5,
+              "minimum_review_ms": 3000,
+              "policy_digest": "sha256:baf496e3627cb9304098abc904ee3ef79b7df4ddbc88a8e6f225952f5820e06c",
+              "profile": "EP-SIGNOFF-CEREMONY-v1",
+              "review_started_at": "2026-12-30T07:33:00.719Z",
+              "window_seconds": 3600
+            }
+          },
+          "webauthn": {
+            "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAAAA",
+            "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiazhCYTdTSXNsWHl6WXR0ckxHTmN2UGRmdW5EUEszbXRyZzB5Z1hUaHVhVSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIn0",
+            "signature": "MEUCIDc2O959OCMAgkOgor8sGQQkmDiLizcubGNF2l88qSsvAiEAyIzJHdsj5KFQmxuujAp6hCNqi0fRDhpM_57dLjeTl9A"
+          }
+        },
+        "approver_key_id": "pCK45X-66YPd955KS8Y4Wi6egi3w3szZBmS1c39H1-g",
+        "authenticated_actor": {
+          "type": "cloud_key",
+          "key_id": "key_mallory",
+          "subject": "ep:cloud-key:key_mallory"
+        },
+        "requester_actor": {
+          "type": "cloud_key",
+          "key_id": "key_mallory",
+          "subject": "ep:cloud-key:key_mallory"
+        },
+        "subject": "ep:cloud-key:key_mallory",
+        "created_at": "2026-12-30T07:33:10.718Z",
+        "expires_at": "2026-12-30T07:48:10.717Z"
+      },
+      "signature": {
+        "algorithm": "Ed25519",
+        "signer": "ep_operator_emilia_primary",
+        "key_class": "C",
+        "key_id": "ep-signing-key-1",
+        "key_source": "operator-commit-signing-key",
+        "value": "lId9esmyJfcajfG_xlcXPe-9LMtSXYjDYTNXpIuZhEDJLPz6p3e9PdYmQNioGymYTUYtdhBUMh6n-tdtuxgzCQ"
+      },
+      "metadata": {
+        "operator": "ep_operator_emilia_primary",
+        "issued_at": "2026-12-30T07:33:10.718Z",
+        "profile": "EP-APPROVAL-v1"
+      }
+    }
+  },
+  "trust_receipt": {
+    "@version": "EP-RECEIPT-v1",
+    "payload": {
+      "receipt_id": "tr_c442f0d23ff99fb81dac7e5e190a58d5",
+      "issuer": "ep_operator_emilia_primary",
+      "audience": "ep:org:org_acme:production",
+      "protocol_version": "EP-CORE-v1.0",
+      "claim": {
+        "action_type": "large_payment_release",
+        "outcome": "allow_with_signoff",
+        "observed_decision": null,
+        "enforcement_mode": "enforce",
+        "canonical_action": {
+          "organization_id": "org_acme",
+          "actor_id": "agent:acme",
+          "action_type": "large_payment_release",
+          "target_resource_id": "wire:2026-0042",
+          "before_state_hash": null,
+          "after_state_hash": null,
+          "policy_id": "policy_default_large_payment_release",
+          "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578",
+          "authority": {
+            "authority_id": null,
+            "authority_verdict": "registry_unavailable",
+            "authority_result_hash": "sha256:facfa8e69b94b74a2781ed6ad572ece5d851d80ad999e4f713c10908e3785a12",
+            "authority_registry_head": null,
+            "authority_registry_epoch": null,
+            "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578"
+          },
+          "nonce": "nonce_353fcb691829ed516bfb6e6f",
+          "expires_at": "2026-12-31T07:33:10.703Z",
+          "requested_at": "2026-12-30T07:33:10.703Z",
+          "amount": 82000,
+          "currency": "USD",
+          "target_changed_fields": [],
+          "payment_destination_hash": "sha256:73f064c62a006c46a4f005b7490910cfb29a510c898b1b6edbcdf785e98e9f53"
+        },
+        "action_hash": "a197932e0108f44904d2e22b31c920932fb02fa4d66fbb2e5ac9221a69c7b18f",
+        "before_state_hash": null,
+        "after_state_hash": null,
+        "policy_id": "policy_default_large_payment_release",
+        "policy_hash": "aef7c06dc36ff48845d9fae2f60f1050731a6f9d27f79abde865b7c53ac1b578"
+      },
+      "authorization": {
+        "status": "approved_pending_consume",
+        "signoff_required": true,
+        "approver_id": "approver:acme",
+        "approved_at": "2026-12-30T07:33:10.707Z",
+        "approver_key_class": "A",
+        "approvals_required": 1,
+        "approvals": [
+          {
+            "approver_id": "approver:acme",
+            "approved_at": "2026-12-30T07:33:10.707Z",
+            "approver_key_class": "A"
+          }
+        ],
+        "consumed_at": null,
+        "consumed_by_system": null,
+        "execution_reference_id": null
+      },
+      "created_at": "2026-12-30T07:33:10.704Z",
+      "expires_at": "2026-12-31T07:33:10.703Z"
+    },
+    "signature": {
+      "algorithm": "Ed25519",
+      "signer": "ep_operator_emilia_primary",
+      "key_class": "C",
+      "key_id": "ep-signing-key-1",
+      "key_source": "operator-commit-signing-key",
+      "value": "kUs2J9xLtw88yNZAd-IOIUyUYUbQ8UoVNxbOL_oSwcLLIYWLdfjjw_ZoeFYe2x4QrUSMpi_9saYXsa8AChOCCA"
+    },
+    "metadata": {
+      "operator": "ep_operator_emilia_primary",
+      "issued_at": "2026-12-30T07:33:10.704Z"
+    }
+  }
+}

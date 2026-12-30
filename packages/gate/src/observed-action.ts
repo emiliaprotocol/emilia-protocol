@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: Apache-2.0
+// Execution-field binding for EMILIA Gate. This is the executor-side control
+// that prevents "the signed claim said X, the system mutated Y".
+
+import { approvalActionHash } from '@emilia-protocol/require-receipt';
+import {
+  assertCanonicalJson, canonicalize, EXECUTION_BINDING_VERSION, hashCanonical, isPlainObject,
+} from './execution-binding.js';
+
+type FieldRead =
+  | { state: 'missing' }
+  | { state: 'invalid' }
+  | { state: 'conflict' }
+  | { state: 'valid'; value: any };
+
+/** What a comparison found. Without anything to compare, only the first five members are there. */
+export interface ExecutionBinding {
+  ok: boolean;
+  required: boolean;
+  required_fields: any[];
+  signed_hash: string | null;
+  observed_hash: string | null;
+  '@version'?: string;
+  missing_signed_fields?: PropertyKey[];
+  missing_observed_fields?: PropertyKey[];
+  invalid_signed_fields?: PropertyKey[];
+  invalid_observed_fields?: PropertyKey[];
+  /** Signed twice, in the claim and in `claim.canonical_action`, with different values. */
+  conflicting_signed_fields?: PropertyKey[];
+  mismatched_fields?: PropertyKey[];
+  /** Only with `ok: false`: which field is missing or different, in words. */
+  detail?: string;
+  note?: string;
+}
+
+/**
+ * One own data member of a plain object. `null` is a value here. A getter, a hidden
+ * member or one that a prototype supplies is never read.
+ */
+function ownField(container: unknown, field: PropertyKey): FieldRead {
+  if (!isPlainObject(container)) return { state: 'invalid' };
+  const descriptor = Object.getOwnPropertyDescriptor(container, field);
+  if (!descriptor) return { state: 'missing' };
+  if (descriptor.enumerable !== true || !Object.hasOwn(descriptor, 'value')) return { state: 'invalid' };
+  try {
+    assertCanonicalJson(descriptor.value);
+    return { state: 'valid', value: descriptor.value };
+  } catch {
+    return { state: 'invalid' };
+  }
+}
+
+function ownText(container: unknown, field: string): string | null {
+  const read = ownField(container, field);
+  return read.state === 'valid' && typeof read.value === 'string' ? read.value : null;
+}
+
+/** A field that a manifest lists has to say something: `null` counts as missing there. */
+function listedField(field: FieldRead): FieldRead {
+  return field.state === 'valid' && field.value === null ? { state: 'missing' } : field;
+}
+
+function equalValue(a, b) {
+  return canonicalize(a) === canonicalize(b);
+}
+
+/**
+ * Why the facts in `claim.canonical_action` do not count, or null when they do.
+ *
+ * `@emilia-protocol/require-receipt` reads its `requiredFields` by the same rule, and this
+ * uses its digest function: `claim.action_hash` must be the digest of exactly this object.
+ * The claim must also name the same action type, so the facts of one action never stand in
+ * for those of another.
+ */
+function canonicalActionRefusal(claim: unknown, action: unknown): string | null {
+  if (!isPlainObject(action)) return 'it is not an object';
+  let digest: string;
+  try { digest = approvalActionHash(action); } catch { return 'it has no digest in the form issuers use'; }
+  const claimed = ownText(claim, 'action_hash') ?? '';
+  if (`sha256:${claimed.replace(/^sha256:/, '').toLowerCase()}` !== digest) return 'claim.action_hash is not its digest';
+  const type = ownText(claim, 'action_type');
+  return type && ownText(action, 'action_type') === type ? null : 'claim.action_type names another action type';
+}
+
+/**
+ * Read the signed fields of a claim by one rule.
+ *
+ * An issuer may write the facts of an action into the claim itself, or sign the action as
+ * one object, `claim.canonical_action`, as the EMILIA hosted service does. A field is read
+ * from the claim. A field that the claim does not have is read from the canonical action,
+ * but only when that object is bound to the claim. Where both have the field they must
+ * agree, bound or not: with two values nobody can say which one was approved. Only a
+ * direct member counts, never one further inside.
+ */
+function signedFields(claim: unknown) {
+  const held = ownField(claim, 'canonical_action');
+  const action = held.state === 'valid' ? held.value : null;
+  const refusal = held.state === 'valid' ? canonicalActionRefusal(claim, action) : null;
+  return {
+    refusal,
+    read(field: PropertyKey): FieldRead {
+      const direct = ownField(claim, field);
+      if (direct.state === 'invalid' || held.state === 'invalid') return { state: 'invalid' };
+      const inAction: FieldRead = isPlainObject(action) ? ownField(action, field) : { state: 'missing' };
+      if (direct.state !== 'valid') return refusal === null ? inAction : { state: 'missing' };
+      return inAction.state === 'missing'
+        || (inAction.state === 'valid' && equalValue(inAction.value, direct.value)) ? direct : { state: 'conflict' };
+    },
+  };
+}
+
+export function materialFieldsFor(requirement) {
+  const fields = requirement?.execution_binding?.required_fields;
+  return Array.isArray(fields) ? [...new Set(fields.filter(Boolean))] : [];
+}
+
+/** Name fields for a reader: quoted, on one line, and a dozen at most. */
+function named(fields: readonly PropertyKey[]): string {
+  const shown = fields.slice(0, 12).map((field) => (typeof field === 'string' ? JSON.stringify(field) : String(field)));
+  return `${shown.join(', ')}${fields.length > shown.length ? ` and ${fields.length - shown.length} more` : ''}`;
+}
+
+/** One part of a refusal in words, or null when no field is concerned. */
+function listing(label: string, fields: readonly PropertyKey[]): string | null {
+  return fields.length > 0 ? `${label}: ${named(fields)}` : null;
+}
+
+/** Why nothing can be compared with an observation, or null when its fields can be. */
+function observationRefusal(observedAction: unknown): string | null {
+  const problem = observedAction === undefined || observedAction === null ? 'has no value'
+    : !isPlainObject(observedAction) ? 'is not a plain object'
+      : Reflect.ownKeys(observedAction).length === 0 ? 'is empty'
+        : Reflect.ownKeys(observedAction).some((field) => typeof field !== 'string') ? 'has a member that is not named by text' : null;
+  return problem && `observedAction ${problem}, so nothing can be compared`;
+}
+
+/** Why an observed action has no digest: name the members that are not plain data. */
+export function unreadableObservation(observedAction: unknown): string {
+  const refusal = observationRefusal(observedAction);
+  if (refusal !== null) return refusal;
+  const fields = Reflect.ownKeys(observedAction as object).filter((field) => ownField(observedAction, field).state !== 'valid');
+  return listing('not plain JSON data in observedAction (numbers must be whole)', fields) ?? 'observedAction as a whole is not plain JSON data';
+}
+
+/** Where an observed action differs from the whole action that was signed, field by field. */
+export function wholeActionDifference(receipt: any, observedAction: unknown): string {
+  const signedAction: unknown = receipt?.payload?.claim?.canonical_action;
+  const fields = [...new Set([signedAction, observedAction].flatMap((action) => (isPlainObject(action) ? Reflect.ownKeys(action as object) : [])))];
+  const lacking = (action: unknown) => fields.filter((field) => ownField(action, field).state === 'missing');
+  const different = fields.filter((field) => {
+    const signed = ownField(signedAction, field);
+    const observed = ownField(observedAction, field);
+    return signed.state === 'valid' && observed.state === 'valid' && !equalValue(signed.value, observed.value);
+  });
+  return [
+    'observedAction must be the whole action that was approved',
+    listing('not given by observedAction', lacking(observedAction)),
+    listing('not signed by the receipt', lacking(signedAction)),
+    listing('different in observedAction and in the receipt', different),
+  ].filter((part) => part !== null).join('; ');
+}
+
+/**
+ * Verifies that the signed claim and the executor-observed mutation fields
+ * match. The executor must pass `observedAction` from the system of record, not
+ * from the agent request body.
+ *
+ * A manifest entry lists the fields to compare (`execution_binding.required_fields`).
+ *
+ * `detail` says in words which field is missing or different.
+ */
+export function verifyExecutionBinding({ requirement, receipt, observedAction }: {
+  requirement?: any;
+  receipt?: any;
+  observedAction?: any;
+} = {}): ExecutionBinding {
+  const requiredFields = materialFieldsFor(requirement);
+  if (requiredFields.length === 0) {
+    return { ok: true, required: false, required_fields: [], signed_hash: null, observed_hash: null };
+  }
+
+  const signed = signedFields(receipt?.payload?.claim || {});
+  const observed = observedAction || {};
+  const missingSigned: PropertyKey[] = [];
+  const missingObserved: PropertyKey[] = [];
+  const invalidSigned: PropertyKey[] = [];
+  const invalidObserved: PropertyKey[] = [];
+  const conflictingSigned: PropertyKey[] = [];
+  const mismatched: PropertyKey[] = [];
+  // Null-prototype accumulators. A required field literally named `__proto__`
+  // written onto a plain `{}` hits Object.prototype's setter instead of
+  // creating an own key: the value silently escapes the binding digest, and
+  // when it is an object it repoints the accumulator's prototype so the
+  // aggregate re-check below throws with nothing to attribute the refusal to.
+  const signedValues = Object.create(null);
+  const observedValues = Object.create(null);
+  // Field names accepted into each accumulator, recorded at the point of
+  // acceptance. The aggregate re-check refuses by this list rather than reading
+  // the accumulator back, so a refusal stays attributable for every property
+  // key -- including names no `Object.keys` walk can return.
+  const signedAccepted: PropertyKey[] = [];
+  const observedAccepted: PropertyKey[] = [];
+
+  for (const field of requiredFields) {
+    // Resolve the property key exactly once per iteration. A non-string entry
+    // is coerced on every use, so reading through the raw entry and writing
+    // through it again can address two different properties.
+    const key: PropertyKey = typeof field === 'symbol' ? field : String(field);
+    const expected = listedField(signed.read(key));
+    const actual = listedField(ownField(observed, key));
+    if (expected.state === 'missing') {
+      missingSigned.push(key);
+    } else if (expected.state === 'conflict') {
+      conflictingSigned.push(key);
+    } else if (expected.state === 'invalid') {
+      invalidSigned.push(key);
+    } else {
+      signedValues[key] = expected.value;
+      signedAccepted.push(key);
+    }
+    if (actual.state === 'missing') {
+      missingObserved.push(key);
+    } else if (actual.state !== 'valid') {
+      invalidObserved.push(key);
+    } else {
+      observedValues[key] = actual.value;
+      observedAccepted.push(key);
+    }
+    if (expected.state === 'valid' && actual.state === 'valid'
+        && !equalValue(expected.value, actual.value)) mismatched.push(key);
+  }
+
+  // Per-field checks do not see one object reused by two required fields.
+  // Validate the aggregate graphs before computing either digest.
+  try { assertCanonicalJson(signedValues); } catch {
+    for (const field of signedAccepted) {
+      if (!invalidSigned.includes(field)) invalidSigned.push(field);
+    }
+  }
+  try { assertCanonicalJson(observedValues); } catch {
+    for (const field of observedAccepted) {
+      if (!invalidObserved.includes(field)) invalidObserved.push(field);
+    }
+  }
+
+  const problems = [
+    listing(signed.refusal === null ? 'not signed by the receipt'
+      : `not signed by the receipt (claim.canonical_action does not count: ${signed.refusal})`, missingSigned),
+    listing('signed twice with different values, in claim and in claim.canonical_action', conflictingSigned),
+    listing('not plain JSON data in the receipt', invalidSigned),
+    listing('not given by observedAction', missingObserved),
+    listing(isPlainObject(observed) ? 'not plain JSON data in observedAction (numbers must be whole)'
+      : 'not given, because observedAction is not a plain object', invalidObserved),
+    listing('different in observedAction and in the receipt', mismatched),
+  ].filter((problem) => problem !== null);
+
+  return {
+    '@version': EXECUTION_BINDING_VERSION,
+    ok: problems.length === 0,
+    required: true,
+    required_fields: requiredFields,
+    missing_signed_fields: missingSigned,
+    missing_observed_fields: missingObserved,
+    invalid_signed_fields: invalidSigned,
+    invalid_observed_fields: invalidObserved,
+    ...(conflictingSigned.length > 0 ? { conflicting_signed_fields: conflictingSigned } : {}),
+    mismatched_fields: mismatched,
+    signed_hash: invalidSigned.length === 0 && conflictingSigned.length === 0 ? hashCanonical(signedValues) : null,
+    observed_hash: invalidObserved.length === 0 ? hashCanonical(observedValues) : null,
+    ...(problems.length > 0 ? { detail: problems.join('; ') } : {}),
+    note: 'Executor MUST provide observedAction from the system of record; request-body fields are not a trust source.',
+  };
+}
+
+export default {
+  EXECUTION_BINDING_VERSION,
+  canonicalize,
+  hashCanonical,
+  materialFieldsFor,
+  verifyExecutionBinding,
+};

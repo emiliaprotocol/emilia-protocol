@@ -87,7 +87,8 @@ export function createAdapter({ system, ops }) {
         const actuator = canonicalActuatorObject(typeof spec.actuator === 'function' ? spec.actuator(input, observedAction) : observedAction);
         const out = await gate.run({ selector: spec.selector, receipt, observedAction, requireListed: true }, () => spec.perform(client, actuator));
         if (!out.ok) {
-            const e = new Error(`EMILIA Gate refused ${system}:${op} — ${out.authorization.reason}`);
+            const { reason, detail } = out.authorization;
+            const e = new Error(`EMILIA Gate refused ${system}:${op} — ${reason}${detail ? `: ${detail}` : ''}`);
             e.code = 'EMILIA_RECEIPT_REQUIRED';
             e.status = out.status;
             e.gate = out.authorization;

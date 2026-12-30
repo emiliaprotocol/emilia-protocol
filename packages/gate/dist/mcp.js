@@ -62,19 +62,20 @@ export function gateMcpTool(gate, o = {}, handler) {
     const { tool, protocol = 'mcp', action } = o;
     if (!tool)
         throw new Error('gateMcpTool requires { tool }');
-    const refused = (reason, body = null, status = 428) => ({
+    const refused = (reason, body = null, status = 428, detail = undefined) => ({
         isError: true,
         content: [{
                 type: 'text',
                 // Gate's own 403 is a refusal that no receipt lifts; its challenge says what
                 // has to change. A provider-entry guard may answer 403 without such a text.
-                text: `EMILIA Gate refused "${tool}": ${reason}. ${(status === 403 && body?.required?.how)
+                text: `EMILIA Gate refused "${tool}": ${reason}${detail ? ` (${detail})` : ''}. ${(status === 403 && body?.required?.how)
                     || 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.'}`,
             }],
         _emilia: {
             gate: 'refused',
             status,
             reason,
+            ...(detail ? { detail } : {}),
             challenge: body,
         },
     });
@@ -93,7 +94,7 @@ export function gateMcpTool(gate, o = {}, handler) {
         }
         const out = await gate.run({ selector, receipt, observedAction }, () => handler(args, extra));
         if (!out.ok) {
-            return refused(out.authorization.reason, out.body, out.status);
+            return refused(out.authorization.reason, out.body, out.status, out.authorization.detail);
         }
         const result = out.result;
         // Attach the proof without clobbering a structured tool result.

@@ -54,7 +54,10 @@ import {
   createMemoryAtomicEvidenceBackend,
 } from './evidence.js';
 import { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest } from './action-packs.js';
-import { canonicalize as canonicalizeExecutionBinding, hashCanonical, materialFieldsFor, verifyExecutionBinding } from './execution-binding.js';
+import { canonicalize as canonicalizeExecutionBinding, hashCanonical } from './execution-binding.js';
+import {
+  materialFieldsFor, unreadableObservation, verifyExecutionBinding, wholeActionDifference,
+} from './observed-action.js';
 import { buildReliancePacket, ADMISSIBILITY_VERDICTS } from './reliance-packet.js';
 import {
   claimAssuranceResultCandidate,
@@ -222,7 +225,8 @@ export {
   resolveActionControl,
   validateActionControlManifest,
 } from './action-control-manifest.js';
-export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical, materialFieldsFor, verifyExecutionBinding } from './execution-binding.js';
+export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical } from './execution-binding.js';
+export { materialFieldsFor, verifyExecutionBinding, type ExecutionBinding } from './observed-action.js';
 export { RELIANCE_PACKET_VERSION, ADMISSIBILITY_VERDICTS, buildReliancePacket } from './reliance-packet.js';
 export * from './claim-assurance-result.js';
 export {
@@ -556,6 +560,11 @@ function selectorNamesListedAction(manifest: Obj, selector: Obj): boolean {
   });
 }
 
+/** A refusal for a person to read: its code and, where there is more to say, which field it is about. */
+function refusalInWords(refusal: Obj): string {
+  return typeof refusal?.detail === 'string' ? `${refusal.reason}: ${refusal.detail}` : String(refusal?.reason);
+}
+
 /** The answer for a call that no receipt opens. It must not send anybody to fetch one. */
 function refusalWithoutRemedy(action: string | null, reason: string): ReturnType<typeof receiptChallenge> {
   const { title, how } = NO_RECEIPT_OPENS[reason]!;
@@ -699,12 +708,9 @@ function bindExecutionProof({ authorization, observedAction, binding }) {
   const requirement = authorization?.requirement || {
     execution_binding: { required_fields: binding.required_fields || [] },
   };
-  const replay = verifyExecutionBinding({
-    requirement,
-    receipt: { payload: { claim: observedAction || {} } },
-    observedAction,
-  });
-  const matchesAuthorization = replay.ok
+  // Only the observation is read again. What the receipt signs was compared with it then.
+  const replay = verifyExecutionBinding({ requirement, observedAction });
+  const matchesAuthorization = replay.missing_observed_fields?.length === 0
     && typeof binding.observed_hash === 'string'
     && replay.observed_hash === binding.observed_hash;
   return {
@@ -1696,7 +1702,8 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       evaluated: { policy_id: null, policy_hash: null, tenant_id: null, approvers: [] },
     };
 
-    async function decide(allow, status, reason, extra = {}) {
+    async function decide(allow, status, reason, extra: Obj = {}) {
+      const explained = reason;
       let runtimeExtra = {};
       // Cast to the real transition()/fail() runtime shape: the auto-inferred union
       // widens `ok` to `boolean` on both branches, which defeats the `!runtimeDecision.ok`
@@ -1752,7 +1759,9 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       }
       const out: {
         allow: any; status: any; reason: any; action: any; requirement: any; evidence: any;
-        challenge?: ReturnType<typeof receiptChallenge>; header?: string;
+        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & { rejected?: { reason: string; detail: string } }; header?: string;
         // Attached below via Object.defineProperty (non-enumerable) when a runtime
         // cycle is open; declared here so callers that read it stay type-checked.
         _runtime_cycle_id?: any;
@@ -1768,6 +1777,12 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         const challengeOptions = acquisitionChallengeOptions(requirement, selector, requiredTier, observed);
         out.challenge = receiptChallenge(action, reason, challengeOptions);
         out.header = receiptRequiredHeader({ action, ...challengeOptions });
+        // The code stays what programs compare. The words name the field, never its value.
+        const detail = reason === explained ? extra.detail ?? extra.execution_binding?.detail : undefined;
+        if (typeof detail === 'string') {
+          out.detail = detail;
+          out.challenge.rejected = { reason, detail };
+        }
       }
       return out;
     }
@@ -1869,7 +1884,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       ? safeCanonicalHash(observed)
       : null;
     if (bindsObservedAction && !observedActionHash) {
-      return decide(false, RECEIPT_REQUIRED_STATUS, 'observed_action_invalid');
+      return decide(false, RECEIPT_REQUIRED_STATUS, 'observed_action_invalid', { detail: unreadableObservation(observed) });
     }
     const receiptPolicy = {
       trustedKeys: effectiveKeys,
@@ -1895,7 +1910,10 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     const approvalUnrecorded = v.reason === 'approval_not_recorded';
     if (approvalUnrecorded) v = verifyEmiliaReceipt(receipt, { ...receiptPolicy, allowUnrecordedApproval: true });
     if (!v.ok) {
-      return decide(false, RECEIPT_REQUIRED_STATUS, `receipt_rejected:${v.reason}`, { rejected: v });
+      const detail = v.reason === 'action_hash_mismatch' ? wholeActionDifference(receipt, observed)
+        : v.reason === 'signed_action_required_field_missing' ? `not signed in claim.canonical_action: ${JSON.stringify(v.detail)}`
+          : undefined;
+      return decide(false, RECEIPT_REQUIRED_STATUS, `receipt_rejected:${v.reason}`, { rejected: v, ...(detail ? { detail } : {}) });
     }
     const verifiedReceipt = structuredClone({
       '@version': receipt['@version'],
@@ -3078,7 +3096,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       const out: GateRunResult = await run({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt) }, () => fn(...args), { recordExecution: opts.recordExecution });
       if (!out.ok) {
         const refusal = out.refusal || out.authorization;
-        const e = new Error(`EMILIA Gate refused (${refusal.reason})`) as Error & { code?: string; gate?: any };
+        const e = new Error(`EMILIA Gate refused (${refusalInWords(refusal)})`) as Error & { code?: string; gate?: any };
         e.code = 'EMILIA_RECEIPT_REQUIRED';
         e.gate = refusal;
         throw e;

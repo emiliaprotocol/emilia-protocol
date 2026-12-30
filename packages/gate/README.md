@@ -1181,6 +1181,18 @@ Each pack also defines `execution_binding.required_fields`. The executor must pa
 fields from the real system of record. If the signed claim and observed mutation differ, the gate
 refuses with `execution_binding_failed` before consuming the receipt.
 
+**Where the receipt must sign them.** Directly in the claim (`payload.claim.amount_usd`), or in
+the action that the issuer signs as one object, `payload.claim.canonical_action`. The EMILIA hosted
+service signs a payment only in the second way. Gate reads a field from `canonical_action` only when
+the claim itself does not have it, when `claim.action_hash` is the digest of exactly that object, and
+when both name the same `action_type`. A field that both have must have the same value in both. Only
+a direct member counts, never one further inside.
+
+**What a refusal says.** `out.body.rejected.detail` names the field and what is wrong with it, for
+example `not signed by the receipt: "currency"` or `different in observedAction and in the receipt:
+"amount_usd"`. It does not tell the values. The same text is in `out.authorization.detail`, in the
+error of `gate.guard()` and in the answer of a wrapped MCP tool.
+
 Execution-parameter binding is therefore a **Gate** comparison that holds **only when you supply a
 system-of-record `observedAction`**: Gate can refuse when those observed parameters do not match what
 was authorized, but it does not prove what a provider ultimately executed. If a required field is declared but no

@@ -16,6 +16,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { verifyExecutionBinding, hashCanonical } from '../packages/gate/execution-binding.js';
+import { approvalActionHash } from '../packages/require-receipt/index.js';
 
 const REQUIREMENT = Object.freeze({
   execution_binding: {
@@ -541,5 +542,92 @@ describe('Gate execution-binding — fail-closed on absent observed action', () 
     expect(r.invalid_observed_fields).toEqual(['a', 'b']);
     expect(r.invalid_signed_fields).toEqual([]);
     expect(r.observed_hash).toBeNull();
+  });
+});
+
+// A field is read from the claim, and otherwise from claim.canonical_action: the object
+// an issuer such as the EMILIA hosted service signs as a whole. It counts only when it is
+// bound to the claim, and never against the claim.
+describe('Gate execution-binding — fields signed as claim.canonical_action', () => {
+  const ACTION = { action_type: 'payment.release', amount: 40, payee: 'acct_1' };
+  const DIGEST = approvalActionHash(ACTION);
+  const NUMBERED = { ...ACTION, action_type: 7 };
+  const MANY = { ...ACTION, ...Object.fromEntries(Array.from({ length: 64 }, (_, n) => [`m${n}`, n])) };
+  const CLAIM = { action_type: 'payment.release', canonical_action: ACTION, action_hash: DIGEST };
+  const list = (...required_fields) => ({ execution_binding: { required_fields } });
+  const verify = (claim, observedAction, requirement = list('amount', 'payee')) => (
+    verifyExecutionBinding({ requirement, receipt: { payload: { claim } }, observedAction }));
+
+  it('BINDS fields that only the canonical action has, under either spelling of its digest', () => {
+    for (const action_hash of [DIGEST, DIGEST.slice(7), DIGEST.slice(7).toUpperCase()]) {
+      const r = verify({ ...CLAIM, action_hash }, { amount: 40, payee: 'acct_1' });
+      expect(r.ok, action_hash).toBe(true);
+      expect(r.signed_hash).toBe(hashCanonical({ amount: 40, payee: 'acct_1' }));
+      expect(r.observed_hash).toBe(r.signed_hash);
+      expect(r).not.toHaveProperty('detail');
+    }
+  });
+
+  it('REFUSES another value, and says which field it is about', () => {
+    const r = verify(CLAIM, { amount: 41, payee: 'acct_1' });
+    expect(r.ok).toBe(false);
+    expect(r.mismatched_fields).toEqual(['amount']);
+    expect(r.detail).toBe('different in observedAction and in the receipt: "amount"');
+  });
+
+  it.each([
+    ['no digest', { action_hash: undefined }, 'claim.action_hash is not its digest'],
+    ['another digest', { action_hash: approvalActionHash({ ...ACTION, amount: 41 }) }, 'claim.action_hash is not its digest'],
+    ['a digest that is not text', { action_hash: { toString: () => DIGEST } }, 'claim.action_hash is not its digest'],
+    ['a digest in a list', { action_hash: [DIGEST] }, 'claim.action_hash is not its digest'],
+    ['a digest with its prefix in the middle', { action_hash: `${DIGEST.slice(7, 20)}sha256:${DIGEST.slice(20)}` }, 'claim.action_hash is not its digest'],
+    ['another action type in the claim', { action_type: 'payment.refund' }, 'claim.action_type names another action type'],
+    ['no action type in the claim', { action_type: undefined }, 'claim.action_type names another action type'],
+    ['a number as action type', { action_type: 7, canonical_action: NUMBERED, action_hash: approvalActionHash(NUMBERED) }, 'claim.action_type names another action type'],
+    ['more members than issuers sign', { canonical_action: MANY, action_hash: `sha256:${hashCanonical(MANY)}` }, 'it has no digest in the form issuers use'],
+    ['a list', { canonical_action: [ACTION], action_hash: approvalActionHash([ACTION]) }, 'it is not an object'],
+    ['text', { canonical_action: 'payment.release' }, 'it is not an object'],
+  ])('REFUSES to read a canonical action with %s', (_name, change, why) => {
+    const claim = Object.fromEntries(Object.entries({ ...CLAIM, ...change }).filter(([, value]) => value !== undefined));
+    const r = verify(claim, { amount: 40, payee: 'acct_1' });
+    expect(r.ok).toBe(false);
+    expect(r.missing_signed_fields).toEqual(['amount', 'payee']);
+    expect(r.detail).toBe(`not signed by the receipt (claim.canonical_action does not count: ${why}): "amount", "payee"`);
+    // What the claim says itself does not depend on the canonical action.
+    expect(verify({ ...claim, amount: 40, payee: 'acct_1' }, { amount: 40, payee: 'acct_1' }).ok).toBe(true);
+  });
+
+  it('REFUSES an action type that only one of the two leaves empty', () => {
+    const untyped = { amount: 40, payee: 'acct_1' };
+    const empty = { ...ACTION, action_type: '' };
+    for (const [action_type, canonical_action] of [['payment.release', untyped], ['', empty]]) {
+      const r = verify({ action_type, canonical_action, action_hash: approvalActionHash(canonical_action) }, untyped);
+      expect(r.missing_signed_fields).toEqual(['amount', 'payee']);
+    }
+  });
+
+  it('REFUSES a field with two values, bound or not, and names it', () => {
+    for (const action_hash of [DIGEST, 'sha256:0']) {
+      for (const amount of [41, '40', null]) {
+        const r = verify({ ...CLAIM, action_hash, amount, payee: 'acct_1' }, { amount: 40, payee: 'acct_1' });
+        expect(r.ok).toBe(false);
+        expect(r.conflicting_signed_fields).toEqual(['amount']);
+        expect(r.missing_signed_fields).toEqual([]);
+        expect(r.signed_hash).toBeNull();
+        expect(r.detail).toBe('signed twice with different values, in claim and in claim.canonical_action: "amount"');
+      }
+    }
+    expect(verify({ ...CLAIM, amount: 40 }, { amount: 40, payee: 'acct_1' })).not.toHaveProperty('conflicting_signed_fields');
+  });
+
+  it('REFUSES what cannot be read, instead of looking for it elsewhere', () => {
+    const behindGetter = Object.defineProperty({ ...CLAIM }, 'amount', { get: () => 40, enumerable: true });
+    expect(verify(behindGetter, { amount: 40, payee: 'acct_1' }).invalid_signed_fields).toEqual(['amount']);
+    const { canonical_action: _action, ...rest } = CLAIM;
+    const hiddenAction = Object.defineProperty({ ...rest, amount: 40, payee: 'acct_1' }, 'canonical_action', { value: ACTION, enumerable: false });
+    expect(verify(hiddenAction, { amount: 40, payee: 'acct_1' }).invalid_signed_fields).toEqual(['amount', 'payee']);
+    const nested = { action_type: 'payment.release', details: { amount: 40, payee: 'acct_1' } };
+    expect(verify({ ...CLAIM, canonical_action: nested, action_hash: approvalActionHash(nested) }, { amount: 40, payee: 'acct_1' }).missing_signed_fields)
+      .toEqual(['amount', 'payee']);
   });
 });

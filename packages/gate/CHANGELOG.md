@@ -52,6 +52,31 @@ change. Publish that first, then move this package's pin to it.
 - An `audience` that names nobody, such as an empty string, throws when the gate is built
   (`audience_option_invalid`).
 
+### Breaking: a field that a receipt signs twice must have one value
+
+- An issuer can sign a fact in the claim and again in `claim.canonical_action`. When Gate
+  compares a field that both have, they must agree, whatever the digest says. Otherwise the
+  call is refused as `execution_binding_failed`. Until now Gate read only the claim.
+- **What to change:** nothing, if your issuer builds both from the same action.
+
+### Fixed: an approval of the EMILIA hosted service opens the gate
+
+- The hosted service signs the facts of a payment only as `claim.canonical_action`. Gate
+  looked for them in the claim itself, so it refused every payment approval of the service
+  (`EP-APPROVAL-v1`), with the default manifest, the default action-control manifest and
+  the one that the service publishes. A field that the claim does not have is now read from
+  `claim.canonical_action`, by the rule of `@emilia-protocol/require-receipt`: only when
+  `claim.action_hash` is the digest of exactly that object. Both must also name the same
+  action type. Only a direct member counts.
+- An action-control manifest compares the whole action, as before. Pass every field that
+  was approved: for a hosted payment also `counterparty_name` and `action_caid`.
+
+### Added
+
+- A refusal says which field is missing or different: in `detail` of the authorization, in
+  `rejected.detail` of the 428 body, in the error of `guard()` and of the adapters, and in
+  the answer of a wrapped MCP tool. `reason` stays the code that programs compare.
+
 ### Security: the reliance kernel names every approval that is used up
 
 - `createRelianceKernel().check()` returns `consumption_keys` with an allowed

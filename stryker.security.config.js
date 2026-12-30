@@ -69,20 +69,29 @@ const config = {
     'packages/gate/src/key-registry.ts:77-84',
     'packages/gate/src/key-registry.ts:90-103',
     'packages/gate/src/execution-binding.ts:54-61',
-    'packages/gate/src/execution-binding.ts:112-123',
     // Resolved from semantic anchors for the same reason as the index.ts range
-    // above: these were fixed line numbers into verifyExecutionBinding, and the
-    // per-field pass grew when the `__proto__`-named-field defects were fixed.
-    // The anchors span the whole per-field pass and the whole aggregate-plus-
-    // verdict block, so an edit inside either one cannot slide code out of the
+    // above. The comparison of what was observed with what was signed is in
+    // observed-action.ts: how one signed field is read, when an observation can
+    // be compared at all, the whole per-field pass, and the whole aggregate-plus-
+    // verdict block. An edit inside one of them cannot slide code out of the
     // mutated surface.
     mutationRange(
-      'packages/gate/src/execution-binding.ts',
+      'packages/gate/src/observed-action.ts',
+      'function ownField(container: unknown, field: PropertyKey): FieldRead {',
+      "equalValue(inAction.value, direct.value)) ? direct : { state: 'conflict' };",
+    ),
+    mutationRange(
+      'packages/gate/src/observed-action.ts',
+      'function observationRefusal(observedAction: unknown): string | null {',
+      'so nothing can be compared',
+    ),
+    mutationRange(
+      'packages/gate/src/observed-action.ts',
       'for (const field of requiredFields) {',
       '&& !equalValue(expected.value, actual.value)) mismatched.push(key);',
     ),
     mutationRange(
-      'packages/gate/src/execution-binding.ts',
+      'packages/gate/src/observed-action.ts',
       'try { assertCanonicalJson(signedValues); } catch {',
       'observed_hash: invalidObserved.length === 0',
     ),
