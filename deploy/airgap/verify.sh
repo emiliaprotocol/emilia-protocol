@@ -5,7 +5,8 @@
 #   1. the app is ready: /api/health, reached from this host
 #   2. the rate limiter admits a write, which then fails for want of an API key
 #   3. EP's receipt verification runs with NO network (the core property)
-#   4. the app container genuinely has no egress (the air-gap is real)
+#   4. no container has egress (the air-gap is real): Docker keeps every network
+#      they are on internal, and the app container cannot reach the internet
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,6 +14,7 @@ cd "$HERE"
 # shellcheck disable=SC1091
 [ -f .env.airgap ] && { set -a; . ./.env.airgap; set +a; }
 APP="http://${EP_AIRGAP_APP_ADDRESS:-172.30.250.10}:3000"
+compose() { docker compose --env-file .env.airgap -f docker-compose.airgap.yml "$@"; }
 fail=0
 say() { printf '  %s %s\n' "$1" "$2"; }
 
@@ -48,12 +50,23 @@ else
 fi
 
 echo "▸ 4/4 Egress is blocked (air-gap is real)…"
+# On a host that is itself cut off, the attempt below fails whatever the network is
+# like. So ask Docker first, for every network that a container of this install is on.
+networks="$(compose ps -q 2>/dev/null | xargs -r docker inspect \
+  -f '{{range $name, $network := .NetworkSettings.Networks}}{{println $name}}{{end}}' 2>/dev/null | sort -u | xargs)"
+# shellcheck disable=SC2086
+if [ -z "$networks" ] || ! open="$(docker network inspect -f '{{if not .Internal}}{{.Name}}{{end}}' $networks 2>/dev/null | xargs)"; then
+  say "✗" "could not ask Docker about the networks of this install"; fail=1
+elif [ -n "$open" ]; then
+  say "✗" "a container is on a network that leads off this host: $open"; fail=1
+else
+  say "✓" "Docker gives the containers no route off this host (internal network: $networks)"
+fi
 # From inside the app container, any attempt to reach the outside must fail.
 # Only exit code 7 is that failure; any other means the check did not run.
-docker compose --env-file .env.airgap -f docker-compose.airgap.yml \
-  exec -T app node -e "fetch('http://1.1.1.1',{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0)).catch(()=>process.exit(7))" >/dev/null 2>&1
+compose exec -T app node -e "fetch('http://1.1.1.1',{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0)).catch(()=>process.exit(7))" >/dev/null 2>&1
 case $? in
-  7) say "✓" "app container cannot reach the internet (internal network enforced)" ;;
+  7) say "✓" "the app container cannot reach the internet" ;;
   0) say "✗" "app container reached the internet — network is NOT air-gapped"; fail=1 ;;
   *) say "✗" "could not run the egress check in the app container"; fail=1 ;;
 esac

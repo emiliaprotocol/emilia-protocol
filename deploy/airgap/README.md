@@ -110,10 +110,16 @@ The answer contains the key (`api_key`) once. Store it.
 ## The air-gap guarantee
 
 The `epnet` network is `internal: true`: Docker gives the containers **no route
-off the host**. `verify.sh` proves it by attempting an outbound connection from
-inside the app container and asserting it fails. EP's value still holds with no
-network — receipts, Merkle anchors, and Class-A signoffs verify with pure crypto
-(`verify-offline.sh`).
+off the host**. `verify.sh` asks Docker whether that holds for every network they
+are on, and tries to reach the internet from inside the app container, which has to
+fail. EP's value still holds with no network — receipts, Merkle anchors, and Class-A
+signoffs verify with pure crypto (`verify-offline.sh`).
+
+**The host itself is within reach of the containers:** they can connect to each of its
+services that listens on all addresses, or on `172.30.250.1`. A proxy that passes
+connections on, running on the host like that, would be a way out of the closed
+network. Let it listen on another address only, or do not run one there. Your reverse
+proxy in front of EP is no way out as long as it leads to EP alone.
 
 Hosted EP counts requests in Upstash Redis, which this network cannot reach. Here
 the bundled Postgres counts them (`EP_RATE_LIMIT_BACKEND=postgres`), so the limits
