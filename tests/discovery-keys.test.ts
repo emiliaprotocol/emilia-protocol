@@ -23,12 +23,13 @@ import { _resetForTesting } from '../lib/guard-evidence-receipt.js';
 import { canonicalize, verifyFederatedReceiptOffline } from '../packages/verify/index.js';
 
 // Minimal Supabase stub: every chain resolves to empty so the route's entity
-// query path is a clean no-op (operator_signing_keys is computed before it).
+// query path is a clean no-op, and no operator key is revoked.
 function stubClient() {
   const chain = {
     select: () => chain,
     eq: () => chain,
     order: () => chain,
+    in: () => Promise.resolve({ data: [], error: null }),
     limit: () => Promise.resolve({ data: [], error: null }),
   };
   return { from: () => chain };
@@ -77,6 +78,53 @@ describe('GET /api/discovery/keys — operator signing key', () => {
     const res = await GET();
     const body = await res.json();
     expect(body.operator_signing_keys).toEqual({});
+  });
+
+  describe('with keys kept in EP_COMMIT_SIGNING_KEYS', () => {
+    const KEPT = Buffer.alloc(32, 9);
+    const KEPT_SPKI = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), KEPT]).toString('base64url');
+
+    async function published(revocations: () => unknown, keys: Record<string, unknown> = { 'old-key': KEPT.toString('base64') }) {
+      vi.stubEnv('EP_COMMIT_SIGNING_KEY', crypto.randomBytes(32).toString('base64'));
+      vi.stubEnv('EP_COMMIT_SIGNING_KEY_ID', 'new-key');
+      vi.stubEnv('EP_COMMIT_SIGNING_KEYS', JSON.stringify(keys));
+      _resetForTesting();
+      const client = stubClient();
+      mockGetGuardedClient.mockReturnValue({
+        from: (table: string) => (table === 'revoked_commit_keys'
+          ? { select: () => ({ in: async () => revocations() }) }
+          : client.from()),
+      });
+      return (await (await GET()).json()).operator_signing_keys;
+    }
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('publishes the current key and each kept one under its own label', async () => {
+      const keys = await published(() => ({ data: [], error: null }));
+      expect(Object.keys(keys)).toEqual(['old-key', 'new-key']);
+      expect(keys['old-key']).toEqual({ public_key: KEPT_SPKI, algorithm: 'Ed25519', key_class: 'C', key_id: 'old-key' });
+      expect(keys['new-key'].key_id).toBe('new-key');
+    });
+
+    it('marks a revoked key as compromised, also when it is the current one', async () => {
+      const revoked_at = '2026-12-30T00:00:00+00:00';
+      const old = await published(() => ({ data: [{ kid: 'old-key', revoked_at }], error: null }));
+      expect(old['old-key']).toMatchObject({ status: 'compromised', revoked_at });
+      expect(old['new-key']).not.toHaveProperty('status');
+      const current = await published(() => ({ data: [{ kid: 'new-key', revoked_at }], error: null }));
+      expect(current['new-key']).toMatchObject({ status: 'compromised', revoked_at });
+    });
+
+    it.each([
+      ['fails', () => ({ data: null, error: { message: 'down' } })],
+      ['throws', () => { throw new Error('down'); }],
+    ])('publishes only the current key when the revocation lookup %s', async (_case, revocations) => {
+      expect(Object.keys(await published(revocations))).toEqual(['new-key']);
+    });
+
+    it('leaves out what is no usable key', async () => {
+      expect(Object.keys(await published(() => ({ data: [], error: null }), { typo: 5, spki: KEPT_SPKI }))).toEqual(['new-key']);
+    });
   });
 
   it('limits public key discovery cache to 60 seconds with revalidation', async () => {

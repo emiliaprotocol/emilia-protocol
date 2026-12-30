@@ -1596,7 +1596,8 @@ components:
               enum: [C]
             key_id:
               type: string
-              enum: [ep-signing-key-1]
+              description: Label of the operator key that signed the receipt, as published in /.well-known/ep-keys.json. ep-signing-key-1 unless the operator configured another one.
+              pattern: '^(?!(?:constructor|prototype)$)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'
             key_source:
               type: string
               enum: [operator-commit-signing-key]

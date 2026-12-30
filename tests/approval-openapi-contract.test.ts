@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
+import { isSigningKeyId } from '../lib/env.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const SPEC_PATHS = ['openapi.yaml', 'docs/api/govguard-v1.yaml'];
@@ -205,6 +206,18 @@ describe('connected approval OpenAPI source contract', () => {
       expect(spec.paths[EVIDENCE_PATH].get.description).toContain('action_caid');
       expect(singleLine(spec.paths[EVIDENCE_PATH].get.description))
         .toContain('does not establish authorization');
+    }
+  });
+
+  it('accepts every label an operator can give the receipt signing key, and no other', () => {
+    for (const { relativePath, spec } of SPECS) {
+      const pattern = new RegExp(
+        spec.components.schemas.ApprovalAcquisitionReceipt.properties.signature.properties.key_id.pattern,
+      );
+      for (const label of [
+        'ep-signing-key-1', 'commit-key-2027', 'A', `k${'a'.repeat(63)}`,
+        '', ' key', 'key ', 'two words', 'constructor', 'prototype', `k${'a'.repeat(64)}`,
+      ]) expect(pattern.test(label), `${relativePath} ${JSON.stringify(label)}`).toBe(isSigningKeyId(label));
     }
   });
 

@@ -27,9 +27,8 @@ See `docs/operations/KEY_MANAGEMENT.md` for detailed per-key procedures. Summary
 4. Run `npm run reconstitute` to verify projection consistency.
 
 **Commit Signing Key (`EP_COMMIT_SIGNING_KEY`)** -- Severity S2:
-1. Generate new keypair, rotate environment variables, redeploy.
-2. Remove compromised public key from `EP_COMMIT_SIGNING_KEYS`.
-3. Audit commits signed during compromise window.
+1. Follow the private operator runbook. `KEY_MANAGEMENT.md` lists what must be true when it is complete.
+2. Audit commits signed during compromise window.
 
 ### 2. Write-Path Bypass Detection
 

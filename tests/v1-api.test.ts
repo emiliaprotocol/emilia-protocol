@@ -2046,6 +2046,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     ];
     mockGetGuardedClient.mockReturnValue(makeSupabase({
       audit_events: { resolve: { data: events, error: null } },
+      revoked_commit_keys: { resolve: { data: [], error: null } },
     }));
     const res = await readEvidence(req(), { params: Promise.resolve({ receiptId: 'tr_signed' }) });
     expect(res.status).toBe(200);

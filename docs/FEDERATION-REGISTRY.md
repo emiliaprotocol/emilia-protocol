@@ -54,6 +54,10 @@ receipt.
   verifies receipts issued up to its `retired_at` (rotation safety). A key that
   was stolen verifies nothing; see §1.2. Empty until the operator's first
   signing-key rotation.
+- **`operator_signing_keys`** — where present, the keys the operator itself signs
+  receipts with, by the label that such a receipt carries in `signature.key_id`.
+  Keys that the operator keeps for a rotation are listed next to the current one.
+  §1.2 applies to them as well.
 - **`cache_ttl_seconds`** — how long a relying party MAY cache this document. A
   rotation propagates within this window.
 - **`verify_url_template`** — where to confirm revocation for a given receipt.

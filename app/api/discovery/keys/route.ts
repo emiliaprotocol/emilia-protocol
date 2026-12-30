@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getGuardedClient } from '@/lib/write-guard';
-import { getEvidenceSigningKeypair } from '@/lib/guard-evidence-receipt';
-import { getCommitSigningConfig } from '@/lib/env';
+import { getOperatorVerificationKeys } from '@/lib/guard-evidence-receipt';
+import { readSigningKeyRevocations } from '@/lib/signing-key-revocations';
 
 /**
  * GET /api/discovery/keys
@@ -15,12 +15,14 @@ import { getCommitSigningConfig } from '@/lib/env';
  * Rewritten from /.well-known/ep-keys.json via next.config.js.
  *
  * Document shape (PIP-006 §"Federation contract" + §"Security considerations"):
- *   - operator_signing_keys: the operator's commit signing key(s) (key_class C,
- *                      ep-signing-key-1) that sign /evidence EP-RECEIPT-v1
- *                      documents. Published so a verifier following a receipt's
- *                      discovery link can pin the signer out-of-band. PUBLIC SPKI
- *                      only — never the seed; omitted when no real key is
- *                      configured so an ephemeral dev key is never advertised.
+ *   - operator_signing_keys: the operator's commit signing key(s) (key_class C),
+ *                      by label, that sign /evidence EP-RECEIPT-v1 documents: the
+ *                      current one, and those the operator keeps for a rotation.
+ *                      Published so a verifier following a receipt's discovery
+ *                      link can pin the signer out-of-band. A revoked key carries
+ *                      status "compromised" and revoked_at, and verifies nothing.
+ *                      PUBLIC SPKI only — never the seed; omitted when no real key
+ *                      is configured so an ephemeral dev key is never advertised.
  *   - keys:            currently-valid federation signing keys, by entity_id
  *   - historical_keys: retired keys, by entity_id. A key retired by rotation
  *                      carries retired_at, so receipts signed before the rotation
@@ -40,29 +42,44 @@ const BASE = 'https://www.emiliaprotocol.ai';
 // rotation or revocation event.
 const CACHE_TTL_SECONDS = 60;
 
-export async function GET(): Promise<NextResponse> {
-  // The operator commit signing key (key_class C, ep-signing-key-1) signs the
-  // /evidence EP-RECEIPT-v1 documents. Publish its PUBLIC half here so a verifier
-  // that follows a receipt's discovery link can pin the signer out-of-band. Only
-  // the public SPKI is ever exposed — the seed (EP_COMMIT_SIGNING_KEY) never
-  // leaves getEvidenceSigningKeypair(). Omitted when no real key is configured
-  // (dev/test) so we never advertise an ephemeral key.
-  const operator_signing_keys = {};
+/**
+ * The operator commit signing keys (key_class C) sign the /evidence
+ * EP-RECEIPT-v1 documents. Publish their PUBLIC halves here so a verifier that
+ * follows a receipt's discovery link can pin the signer out-of-band. Only the
+ * public SPKI is ever exposed — the seed (EP_COMMIT_SIGNING_KEY) never leaves
+ * lib/guard-evidence-receipt.ts.
+ *
+ * A label revoked with POST /api/commit-keys/revoke is published as compromised
+ * (docs/FEDERATION-REGISTRY.md §1.2), also while its key is still configured.
+ * While the revocations cannot be read, only the current signer is published: a
+ * kept key may be one that was revoked.
+ */
+async function publishedOperatorKeys(): Promise<Record<string, Record<string, unknown>>> {
+  let keys: ReturnType<typeof getOperatorVerificationKeys>;
   try {
-    if (getCommitSigningConfig().signingKey) {
-      const kp = getEvidenceSigningKeypair();
-      if (kp?.publicKeySpkiB64u) {
-        operator_signing_keys['ep-signing-key-1'] = {
-          public_key: kp.publicKeySpkiB64u,
-          algorithm: 'Ed25519',
-          key_class: 'C',
-          key_id: 'ep-signing-key-1',
-        };
-      }
-    }
+    keys = getOperatorVerificationKeys();
   } catch {
-    // Misconfigured key -> advertise nothing rather than 500.
+    return {}; // Misconfigured key -> advertise nothing rather than 500.
   }
+  if (keys.length === 0) return {};
+
+  const revokedAt = await readSigningKeyRevocations(keys.map((key) => key.keyId));
+  const published: Record<string, Record<string, unknown>> = {};
+  for (const { keyId, publicKeySpkiB64u, current } of keys) {
+    if (!revokedAt && !current) continue;
+    published[keyId] = {
+      public_key: publicKeySpkiB64u,
+      algorithm: 'Ed25519',
+      key_class: 'C',
+      key_id: keyId,
+      ...(revokedAt?.has(keyId) ? { status: 'compromised', revoked_at: revokedAt.get(keyId) } : {}),
+    };
+  }
+  return published;
+}
+
+export async function GET(): Promise<NextResponse> {
+  const operator_signing_keys = await publishedOperatorKeys();
 
   const base = {
     version: '1.1',

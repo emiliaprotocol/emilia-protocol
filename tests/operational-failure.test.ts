@@ -49,7 +49,9 @@ vi.mock('../lib/delegation.js', () => ({
 }));
 
 vi.mock('../lib/env.js', () => ({
-  getCommitSigningConfig: () => ({ signingKey: null, isProduction: false, trustedKeys: null }),
+  DEFAULT_SIGNING_KEY_ID: 'ep-signing-key-1',
+  getCommitSigningConfig: () => ({ signingKeyId: 'ep-signing-key-1', signingKey: null, isProduction: false, trustedKeys: null }),
+  signingKeyIdConflict: () => null,
   getKeyCustodyConfig: () => ({
     mode: 'local-dev',
     keyId: null,

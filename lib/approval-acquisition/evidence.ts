@@ -15,6 +15,7 @@ import {
 import { hashCanonicalAction } from '@/lib/guard-policies.js';
 import { receiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import { recomputePaymentReleaseActionIdentity } from './contract.js';
 import type { ApprovalAcquisitionRow } from './store.js';
 
@@ -120,7 +121,7 @@ function signApprovalReceipt(payload: Record<string, any>): SignedApprovalReceip
       algorithm: 'Ed25519',
       signer: payload.issuer,
       key_class: 'C',
-      key_id: 'ep-signing-key-1',
+      key_id: keypair.keyId,
       key_source: 'operator-commit-signing-key',
       value: signatureValue,
     },
@@ -312,7 +313,15 @@ export async function loadApprovalStatus(
   if (!created) return deriveApprovalStatus(row, data, now);
   const approval = await evaluateReceiptApprovals(supabase, { created, events: data, now });
   if (approval.undetermined) throw new ApprovalEvidenceError();
-  return deriveApprovalStatus(row, data, now, { approval });
+  const result = deriveApprovalStatus(row, data, now, { approval });
+  if (result.status === 'approved') {
+    try {
+      await assertSigningKeyNotRevoked(result.receipt.signature.key_id);
+    } catch {
+      throw new ApprovalEvidenceError();
+    }
+  }
+  return result;
 }
 
 export const _internals = {
