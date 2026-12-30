@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const SESSION_ID = '00000000-0000-4000-8000-000000000001';
+const SESSION_EXPIRES_AT = '2099-08-03T00:00:00.000Z';
+// Passkey ceremonies and the trial expire on their own, well before the session.
+const CEREMONY_EXPIRES_AT = '2099-07-04T00:05:00.000Z';
+const TRIAL_EXPIRES_AT = '2099-07-05T00:00:00.000Z';
 const BOND_ID = '00000000-0000-4000-8000-000000000002';
 const BOND_DIGEST = `sha256:${'b'.repeat(64)}`;
 const ATTEMPT_ID = `arena_attempt_${'a'.repeat(32)}`;
@@ -57,7 +61,7 @@ async function seedPendingRecords(page: Page, records: PendingRecordSeed[]) {
 function recoveredSession(overrides: Record<string, unknown> = {}) {
   return {
     session_id: SESSION_ID,
-    expires_at: '2099-08-03T00:00:00.000Z',
+    expires_at: SESSION_EXPIRES_AT,
     authority_state: 'asserted',
     passkey_registered: true,
     passkey_asserted: true,
@@ -71,6 +75,53 @@ function recoveredSession(overrides: Record<string, unknown> = {}) {
     },
     ...overrides,
   };
+}
+
+// Exactly what POST passkey/assert/verify and POST trial return. Neither carries
+// the session's expires_at, so a stub that adds it hides the client losing it.
+function assertedSession() {
+  return {
+    session_id: SESSION_ID,
+    authority_state: 'asserted',
+    passkey_registered: true,
+    passkey_asserted: true,
+    bond_id: BOND_ID,
+    bond_digest: BOND_DIGEST,
+  };
+}
+
+function provisionedTrial() {
+  return {
+    session_id: SESSION_ID,
+    authority_state: 'asserted',
+    passkey_asserted: true,
+    bond_id: BOND_ID,
+    bond_digest: BOND_DIGEST,
+    trial_token: TRIAL_TOKEN,
+    trial_expires_at: TRIAL_EXPIRES_AT,
+  };
+}
+
+function sidebarSessionExpiry(page: Page) {
+  return page.getByRole('complementary', { name: 'Current authority envelope' })
+    .locator('dl > div')
+    .filter({ hasText: 'Session expiry' })
+    .locator('dd');
+}
+
+async function addVirtualAuthenticator(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 }
 
 async function seedRecoverableSession(page: Page) {
@@ -412,18 +463,7 @@ test.describe('Agent Adoption committed-response recovery', () => {
 
   test('resumes assertion with the existing credential after registration commit response loss', async ({ page }) => {
     await seedRecoverableSession(page);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    });
+    await addVirtualAuthenticator(page);
 
     let registrationCommitted = false;
     let asserted = false;
@@ -497,10 +537,10 @@ test.describe('Agent Adoption committed-response recovery', () => {
       }
       if (request.method() === 'POST' && path.endsWith('/passkey/assert/verify')) {
         asserted = true;
-        return json(route, recoveredSession());
+        return json(route, assertedSession());
       }
       if (request.method() === 'POST' && path.endsWith('/trial')) {
-        return json(route, { ...recoveredSession(), trial_token: TRIAL_TOKEN }, 201);
+        return json(route, provisionedTrial(), 201);
       }
       return route.continue();
     });
@@ -520,6 +560,7 @@ test.describe('Agent Adoption committed-response recovery', () => {
     await expect(page.getByRole('heading', { name: /Put a user-present passkey gesture/ })).toBeVisible();
     await page.getByRole('button', { name: 'Continue with passkey →' }).click();
     await expect(page.getByRole('heading', { name: 'Push on the boundary.' })).toBeVisible();
+    await expect(sidebarSessionExpiry(page)).toHaveText(SESSION_EXPIRES_AT);
 
     expect(registrationOptionsCount).toBe(1);
     expect(assertionOptionsCount).toBe(1);
@@ -527,5 +568,80 @@ test.describe('Agent Adoption committed-response recovery', () => {
       (sessionId) => window.localStorage.getItem(`emilia_agent_adoption_passkey:${sessionId}`),
       SESSION_ID,
     )).toBeNull();
+  });
+});
+
+test.describe('Agent Adoption passkey ceremony', () => {
+  test('keeps the session expiry in the sidebar after a new passkey is registered and asserted', async ({ page }) => {
+    await addVirtualAuthenticator(page);
+    let credentialId = '';
+
+    await page.route('**/api/adopt/sessions**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/adopt/sessions') {
+        return json(route, {
+          session_id: SESSION_ID,
+          authority_state: 'draft',
+          passkey_registered: false,
+          passkey_asserted: false,
+          bond_digest: BOND_DIGEST,
+          expires_at: SESSION_EXPIRES_AT,
+        }, 201);
+      }
+      if (path.endsWith('/passkey/register/options')) {
+        return json(route, {
+          ceremony_token: 'registration-ceremony-token',
+          options: {
+            challenge: Buffer.from('agent-adoption-registration-challenge').toString('base64url'),
+            rp: { id: 'localhost', name: 'EMILIA Agent Adoption' },
+            user: {
+              id: Buffer.from(SESSION_ID).toString('base64url'),
+              name: SESSION_ID,
+              displayName: SESSION_ID,
+            },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+          },
+          expires_at: CEREMONY_EXPIRES_AT,
+        });
+      }
+      if (path.endsWith('/passkey/register/verify')) {
+        credentialId = (request.postDataJSON() as { attestation: { id: string } }).attestation.id;
+        return json(route, { credential_id: credentialId, registered: true }, 201);
+      }
+      if (path.endsWith('/passkey/assert/options')) {
+        return json(route, {
+          ceremony_token: 'assertion-ceremony-token',
+          options: {
+            challenge: Buffer.from('agent-adoption-assertion-challenge').toString('base64url'),
+            rpId: 'localhost',
+            userVerification: 'required',
+            allowCredentials: [{ id: credentialId, type: 'public-key', transports: ['internal'] }],
+          },
+          expires_at: CEREMONY_EXPIRES_AT,
+        });
+      }
+      if (path.endsWith('/passkey/assert/verify')) return json(route, assertedSession());
+      if (path.endsWith('/trial')) return json(route, provisionedTrial(), 201);
+      return route.abort();
+    });
+
+    await page.goto('/adopt');
+    await expect(sidebarSessionExpiry(page)).toHaveText('Not opened');
+    // The server-rendered button is clickable before hydration, so retry the first step.
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Give it a job' }).click();
+      await expect(page.getByRole('heading', { name: 'Name one consequential job.' }))
+        .toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await page.getByRole('radio', { name: /Vendor intake/ }).check();
+    await page.getByRole('button', { name: 'Set an allowance' }).click();
+    await page.getByRole('radio', { name: /Cautious/ }).check();
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await page.getByRole('button', { name: 'Continue with passkey →' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Push on the boundary.' })).toBeVisible();
+    await expect(sidebarSessionExpiry(page)).toHaveText(SESSION_EXPIRES_AT);
   });
 });
