@@ -204,6 +204,10 @@ Historical entries below retain the labels used when they were written.
   a person.
 - The dual-authorization tier (≥ $1M) depends on the action type and the
   amount only. A release that also names a money-destination field keeps it.
+- The policy engine needs a named person for an action type it has no rule for,
+  a misspelled one included. The hosted routes refuse such a type before that,
+  with `400 invalid_action_type`. So does `scripts/emilia-gate.mjs --action`,
+  with exit 2 and the list of the types it knows.
 - A request that carries both `target_changed_fields` and its older name
   `changed_fields` with different contents is refused with
   `400 ambiguous_changed_fields`.

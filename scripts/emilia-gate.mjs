@@ -25,7 +25,7 @@ import crypto from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readFileSync as _r } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { evaluateGuardPolicy, GUARD_ACTION_TYPES, GUARD_DECISIONS } from '../lib/guard-policies.js';
+import { evaluateGuardPolicy, GUARD_ACTION_TYPES, GUARD_DECISIONS, isKnownGuardAction } from '../lib/guard-policies.js';
 import { strictJsonGate } from '../lib/strict-json.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ── Shell-command → action classifier ────────────────────────────────────────
@@ -211,8 +211,11 @@ async function main() {
         catch {
             failClosed('Could not parse the action as strict JSON.');
         }
+        if (!isKnownGuardAction(input?.actionType)) {
+            failClosed(`The guard policy has no action type ${JSON.stringify(input?.actionType ?? null)}.`, `Known action types: ${Object.values(GUARD_ACTION_TYPES).join(', ')}.`);
+        }
         const base = evaluateGuardPolicy(input);
-        verdict = { actionType: input.actionType || 'custom', engine: 'guard-policies', what: 'a policy-engine action', ...base };
+        verdict = { actionType: input.actionType, engine: 'guard-policies', what: 'a policy-engine action', ...base };
         subject = input.actorId ? `actor:${input.actorId}` : subject;
     }
     else if (command) {

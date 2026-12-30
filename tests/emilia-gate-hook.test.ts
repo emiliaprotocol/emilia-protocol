@@ -19,6 +19,27 @@ function hook(input, env = {}) {
   });
 }
 
+function action(input: object) {
+  return spawnSync(process.execPath, ['--import', tsLoader, script, '--action', JSON.stringify(input), '--json'], { cwd: root, encoding: 'utf8' });
+}
+
+describe('scripts/emilia-gate.mjs --action', () => {
+  it.each(['vendor_bank_acount_change', 'credit_limit_change', '', undefined])('refuses the action type %j and names the ones it knows', (actionType) => {
+    const r = action({ actionType, targetChangedFields: ['display_name'] });
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(`no action type ${JSON.stringify(actionType ?? null)}`);
+    for (const known of ['vendor_bank_account_change', 'large_payment_release', 'policy_rollout']) expect(r.stderr).toContain(known);
+  });
+
+  it('decides the ones it knows', () => {
+    const held = action({ actionType: 'vendor_bank_account_change' });
+    expect([held.status, JSON.parse(held.stdout).verdict.decision]).toEqual([2, 'allow_with_signoff']);
+    const passed = action({ actionType: 'benefit_address_change', targetChangedFields: ['display_name'] });
+    expect([passed.status, JSON.parse(passed.stdout).verdict.decision]).toEqual([0, 'allow']);
+  });
+});
+
 describe('scripts/emilia-gate.mjs hook fail-closed behavior', () => {
   it('holds on malformed hook JSON', () => {
     const r = hook('{not-json');
