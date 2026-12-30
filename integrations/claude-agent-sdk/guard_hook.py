@@ -7,7 +7,8 @@ human approves on their own device (Face ID / passkey), with an offline-verifiab
 Trust Receipt. For such a call the hook answers
 
     allow   only once a named human has approved it
-    deny    when that human rejects it, or policy denies it
+    deny    when that human rejects it, policy denies it, or the approval was
+            already used for another run
     ask     in every other case (FAIL-CLOSED): policy requires no signoff, nobody
             decides in time, an error, no API key
 

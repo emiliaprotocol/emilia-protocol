@@ -16,7 +16,7 @@ options = ClaudeAgentOptions(
         matcher=None,
         hooks=[emilia_pretooluse],
         timeout=600,         # longer than the hook waits for a person
-        on_failure="block",  # a check that crashes or hangs stops the call
+        on_failure="block",  # a check that crashes stops the call
     )]},
 )
 async with ClaudeSDKClient(options=options) as client:
@@ -29,16 +29,19 @@ Configuration (env): `EP_API_KEY`, `EP_ORG_ID` — without them the hook still
 fails closed to `permissionDecision: "ask"` for risky calls (a free safety
 net). `EP_SIGNOFF_TIMEOUT_S` (default 280, max 590) bounds the wait.
 
-Keep both `timeout` and `on_failure`. The SDK gives a hook 60 seconds unless you say
-otherwise, and without `on_failure="block"` a hook that crashes or runs out of time
-counts as "no opinion": the call then goes ahead. `on_failure` needs a current
-claude-agent-sdk (checked with 0.2.205).
+Keep `on_failure="block"`. Without it, a hook that crashes counts as "no opinion",
+and a call that your permission rules or mode already allow goes ahead. A hook that
+runs out of time blocks the call
+[in any case](https://code.claude.com/docs/en/agent-sdk/hooks#hook-timeout). The SDK
+gives it 600 seconds unless you set `timeout`, which has to be longer than
+`EP_SIGNOFF_TIMEOUT_S`. `on_failure` needs a current claude-agent-sdk (checked with
+0.2.205).
 
 Behavior:
 
 | Call | Decision |
 |---|---|
-| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, or if policy denies the call; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
+| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
 | destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (never sent to the policy engine) |
 | everything else | passes through untouched |
 
