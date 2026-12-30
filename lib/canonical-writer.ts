@@ -375,6 +375,15 @@ function unavailable(what: string, error: unknown): { error: string; status: num
   return { error: `Could not look up the ${what}. Try again later.`, status: 503 };
 }
 
+/**
+ * The database did not confirm a change to a dispute. Never report that as done.
+ * It may have been made all the same, if only the answer was lost.
+ */
+function unsaved(what: string, error: unknown): { error: string; status: number } {
+  logger.error(`[canonical-writer] ${what} could not be saved:`, error);
+  return { error: `Could not save the ${what}. Look up the dispute before you send it again.`, status: 503 };
+}
+
 export interface FileDisputeParams {
   receipt_id: string;
   reason: string;
@@ -490,10 +499,11 @@ export async function canonicalRespondDispute(
     return { error: 'Response deadline has passed (7 days from filing)', status: 410 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({ response, response_evidence: evidence || null, responded_at: now, status: 'under_review', updated_at: now })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('dispute response', updateError);
 
   await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'under_review');
 
@@ -535,7 +545,7 @@ export async function canonicalResolveDispute(
     return { error: `resolution must be one of: ${validResolutions.join(', ')}`, status: 400 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({
       status: resolution,
@@ -546,6 +556,7 @@ export async function canonicalResolveDispute(
       updated_at: now,
     })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('resolution', updateError);
 
   if (resolution === 'reversed') {
     await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'reversed', 0.0);
@@ -588,10 +599,11 @@ export async function canonicalWithdrawDispute(disputeId: string, withdrawerEnti
     return { error: 'Only the filer can withdraw a dispute.', status: 403 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({ status: 'withdrawn', updated_at: now })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('withdrawal', updateError);
 
   await updateReceiptDisputeStatus(supabase, dispute.receipt_id, null);
   await refreshTrustProfile(dispute.entity_id);
@@ -703,7 +715,7 @@ export async function canonicalResolveAppeal(
     return { error: `resolution must be one of: ${validResolutions.join(', ')}`, status: 400 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({
       status: resolution,
@@ -714,6 +726,7 @@ export async function canonicalResolveAppeal(
       updated_at: now,
     })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('appeal resolution', updateError);
 
   if (resolution === 'appeal_reversed') {
     // Determine new graph_weight based on what the original resolution was

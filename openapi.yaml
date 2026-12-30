@@ -2106,7 +2106,7 @@ paths:
         '200':
           description: Response recorded
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/resolve:
     post:
@@ -2146,7 +2146,7 @@ paths:
         '404':
           description: Dispute not found
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/{disputeId}/adjudicate:
     post:
@@ -2257,7 +2257,7 @@ paths:
         '404':
           description: Dispute not found
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/withdraw:
     post:
@@ -2279,7 +2279,7 @@ paths:
         '200':
           description: Dispute withdrawn
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   # ===========================================================================
   # Delegations
@@ -3430,6 +3430,8 @@ paths:
                           format: date-time
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '503':
+          description: The API key or the handshakes could not be read; try again later
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -5276,8 +5278,10 @@ paths:
       tags: [Cloud]
       summary: Signoff dashboard summary
       description: |
-        Summary dashboard data for signoff operations: counts by status,
-        recent activity, and processing metrics.
+        Counts of the tenant's signoff challenges: `pending` (issued or viewed),
+        `completed` (approved or consumed), `expired` and `total`. A challenge
+        that records no tenant is not counted, and the service records none when
+        it issues one.
         Requires read permission.
       security:
         - BearerAuth: []
@@ -5309,8 +5313,8 @@ paths:
           description: Cloud API authentication required
         '403':
           description: Read permission required
-        '500':
-          description: Dashboard query failed
+        '503':
+          description: The API key or a count could not be read; try again later
 
   /api/cloud/signoff/escalate:
     post:

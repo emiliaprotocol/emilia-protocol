@@ -382,24 +382,40 @@ Historical entries below retain the labels used when they were written.
 
 ### A failed lookup is not a missing record
 
-- When a receipt, dispute, commit, need, handshake, delegation, principal or proof cannot be
-  read, the endpoints that look it up answer `503` and log the reason; the codes are in
-  `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`, or `200` with an
-  empty or negative result. `GET /api/verify/{receiptId}`, which needs no key, said "Receipt
-  not found" about a genuine receipt. A record that is not there is answered as before.
+- When the record cannot be read, these answer `503` and log the reason: the public receipt
+  check, the dispute, need, delegation and principal endpoints, reading, listing and revoking
+  a handshake, filing a report or a dispute about a commit, and checking a commitment proof.
+  The codes are in `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`,
+  `500`, or `200` with an empty or negative result. `GET /api/verify/{receiptId}`, which needs
+  no key, said "Receipt not found" about a genuine receipt. A record that is not there is
+  answered as before. Some other endpoints still answer `500` in this case, among them
+  handshake verification and `GET /api/commit/{commitId}`.
 - `GET /.well-known/ep-keys.json` answers `503` with `Cache-Control: no-store` when the keys
   cannot be read. It answered `200` with no keys.
 - The pages `/r/{receiptId}` and `/signoff/{signoffId}` say that the record cannot be loaded
   right now. They said that it does not exist.
 - Dispute adjudication stores no recommendation when the shared history cannot be read; it
-  stored "inconclusive". A commitment proof gets no verdict when the receipts cannot be read;
-  it was called invalid.
-- `GET /api/identity/lineage/{entityId}`, `GET /api/trust/domain-score/{entityId}` and the
-  Cloud signoff dashboard return data. Their queries could not succeed against the deployed
-  schema, so all three always answered with an empty result or zeros. The dashboard now
-  reports a failed count instead of showing zero.
+  stored "inconclusive".
+- Issuing a commitment proof, and verifying one that has expired or whose entity is active,
+  still answer `500` also with a healthy database, because the proof cannot be saved. This
+  has not changed.
+- `GET /api/trust/domain-score/{entityId}` returns data. It looked receipts up by the wrong
+  id and answered with an empty result.
+- `GET /api/identity/lineage/{entityId}` no longer needs the database to declare a reference
+  between claims and decisions. Where that was missing, it answered with empty lists.
+- The Cloud signoff dashboard counts the statuses that a challenge can have: issued and
+  viewed as `pending`, approved and consumed as `completed`. It counted two that no challenge
+  can have, so both stayed at zero. A challenge that the service issues today records no
+  tenant, so the dashboard does not count it. A count that cannot be read is answered with
+  `503`, not reported as zero.
 - What to change: treat a `503` as "ask again later", never as an answer about the record.
   Keep a cached key directory when the fetch fails.
+
+### A dispute change that was not saved is not reported as done
+
+- `POST /api/disputes/respond`, `/resolve`, `/withdraw` and `/appeal/resolve` answer `503`
+  when the database does not confirm the change to the dispute. They answered success.
+- What to change: on a `503`, look up the dispute before you send the request again.
 
 ### `POST /api/disputes/respond` accepts a response without evidence
 

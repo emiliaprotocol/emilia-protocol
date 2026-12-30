@@ -8,8 +8,8 @@ import { logger } from '../../../../../lib/logger.js';
 /**
  * GET /api/cloud/signoff/dashboard
  *
- * Summary dashboard data for signoff operations:
- * counts by status, recent activity, and processing metrics.
+ * Counts of the tenant's signoff challenges: pending (issued or viewed),
+ * completed (approved or consumed), expired and total.
  * Requires: read permission.
  */
 export async function GET(request: NextRequest) {
@@ -25,12 +25,12 @@ export async function GET(request: NextRequest) {
         .from('signoff_challenges')
         .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId)
-        .eq('status', 'pending'),
+        .in('status', ['challenge_issued', 'challenge_viewed']),
       supabase
         .from('signoff_challenges')
         .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId)
-        .eq('status', 'completed'),
+        .in('status', ['approved', 'consumed']),
       supabase
         .from('signoff_challenges')
         .select('challenge_id', { count: 'exact', head: true })
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
     // A count that could not be read is not a count of zero.
     const failed = [pending, completed, expired, total].find((result) => result.error);
-    if (failed) return epDbError(500, 'signoff_dashboard_query_failed', failed.error, 'cloud/signoff/dashboard');
+    if (failed) return epDbError(503, 'signoff_dashboard_query_failed', failed.error, 'cloud/signoff/dashboard');
 
     return NextResponse.json({
       summary: {

@@ -72,6 +72,9 @@ export async function POST(
     if (err.name === 'HandshakeError' && err.status < 500) {
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
+    if (err.name === 'HandshakeError' && err.status === 503) {
+      return epDbError(503, 'handshake_lookup_failed', err.cause, 'handshake:revoke');
+    }
     logger.error('Handshake revocation error:', err);
     return protocolWriteProblem(err, 'Handshake revocation');
   }

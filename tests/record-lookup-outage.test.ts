@@ -117,6 +117,7 @@ const LOOKUPS: Record<string, Lookup> = {
   'POST /api/needs/{id}/complete': { call: async () => (await route('needs/[id]/complete')).POST(post('/api/needs/need_1/complete'), at({ id: 'need_1' })), fails: [503, 'need_lookup_failed'], missing: [404, 'need_not_found'] },
   'POST /api/needs/{id}/rate': { call: async () => (await route('needs/[id]/rate')).POST(post('/api/needs/need_1/rate'), at({ id: 'need_1' })), fails: [503, 'need_lookup_failed'], missing: [404, 'need_not_found'] },
   'GET /api/handshake/{handshakeId}': { call: async () => (await route('handshake/[handshakeId]')).GET(get(`/api/handshake/${HANDSHAKE}`), at({ handshakeId: HANDSHAKE })), fails: [503, 'EP-9002'], missing: [403, 'EP-1002'] },
+  'GET /api/handshake': { call: async () => (await route('handshake')).GET(get('/api/handshake')), fails: [503, 'EP-9002'], missing: [200, ''] },
   'POST /api/handshake/{handshakeId}/revoke': { call: async () => (await route('handshake/[handshakeId]/revoke')).POST(post(`/api/handshake/${HANDSHAKE}/revoke`, { reason: 'No longer needed.' }), at({ handshakeId: HANDSHAKE })), fails: [503, 'handshake_party_lookup_failed'], missing: [403, 'not_party'] },
   'GET /api/delegations/{delegationId}/verify': { call: async () => (await route('delegations/[delegationId]/verify')).GET(get('/api/delegations/ep_dlg_1/verify'), at({ delegationId: 'ep_dlg_1' })), fails: [503, 'delegation_lookup_failed'], missing: [200, ''] },
   'POST /api/delegations/create': { call: async () => (await route('delegations/create')).POST(post('/api/delegations/create', { agent_entity_id: 'agent-1', scope: ['transact'] })), fails: [503, 'entity_lookup_failed'], missing: [404, 'entity_not_found'] },
@@ -130,7 +131,7 @@ const LOOKUPS: Record<string, Lookup> = {
   'POST /api/trust/zk-proof': { call: async () => (await route('trust/zk-proof')).POST(post('/api/trust/zk-proof', { entity_id: 'acme-bot', claim: { type: 'receipt_count_above', threshold: 1 } })), fails: [503, 'trust_evaluation_unavailable'], missing: null },
   'GET /api/trust/domain-score/{entityId}': { call: async () => (await route('trust/domain-score/[entityId]')).GET(get('/api/trust/domain-score/acme-bot'), at({ entityId: 'acme-bot' })), fails: [503, 'trust_evaluation_unavailable'], missing: [200, ''] },
   'GET /api/discovery/keys': { call: async () => (await route('discovery/keys')).GET(), fails: [503, 'keys_lookup_failed'], missing: [200, ''] },
-  'GET /api/cloud/signoff/dashboard': { call: async () => (await route('cloud/signoff/dashboard')).GET(get('/api/cloud/signoff/dashboard')), fails: [500, 'signoff_dashboard_query_failed'], missing: [200, ''] },
+  'GET /api/cloud/signoff/dashboard': { call: async () => (await route('cloud/signoff/dashboard')).GET(get('/api/cloud/signoff/dashboard')), fails: [503, 'signoff_dashboard_query_failed'], missing: [200, ''] },
 };
 
 /** The error code of an answer, in either of the two error formats the API has. */
@@ -263,6 +264,59 @@ describe('a failure after the first lookup', () => {
     if (table === 'handshake_parties') await expect(listHandshakes({}, ENTITY.entity_id)).rejects.toMatchObject({ code: 'DB_ERROR' });
   });
 
+  const PARTY = { id: 'p1', handshake_id: HANDSHAKE, entity_ref: ENTITY.entity_id };
+  const HANDSHAKE_ROWS = { handshake_parties: [PARTY], handshakes: [{ handshake_id: HANDSHAKE, status: 'initiated' }] };
+
+  it.each(['handshakes', 'handshake_presentations', 'handshake_bindings', 'handshake_results'])('answers 503 for a handshake when %s cannot be read', async (table) => {
+    withRows(HANDSHAKE_ROWS, table);
+
+    const response = await LOOKUPS['GET /api/handshake/{handshakeId}'].call();
+
+    expect([response.status, codeOf(await response.text())]).toEqual([503, 'EP-9002']);
+    expect(logged()).toContain('ECONNREFUSED');
+  });
+
+  it('answers 503 for the handshake list when the handshakes cannot be read', async () => {
+    withRows(HANDSHAKE_ROWS, 'handshakes');
+
+    const response = await LOOKUPS['GET /api/handshake'].call();
+
+    expect([response.status, codeOf(await response.text())]).toEqual([503, 'EP-9002']);
+    expect(logged()).toContain('ECONNREFUSED');
+  });
+
+  it.each([
+    ['the handshake', 'handshakes', 1],
+    // The route reads the parties first; this is the second read, inside the write.
+    ['its parties', 'handshake_parties', 2],
+  ])('answers 503, and revokes nothing, when %s cannot be read', async (_what, table, failing) => {
+    const writes = withRows(HANDSHAKE_ROWS);
+    const healthy = database;
+    let reads = 0;
+    database = (asked, url, method) => (asked === table && ++reads === failing ? 'down' : healthy(asked, url, method));
+
+    const response = await LOOKUPS['POST /api/handshake/{handshakeId}/revoke'].call();
+    const text = await response.text();
+
+    expect([response.status, codeOf(text), writes]).toEqual([503, 'handshake_lookup_failed', []]);
+    expect(text).not.toMatch(/ECONNREFUSED|fetch failed/);
+    expect(logged()).toContain('ECONNREFUSED');
+  });
+
+  it.each([
+    ['the entity', 'entities'],
+    ['the earlier reports', 'trust_reports'],
+  ])('answers 503, and files no report, when the abuse check cannot read %s', async (_what, table) => {
+    const writes = withRows({ entities: [ENTITY] }, table);
+
+    const response = await LOOKUPS['POST /api/disputes/report'].call();
+    const text = await response.text();
+
+    expect([response.status, codeOf(text), writes]).toEqual([503, 'report_failed', []]);
+    expect(text).not.toMatch(/ECONNREFUSED|fetch failed/);
+    expect(logged()).toContain('ECONNREFUSED');
+  });
+
   it('does not report a signoff as unused when that cannot be read', async () => {
     const { isSignoffConsumed } = await import('@/lib/signoff');
     database = () => 'down';
@@ -286,6 +340,60 @@ describe('a failure after the first lookup', () => {
 
     expect([response.status, (await response.json()).status]).toEqual([200, 'under_review']);
     expect(writes).toContain('PATCH disputes');
+  });
+});
+
+describe('the Cloud signoff dashboard', () => {
+  it('counts the challenges of the tenant by the statuses the table allows', async () => {
+    const migration = fs.readFileSync(path.resolve(import.meta.dirname, '../supabase/migrations/049_accountable_signoff.sql'), 'utf8');
+    const allowed = [...migration.match(/CHECK \(status IN \(([^)]*)\)\)/)![1].matchAll(/'(\w+)'/g)].map((match) => match[1]);
+    // One challenge of the tenant in every status.
+    database = (_table, url) => {
+      expect(url.searchParams.get('tenant_id')).toBe(`eq.${TENANT}`);
+      const filter = url.searchParams.get('status');
+      const wanted = filter ? filter.replace(/^(eq|in)\./, '').replace(/[()"]/g, '').split(',') : allowed;
+      return allowed.filter((status) => wanted.includes(status)).map((status) => ({ challenge_id: status }));
+    };
+
+    const response = await LOOKUPS['GET /api/cloud/signoff/dashboard'].call();
+
+    expect(allowed).toHaveLength(7);
+    expect((await response.json()).summary).toEqual({ pending: 2, completed: 2, expired: 1, total: 7 });
+  });
+});
+
+describe('a dispute change that cannot be saved', () => {
+  const dispute = (id: string, status: string) => ({
+    id: 'd1', dispute_id: id, receipt_id: 'ep_r_1', entity_id: ENTITY.id, filed_by: ENTITY.id, status,
+    response_deadline: '2999-01-01T00:00:00Z', receipt: { submitted_by: ENTITY.id },
+  });
+  const CHANGES: [string, string, object, string][] = [
+    ['respond', 'open', { response: 'It was delivered.' }, ''],
+    ['resolve', 'under_review', { resolution: 'upheld', rationale: 'The receipt holds.' }, 'resolution_failed'],
+    ['withdraw', 'open', {}, ''],
+    ['appeal/resolve', 'appealed', { resolution: 'appeal_upheld', rationale: 'The first ruling stands.' }, 'appeal_resolution_failed'],
+  ];
+
+  it.each(CHANGES)('POST /api/disputes/%s answers 503, changes nothing else, and can be sent again', async (name, status, body, code) => {
+    const id = `ep_disp_unsaved_${name}`;
+    const writes: string[] = [];
+    let saving = false;
+    database = (table, _url, method) => {
+      if (method !== 'GET' && method !== 'HEAD') writes.push(`${method} ${table}`);
+      if (table !== 'disputes') return [];
+      return method === 'PATCH' && !saving ? { code: '57014', message: 'canceling statement due to statement timeout' } : [dispute(id, status)];
+    };
+    const send = async () => (await route(`disputes/${name}`)).POST(post(`/api/disputes/${name}`, { dispute_id: id, ...body }));
+
+    const failed = await send();
+    const text = await failed.text();
+
+    expect([failed.status, codeOf(text), writes]).toEqual([503, code, ['PATCH disputes']]);
+    expect(text).not.toMatch(/statement timeout/);
+    expect(logged()).toContain('statement timeout');
+
+    saving = true;
+    expect((await send()).status).toBe(200);
   });
 });
 
