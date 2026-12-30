@@ -134,8 +134,10 @@ The system requests verification. This is the authorization gate -- either the a
 ```
 POST /api/handshake/{id}/verify
 {
-  "action_hash": "EXPECTED-BINDING-HASH",
-  "policy_hash": "EXPECTED-POLICY-HASH"
+  "nonce": "BINDING-NONCE",
+  "action_hash": "EXPECTED-ACTION-HASH",
+  "policy_hash": "EXPECTED-POLICY-HASH",
+  "payload": { "...": "the payload from the first step, unchanged" }
 }
 ```
 

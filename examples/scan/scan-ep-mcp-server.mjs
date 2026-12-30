@@ -5,7 +5,7 @@
 //   node examples/scan/scan-ep-mcp-server.mjs
 //
 // Dogfood: run @emilia-protocol/scan against EMILIA's OWN MCP server (mcp-server/
-// index.js, 36 tools) and print the honest report. Reproducible on every run — it
+// index.js, 38 tools) and print the honest report. Reproducible on every run — it
 // re-derives the tool list from source, so it can never go stale. This is the
 // "don't trust the claim, run the check" ethos applied to our own adoption tool.
 //

@@ -23,6 +23,7 @@ import {
   evaluateReceiptApprovals,
   receiptNeedsSeveralPeople,
 } from '@/lib/guard-approvals.js';
+import { approvedValues, describeOutcomeReport } from '@/lib/execution/outcome-report';
 import { signEvidenceReceipt } from '@/lib/guard-evidence-receipt.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
 import { loadReceiptAudience } from '@/lib/receipt-audience.js';
@@ -164,6 +165,7 @@ export async function GET(
         action_hash: base.action_hash,
         before_state_hash: base.before_state_hash,
         after_state_hash: base.after_state_hash,
+        approved_values: approvedValues(base.execution_binding),
       },
       policy: {
         id: base.policy_id,
@@ -206,6 +208,9 @@ export async function GET(
         consumed_by_system: consumed?.after_state?.consumed_by_system || null,
         execution_reference_id: consumed?.after_state?.execution_reference_id || null,
       },
+      // What was reported to have run. Null while nobody has reported, which says
+      // nothing about whether the action ran.
+      execution: describeOutcomeReport(events, base.execution_binding),
       replay_attempts: replays.length,
       timeline: events.map((e) => ({
         timestamp: e.created_at,

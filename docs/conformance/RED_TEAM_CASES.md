@@ -108,7 +108,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Threat class**: Actor spoofing
 - **Attack description**: Entity submits a receipt scoring itself (submitter == target entity).
 - **Expected result**: Reject via `createReceipt` self-scoring guard.
-- **Test coverage**: `adversarial-breakage.test.js` line 269 -- "auto-submit with entity_id that does not match authenticated principal is rejected"
+- **Test coverage**: `adversarial-breakage.test.js` line 269 -- "auto-submit by an entity about itself is rejected"
 - **Code mitigation**: `lib/canonical-writer.js` `canonicalSubmitAutoReceipt()` self-score check
 
 ### RT-012: System actor bypass for initiation

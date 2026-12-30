@@ -670,9 +670,8 @@ export function getApprovalAcquisitionConfig(): {
 // =============================================================================
 
 /**
- * Shared secret for authenticating machine-to-machine auto-submit requests.
- * Must be set in production. In development, a missing key causes requests
- * to be rejected with 401.
+ * Not needed. /api/receipts/auto-submit takes an API key and refuses this secret,
+ * because it is not a registered entity. It is read only to tell its holder so.
  */
 export function getAutoSubmitSecret(): string | null {
   return process.env.EP_AUTO_SUBMIT_SECRET || null;

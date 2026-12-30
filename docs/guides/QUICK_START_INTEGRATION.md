@@ -70,13 +70,19 @@ A handshake is a structured identity exchange between two parties before a
 trust decision is made. You declare who is involved, which policy governs,
 and what mode of exchange to use.
 
+Handshakes have policies of their own. Pick one and take its `policy_id`:
+
+```bash
+curl "$EP_BASE/api/handshake-policies" -H "Authorization: Bearer $EP_KEY"
+```
+
 ```bash
 curl -X POST "$EP_BASE/api/handshake" \
   -H "Authorization: Bearer $EP_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "mode": "mutual",
-    "policy_id": "standard",
+    "policy_id": "0b7c3c1e-6f0e-4d0a-9b1f-2f5f0c9f4a11",
     "parties": [
       { "entity_ref": "your-agent-entity-id", "role": "initiator" },
       { "entity_ref": "counterparty-entity-id", "role": "responder" }
@@ -89,21 +95,27 @@ curl -X POST "$EP_BASE/api/handshake" \
 ```json
 {
   "handshake_id": "hs_abc123def456",
-  "status": "pending",
+  "status": "initiated",
   "mode": "mutual",
-  "policy_id": "standard",
+  "policy_id": "0b7c3c1e-6f0e-4d0a-9b1f-2f5f0c9f4a11",
+  "action_hash": "b32e054c2afc...",
+  "policy_hash": "45847e40f0e5...",
   "parties": [
-    { "entity_ref": "your-agent-entity-id", "role": "initiator" },
-    { "entity_ref": "counterparty-entity-id", "role": "responder" }
+    { "entity_ref": "your-agent-entity-id", "party_role": "initiator", "verified_status": "pending" },
+    { "entity_ref": "counterparty-entity-id", "party_role": "responder", "verified_status": "pending" }
   ],
-  "created_at": "2026-03-20T10:00:00Z"
+  "binding": { "nonce": "76c30d3d1713...", "expires_at": "2026-03-20T10:10:00.000Z" }
 }
 ```
 
-Save the `handshake_id`. You will use it in every subsequent step.
+Save the `handshake_id`. You will use it in every subsequent step. Step 4 also
+needs the nonce and the two hashes, in full.
 
 ```bash
 export HS_ID="hs_abc123def456"
+export HS_NONCE="76c30d3d1713..."
+export HS_ACTION_HASH="b32e054c2afc..."
+export HS_POLICY_HASH="45847e40f0e5..."
 ```
 
 **Error cases:**
@@ -123,11 +135,9 @@ curl -X POST "$EP_BASE/api/handshake/$HS_ID/present" \
   -H "Content-Type: application/json" \
   -d '{
     "party_role": "initiator",
-    "presentation_type": "ep_trust_profile",
+    "presentation_type": "self_asserted",
     "claims": {
-      "entity_id": "your-agent-entity-id",
-      "entity_type": "agent",
-      "display_name": "My Agent"
+      "legal_entity": "Your Company Ltd"
     },
     "disclosure_mode": "full"
   }'
@@ -137,26 +147,28 @@ curl -X POST "$EP_BASE/api/handshake/$HS_ID/present" \
 
 ```json
 {
+  "id": "67a62ae9-6426-46bb-bd59-372be9d8471a",
   "handshake_id": "hs_abc123def456",
-  "presentation_id": "pres_789xyz",
   "party_role": "initiator",
-  "presentation_type": "ep_trust_profile",
-  "status": "received",
-  "created_at": "2026-03-20T10:01:00Z"
+  "presentation_type": "self_asserted",
+  "issuer_status": "self_asserted",
+  "verified": false
 }
 ```
 
 The responder does the same with `"party_role": "responder"`.
 
 **Supported presentation types:**
-- `ep_trust_profile` -- Present your EP trust profile
+- `self_asserted` -- Your own statement. It counts only where the policy allows that for your role
 - `verifiable_credential` -- Present a W3C Verifiable Credential
+- `certificate` -- Present a certificate
 - `attestation` -- Present a third-party attestation
+- `delegation_proof` -- Prove that you act for someone else
 
 **Disclosure modes:**
 - `full` -- All claims visible to the counterparty
 - `selective` -- Only specified claims disclosed
-- `zk` -- Zero-knowledge proof of claims
+- `commitment` -- Only a commitment to the claims
 
 **Error cases:**
 - `400` -- Missing required fields (`party_role`, `presentation_type`, `claims`)
@@ -170,11 +182,20 @@ The responder does the same with `"party_role": "responder"`.
 Once all parties have presented, evaluate the handshake against the governing
 policy. This is the trust decision.
 
+**It works once.** Whatever the outcome, the handshake is closed afterwards. A
+value that is missing or wrong rejects it for good, so do not try it out with an
+empty body. `payload` is what you started the handshake with, here nothing.
+
 ```bash
 curl -X POST "$EP_BASE/api/handshake/$HS_ID/verify" \
   -H "Authorization: Bearer $EP_KEY" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d '{
+    "nonce": "'"$HS_NONCE"'",
+    "action_hash": "'"$HS_ACTION_HASH"'",
+    "policy_hash": "'"$HS_POLICY_HASH"'",
+    "payload": {}
+  }'
 ```
 
 **Response (200 OK) -- Accepted:**
@@ -182,9 +203,8 @@ curl -X POST "$EP_BASE/api/handshake/$HS_ID/verify" \
 ```json
 {
   "handshake_id": "hs_abc123def456",
-  "result": "accepted",
-  "reason_codes": [],
-  "evaluated_at": "2026-03-20T10:02:00Z"
+  "outcome": "accepted",
+  "reason_codes": []
 }
 ```
 
@@ -193,23 +213,21 @@ curl -X POST "$EP_BASE/api/handshake/$HS_ID/verify" \
 ```json
 {
   "handshake_id": "hs_abc123def456",
-  "result": "rejected",
+  "outcome": "rejected",
   "reason_codes": [
-    "insufficient_confidence",
-    "dispute_rate_exceeds_policy"
-  ],
-  "evaluated_at": "2026-03-20T10:02:00Z"
+    "missing_presentation_responder",
+    "nonce_mismatch"
+  ]
 }
 ```
 
-**Response (200 OK) -- Partial (awaiting more presentations):**
+**Response (200 OK) -- Partial (a presentation is not verified as strongly as the policy asks):**
 
 ```json
 {
   "handshake_id": "hs_abc123def456",
-  "result": "partial",
-  "reason_codes": ["awaiting_responder_presentation"],
-  "evaluated_at": "2026-03-20T10:02:00Z"
+  "outcome": "partial",
+  "reason_codes": ["unverified_presentation_responder"]
 }
 ```
 

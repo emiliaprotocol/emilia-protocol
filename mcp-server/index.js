@@ -11,7 +11,8 @@
  *
  * DEFAULT ACTION FRONT DOOR:
  *   ep_guard_action    — Request authorization for the exact action
- *   ep_check_signoff   — Check pending, denied, approved, or consumed state
+ *   ep_check_signoff   — Check pending, denied, approved, or consumed state, and what was reported
+ *   ep_report_outcome  — State what an approved action really did
  *   ep_verify_receipt  — Verify the stored receipt and anchor
  *
  * V1.0 ADDITIONS:
@@ -85,6 +86,10 @@ export function normalizeSecureBaseUrl(value, label = 'EP_BASE_URL') {
 const BASE_URL = normalizeSecureBaseUrl(process.env.EP_BASE_URL || DEFAULT_API_URL);
 const API_KEY = process.env.EP_API_KEY || '';
 const APPROVER_ID = process.env.EP_APPROVER_ID || '';
+/** Set by whoever runs the server, never by the agent: may the agent use approvals up itself? */
+const AGENT_MAY_CONSUME = process.env.EP_ALLOW_AGENT_CONSUME === 'true';
+/** How the agent behind this server is named as the system that used an approval. */
+const AGENT_SYSTEM = 'mcp-agent';
 // =============================================================================
 // Auto-Receipt Middleware (Sprint 2)
 // =============================================================================
@@ -94,10 +99,12 @@ const APPROVER_ID = process.env.EP_APPROVER_ID || '';
  * Opt-in is false by default — agents must call ep_configure_auto_receipt
  * to enable. The entity_id and epApiKey are pre-populated from environment
  * variables so the operator doesn't need to expose them to the agent.
+ *
+ * EP_API_KEY is not used here: receipts are not available with an API key.
  */
 const autoReceipt = new AutoReceiptMiddleware({
     epApiUrl: process.env.EP_AUTO_RECEIPT_URL || DEFAULT_API_URL,
-    epApiKey: process.env.EP_AUTO_RECEIPT_KEY || API_KEY,
+    epApiKey: process.env.EP_AUTO_RECEIPT_KEY,
     optIn: process.env.EP_AUTO_RECEIPT_OPT_IN === 'true',
     entityId: process.env.EP_AUTO_RECEIPT_ENTITY_ID || '',
 });
@@ -131,9 +138,71 @@ async function epFetch(path, opts) {
             throw new Error(`EP API returned ambiguous or invalid JSON: ${gate.reason}`);
         data = JSON.parse(raw);
     }
-    if (!res.ok)
-        throw new Error(data.error || data.detail || `EP API error: ${res.status}`);
+    if (!res.ok) {
+        // The handshake routes wrap the reason: { error: { code, message, detail } }.
+        const wrapped = data.error && typeof data.error === 'object' ? data.error : null;
+        const reason = wrapped ? [wrapped.message, wrapped.detail].filter(Boolean).join(': ') : data.error || data.detail;
+        // `code` is the last part of the problem type, for example "receipt_not_consumed".
+        const code = wrapped?.code || String(data.type || '').split('/').pop();
+        throw Object.assign(new Error(reason || `EP API error: ${res.status}`), { status: res.status, code });
+    }
     return data;
+}
+/** No answer, or a fault of the service: the request may or may not have been carried out. */
+const unanswered = (err) => !err.status || err.status >= 500;
+const HOW_TO_CONSUME = AGENT_MAY_CONSUME
+    ? '\nIf no executor guards this action, call ep_consume_approval with this receipt_id and action_hash right before you run it.'
+    : '';
+/**
+ * What was approved, by whom, when it was used and what was reported, from the
+ * evidence of the receipt. If the evidence cannot be read, that is said instead.
+ */
+async function wholePicture(receiptId) {
+    let evidence;
+    try {
+        evidence = await epFetch(`/api/v1/trust-receipts/${encodeURIComponent(receiptId)}/evidence`, { auth: true });
+    }
+    catch (err) {
+        return `details: not available (${err.message})`;
+    }
+    const approved = evidence.action?.approved_values;
+    const values = Object.entries(approved || {}).map(([field, value]) => `${field} ${JSON.stringify(value)}`);
+    const signoff = evidence.signoff || {};
+    const approvals = (signoff.approvals || [])
+        .map(({ approver_id, approved_at, approver_key_class }) => `${approver_id} at ${approved_at}${approver_key_class === 'A' ? ', on their own device' : ''}`);
+    const { consumed_at, consumed_by_system } = evidence.consume || {};
+    // An approval stops counting when its approver loses the authority. It was given all the same.
+    const nobody = signoff.required
+        ? `${signoff.approver_id ? `${signoff.approver_id}, whose approval no longer counts` : 'nobody whose approval counts now'} (${signoff.approval_refusal})`
+        : 'nobody: policy did not require it';
+    return [
+        `approved: ${values.join(', ') || (approved === undefined ? 'not shown by this EMILIA service' : 'only its hash is on file')}`,
+        `approved_by: ${approvals.join('; ') || nobody}`,
+        `used: ${consumed_at ? `${consumed_at} by ${consumed_by_system ? JSON.stringify(consumed_by_system) : 'an unnamed system'}` : 'not yet'}`,
+        ...(consumed_at ? [outcomeOf(evidence.execution)] : []),
+    ].join('\n');
+}
+/** The report on file, always as what it is: the statement of whoever reported. */
+function outcomeOf(report) {
+    if (report === undefined)
+        return 'outcome: this EMILIA service does not show whether one was reported.';
+    if (!report) {
+        return 'outcome: used, outcome not reported. Whether the action ran is not on file. ' +
+            'If it ran, report it with ep_report_outcome.';
+    }
+    // A newer service may know more outcomes. Those are passed on by name, never as done.
+    const reportedAs = report.status === 'executed' ? 'done'
+        : report.status === 'execution_drift' ? 'DIFFERENT from what was approved' : report.status;
+    const differences = (report.different || [])
+        .map(({ field, approved, stated }) => `${field} approved ${JSON.stringify(approved)}, reported ${JSON.stringify(stated)}`);
+    return [
+        `outcome: reported as ${reportedAs} at ${report.reported_at} by ${report.reported_by}` +
+            `${report.execution_id ? ` (reference ${JSON.stringify(report.execution_id)})` : ''}`,
+        ...(differences.length ? [`  different: ${differences.join('; ')}`] : []),
+        ...(report.as_approved?.length ? [`  stated, as approved: ${report.as_approved.join(', ')}`] : []),
+        ...(report.not_stated?.length ? [`  not stated: ${report.not_stated.join(', ')}`] : []),
+        '  This is the statement of whoever reported it. EMILIA compared it with the approval and checked nothing else.',
+    ].join('\n');
 }
 // =============================================================================
 // Tool definitions — trust-profile-first
@@ -171,13 +240,52 @@ const TOOLS = [
         description: 'Poll a pending authorization after ep_guard_action returns BLOCKED. Pass the ' +
             'receipt_id. Returns PENDING, APPROVED_PENDING_CONSUME, CONSUMED, or DENIED. Approval ' +
             'alone is not permission to execute: the executor must match action_hash and atomically ' +
-            'consume the receipt at its own choke point.',
+            'consume the receipt at its own choke point. Once approved it also shows what was ' +
+            'approved, by whom, when the approval was used, and what was reported to have happened.',
         inputSchema: {
             type: 'object',
             properties: {
                 receipt_id: { type: 'string', description: 'The receipt_id returned by ep_guard_action.' },
             },
             required: ['receipt_id'],
+        },
+    },
+    {
+        name: 'ep_report_outcome',
+        description: 'Record what ran, after an approved action was carried out by you or by the executor. ' +
+            'State the values that were REALLY used, taken from the call that was made or from its ' +
+            'result, never copied from the approval. Leave out what you do not know: the record then ' +
+            'says "not stated". One report per approval, so state every value you know, in the same ' +
+            'format as in ep_guard_action: values are compared exactly, and one that differs from the ' +
+            'approval is recorded as a difference. The report is your own statement: ' +
+            'EMILIA compares it with the approval and checks nothing else. Do NOT call this for an ' +
+            'action that failed, or when you do not know whether it ran.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                receipt_id: { type: 'string', description: 'The receipt_id returned by ep_guard_action.' },
+                target_resource_id: { type: 'string', description: 'What it really acted on: an ID as in ep_guard_action.' },
+                amount: { type: 'number', description: 'The amount that was really used.' },
+                currency: { type: 'string', description: 'The currency that was really used.' },
+                destination: { type: 'string', description: 'Where the funds or data really went.' },
+                reference: { type: 'string', description: 'Optional: the ID the other side gave it, e.g. a payment ID.' },
+            },
+            required: ['receipt_id'],
+        },
+    },
+    {
+        name: 'ep_consume_approval',
+        description: 'Use an approval up, right before you run exactly the approved action, once. Only for ' +
+            'actions that no executor guards. This is the WEAKER form: an executor that consumes the ' +
+            'approval itself cannot run anything else, while here only you keep that promise. If the ' +
+            'answer is anything but CONSUMED, do not run the action. Afterwards call ep_report_outcome.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                receipt_id: { type: 'string', description: 'The receipt_id returned by ep_guard_action.' },
+                action_hash: { type: 'string', description: 'The action_hash returned by ep_guard_action for the action you are about to run.' },
+            },
+            required: ['receipt_id', 'action_hash'],
         },
     },
     // PRIMARY: Trust profile (canonical read surface)
@@ -521,17 +629,20 @@ const TOOLS = [
     // Sprint 2: Auto-receipt configuration
     {
         name: 'ep_configure_auto_receipt',
-        description: 'Enable or disable automatic receipt generation for this session. ' +
-            'When enabled, every EP tool call generates a behavioral receipt automatically. ' +
-            'Privacy-preserving: sensitive fields (passwords, tokens, API keys) are redacted before storage. ' +
-            'Receipts are marked unilateral — they cannot be bilateral without counterparty confirmation. ' +
-            'Auto-receipt is opt-in and disabled by default.',
+        description: 'Turn automatic receipts for this session on or off. ' +
+            'NOT AVAILABLE with an EMILIA API key: turning them on returns an error and nothing is sent. ' +
+            'Each one would be your own report about your own entity, and EMILIA does not accept those. ' +
+            'To record what an approved action did, use ep_report_outcome. To record how another entity ' +
+            'did, use ep_submit_receipt. ' +
+            'The setting is for a receipt server with its own credential (EP_AUTO_RECEIPT_KEY). ' +
+            'The server is asked first, and receipts go on only if it accepts. The EMILIA service ' +
+            'currently refuses its own credential as well.',
         inputSchema: {
             type: 'object',
             properties: {
                 enabled: {
                     type: 'boolean',
-                    description: 'Enable (true) or disable (false) auto-receipt generation for this session',
+                    description: 'Turn automatic receipts on (true) or off (false) for this session',
                 },
                 entity_id: {
                     type: 'string',
@@ -724,20 +835,21 @@ const TOOLS = [
         name: 'ep_initiate_handshake',
         description: 'Initiate an EP Handshake — a structured identity exchange between parties. ' +
             'The handshake coordinates mutual presentation of identity proofs before a trust decision. ' +
-            'Requires at least 2 parties and a governing trust policy.',
+            'Requires at least 2 parties and a governing handshake policy. Keep the nonce and the two ' +
+            'hashes it returns: ep_verify_handshake needs them.',
         inputSchema: {
             type: 'object',
             properties: {
-                mode: { type: 'string', description: 'Handshake mode: "mutual", "one-way", "delegated"' },
-                policy_id: { type: 'string', description: 'Trust policy governing the handshake' },
+                mode: { type: 'string', enum: ['basic', 'mutual', 'selective', 'delegated'], description: 'Handshake mode' },
+                policy_id: { type: 'string', description: 'UUID of the handshake policy, which is not one of ep_list_policies. If you do not know it, pass any name: the answer lists the active policies.' },
                 parties: {
                     type: 'array',
-                    description: 'Parties in the handshake (min 2). Each: { entity_ref, role }',
+                    description: 'Parties in the handshake (min 2). Each: { entity_ref, role }. Exactly one is the initiator, and that is the entity of your API key.',
                     items: {
                         type: 'object',
                         properties: {
                             entity_ref: { type: 'string' },
-                            role: { type: 'string' },
+                            role: { type: 'string', enum: ['initiator', 'responder', 'verifier', 'delegate'] },
                         },
                         required: ['entity_ref', 'role'],
                     },
@@ -752,35 +864,40 @@ const TOOLS = [
         name: 'ep_add_presentation',
         description: 'Add an identity presentation (proof) to an active handshake. WRITE: appends ' +
             'the party\'s identity claims to the handshake for evaluation against its policy; ' +
-            'supports full, selective, or zero-knowledge disclosure. Requires auth. Returns ' +
-            'the updated presentation count and handshake state. Call after ' +
+            'supports full or selective disclosure, or only a commitment. Requires auth. Returns ' +
+            'whether the presentation counts as verified. Call after ' +
             'ep_initiate_handshake and before ep_verify_handshake.',
         inputSchema: {
             type: 'object',
             properties: {
                 handshake_id: { type: 'string', description: 'Handshake ID to present to' },
                 party_role: { type: 'string', description: 'Role of the presenting party' },
-                presentation_type: { type: 'string', description: 'Type: "verifiable_credential", "ep_trust_profile", "attestation"' },
-                issuer_ref: { type: 'string', description: 'Optional credential issuer reference' },
-                claims: { type: 'object', description: 'Identity claims being presented' },
-                disclosure_mode: { type: 'string', description: 'Disclosure mode: "full", "selective", "zk"' },
+                presentation_type: { type: 'string', enum: ['self_asserted', 'verifiable_credential', 'certificate', 'attestation', 'delegation_proof'], description: 'What kind of proof this is' },
+                issuer_ref: { type: 'string', description: 'Optional: the key ID of a registered issuer. It proves nothing without issuer_proof.' },
+                issuer_proof: { type: 'object', description: 'Optional: the signature of that issuer, { profile, algorithm, key_id, signature }. Without it the presentation is stored as unverified.' },
+                claims: { type: 'object', description: 'Identity claims being presented. These are kept, others are dropped: legal_entity, legal_name, authorized_signer, sanctions_screened, aml_verified, kyc_verified, role_authority, delegation_proof.' },
+                disclosure_mode: { type: 'string', enum: ['full', 'selective', 'commitment'], description: 'How much of the presentation is disclosed' },
             },
             required: ['handshake_id', 'party_role', 'presentation_type', 'claims'],
         },
     },
     {
         name: 'ep_verify_handshake',
-        description: 'Evaluate all presentations in a handshake against its governing policy — read-only, ' +
-            'no mutation. Returns accepted (all requirements met), rejected (policy violations), ' +
-            'or partial (awaiting presentations), each with reason_codes explaining the outcome. ' +
-            'Call after the parties have added their presentations to decide whether the ' +
-            'handshake clears.',
+        description: 'Evaluate all presentations in a handshake against its governing policy. ONCE: whatever ' +
+            'the answer, the handshake is closed afterwards, and a missing or wrong value rejects it ' +
+            'for good. Call it only after every party has presented. Returns accepted (all requirements ' +
+            'met), rejected (policy violations, or something is missing), expired, or partial (a ' +
+            'presentation is not verified as strongly as the policy asks), with reason_codes.',
         inputSchema: {
             type: 'object',
             properties: {
                 handshake_id: { type: 'string', description: 'Handshake ID to verify' },
+                nonce: { type: 'string', description: 'The nonce that ep_initiate_handshake returned to whoever started the handshake' },
+                action_hash: { type: 'string', description: 'The action_hash from the same answer' },
+                policy_hash: { type: 'string', description: 'The policy_hash from the same answer' },
+                payload: { type: 'object', description: 'The payload the handshake was started with. {} if there was none, as with ep_initiate_handshake.' },
             },
-            required: ['handshake_id'],
+            required: ['handshake_id', 'nonce', 'action_hash', 'policy_hash', 'payload'],
         },
     },
     {
@@ -851,7 +968,7 @@ async function handleTool(name, args) {
             if (!mint.signoff_required) {
                 return `APPROVED_PENDING_CONSUME — policy did not require human signoff.\n` +
                     `receipt_id: ${mint.receipt_id}\naction_hash: ${mint.action_hash}\n` +
-                    `Do NOT execute from this response. The executor must match the exact action and atomically consume this receipt at its choke point.`;
+                    `Do NOT execute from this response. The executor must match the exact action and atomically consume this receipt at its choke point.${HOW_TO_CONSUME}`;
             }
             // 2. Signoff required → open the signoff request for a named human.
             const sign = await epFetch('/api/v1/signoffs/request', {
@@ -874,15 +991,83 @@ async function handleTool(name, args) {
             if (['approved_pending_consume', 'approved'].includes(status)) {
                 return `APPROVED_PENDING_CONSUME — human approval is present.\nreceipt_id: ${args.receipt_id}\n` +
                     `action_hash: ${data.action_hash || 'unavailable'}\n` +
-                    `Do NOT execute from this response. The executor must match the exact action and atomically consume this receipt at its choke point.`;
+                    `${await wholePicture(args.receipt_id)}\n` +
+                    `Do NOT execute from this response. The executor must match the exact action and atomically consume this receipt at its choke point.${HOW_TO_CONSUME}`;
             }
             if (['consumed', 'fulfilled'].includes(status)) {
-                return `CONSUMED — this authorization has already been spent.\nreceipt_id: ${args.receipt_id}\nDo not execute another effect from this response.`;
+                return `CONSUMED — this authorization has already been spent.\nreceipt_id: ${args.receipt_id}\n` +
+                    `${await wholePicture(args.receipt_id)}\nDo not execute another effect from this response.`;
             }
             if (['denied', 'rejected', 'revoked'].includes(status)) {
                 return `DENIED — a human rejected this action.\nreceipt_id: ${args.receipt_id}\nreason: ${data.reason || 'not stated'}\nDo not execute the action.`;
             }
             return `PENDING — awaiting a named human's signoff.\nreceipt_id: ${args.receipt_id}\nstatus: ${status}\nSafe to call again shortly.`;
+        }
+        case 'ep_report_outcome': {
+            if (!API_KEY)
+                return 'Error: EP_API_KEY required. Set it in MCP server config.';
+            // Only what the agent states. A value it leaves out must not be filled in here.
+            const statement = Object.fromEntries(Object.entries({
+                target_resource_id: args.target_resource_id,
+                amount: args.amount,
+                currency: args.currency,
+                payment_address: args.destination,
+            }).filter(([, value]) => value !== undefined && value !== null));
+            if (Object.keys(statement).length === 0) {
+                return 'NOT RECORDED — you stated no value.\nCall ep_report_outcome again with the values that were really used.';
+            }
+            try {
+                await epFetch(`/api/v1/trust-receipts/${encodeURIComponent(args.receipt_id)}/execution`, {
+                    method: 'POST', auth: true,
+                    body: { observed_action: statement, execution_id: args.reference },
+                });
+                return `RECORDED — reported as done.\nreceipt_id: ${args.receipt_id}\n${await wholePicture(args.receipt_id)}`;
+            }
+            catch (err) {
+                if (unanswered(err)) {
+                    console.warn(`[emilia-mcp] The outcome of ${args.receipt_id} was not confirmed: ${err.message}`);
+                    return `NOT CONFIRMED — the report may not have been recorded: ${err.message}\nreceipt_id: ${args.receipt_id}\n` +
+                        'Call ep_report_outcome again with the same values. Only one report is kept.';
+                }
+                if (err.code === 'execution_binding_mismatch') {
+                    return `DIFFERENT — what you reported is not what was approved. It is recorded as a difference, not as done.\n` +
+                        `receipt_id: ${args.receipt_id}\n${await wholePicture(args.receipt_id)}\nTell the user, and the person who approved it.`;
+                }
+                // A service from before this kind of report asks for the complete action instead.
+                if (err.code === 'missing_executed_action') {
+                    return `NOT RECORDED — this EMILIA service does not take such reports yet.\nreceipt_id: ${args.receipt_id}`;
+                }
+                if (err.code === 'execution_already_attested') {
+                    return `ALREADY REPORTED — nothing was changed.\nreceipt_id: ${args.receipt_id}\n${await wholePicture(args.receipt_id)}`;
+                }
+                if (err.code === 'receipt_not_consumed') {
+                    return `NOT RECORDED — this approval has not been used, so nothing can have run on it.\nreceipt_id: ${args.receipt_id}\n` +
+                        'If the action ran all the same, it ran without the approval: tell the user.';
+                }
+                throw err;
+            }
+        }
+        case 'ep_consume_approval': {
+            if (!AGENT_MAY_CONSUME) {
+                return 'Error: on this server the agent does not use approvals up. The executor does. ' +
+                    'Whoever runs the server can allow it with EP_ALLOW_AGENT_CONSUME=true.';
+            }
+            if (!API_KEY)
+                return 'Error: EP_API_KEY required. Set it in MCP server config.';
+            try {
+                await epFetch(`/api/v1/trust-receipts/${encodeURIComponent(args.receipt_id)}/consume`, {
+                    method: 'POST', auth: true, body: { action_hash: args.action_hash, executing_system: AGENT_SYSTEM },
+                });
+            }
+            catch (err) {
+                return unanswered(err)
+                    ? `NOT CONFIRMED — the approval may or may not be used up: ${err.message}\nreceipt_id: ${args.receipt_id}\n` +
+                        'Do NOT execute the action. If ep_check_signoff says CONSUMED, ask for a new approval.'
+                    : `NOT CONSUMED — ${err.message}\nreceipt_id: ${args.receipt_id}\nDo NOT execute the action.`;
+            }
+            return `CONSUMED — the approval is used up. Run exactly this action now, once.\nreceipt_id: ${args.receipt_id}\n` +
+                `${await wholePicture(args.receipt_id)}\n` +
+                'Then call ep_report_outcome with the values that were really used. If it fails, or you do not know whether it ran, do not repeat it: tell the user.';
         }
         case 'ep_trust_profile': {
             const data = await epFetch(`/api/trust/profile/${encodeURIComponent(args.entity_id)}`);
@@ -1195,21 +1380,16 @@ async function handleTool(name, args) {
             return out;
         }
         case 'ep_configure_auto_receipt': {
-            const previousState = autoReceipt.optIn;
-            autoReceipt.configure(args.enabled, args.entity_id);
-            const stateChanged = previousState !== autoReceipt.optIn;
-            if (args.enabled) {
-                return (`Auto-receipt enabled for entity: ${args.entity_id}\n` +
-                    `Every EP tool call will now generate a behavioral receipt automatically.\n` +
-                    `Receipts are privacy-preserving (sensitive fields redacted) and marked unilateral.\n` +
-                    `${stateChanged ? 'Status changed from disabled → enabled.' : 'Was already enabled.'}\n` +
-                    `To disable: call ep_configure_auto_receipt with enabled: false.`);
-            }
-            else {
-                return (`Auto-receipt disabled.\n` +
-                    `${stateChanged ? 'Status changed from enabled → disabled.' : 'Was already disabled.'}\n` +
-                    `No further automatic receipts will be generated for this session.`);
-            }
+            const refusal = await autoReceipt.configure(args.enabled, args.entity_id);
+            if (refusal)
+                throw new Error(refusal);
+            if (!args.enabled)
+                return 'Automatic receipts are off. No more are sent in this session.';
+            return (`Automatic receipts are on for entity: ${args.entity_id}\n` +
+                `${new URL(autoReceipt.epApiUrl).host} accepted the credential. It now gets the outcome of every tool call, ` +
+                `without the values you passed in or the text that came back.\n` +
+                `It can still refuse a receipt. That is written to this server's log (stderr), not to a tool's answer.\n` +
+                `To turn them off: call ep_configure_auto_receipt with enabled: false.`);
         }
         case 'ep_delegation_judgment': {
             const data = await epFetch(`/api/attribution/delegation-judgment/${encodeURIComponent(args.principal_id)}`);
@@ -1391,12 +1571,18 @@ async function handleTool(name, args) {
         case 'ep_initiate_handshake': {
             if (!API_KEY)
                 return 'Error: EP_API_KEY required to initiate handshakes.';
+            // The service answers a name with "internal error". The agent chooses from what there is.
+            if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.policy_id)) {
+                const { policies = [] } = await epFetch('/api/handshake-policies', { auth: true });
+                return 'NOT STARTED — policy_id must be the UUID of a handshake policy. The active ones:\n' +
+                    (policies.map((p) => `  ${p.policy_id}  ${p.policy_key}, version ${p.version}, mode ${p.mode}: ${p.name}`).join('\n') || '  none');
+            }
             const body = {
                 mode: args.mode,
                 policy_id: args.policy_id,
                 parties: args.parties,
-                binding: args.binding || null,
-                interaction_id: args.interaction_id || null,
+                binding: args.binding,
+                interaction_id: args.interaction_id,
             };
             const data = await epFetch('/api/handshake', { method: 'POST', auth: true, body });
             let out = `Handshake Initiated\n`;
@@ -1406,8 +1592,12 @@ async function handleTool(name, args) {
             out += `Policy:       ${data.policy_id}\n`;
             out += `Status:       ${data.status}\n`;
             if (data.parties?.length) {
-                out += `Parties:      ${data.parties.map((/** @type {{ entity_ref: string, role: string }} */ p) => `${p.entity_ref} (${p.role})`).join(', ')}\n`;
+                out += `Parties:      ${data.parties.map((p) => `${p.entity_ref} (${p.party_role})`).join(', ')}\n`;
             }
+            out += `\nKeep these for ep_verify_handshake, which works once and until ${data.binding?.expires_at}:\n`;
+            out += `nonce:        ${data.binding?.nonce}\n`;
+            out += `action_hash:  ${data.action_hash}\n`;
+            out += `policy_hash:  ${data.policy_hash}\n`;
             out += `\nNext: each party calls ep_add_presentation to submit identity proofs.`;
             return out;
         }
@@ -1417,37 +1607,60 @@ async function handleTool(name, args) {
             const body = {
                 party_role: args.party_role,
                 presentation_type: args.presentation_type,
-                issuer_ref: args.issuer_ref || null,
+                issuer_ref: args.issuer_ref,
+                issuer_proof: args.issuer_proof,
                 claims: args.claims,
-                disclosure_mode: args.disclosure_mode || null,
+                disclosure_mode: args.disclosure_mode,
             };
             const data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/present`, {
                 method: 'POST', auth: true, body,
             });
             return `Presentation added.\n` +
-                `Presentation ID: ${data.presentation_id}\n` +
+                `Presentation ID: ${data.id}\n` +
                 `Handshake:       ${data.handshake_id}\n` +
                 `Party role:      ${data.party_role}\n` +
                 `Type:            ${data.presentation_type}\n` +
-                `When all parties have presented, call ep_verify_handshake to evaluate.`;
+                `Verified:        ${data.verified ? 'yes' : 'no'} (${data.issuer_status})\n` +
+                `When all parties have presented, call ep_verify_handshake, once.`;
         }
         case 'ep_verify_handshake': {
             if (!API_KEY)
                 return 'Error: EP_API_KEY required to verify handshakes.';
-            const data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/verify`, {
-                method: 'POST', auth: true,
-            });
+            const { nonce, action_hash, policy_hash, payload } = args;
+            // An empty text, or a payload that is no object, counts as missing for the service as well.
+            const missing = Object.entries({ nonce, action_hash, policy_hash, payload: typeof payload === 'object' && payload })
+                .filter(([, value]) => !value).map(([name]) => name);
+            if (missing.length) {
+                return `NOT VERIFIED — nothing was sent, because this is missing: ${missing.join(', ')}.\n` +
+                    'A handshake can be verified once, and a missing value would reject it for good.\n' +
+                    'Whoever started the handshake got the nonce and the hashes. The payload is what it was started with, {} if nothing.';
+            }
+            let data;
+            try {
+                data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/verify`, {
+                    method: 'POST', auth: true, body: { nonce, action_hash, policy_hash, payload },
+                });
+            }
+            catch (err) {
+                if (!unanswered(err))
+                    throw err;
+                return `NOT CONFIRMED — the handshake may have been verified: ${err.message}\nep_get_handshake shows whether it was, and the result.`;
+            }
+            const marks = { accepted: '✓ ACCEPTED', rejected: '✗ REJECTED', partial: '⚠ PARTIAL', expired: '✗ EXPIRED' };
             let out = `Handshake Verification\n`;
             out += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
             out += `Handshake ID: ${data.handshake_id}\n`;
-            out += `Result:       ${data.result === 'accepted' ? '✓ ACCEPTED' : data.result === 'rejected' ? '✗ REJECTED' : '⚠ PARTIAL'}\n`;
+            out += `Result:       ${marks[data.outcome] || data.outcome}\n`;
+            if (data.assurance_achieved)
+                out += `Assurance:    ${data.assurance_achieved}\n`;
             if (data.reason_codes?.length) {
                 out += `Reasons:\n`;
                 for (const r of data.reason_codes)
                     out += `  ${r}\n`;
             }
-            if (data.evaluated_at)
-                out += `Evaluated at: ${data.evaluated_at}\n`;
+            out += data.reason_codes?.includes('binding_already_consumed')
+                ? 'It was accepted before. ep_get_handshake shows that result.\n'
+                : `The handshake is closed.${data.outcome === 'accepted' ? '' : ' To try again, start a new one.'}\n`;
             return out;
         }
         case 'ep_get_handshake': {
@@ -1462,7 +1675,8 @@ async function handleTool(name, args) {
             if (data.parties?.length) {
                 out += `\nParties:\n`;
                 for (const p of data.parties) {
-                    out += `  ${p.entity_ref} (${p.role}) — ${p.presented ? 'presented' : 'awaiting'}\n`;
+                    const presented = data.presentations?.some((pr) => pr.party_role === p.party_role);
+                    out += `  ${p.entity_ref} (${p.party_role}) — ${presented ? 'presented' : 'awaiting'}\n`;
                 }
             }
             if (data.presentations?.length) {
@@ -1569,7 +1783,7 @@ const server = new Server({ name: 'emilia-protocol', version: MCP_SERVER_VERSION
 // commit, delegation, and registry/reputation tools remain implemented, but an
 // agent must not have to sort through them before finding the action guard.
 const ACTION_TOOL_NAMES = new Set([
-    'ep_guard_action', 'ep_check_signoff',
+    'ep_guard_action', 'ep_check_signoff', 'ep_report_outcome',
     'ep_verify_receipt',
 ]);
 const PROTOCOL_TOOL_NAMES = new Set([
@@ -1590,10 +1804,11 @@ const READ_ONLY_TOOLS = new Set([
     'ep_get_commit_status', 'ep_get_handshake', 'ep_install_preflight',
     'ep_leaderboard', 'ep_lineage', 'ep_list_policies', 'ep_principal_lookup',
     'ep_search_entities', 'ep_trust_evaluate', 'ep_trust_profile',
-    'ep_verify_commit', 'ep_verify_delegation', 'ep_verify_handshake',
+    'ep_verify_commit', 'ep_verify_delegation',
     'ep_verify_receipt', 'ep_verify_zk_proof',
 ]);
-const DESTRUCTIVE_TOOLS = new Set(['ep_revoke_commit', 'ep_revoke_handshake']);
+// Verifying a handshake closes it for good, whatever the answer.
+const DESTRUCTIVE_TOOLS = new Set(['ep_consume_approval', 'ep_revoke_commit', 'ep_revoke_handshake', 'ep_verify_handshake']);
 const TOOL_TITLES = {
     ep_add_presentation: 'Add Entity Presentation',
     ep_appeal_dispute: 'Appeal Dispute',
@@ -1601,6 +1816,7 @@ const TOOL_TITLES = {
     ep_bind_receipt_to_commit: 'Bind Receipt to Commit',
     ep_check_signoff: 'Check Signoff Status',
     ep_configure_auto_receipt: 'Configure Auto-Receipts',
+    ep_consume_approval: 'Use Approval Up',
     ep_create_delegation: 'Create Delegation',
     ep_delegation_judgment: 'Record Delegation Judgment',
     ep_dispute_file: 'File Dispute',
@@ -1618,6 +1834,7 @@ const TOOL_TITLES = {
     ep_list_policies: 'List Trust Policies',
     ep_principal_lookup: 'Look Up Principal',
     ep_register_entity: 'Register Entity',
+    ep_report_outcome: 'Report Outcome of Approved Action',
     ep_report_trust_issue: 'Report Trust Issue',
     ep_revoke_commit: 'Revoke Commit',
     ep_revoke_handshake: 'Revoke Handshake',
@@ -1644,19 +1861,23 @@ function withAnnotations(tool) {
         },
     };
 }
-export function advertisedToolsFor({ includeProtocolTools = false, includeRegistryTools = false, } = {}) {
-    if (includeRegistryTools)
-        return TOOLS.map(withAnnotations);
-    const names = new Set(ACTION_TOOL_NAMES);
+export function advertisedToolsFor({ includeProtocolTools = false, includeRegistryTools = false, agentMayConsume = false, } = {}) {
+    const names = new Set(includeRegistryTools ? TOOLS.map((tool) => tool.name) : ACTION_TOOL_NAMES);
     if (includeProtocolTools) {
         for (const name of PROTOCOL_TOOL_NAMES)
             names.add(name);
     }
+    // Only where the operator allows it, also in the complete catalog.
+    if (agentMayConsume)
+        names.add('ep_consume_approval');
+    else
+        names.delete('ep_consume_approval');
     return TOOLS.filter((tool) => names.has(tool.name)).map(withAnnotations);
 }
 const ADVERTISED_TOOLS = advertisedToolsFor({
     includeProtocolTools: INCLUDE_PROTOCOL_TOOLS,
     includeRegistryTools: INCLUDE_REGISTRY_TOOLS,
+    agentMayConsume: AGENT_MAY_CONSUME,
 });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: ADVERTISED_TOOLS }));
 server.setRequestHandler(CallToolRequestSchema, async (request) => {

@@ -56,21 +56,11 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 
 ### 3. Auto-Submit Machine Secret (`EP_AUTO_SUBMIT_SECRET`)
 
-**Purpose**: Authenticates machine-to-machine requests to `/api/receipts/auto-submit`. This endpoint accepts high-volume automated receipt submissions from trusted integrations.
+**Not needed.** `/api/receipts/auto-submit` takes an API key. A request with this secret in the `x-ep-auto-key` header is refused with 403, because a shared secret is not a registered entity and every receipt needs one as its submitter. Any other value in that header gets 401, and so does every value while the secret is not set.
 
-**Where it is used**: `lib/env.js` -- `getAutoSubmitSecret()`.
+**Where it is used**: `lib/env.js` -- `getAutoSubmitSecret()`, to tell the holder of the secret that it is refused.
 
-**Security constraints**:
-- Must be at least 64 characters of cryptographic randomness.
-- Transmitted in request headers, never in query strings or request bodies.
-- In production, a missing secret causes all auto-submit requests to be rejected with 401.
-- In development, a missing secret also causes rejection (no fallback).
-
-**Rotation**:
-1. Generate a new secret: `openssl rand -hex 64`.
-2. Update `EP_AUTO_SUBMIT_SECRET` in Vercel environment variables.
-3. Update all machine clients that call `/api/receipts/auto-submit` to use the new secret.
-4. Redeploy. There is no grace period -- the old secret stops working immediately.
+Leave it unset. A deployment that has it can remove it: nothing depends on it.
 
 ### 4. Cron Secret (`CRON_SECRET`)
 
@@ -137,10 +127,7 @@ Rotation procedure:
 
 ### Auto-Submit Secret Compromised (`EP_AUTO_SUBMIT_SECRET`)
 
-1. **Immediate**: Rotate the secret in Vercel environment variables and redeploy.
-2. Update all legitimate machine clients with the new secret.
-3. Review recent auto-submit receipts in `protocol_events` for anomalous volumes or patterns.
-4. If fraudulent receipts were submitted, dispute them through the standard dispute process.
+The secret gives no access: `/api/receipts/auto-submit` refuses it. Remove it from the Vercel environment variables and redeploy.
 
 ### Commit Signing Key Compromised (`EP_COMMIT_SIGNING_KEY`)
 
@@ -157,9 +144,6 @@ Rotation procedure:
 ```bash
 # API key (done programmatically, but for reference)
 node -e "console.log('ep_live_' + require('crypto').randomBytes(32).toString('hex'))"
-
-# Auto-submit secret
-openssl rand -hex 64
 
 # Ed25519 signing key (32-byte seed, base64)
 openssl rand -base64 32

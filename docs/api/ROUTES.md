@@ -79,9 +79,9 @@ Initiate a new handshake.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `mode` | string | Yes | `basic`, `mutual`, `selective`, `delegated` |
-| `policy_id` | string | Yes | Policy governing this handshake |
+| `policy_id` | string | Yes | Handshake policy, by the `policy_id` that `GET /api/handshake-policies` lists |
 | `parties` | array | Yes | At least 2 party objects (see below) |
-| `payload` | object | No | Canonical payload to bind |
+| `payload` | object | No | Canonical payload to bind. The same payload has to be sent to verify the handshake |
 | `interaction_id` | string | No | Reference to subject interaction |
 | `action_type` | string | No | `install`, `connect`, `delegate`, `transact` |
 | `resource_ref` | string | No | Target resource reference |
@@ -96,7 +96,7 @@ Initiate a new handshake.
 | `role` | string | Yes (`initiator`, `responder`, `verifier`, `delegate`) |
 | `entity_ref` | string | Yes |
 
-**Response** (201): Handshake record with binding details, parties, and binding hash.
+**Response** (201): Handshake record with binding details, parties, and binding hash. Keep `binding.nonce`, `action_hash` and `policy_hash` for the verification.
 
 **Error codes**: `bad_request` (400), `unauthorized` (401), `unauthorized_handshake_access` (403), `handshake_initiation_failed` (500)
 
@@ -175,16 +175,20 @@ unverified.
 
 Evaluate presentations against the policy and consume the binding.
 
+**A handshake is verified once.** Whatever the outcome, it is closed afterwards. A value that is missing or wrong rejects it for good.
+
 **Auth**: Required.
 
 **Request body**:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `payload_hash` | string | No | Hash to match against binding's payload hash |
-| `nonce` | string | No | Nonce to match against binding's nonce |
+| `nonce` | string | Yes | `binding.nonce` from the answer that started the handshake |
+| `action_hash` | string | Yes | `action_hash` from the same answer |
+| `policy_hash` | string | Yes | `policy_hash` from the same answer |
+| `payload` | object | Yes | The payload the handshake was started with, `{}` if there was none |
 
-**Response** (200): Verification result with `outcome` (`accepted`, `rejected`, `partial`, `expired`), `reason_codes[]`, and consumption details.
+**Response** (200): Verification result with `outcome` (`accepted`, `rejected`, `partial`, `expired`) and `reason_codes[]`. `partial` means that a presentation is not verified as strongly as the policy asks.
 
 **Error codes**: `unauthorized` (401), `handshake_verification_failed` (500)
 

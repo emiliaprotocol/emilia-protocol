@@ -2,8 +2,7 @@
  * EMILIA Protocol MCP Server — default settings
  *
  * With no URL configured, tool calls and automatic receipts have to reach the
- * host that serves the API. Both refuse redirects, and a lost automatic receipt
- * is silent, so a default that redirects would go unnoticed.
+ * host that serves the API. Both refuse redirects.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
@@ -37,7 +36,7 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', hosts.fetch);
   vi.stubEnv('EP_BASE_URL', undefined);
   vi.stubEnv('EP_AUTO_RECEIPT_URL', undefined);
-  vi.stubEnv('EP_AUTO_RECEIPT_KEY', undefined);
+  vi.stubEnv('EP_AUTO_RECEIPT_KEY', 'receipt-server-credential');
   vi.stubEnv('EP_API_KEY', 'ep_test_key');
   vi.stubEnv('EP_AUTO_RECEIPT_OPT_IN', 'true');
 });
@@ -69,7 +68,7 @@ describe('default settings', () => {
 
   it('delivers receipts from AutoReceiptMiddleware used on its own', async () => {
     const { AutoReceiptMiddleware } = await import('../auto-receipt.js');
-    const middleware = new AutoReceiptMiddleware({ epApiKey: 'ep_test_key', optIn: true });
+    const middleware = new AutoReceiptMiddleware({ epApiKey: 'receipt-server-credential', optIn: true });
 
     await middleware.wrap('some_tool', async () => 'done')({});
 

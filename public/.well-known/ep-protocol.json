@@ -168,7 +168,7 @@
     "receipts": {
       "POST /api/receipts/submit": "Submit a trust receipt",
       "POST /api/receipts/confirm": "Bilateral confirmation of a receipt",
-      "POST /api/receipts/auto-submit": "Auto-receipt generation"
+      "POST /api/receipts/auto-submit": "Submit a batch of receipts about other entities"
     },
     "disputes": {
       "POST /api/disputes/file": "File a dispute",

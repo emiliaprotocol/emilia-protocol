@@ -6,7 +6,8 @@
  * passkey is software.
  *
  * Only the database is a stand-in. It keeps its tables in memory, with the uniqueness
- * rules and the refusals of the migrations that these routes rely on.
+ * rules and the refusals of the migrations that these routes rely on. The handshake
+ * routes run here as well. Their test adds the tables and functions they need.
  */
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -24,7 +25,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
 
 // ── The database ────────────────────────────────────────────────────────────
 
-const tables: Record<string, Row[]> = {
+export const tables: Record<string, Row[]> = {
   api_keys: [], approver_credentials: [], audit_events: [], authorities: [], authority_registry_epoch: [],
   org_quorum_policies: [], scim_provisioning_tokens: [], signoff_metrics: [], webauthn_challenges: [],
 };
@@ -41,9 +42,9 @@ const ONCE: Record<string, (event: Row) => string> = {
 };
 const onceKey = (event: Row) => ONCE[event.event_type]?.(event);
 
-function add(table: string, ...rows: Row[]): Answer {
-  const taken = new Set(tables[table].map(onceKey));
-  if (rows.map(onceKey).some((key) => key && taken.has(key))) return refuse('duplicate key value', '23505');
+export function add(table: string, ...rows: Row[]): Answer {
+  const taken = new Set(tables[table].flatMap((row) => [row.id, onceKey(row)]));
+  if (rows.flatMap((row) => [row.id, onceKey(row)]).some((key) => key && taken.has(key))) return refuse('duplicate key value', '23505');
   tables[table].push(...rows.map((row) => ({ id: crypto.randomUUID(), created_at: now(), ...structuredClone(row) })));
   return { data: null, error: null };
 }
@@ -92,7 +93,8 @@ class Query implements PromiseLike<Answer> {
       const { column, ascending } = this.by;
       rows.sort((a, b) => String(read(a, column)).localeCompare(String(read(b, column))) * (ascending ? 1 : -1));
     }
-    const data = rows.slice(0, this.most).map((row) => Object.fromEntries(this.columns.map((column) => [column, read(row, column)])));
+    const data = rows.slice(0, this.most).map((row) => (this.columns[0] === '*' ? row
+      : Object.fromEntries(this.columns.map((column) => [column, read(row, column)]))));
     return { data: structuredClone(data), error: null, count: rows.length };
   }
   async maybeSingle() { const { data, error } = this.run(); return { data: data?.[0] ?? null, error }; }
@@ -101,7 +103,7 @@ class Query implements PromiseLike<Answer> {
 }
 
 /** The database functions, with the refusals a client's request can lead to. */
-const functions: Record<string, (args: Row) => Answer> = {
+export const functions: Record<string, (args: Row) => Answer> = {
   resolve_authenticated_actor({ p_key_hash }) {
     const key = tables.api_keys.find((row) => row.key_hash === p_key_hash);
     return { data: key ?? { error: 'auth_failed', reason: 'key_not_found' }, error: null };
@@ -120,7 +122,7 @@ const functions: Record<string, (args: Row) => Answer> = {
     const consumed_at = now();
     const { error } = add('audit_events', {
       event_type: 'guard.trust_receipt.consumed', actor_id: args.p_actor_id, actor_type: 'system', target_type: 'trust_receipt',
-      target_id: args.p_receipt_id, action: 'consume', after_state: { consumed_at, executing_system: args.p_executing_system },
+      target_id: args.p_receipt_id, action: 'consume', after_state: { consumed_at, consumed_by_system: args.p_executing_system },
     });
     return error ? refuse('trust_receipt_already_consumed', '23505') : { data: { consumed_at }, error: null };
   },
@@ -136,7 +138,7 @@ vi.mock('@supabase/supabase-js', () => ({
 // ── The service ─────────────────────────────────────────────────────────────
 
 /** Next.js writes the varying part of a path `[like this]`. */
-const routes = Object.entries(import.meta.glob<Record<string, any>>('../../app/api/v1/{approvers,signoffs,trust-receipts}/**/route.ts'))
+const routes = Object.entries(import.meta.glob<Record<string, any>>('../../app/api/{handshake,handshake-policies,v1/approvers,v1/signoffs,v1/trust-receipts}/**/route.ts'))
   .map(([file, load]) => ({
     load,
     path: new RegExp(`^${file.slice('../../app'.length, -'/route.ts'.length).replace(/\[(\w+)\]/g, '(?<$1>[^/]+)')}$`),
@@ -221,6 +223,7 @@ export async function signUp(approverId: string) {
 
   return {
     organizationId,
+    agentId,
     apiKey: issueKey(agentId, 'read', 'write'),
     approverApiKey: () => issueKey(approverId, 'read', 'write'),
     /** The approver opens the link, reads for five seconds, types the phrase and uses the passkey. */

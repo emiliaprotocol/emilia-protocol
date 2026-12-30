@@ -12,15 +12,16 @@
 
 Identity gets an agent to a tool. It does not establish that the exact payment, deletion, account change, or production action was authorized.
 
-The default server advertises only three tools:
+The default server advertises only four tools:
 
 - **`ep_guard_action`** requests policy evaluation and, when required, named-human signoff for the exact action.
-- **`ep_check_signoff`** reports whether that authorization is pending, denied, approved but unspent, or consumed.
+- **`ep_check_signoff`** reports whether that authorization is pending, denied, approved but unspent, or consumed. Once approved it also shows what was approved, by whom, when it was used and what was reported to have happened.
+- **`ep_report_outcome`** lets the agent state [what an approved action really did](#after-the-action-what-really-ran), for the record.
 - **`ep_verify_receipt`** verifies the stored receipt and anchor through the configured EMILIA service.
 
-This server orchestrates approval. It does **not** own the executor's credentials or consume the receipt at the effect boundary. The executor must still match the approved action and atomically consume the receipt before effect. Use `@emilia-protocol/scan` and `@emilia-protocol/mcp-guard` for that local dispatch wrapper.
+This server orchestrates approval. It does **not** own the executor's credentials or consume the receipt at the effect boundary. The executor must still match the approved action and atomically consume the receipt before effect. (There is a [weaker form](#letting-the-agent-use-an-approval-up) for actions that no executor guards.) Use `@emilia-protocol/scan` and `@emilia-protocol/mcp-guard` for that local dispatch wrapper.
 
-The package still contains the broader protocol and legacy registry catalog. Set `EP_INCLUDE_PROTOCOL_TOOLS=true` for handshake, commit, and delegation tools. Set `EP_INCLUDE_REGISTRY_TOOLS=true` for all 36 tools, including reputation and dispute surfaces.
+The package still contains the broader protocol and legacy registry catalog, 38 tools in all. Set `EP_INCLUDE_PROTOCOL_TOOLS=true` for handshake, commit, and delegation tools. Set `EP_INCLUDE_REGISTRY_TOOLS=true` for the complete catalog, including reputation and dispute surfaces. `ep_consume_approval` has a [setting of its own](#letting-the-agent-use-an-approval-up).
 
 ---
 
@@ -272,18 +273,56 @@ The submitter has 7 days to respond. Trust is suspended pending resolution.
 
 ---
 
+## After the action: what really ran
+
+An approval says what may happen. With `ep_report_outcome` the agent states what did. Once the approval has been used and the action has run, it passes on the values that were really used:
+
+```
+ep_report_outcome(
+  receipt_id="tr_0f3c…",
+  target_resource_id="invoice-1",
+  amount=82000,
+  currency="USD",
+  destination="acct_9",
+  reference="pay_7F3"
+)
+```
+
+`ep_check_signoff` then shows all of it in one place: what was approved, by whom, when and by which system the approval was used, and what was reported.
+
+- A value that is left out reads "not stated". It is never taken from the approval.
+- Values are compared exactly as written. One that differs from the approval is recorded as a difference, not as done.
+- An approval that was used without a report reads "used, outcome not reported".
+- An approval takes one report. If no answer comes, repeat the call: a second report is not kept.
+- The report is the statement of whoever makes it. EMILIA compares it with the approval and checks nothing else, and it does not affect any trust score.
+- Only the values you state and your reference leave your machine. The result of the action does not.
+
+There is no way yet to record that an action failed, or that nobody knows whether it ran. Leave it unreported.
+
+For your own tool handlers, `withMcpReceiptGuard` in `@emilia-protocol/mcp-guard` asks for the approval, uses it up and runs the handler. Give it `observedAction` in `receiptParams`, and it reports what ran as well.
+
+### Letting the agent use an approval up
+
+An executor that consumes the approval itself cannot run anything else. For an action that no executor guards, whoever runs this server can set `EP_ALLOW_AGENT_CONSUME=true`. The agent then gets `ep_consume_approval`, to call right before it acts. **This is the weaker form:** nothing but the agent keeps it to the approved action.
+
+---
+
 ## Tool Reference
 
 ### Summary
 
-The first three tools are advertised by default. Handshake, commit, and
-delegation tools require `EP_INCLUDE_PROTOCOL_TOOLS=true`. All other tools
-require `EP_INCLUDE_REGISTRY_TOOLS=true`.
+`ep_guard_action`, `ep_check_signoff`, `ep_report_outcome` and
+`ep_verify_receipt` are advertised by default. `ep_consume_approval` requires
+`EP_ALLOW_AGENT_CONSUME=true`. Handshake, commit, and delegation tools require
+`EP_INCLUDE_PROTOCOL_TOOLS=true`. All other tools require
+`EP_INCLUDE_REGISTRY_TOOLS=true`.
 
 | Tool | Description | Auth Required |
 |------|-------------|:---:|
 | `ep_guard_action` | THE GATE — call before any irreversible action; mints a receipt, opens signoff | Yes |
-| `ep_check_signoff` | Poll a pending signoff until a named human approves or denies | Yes |
+| `ep_check_signoff` | Poll a pending signoff until a named human approves or denies, then see the whole picture | Yes |
+| `ep_report_outcome` | State what an approved action really did, once | Yes |
+| `ep_consume_approval` | Use an approval up right before the action, where the operator allows it | Yes |
 | `ep_trust_profile` | Full trust profile — the canonical read surface | No |
 | `ep_trust_evaluate` | Policy evaluation with Trust Decision (allow/review/deny) and failure reasons | No |
 | `ep_trust_gate` | Pre-action trust check — call before irreversible actions | No |
@@ -304,7 +343,7 @@ require `EP_INCLUDE_REGISTRY_TOOLS=true`.
 | `ep_principal_lookup` | Look up the enduring principal behind entities | No |
 | `ep_lineage` | Entity lineage, predecessors, continuity, whitewashing flags | No |
 | `ep_delegation_judgment` | Score a principal's track record of choosing and overseeing agents | No |
-| `ep_configure_auto_receipt` | Configure automatic receipt generation from MCP tool call events (opt-in) | Yes |
+| `ep_configure_auto_receipt` | Not available with an API key: turning [automatic receipts](#automatic-receipts) on returns an error | n/a |
 | `ep_generate_zk_proof` | Generate a commitment proof for a score claim | No |
 | `ep_verify_zk_proof` | Verify a commitment proof | No |
 | `ep_list_policies` | List all available trust policies | No |
@@ -315,7 +354,7 @@ require `EP_INCLUDE_REGISTRY_TOOLS=true`.
 | `ep_bind_receipt_to_commit` | Bind a post-action receipt to a commit | Yes |
 | `ep_initiate_handshake` | Initiate a structured identity exchange between parties | Yes |
 | `ep_add_presentation` | Add an identity presentation (proof) to a handshake | Yes |
-| `ep_verify_handshake` | Evaluate handshake presentations against policy | Yes |
+| `ep_verify_handshake` | Evaluate handshake presentations against policy, once. Any answer closes the handshake | Yes |
 | `ep_get_handshake` | Get full handshake state | Yes |
 | `ep_revoke_handshake` | Revoke an active handshake | Yes |
 
@@ -992,10 +1031,15 @@ Use `ep_list_policies` to see the full set of currently available policies.
 | `EP_API_KEY` | Your API key (`ep_live_...`). Required for live guard/signoff and write operations. | For guard and writes |
 | `EP_APPROVER_ID` | Who has to approve what `ep_guard_action` holds. Without it, the agent passes `approver_id`. | For guard, unless the agent passes it |
 | `EP_BASE_URL` | API endpoint. Defaults to `https://www.emiliaprotocol.ai`. Without `www.` the host redirects, and the server does not follow redirects. | No |
-| `EP_INCLUDE_PROTOCOL_TOOLS` | Advertise handshake, commit, and delegation tools in addition to the three-tool action front door. | No |
-| `EP_INCLUDE_REGISTRY_TOOLS` | Advertise the complete 36-tool legacy catalog. | No |
+| `EP_ALLOW_AGENT_CONSUME` | Let the agent [use an approval up](#letting-the-agent-use-an-approval-up) itself. Off by default. | No |
+| `EP_INCLUDE_PROTOCOL_TOOLS` | Advertise handshake, commit, and delegation tools in addition to the default ones. | No |
+| `EP_INCLUDE_REGISTRY_TOOLS` | Advertise the complete catalog, with the legacy registry and reputation tools. | No |
 
 Some public read operations work without an API key, but they still call the configured EMILIA service.
+
+### Automatic receipts
+
+Automatic receipts are not available with an API key. `ep_configure_auto_receipt` returns an error, `EP_AUTO_RECEIPT_OPT_IN=true` only writes the reason to the server's log (stderr), and nothing is sent. Each one would be your own report about your own entity, and EMILIA does not accept those. To record what an approved action did, use `ep_report_outcome`. To record how another entity did, use `ep_submit_receipt`.
 
 ---
 
