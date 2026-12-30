@@ -946,6 +946,10 @@ export class EPClient {
     expiresAt?: string;
     constraints?: Record<string, unknown>;
   }): Promise<DelegationRecord> {
+    // JSON writes a number that is not finite as null, and null is no limit.
+    if (typeof options.maxValueUsd === 'number' && !Number.isFinite(options.maxValueUsd)) {
+      throw new EPError('maxValueUsd must be a number of 0 or more', undefined, 'invalid_max_value_usd');
+    }
     return this.request<DelegationRecord>('/api/delegations/create', {
       method: 'POST',
       auth: true,

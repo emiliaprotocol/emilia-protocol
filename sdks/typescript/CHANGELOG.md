@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- `createDelegation()` refuses a `maxValueUsd` that is `NaN` or infinite, with an `EPError`
+  of code `invalid_max_value_usd`, and sends nothing. JSON writes such a number as
+  `null`, so the delegation was made without a limit.
 - Add `approverIds` to `requestSignoff()` and `requireReceipt()`: both people to
   ask when a receipt needs two (`signoff_tier: 'dual'`, payments of 1,000,000
   and above). The service refuses a request that names only one of them.
