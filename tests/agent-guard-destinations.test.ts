@@ -80,8 +80,8 @@ describe('a tool that changes where money goes, or who may do what', () => {
 
   it('is recognized by the same words in all three guards', () => {
     const source = readFileSync(plugin.replace(/\.mjs$/, '.mts'), 'utf8');
-    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES|CONTROL|CONTROL_PAIRS|COMMITS|MORE_CHANGES|LOOKS|WRITES_ABOUT|READS_FIRST|ACTS_TOO) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
-    expect(Object.keys(words)).toHaveLength(12);
+    const words = Object.fromEntries([...source.matchAll(/^const (DESTINATION|OTHER_BANKS|READS|CHANGES|CONTROL|CONTROL_PAIRS|COMMITS|MORE_CHANGES|LOOKS|WRITES_ABOUT|READS_FIRST|READS_LATER|ACTS_TOO|SPENDS|BOOKS|TRADES|PAYS|NO_SHOP|SORTS) = \/(.+)\/g?;$/gm)].map(([, name, pattern]) => [name, pattern]));
+    expect(Object.keys(words)).toHaveLength(19);
     for (const guard of [agentSdk, langchain]) {
       const text = readFileSync(guard, 'utf8');
       const written = (name: string) => {
@@ -121,19 +121,23 @@ describe('a tool that changes where money goes, or who may do what', () => {
       expect(await ask('mcp__crypto__set_wallet_address')).toBe('deny');
       expect(await ask('mcp__stripe__create_refund')).toBe('deny');
       expect(await ask('mcp__postgres__execute_sql')).toBe('deny');
+      expect(await ask('mcp__shop__checkout')).toBe('deny');
+      expect(await ask('mcp__telco__top_up_account')).toBe('deny');
       expect(minted.map(({ action_type: type, target_changed_fields: fields }) => ({ type, fields }))).toEqual([
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'vendor_bank_account_change', fields: ['bank_account'] },
         { type: 'ai_agent_payment_action', fields: undefined },
         { type: 'ai_agent_payment_action', fields: undefined },
+        { type: 'ai_agent_payment_action', fields: undefined },
+        { type: 'ai_agent_payment_action', fields: undefined },
       ]);
     }, 60_000);
 
-    // Each has one of the old words, two of them in the server's name: "post" in postgres and "pay" in paypal.
-    it.each(guards)('is not reported by %s if it only reads', async (_guard, ask) => {
+    // Each has a word that the guards look for, two of them in the server's name: "post" in postgres and "pay" in paypal.
+    it.each(guards)('is not reported by %s if it only reads or checks out a branch', async (_guard, ask) => {
       minted.length = 0;
-      for (const name of ['postgres__list_tables', 'paypal__list_transactions', 'erp__get_invoice', 'gmail__read_email']) {
+      for (const name of ['postgres__list_tables', 'paypal__list_transactions', 'erp__get_invoice', 'gmail__read_email', 'git__checkout', 'exchange__grid_get_orders']) {
         expect(await ask(`mcp__${name}`), name).toBe('passes');
       }
       expect(minted).toEqual([]);

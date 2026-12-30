@@ -84,7 +84,7 @@ for r in guard.records:
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
-| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read, and names that make a commitment or change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
+| `match` | names of money/external actions (pay, buy, book, checkout, send, delete, …), and names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read, and names that make a commitment or change rights, limits, keys or routing | `Callable[[str], bool]` — which tool names are gated |
 | `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`). With the default `match`, a tool with an entry here always goes to the gate, even one that only reads or would be held without asking EMILIA |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
@@ -94,10 +94,12 @@ for r in guard.records:
 reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` / `EP_APPROVER_ID` from the environment by default.
 
 By default a tool runs without the gate if its name says that it only reads: its first
-verb does, as in `get_invoice`, `list_orders` or `orders_list`, and nothing after that
-verb acts. `list_delete` is gated. So are `validate_invoice`, because some systems post an
-invoice by validating it, and `paypal_list_transactions`, because the guard cannot tell a
-product's name from a verb. Your own `match` decides about such tools.
+verb does, as in `get_invoice`, `list_orders`, `orders_list` or `grid_get_orders`, and
+nothing after that verb acts. `list_delete` is gated. So are `validate_invoice`, because
+some systems post an invoice by validating it, and `paypal_list_transactions`, because its
+first word could just as well be a verb, as in `clear_list_items`. `git_checkout`,
+`book_meeting` and `reorder_list` are harmless and run. Your own `match` decides about
+such tools.
 
 Every receipt of the hosted service names the organization and environment of the key that
 created it (`audience`). This guard only uses receipts it creates itself, so it never meets
