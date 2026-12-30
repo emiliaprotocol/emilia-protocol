@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+// A stand-in for the database behind the guard and Cloud approval routes, and
+// people who approve on it with a software passkey. A test drives the REAL
+// routes from creating a receipt to consuming it; only the database, and whom a
+// bearer key belongs to, are stood in for.
+//
+// Nothing here is used outside tests.
+
+import crypto from 'node:crypto';
+import { signoffConfirmationPhrase } from '../../lib/signoff/ceremony-policy.js';
+import { createSoftAuthenticator } from './soft-webauthn-authenticator.js';
+
+type Row = Record<string, any>;
+
+/** What getRpConfig() resolves to while testing. */
+const RP_ID = 'emiliaprotocol.ai';
+const ORIGIN = 'https://www.emiliaprotocol.ai';
+
+/** The unique indexes on audit_events (migrations 086 and 20260719124500). */
+const UNIQUE_KEYS: ((row: Row) => string | null)[] = [
+  (row) => (row.event_type === 'guard.signoff.requested'
+    ? `request ${row.target_id} ${row.after_state?.quorum?.approver_id ?? ''}` : null),
+  (row) => (['guard.signoff.approved', 'guard.signoff.rejected'].includes(row.event_type)
+    ? `decision ${row.after_state?.signoff_id}` : null),
+  (row) => (row.event_type === 'guard.trust_receipt.consumed' ? `consume ${row.target_id}` : null),
+];
+
+/** `after_state->>signoff_id` as PostgREST reads it. */
+const read = (row: Row, path: string) => path.split(/->>?/).reduce<any>((value, key) => value?.[key], row);
+
+export function createMemoryDatabase() {
+  const tables: Record<string, Row[]> = {};
+  /** Tables that answer with an error, as during an outage. */
+  const outages = new Set<string>();
+  const table = (name: string) => (tables[name] ??= []);
+
+  function insertInto(name: string, values: Row | Row[]) {
+    const rows = [values].flat().map((row) => ({
+      id: crypto.randomUUID(), created_at: new Date().toISOString(), ...structuredClone(row),
+    }));
+    if (name === 'audit_events') {
+      // One statement: a conflict on any row stores none of them.
+      const taken = new Set(table(name).flatMap((row) => UNIQUE_KEYS.map((key) => key(row)).filter(Boolean)));
+      for (const key of rows.flatMap((row) => UNIQUE_KEYS.map((rule) => rule(row)).filter(Boolean))) {
+        if (taken.has(key)) return { data: null, error: { code: '23505', message: 'duplicate key value' } };
+        taken.add(key);
+      }
+    }
+    table(name).push(...rows);
+    return { data: rows, error: null };
+  }
+
+  function from(name: string) {
+    const filters: ((row: Row) => boolean)[] = [];
+    let patch: Row | null = null;
+    let single = false;
+    let limit = Infinity;
+    let order: { path: string; ascending: boolean } | null = null;
+    const where = (keep: (row: Row) => boolean) => { filters.push(keep); return query; };
+    const run = () => {
+      if (outages.has(name)) return { data: null, error: { message: `${name} is unavailable` }, count: null };
+      let found = table(name).filter((row) => filters.every((keep) => keep(row)));
+      for (const row of patch ? found : []) Object.assign(row, structuredClone(patch));
+      if (order) {
+        const { path, ascending } = order;
+        found = [...found].sort((a, b) => (ascending ? 1 : -1) * String(read(a, path)).localeCompare(String(read(b, path))));
+      }
+      const data = structuredClone(found.slice(0, limit));
+      return { data: single ? data[0] ?? null : data, error: null, count: found.length };
+    };
+    const query: any = {
+      select: () => query,
+      eq: (path: string, value: unknown) => where((row) => read(row, path) === value),
+      is: (path: string, value: unknown) => where((row) => (read(row, path) ?? null) === value),
+      in: (path: string, values: unknown[]) => where((row) => values.includes(read(row, path))),
+      like: (path: string, pattern: string) => where((row) => String(read(row, path)).startsWith(pattern.replace(/%$/, ''))),
+      contains: (path: string, part: Row) => where((row) => (
+        Object.entries(part).every(([key, value]) => read(row, path)?.[key] === value)
+      )),
+      order: (path: string, { ascending = true } = {}) => { order = { path, ascending }; return query; },
+      limit: (count: number) => { limit = count; return query; },
+      single: () => { single = true; return query; },
+      maybeSingle: () => { single = true; return query; },
+      update: (values: Row) => { patch = values; return query; },
+      insert: async (values: Row | Row[]) => insertInto(name, values),
+      upsert: async (values: Row) => insertInto(name, values),
+      then: (resolve: any, reject: any) => Promise.resolve().then(run).then(resolve, reject),
+    };
+    return query;
+  }
+
+  /** consume_trust_receipt_authorized, as far as the routes depend on it. */
+  function consume(args: Row) {
+    const created = table('audit_events').find((row) => (
+      row.target_id === args.p_receipt_id && row.event_type === 'guard.trust_receipt.created'
+    ))?.after_state;
+    const bindings: Row[] = args.p_registry_bindings;
+    const live = (row: Row | undefined) => row && row.revoked_at === null;
+    const valid = bindings.every(({ authority_id: authority, credential_id: credential }) => (
+      live(table('authorities').find((row) => row.authority_id === authority))
+      && live(table('approver_credentials').find((row) => row.credential_id === credential))
+    ));
+    const needed = created?.quorum_policy ? created.quorum_policy.required : Number(created?.signoff_required);
+    if (!valid || bindings.length < needed || new Set(bindings.map((row) => row.approver_id)).size !== bindings.length) {
+      return { data: null, error: { code: '28000', message: 'trust_receipt_registry_facts_invalid' } };
+    }
+    const consumedAt = new Date().toISOString();
+    const { error } = insertInto('audit_events', {
+      event_type: 'guard.trust_receipt.consumed',
+      actor_id: args.p_actor_id,
+      target_type: 'trust_receipt',
+      target_id: args.p_receipt_id,
+      after_state: {
+        receipt_status: 'consumed',
+        consumed_at: consumedAt,
+        consumed_by_system: args.p_executing_system,
+        execution_reference_id: args.p_execution_reference_id,
+        action_hash: args.p_action_hash,
+        authority: args.p_authority_facts,
+      },
+    });
+    return error ? { data: null, error } : { data: { consumed_at: consumedAt }, error: null };
+  }
+
+  const client = {
+    from,
+    rpc: async (name: string, args: Row) => {
+      if (name === 'consume_signoff_approval_velocity') return { data: { ok: true }, error: null };
+      if (name === 'consume_trust_receipt_authorized') return consume(args);
+      return { data: null, error: { message: `no function ${name}` } };
+    },
+  };
+  return {
+    client,
+    table,
+    outages,
+    insert: (name: string, values: Row | Row[]) => insertInto(name, values),
+    events: (type: string) => table('audit_events').filter((row) => row.event_type === type),
+  };
+}
+
+export type MemoryDatabase = ReturnType<typeof createMemoryDatabase>;
+
+/** An enrolled approver: a passkey, its registry row and an authority of the organization. */
+export function enrollApprover(db: MemoryDatabase, organizationId: string, approverId: string, role = 'approver') {
+  const passkey = createSoftAuthenticator();
+  const since = { valid_from: '2026-01-01T00:00:00.000Z', valid_to: null, revoked_at: null };
+  db.insert('approver_credentials', {
+    organization_id: organizationId,
+    approver_id: approverId,
+    approver_name: approverId,
+    enrollment_basis: 'operator_attested',
+    credential_id: passkey.credentialId,
+    public_key_cose: passkey.cosePublicKeyB64u,
+    public_key_spki: passkey.spkiB64u,
+    key_class: 'A',
+    sign_count: 0,
+    transports: ['internal'],
+    ...since,
+  });
+  db.insert('authorities', {
+    authority_id: `authority:${approverId}`,
+    organization_id: organizationId,
+    subject_type: 'human_approver',
+    subject_ref: approverId,
+    role,
+    assurance_class: 'A',
+    status: 'active',
+    action_scopes: null,
+    ...since,
+  });
+  const row = (name: string, column: string) => db.table(name).find((entry) => entry[column] === approverId) as Row;
+  return {
+    approverId,
+    passkey,
+    credential: row('approver_credentials', 'approver_id'),
+    authority: row('authorities', 'subject_ref'),
+  };
+}
+
+export type Approver = ReturnType<typeof enrollApprover>;
+
+type Handler = (request: any, context: any) => Promise<Response>;
+
+/** Decide one signoff with the passkey, through the real routes. */
+export async function decideWithPasskey(
+  db: MemoryDatabase,
+  routes: { options: Handler; decide: Handler },
+  { approverId, passkey }: Pick<Approver, 'approverId' | 'passkey'>,
+  signoffId: string,
+  decision: 'approved' | 'rejected' = 'approved',
+): Promise<{ status: number; body: any }> {
+  const requested = db.events('guard.signoff.requested').find((row) => row.after_state.signoff_id === signoffId) as Row;
+  const created = db.events('guard.trust_receipt.created').find((row) => row.target_id === requested.target_id) as Row;
+  // The review page was opened ten seconds ago.
+  const opened = { signoff_id: signoffId, rendered_at: new Date(Date.now() - 10_000).toISOString() };
+  db.table('signoff_metrics').splice(0, Infinity, opened);
+
+  const post = async (route: Handler, body: Row) => {
+    const response = await route(jsonRequest(body), { params: Promise.resolve({ signoffId }) });
+    return { status: response.status, body: await response.json() };
+  };
+  const options = await post(routes.options, {
+    approver_id: approverId,
+    decision,
+    confirmation_phrase: signoffConfirmationPhrase(created.after_state.action_type, created.after_state.action_hash),
+  });
+  if (options.status !== 200) return options;
+  return post(routes.decide, {
+    approver_id: approverId,
+    decision,
+    assertion: passkey.assert({ challenge: options.body.options.challenge, origin: ORIGIN, rpId: RP_ID }),
+  });
+}
+
+/** A request as a client sends it, with the caller's bearer key if there is one. */
+export function jsonRequest(body: unknown, bearer?: string, method = 'POST'): Request {
+  return new Request(`${ORIGIN}/api/test`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+    },
+    ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
+  });
+}
