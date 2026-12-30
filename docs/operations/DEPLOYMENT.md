@@ -99,7 +99,7 @@ UPSTASH_REDIS_REST_TOKEN=your-redis-token
 
 ### 3. Validate Environment
 
-In production, `assertServerEnv()` from `lib/env.js` throws on missing required variables. In development, it logs warnings but allows startup:
+A deployment with missing variables still starts, because the application does not call `assertServerEnv()` from `lib/env.js`. To check variables yourself, pass it their names. In production it throws if one is missing; in development it logs a warning:
 
 ```js
 import { assertServerEnv } from '@/lib/env';
@@ -158,13 +158,13 @@ Both endpoints are rate-limited to the `anchor` category (1 request per 6 hours)
 ### Pre-Deployment
 
 - [ ] All required environment variables are set (see matrix above)
-- [ ] `EP_COMMIT_SIGNING_KEY` is set (fatal error in production if missing)
-- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (fatal error in production if malformed)
+- [ ] `EP_COMMIT_SIGNING_KEY` is set (without it the application starts, but it is not ready and cannot sign)
+- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (if it is malformed the application starts but cannot sign, and `/api/health` does not detect it)
 - [ ] `EP_AGENT_RECORD_CREATION_CAPABILITY` is configured in Vercel and matches the one-way private database capability
 - [ ] `NEXT_PUBLIC_APP_URL` is the canonical HTTPS production origin
 - [ ] `SSO_STATE_SECRET`, `SSO_SESSION_SECRET`, and `TRUST_DESK_SESSION_SECRET` are distinct random production values
 - [ ] `TRUST_DESK_INTERNAL_TOKEN` has been rotated if it ever appeared in a URL; store the current bootstrap outside repository and deployment logs
-- [ ] Upstash Redis is configured (rate limiting falls back to in-memory without it, which does not work across serverless instances)
+- [ ] Upstash Redis is configured (without it almost every write route returns `429`, and other limits are counted per serverless instance)
 - [ ] Database schema is applied and append-only triggers are active on `protocol_events` and `handshake_events`
 - [ ] `npm run check:protocol` passes (write-discipline CI enforcement)
 - [ ] `npm run test:run` passes

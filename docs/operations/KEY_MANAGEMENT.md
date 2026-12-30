@@ -91,7 +91,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 **Where it is used**: `lib/env.js` -- `getCommitSigningConfig()`.
 
 **Behavior by environment**:
-- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. Its absence is a fatal startup error.
+- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. The application starts without it, but `GET /api/health` returns `503` and signing fails when it is first used; see [ENVIRONMENTS.md](ENVIRONMENTS.md#missing-ep_commit_signing_key).
 - **Development/Test**: If absent, an ephemeral key is generated for convenience.
 
 **Key rotation with `EP_COMMIT_SIGNING_KEYS`**:
@@ -113,7 +113,7 @@ Rotation procedure:
 5. Old commits remain verifiable via the old public key in `EP_COMMIT_SIGNING_KEYS`.
 6. After a grace period (e.g., 90 days), remove the old key from `EP_COMMIT_SIGNING_KEYS`.
 
-**If `EP_COMMIT_SIGNING_KEYS` contains invalid JSON in production**, the application throws a fatal error at startup.
+**If `EP_COMMIT_SIGNING_KEYS` contains invalid JSON in production**, the application still starts and `GET /api/health` does not detect it, but issuing or verifying a commit returns `500` and evidence packets are returned unsigned. `GET /api/commit/keys` returns `500` in this case, so check it after changing the variable.
 
 ## Compromise Response Procedures
 

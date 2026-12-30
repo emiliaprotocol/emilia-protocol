@@ -236,16 +236,21 @@ pg_dump \
 
 ## 8. Recovery Drill (Run Quarterly)
 
-Run this drill on a staging branch, not production.
+Run this drill on staging, not production: a Supabase branch, and a staging
+Vercel project that does not serve `emiliaprotocol.ai`. If there is no staging
+project yet, create one first; [ENVIRONMENTS.md](ENVIRONMENTS.md#staging) lists
+its settings.
 
 1. [ ] Verify you can access all pre-requisites in Section 2
 2. [ ] Create a Supabase branch: `main → staging-dr-drill-[date]`
 3. [ ] Restore from PITR to 1 hour ago on the staging branch
 4. [ ] Verify row counts on key tables match expectation
-5. [ ] Run `vercel rollback` to the previous deployment on a preview URL
-6. [ ] Verify `/api/health` returns 200 with `{"status":"ready"}`
-7. [ ] Post results to `#security` Slack channel with timestamp and duration
-8. [ ] Update this runbook with any gaps found
+5. [ ] Point the staging Vercel project at the Supabase branch. The restored database holds the hash of the production `EP_AGENT_RECORD_CREATION_CAPABILITY`, so configure the staging value on the branch, or `/api/health` stays `not_ready` (see [AGENT-RECORD-CREATION-CAPABILITY.md](../AGENT-RECORD-CREATION-CAPABILITY.md))
+6. [ ] Rehearse the rollback in the staging project: make two production deployments with `vercel --prod`, then run `vercel rollback` with the URL of the first. A preview URL will not do, because `vercel rollback` acts only on production deployments
+7. [ ] Verify that the staging project's `/api/health` returns 200 with `{"status":"ready"}`
+8. [ ] Run `vercel promote` with the URL of the second deployment. After a rollback, new deployments do not get the production domain until this is done
+9. [ ] Post results to `#security` Slack channel with timestamp and duration
+10. [ ] Update this runbook with any gaps found
 
 ---
 
