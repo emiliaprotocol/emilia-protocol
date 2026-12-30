@@ -64,6 +64,22 @@ function buildQueryChain(resolveValue) {
   return chain;
 }
 
+describe('createDelegation, principal in the form of a row ID', () => {
+  it('refuses it with a 400 before it reads or writes anything', async () => {
+    mockSupabase.from.mockClear();
+    await expect(createDelegation({
+      principalId: '3F2504E0-4f89-11d3-9a0c-0305e82c3301',
+      agentEntityId: 'agent-ent-1',
+      scope: ['submit'],
+    })).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('has the form of a UUID'),
+    });
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // EPError
 // ---------------------------------------------------------------------------

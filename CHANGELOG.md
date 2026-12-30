@@ -33,7 +33,7 @@ Historical entries below retain the labels used when they were written.
 - The database refuses such an entity ID too (migration `20261230120000`).
 - A delegation whose `principal_id` has the form of a UUID is no longer valid, also one
   stored before: its verification endpoint, the trust gate and commit issuance refuse it.
-  An account with such an entity ID needs a new registration to delegate.
+  `POST /api/delegations/create` answers `400` for such a principal ID. An account with such an entity ID needs a new registration to delegate.
 
 ### Breaking: a check answers what is true now, and a handshake needs its levels
 

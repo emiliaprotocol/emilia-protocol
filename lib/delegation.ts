@@ -141,6 +141,14 @@ export async function createDelegation({
     throw new EPError('principal_id, agent_entity_id, and scope are required', 400, 'VALIDATION_ERROR');
   }
 
+  // verifyDelegation refuses such a principal, so creating one would only seem to work.
+  if (ROW_ID_FORM.test(principalId)) {
+    throw new EPError(
+      'principal_id has the form of a UUID. An account with such an entity ID needs a new registration to delegate',
+      400, 'VALIDATION_ERROR',
+    );
+  }
+
   // 0 is a limit of nothing, not the lack of a limit.
   if (maxValueUsd !== null && !(typeof maxValueUsd === 'number' && Number.isFinite(maxValueUsd) && maxValueUsd >= 0)) {
     throw new EPError('max_value_usd must be a number of 0 or more', 400, 'VALIDATION_ERROR');
