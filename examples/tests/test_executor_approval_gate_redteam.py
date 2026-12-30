@@ -114,6 +114,30 @@ def _sign_doc(payload, priv, anchor=None):
     return doc
 
 
+def _operator_signed(status="approved_pending_consume"):
+    """A receipt in the shape lib/guard-evidence-receipt.ts signs in production:
+    `created_at`, `claim.canonical_action` and a recorded approval state. The
+    JS fixture above predates that shape and carries none of the three."""
+    priv, pub = _attacker_keypair()  # any key works: the test pins this one
+    payload = {
+        "receipt_id": GENUINE_EXPECTED["receipt_id"],
+        "issuer": "ep_operator_emilia_primary",
+        "claim": {
+            "action_type": "large_payment_release",
+            "outcome": "allow_with_signoff",
+            "canonical_action": {
+                "amount": 50000, "currency": "USD", "target_resource_id": "acct_9f12",
+            },
+        },
+        "authorization": {
+            "status": status, "signoff_required": True, "approver_id": GENUINE_EXPECTED["approver_id"],
+        },
+        "created_at": "2026-06-04T00:00:00Z",
+        "expires_at": "2026-06-04T01:00:00Z",
+    }
+    return _sign_doc(payload, priv), pub
+
+
 # ── CONTROL: genuine receipt proceeds ────────────────────────────────────────
 def test_control_genuine_receipt_proceeds():
     """Genuine fixture + matching expected + fixture key pinned + anchor required
@@ -320,47 +344,48 @@ def test_vector3e_amount_comparison_does_not_round_through_float():
 
 # ── Vector 4: signed approval freshness ─────────────────────────────────────
 def test_vector4_fresh_signed_receipt_proceeds_under_relying_party_window():
-    """The relying party may impose a short lifetime over signed issued_at."""
-    doc, pub = _load_fixture()
-    result = _verify_evidence_offline(
-        _evidence(doc, pub),
-        expected=GENUINE_EXPECTED,
-        trusted_signer_keys=load_trusted_signer_keys([pub]),
-        replay_store=InMemoryReplayStore(),
-        evaluated_at="2026-06-04T00:05:00Z",
-        max_receipt_age_s=900,
-    )
-    assert result.verified is True, result
+    """The relying party may impose a short lifetime over the signed issuance
+    time: `created_at` as the operator signs it, `issued_at` in the fixture."""
+    for doc, pub in (_load_fixture(), _operator_signed()):
+        result = _verify_evidence_offline(
+            _evidence(doc, pub),
+            expected=GENUINE_EXPECTED,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=InMemoryReplayStore(),
+            evaluated_at="2026-06-04T00:05:00Z",
+            max_receipt_age_s=900,
+        )
+        assert result.verified is True, result
 
 
 def test_vector4_stale_signed_receipt_is_expired():
     """A valid old signature is not authority for a new execution attempt."""
-    doc, pub = _load_fixture()
-    result = _verify_evidence_offline(
-        _evidence(doc, pub),
-        expected=GENUINE_EXPECTED,
-        trusted_signer_keys=load_trusted_signer_keys([pub]),
-        replay_store=InMemoryReplayStore(),
-        evaluated_at="2026-06-04T00:15:01Z",
-        max_receipt_age_s=900,
-    )
-    assert result.verified is False, result
-    assert result.status == "expired", result
+    for doc, pub in (_load_fixture(), _operator_signed()):
+        result = _verify_evidence_offline(
+            _evidence(doc, pub),
+            expected=GENUINE_EXPECTED,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=InMemoryReplayStore(),
+            evaluated_at="2026-06-04T00:15:01Z",
+            max_receipt_age_s=900,
+        )
+        assert result.verified is False, result
+        assert result.status == "expired", result
 
 
 def test_vector4_receipt_issued_in_future_fails_closed():
     """A future-dated signed approval cannot bypass the freshness window."""
-    doc, pub = _load_fixture()
-    result = _verify_evidence_offline(
-        _evidence(doc, pub),
-        expected=GENUINE_EXPECTED,
-        trusted_signer_keys=load_trusted_signer_keys([pub]),
-        replay_store=InMemoryReplayStore(),
-        evaluated_at="2026-06-03T23:59:59Z",
-        max_receipt_age_s=900,
-    )
-    assert result.verified is False, result
-    assert result.status == "not_yet_valid", result
+    for doc, pub in (_load_fixture(), _operator_signed()):
+        result = _verify_evidence_offline(
+            _evidence(doc, pub),
+            expected=GENUINE_EXPECTED,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=InMemoryReplayStore(),
+            evaluated_at="2026-06-03T23:59:59Z",
+            max_receipt_age_s=900,
+        )
+        assert result.verified is False, result
+        assert result.status == "not_yet_valid", result
 
 
 # ── Vector 5a: anchor stripped/partial when required ─────────────────────────
@@ -478,6 +503,31 @@ def test_vector5b_consumed_status_blocked():
     assert "consumed" in CONSUMED_STATUSES
     assert "consumed" in TERMINAL_STATUSES
     assert "approved_pending_consume" in APPROVED_STATUSES
+
+    # The same partition over the state the operator SIGNED. A pinned signature
+    # over a payload that records no approval is not an approval.
+    for state, expected_status in (
+        ("approved_pending_consume", "verified"),
+        ("approved", "verified"),
+        ("consumed", "already_consumed"),
+        ("pending_signoff", "approval_not_granted"),
+        ("denied", "approval_not_granted"),
+        ("expired", "approval_not_granted"),
+        (None, "approval_not_granted"),
+        ({"value": "approved"}, "approval_not_granted"),
+    ):
+        doc, pub = _operator_signed(state)
+        store = InMemoryReplayStore()
+        r = _verify_evidence_offline(
+            _evidence(doc, pub),
+            expected=GENUINE_EXPECTED,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=store,
+        )
+        assert r.status == expected_status, (state, r)
+        assert r.verified is (expected_status == "verified"), (state, r)
+        if not r.verified:
+            assert store.seen(GENUINE_EXPECTED["receipt_id"]) is False, "a refused receipt must not be spent"
 
 
 # ── Vector 6: hostile evidence bodies never raise ────────────────────────────

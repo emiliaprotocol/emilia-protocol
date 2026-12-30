@@ -181,6 +181,9 @@ CONSUMED_STATUSES = frozenset({"consumed"})
 # Statuses that end the poll without success.
 REJECTED_STATUSES = frozenset({"rejected", "denied", "expired"})
 TERMINAL_STATUSES = APPROVED_STATUSES | CONSUMED_STATUSES | REJECTED_STATUSES
+# The same states as the operator SIGNS them in payload.authorization.status. An
+# EP-APPROVAL-v1 receipt spells the granted state "approved".
+SIGNED_APPROVED_STATUSES = APPROVED_STATUSES | {"approved"}
 
 
 # ── Replay store (single-use enforcement) ────────────────────────────────────
@@ -663,13 +666,16 @@ class EmiliaGuard:
 #
 #   PRODUCTION (lib/guard-evidence-receipt.js signEvidenceReceipt):
 #     payload.receipt_id
+#     payload.created_at                 <- the signed issuance time
 #     payload.claim.action_type          <- the action enum
 #     payload.claim.canonical_action     <- the WYSIWYS action object
 #                                            (amount/destination/currency live here)
 #     payload.authorization.approver_id
+#     payload.authorization.status       <- the recorded state of the approval
 #
 #   FIXTURE / public-demo (packages/python-verify/tests/fixtures/receipt.json):
 #     payload.receipt_id
+#     payload.issued_at                  <- older name for payload.created_at
 #     payload.claim.action               <- e.g. "payment.release"
 #     payload.claim.approver
 #     payload.claim.context.{amount,destination,currency}
@@ -713,6 +719,12 @@ def _parse_rfc3339_utc(value: Any) -> Optional[datetime]:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
     return parsed.astimezone(timezone.utc)
+
+
+def _signed_issuance_time(payload: dict) -> Optional[datetime]:
+    """`created_at` as the operator signs it, or the older fixture's `issued_at`."""
+    name = "created_at" if "created_at" in payload else "issued_at"
+    return _parse_rfc3339_utc(payload.get(name))
 
 
 def _signed_amount(payload: dict) -> Any:
@@ -851,7 +863,9 @@ def _verify_evidence_offline(
       - require_anchor and anchor not True             -> "anchor_required"
       - signer not in pinned set (or no set configured)-> "untrusted_signer"
       - signed claim != requested claim                -> "claim_mismatch"
-      - signed issued_at outside freshness policy      -> "expired" / "not_yet_valid"
+      - signed approval state is not approved          -> "approval_not_granted"
+                                                          / "already_consumed"
+      - signed created_at outside freshness policy     -> "expired" / "not_yet_valid"
       - receipt_id already redeemed                    -> "replay"
       - all pass                                        -> verified=True "verified"
 
@@ -985,8 +999,25 @@ def _verify_evidence_offline(
                 raw=evidence,
             )
 
+    # APPROVAL STATE: when the signed payload records the state of the approval, it
+    # has to say approved. The operator's rule never to sign a pending or refused
+    # receipt is a promise this guard does not rely on. The fixture shape records
+    # no state, and then the outcome rests on the pinned signer's word.
+    authorization = _signed_payload(document).get("authorization")
+    if isinstance(authorization, dict):
+        state = authorization.get("status")
+        if not isinstance(state, str) or state not in SIGNED_APPROVED_STATUSES:
+            consumed = isinstance(state, str) and state in CONSUMED_STATUSES
+            return VerifiedReceipt(
+                verified=False,
+                status="already_consumed" if consumed else "approval_not_granted",
+                detail=f"signed receipt records its approval as {state!r}",
+                checks=checks,
+                raw=evidence,
+            )
+
     # FRESHNESS: the relying party can impose a short validity window over the
-    # signed `issued_at`. This does not trust a server status string and does not
+    # signed `created_at`. This does not trust a server status string and does not
     # rewrite the receipt; it evaluates signed evidence against local policy.
     # A missing/malformed timestamp fails closed whenever freshness is required.
     if max_receipt_age_s is not None:
@@ -1003,12 +1034,12 @@ def _verify_evidence_offline(
             if evaluated_at is not None
             else datetime.now(timezone.utc)
         )
-        issued_at = _parse_rfc3339_utc(_signed_payload(document).get("issued_at"))
+        issued_at = _signed_issuance_time(_signed_payload(document))
         if now is None or issued_at is None:
             return VerifiedReceipt(
                 verified=False,
                 status="invalid_freshness",
-                detail="freshness policy requires signed RFC 3339 issued_at and a valid evaluation time",
+                detail="freshness policy requires signed RFC 3339 created_at and a valid evaluation time",
                 checks=checks,
                 raw=evidence,
             )
@@ -1017,7 +1048,7 @@ def _verify_evidence_offline(
             return VerifiedReceipt(
                 verified=False,
                 status="not_yet_valid",
-                detail="signed receipt issued_at is in the future",
+                detail="signed receipt created_at is in the future",
                 checks=checks,
                 raw=evidence,
             )
