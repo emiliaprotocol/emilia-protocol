@@ -83,19 +83,16 @@ function makeChain(resolveValue = { data: null, error: null }) {
  * @param {Object} handlers  key = table name, value = function(table) => chain
  */
 function makeSupabase(handlers = {}, { quotaResult = { count: 0, data: null, error: null } } = {}) {
-  let quotaPending = quotaResult !== null;
+  // The daily quota is the one query that counts receipts.
+  const quota = { eq: vi.fn().mockReturnThis(), gte: vi.fn().mockResolvedValue(quotaResult) };
   return {
     from: vi.fn((table) => {
-      if (table === 'receipts' && quotaPending) {
-        quotaPending = false;
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-          gte: vi.fn().mockResolvedValue(quotaResult),
-        };
-      }
-      if (handlers[table]) return handlers[table](table);
-      return makeChain({ data: null, error: null });
+      const chain = () => (handlers[table] ? handlers[table](table) : makeChain({ data: null, error: null }));
+      if (table !== 'receipts') return chain();
+      return {
+        select: vi.fn((columns, options) => (options?.count ? quota : chain().select(columns, options))),
+        insert: vi.fn((row) => chain().insert(row)),
+      };
     }),
     rpc: vi.fn().mockResolvedValue({ data: [{ established: false }], error: null }),
   };
@@ -395,7 +392,7 @@ describe('createReceipt — provenanceWarning and warnings array', () => {
     expect(result.warnings).toContain('Provenance downgraded: missing signature');
     expect(mockResolveProvenanceTier).toHaveBeenLastCalledWith(
       'self_attested',
-      'a'.repeat(64),
+      expect.any(Function),
       {},
       'trusted-entity-spki',
     );
@@ -637,16 +634,8 @@ describe('createReceipt — rpc throws fallback', () => {
 
 describe('createReceipt — daily quota exceeded', () => {
   it('returns 429 when DB count shows entity has hit daily limit — lines 179 and 261', async () => {
-    // The quota check queries receipts with count. Return count >= 500 to trigger exceeded path.
-    const quotaChain = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      gte: vi.fn().mockResolvedValue({ count: 500, data: null, error: null }),
-    };
-
     const db = makeSupabase({
       entities: () => makeChain({ data: TARGET_ENTITY, error: null }),
-      receipts: () => quotaChain,
     }, { quotaResult: { count: 500, data: null, error: null } });
     db.rpc = vi.fn().mockResolvedValue({ data: [{ established: false }] });
     mockGetServiceClient.mockReturnValue(db);
@@ -654,6 +643,18 @@ describe('createReceipt — daily quota exceeded', () => {
     const result = await createReceipt(defaultParams());
     expect(result.status).toBe(429);
     expect(result.error).toMatch(/Daily receipt limit/i);
+  });
+
+  it('still answers a repeat with the stored receipt, and does not count it', async () => {
+    const stored = { receipt_id: 'ep_rcpt_stored', receipt_hash: 'abc', created_at: '2025-01-01' };
+    const receipts = vi.fn(() => makeChain({ data: stored, error: null }));
+    const db = makeSupabase(defaultHandlers({ receipts }), { quotaResult: { count: 500, data: null, error: null } });
+    mockGetServiceClient.mockReturnValue(db);
+
+    expect(await createReceipt(defaultParams())).toMatchObject({ deduplicated: true, receipt: stored });
+    // One look at the receipts, and it was not the one that counts them.
+    expect(db.from.mock.calls.filter(([table]) => table === 'receipts')).toHaveLength(1);
+    expect(receipts).toHaveBeenCalledTimes(1);
   });
 });
 

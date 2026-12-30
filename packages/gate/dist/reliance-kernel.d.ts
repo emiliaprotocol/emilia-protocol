@@ -53,10 +53,11 @@ export declare function createRelianceKernel({ profile, log, strictEvidence, ref
             };
         };
         decision: null;
-        refusal_statement?: undefined;
-        refusal_statement_digest?: undefined;
-        refusal_statement_recorded?: undefined;
     } | {
+        refusal_statement: Obj | null;
+        refusal_statement_digest: string | null;
+        refusal_statement_recorded: boolean;
+        consumption_keys: any[];
         allow: boolean;
         status: number;
         verdict: any;
@@ -79,9 +80,33 @@ export declare function createRelianceKernel({ profile, log, strictEvidence, ref
             };
         } | null;
         decision: any;
+    } | {
         refusal_statement: Obj | null;
         refusal_statement_digest: string | null;
         refusal_statement_recorded: boolean;
+        consumption_keys?: undefined;
+        allow: boolean;
+        status: number;
+        verdict: any;
+        reasons: any;
+        checks: any;
+        challenge: {
+            refusal_statement: Obj | null;
+            refusal_statement_digest: string | null;
+            refusal_statement_error: string | null;
+            status: number;
+            error: string;
+            verdict: any;
+            reasons: any[];
+            required_assurance: any;
+            required_authority: boolean;
+            required_evidence: any;
+            header: {
+                name: string;
+                value: any;
+            };
+        } | null;
+        decision: any;
     }>;
     evidence: {
         durable: boolean;

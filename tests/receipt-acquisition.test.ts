@@ -54,6 +54,7 @@ function signedReceipt(claimOverrides = {}) {
       action_hash: approvalActionHash(action),
       ...claimOverrides,
     },
+    authorization: { status: 'approved', signoff_required: true },
   };
   const canonicalize = (value) => {
     if (value === null || typeof value !== 'object') return JSON.stringify(value);

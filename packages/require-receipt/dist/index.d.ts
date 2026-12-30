@@ -1,4 +1,4 @@
-export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
+export { EP_APPROVAL_FLOW, APPROVAL_REQUEST_ID_PATTERN, APPROVAL_POLL_TOKEN_PATTERN, APPROVAL_IDEMPOTENCY_KEY_PATTERN, APPROVAL_STATUSES, approvalActionHash, pinnedAudience, receiptAudienceRefusal, recordedApprovalRefusal, validateApprovalAuthorization, validateRequiredFields, validateCaidSelector, beginReceiptApproval, pollReceiptApproval, } from './acquisition.js';
 type AnyRecord = Record<string, any>;
 type AssuranceTier = 'software' | 'class_a' | 'quorum';
 type AssuranceOptions = AnyRecord;
@@ -31,6 +31,15 @@ export declare function parseReceiptCarrier(value: unknown, { maxBytes }?: {
  * diverge on canonical bytes.
  */
 export declare function isCanonicalizable(value: any): boolean;
+/**
+ * Read the assurance level an operator requires, from `assuranceClass` or its
+ * alias `assurance_class`. Leaving both out returns undefined, so each caller
+ * keeps its own documented default. A level that is given must be exactly
+ * `software`, `class_a` or `quorum`: `Class-A` or `Quorum` throws here, when the
+ * guard is built, instead of quietly becoming the weakest level. The error's
+ * `code` names the reason.
+ */
+export declare function requiredAssuranceClass(options: unknown, caller: string): AssuranceTier | undefined;
 /**
  * Remove receipt transport fields before deriving executor-side action identity.
  * They carry authorization evidence; they are not material tool arguments and
@@ -82,19 +91,49 @@ export declare function verifyApprovalBinding(context: any, claim: any, opts?: A
  */
 export declare function validatePinnedQuorumPolicy(policy: AnyRecord): AnyRecord;
 export declare function receiptAssuranceTier(doc: AnyRecord, opts?: AssuranceOptions): AssuranceTier;
-export declare function evaluateReceiptAssurance(doc: AnyRecord, required: string, opts?: AssuranceOptions): AnyRecord;
+export declare function evaluateReceiptAssurance(doc: AnyRecord, required?: string, opts?: AssuranceOptions): AnyRecord;
 /** Build the compact Receipt-Required challenge header value for HTTP 428. */
 export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
 /**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. A
+ * receipt that says `allow_with_signoff` is accepted only with the approval it
+ * asks for. Either the signed payload records that it was given
+ * (`authorization.status`, or an embedded signoff whose decision is `approved`),
+ * or the receipt carries Class-A or quorum evidence that verifies against the
+ * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
+ * when no approval is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open or refused
+ * one. An approval that the payload records as used (`consumed`) is refused as
+ * `approval_already_consumed`, whatever evidence comes with it.
+ *
+ * A recorded approval is the issuer's statement. To require the person's own
+ * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
+ * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
+ *
+ * An issuer that serves several relying parties with one key says in the signed
+ * payload for whom a receipt is (`audience`). Such a receipt is accepted only when
+ * `opts.audience` names exactly that value: see `receiptAudienceRefusal`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Required for an issuer that names an audience, such as the EMILIA
+ *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
- * @param {number} [opts.maxAgeSec=900] reject receipts older than this
+ * @param {number} [opts.maxAgeSec=900] reject receipts older than this many seconds; 0 switches the limit off
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   without a recorded or verified approval, on the issuer's word. It never waives
+ *   a recorded refusal.
+ * @param {boolean} [opts.allowConsumedApproval=false] read a receipt whose approval
+ *   has already been used. For audits and other tools that run nothing; never set
+ *   it in front of an action.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {
@@ -194,6 +233,10 @@ export declare function resolveActionRequirement(manifest: AnyRecord, selector?:
 export declare function findActionRequirement(manifest: AnyRecord, selector?: Selector): AnyRecord | null;
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
+ * Throws when it is built with an assurance level that is not exactly
+ * `software`, `class_a` or `quorum`, or with an `audience` that names nobody. Give
+ * every route an `action`: without one it accepts a receipt for any action. An
+ * `action` function that returns no name refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export declare function requireEmiliaReceipt(opts?: ReceiptGateOptions): (req: AnyRecord, res: AnyRecord, next: () => unknown) => any;

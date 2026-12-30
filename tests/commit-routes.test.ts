@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ============================================================================
@@ -17,9 +18,11 @@ const routeDbState = vi.hoisted(() => ({
   gateReadError: null,
   consumeData: [{ gate_ref: 'epc_gate_allow' }],
   consumeError: null,
+  revokedKeys: () => ({ data: [], error: null }),
 }));
 
-// Mock getServiceClient for gate_ref verification and atomic consumption.
+// Mock getServiceClient for gate_ref verification and atomic consumption, and
+// for the revoked labels that the key list looks up.
 vi.mock('@/lib/supabase', () => {
   const client = {
     from: vi.fn(() => ({
@@ -30,6 +33,8 @@ vi.mock('@/lib/supabase', () => {
         error: routeDbState.gateReadError,
       })),
       insert: vi.fn().mockResolvedValue({ error: null }),
+      in: vi.fn(async () => routeDbState.revokedKeys()),
+      upsert: vi.fn().mockResolvedValue({ error: null }),
     })),
     rpc: vi.fn(async () => ({
       data: routeDbState.consumeData,
@@ -43,7 +48,8 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-vi.mock('@/lib/commit', () => ({
+vi.mock('@/lib/commit', async (importOriginal) => ({
+  isCommitId: ((await importOriginal()) as any).isCommitId,
   issueCommit: vi.fn(),
   verifyCommit: vi.fn(),
   getCommitStatus: vi.fn(),
@@ -76,6 +82,7 @@ import {
   revokeCommit,
   bindReceiptToCommit,
   fulfillCommit,
+  CommitError,
   _internals as commitInternals,
 } from '@/lib/commit';
 import { authorizeCommitIssuance, authorizeCommitAccess } from '@/lib/commit-auth';
@@ -143,6 +150,7 @@ beforeEach(() => {
   routeDbState.gateReadError = null;
   routeDbState.consumeData = [{ gate_ref: 'epc_gate_allow' }];
   routeDbState.consumeError = null;
+  routeDbState.revokedKeys = () => ({ data: [], error: null });
   const gateBindingHash = hashGateCommitBinding(buildGateCommitBindingFromIssueRequest({
     action_type: 'transact',
     entity_id: 'test-entity',
@@ -181,6 +189,63 @@ describe('GET /api/commit/keys — production-safe errors', () => {
     expect(res.status).toBe(500);
     expect(data.detail).toBe('Commit signing keys are temporarily unavailable');
     expect(serialized).not.toMatch(/EP_COMMIT_SIGNING_KEY|node -e|private|seed/i);
+  });
+});
+
+describe('GET /api/commit/keys — revoked keys', () => {
+  beforeEach(() => {
+    commitInternals.getAllTrustedKeys.mockReturnValue([
+      { kid: 'old-key', publicKeyBase64: 'old-public-key' },
+      { kid: 'new-key', publicKeyBase64: 'new-public-key' },
+    ]);
+  });
+
+  it.each([
+    [[], ['active', 'active']],
+    [['old-key'], ['revoked', 'active']],
+    [['new-key'], ['active', 'revoked']],
+    [['old-key', 'new-key'], ['revoked', 'revoked']],
+  ])('with %j revoked, lists the keys as %j', async (revoked, statuses) => {
+    routeDbState.revokedKeys = () => ({
+      data: revoked.map((kid) => ({ kid, revoked_at: '2026-12-30T00:00:00+00:00' })),
+      error: null,
+    });
+
+    const res = await keysRoute();
+    const { keys } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(mockServiceClient.from).toHaveBeenCalledWith('revoked_commit_keys');
+    expect(keys).toEqual([
+      { kid: 'old-key', algorithm: 'Ed25519', public_key_base64: 'old-public-key', status: statuses[0] },
+      { kid: 'new-key', algorithm: 'Ed25519', public_key_base64: 'new-public-key', status: statuses[1] },
+    ]);
+  });
+
+  it.each([
+    ['returns an error', () => ({ data: null, error: { message: 'relation "revoked_commit_keys" is unreachable' } })],
+    ['returns no rows object', () => ({ data: null, error: null })],
+    ['throws', () => { throw new Error('connect ECONNREFUSED 10.0.0.7:5432'); }],
+  ])('lists no key when the revocation lookup %s', async (_case, revokedKeys) => {
+    routeDbState.revokedKeys = revokedKeys;
+
+    const res = await keysRoute();
+    const data = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(data).toMatchObject({ status: 503, detail: 'Commit signing keys are temporarily unavailable' });
+    expect(data).not.toHaveProperty('keys');
+    expect(JSON.stringify(data)).not.toMatch(/active|public-key|revoked_commit_keys|ECONNREFUSED/);
+  });
+
+  it('publishes one rotation policy everywhere, and it does not vouch for what a revoked key signed', async () => {
+    const { rotation_policy: policy } = await (await keysRoute()).json();
+    const wellKnown = (name) => JSON.parse(readFileSync(new URL(`../public/.well-known/${name}`, import.meta.url), 'utf8'));
+
+    expect(policy.revocation_mechanism).toContain('Accept nothing it signed');
+    expect(policy.revocation_mechanism).not.toMatch(/remain verifiable|archived/);
+    expect(wellKnown('ep-trust.json').signing_keys.rotation_policy).toEqual(policy);
+    expect(wellKnown('ep-protocol.json').signing.rotation_policy).toEqual(policy);
   });
 });
 
@@ -233,6 +298,20 @@ describe('POST /api/commit/issue — response shape', () => {
 
     expect(data.decision).toBe('deny');
     expect(data.commit.decision).toBe('deny');
+  });
+
+  it('writes context.gate_ref itself, and only for the decision it used up', async () => {
+    issueCommit.mockResolvedValue(MOCK_COMMIT);
+
+    await issueRoute(makeRequest({ action_type: 'transact', entity_id: 'test-entity', gate_ref: 'epc_gate_allow' }));
+    expect(issueCommit.mock.calls.at(-1)[0].context).toEqual({ gate_ref: 'epc_gate_allow' });
+
+    // A commit that only names a decision did not use it up, in either spelling.
+    for (const named of [{ context: { gate_ref: 'epc_gate_allow', note: 'kept' } }, { gate_ref: 'epc_gate_allow' }]) {
+      const res = await issueRoute(makeRequest({ action_type: 'install', entity_id: 'test-entity', ...named }));
+      expect(res.status).toBe(201);
+      expect(issueCommit.mock.calls.at(-1)[0].context).toEqual('context' in named ? { note: 'kept' } : {});
+    }
   });
 
   it('refuses a REPLAYED gate_ref — one-time consumption (gate-bypass-via-replay fix)', async () => {
@@ -344,6 +423,8 @@ describe('POST /api/commit/issue — response shape', () => {
 // POST /api/commit/verify
 // ============================================================================
 
+const COMMIT_ID = `epc_${'0'.repeat(32)}`;
+
 describe('POST /api/commit/verify — response shape', () => {
   it('returns { valid: boolean, status: string, commit_id is NOT present, ... }', async () => {
     verifyCommit.mockResolvedValue({
@@ -351,12 +432,13 @@ describe('POST /api/commit/verify — response shape', () => {
       status: 'active',
       decision: 'allow',
       expires_at: '2026-03-19T00:00:00.000Z',
+      reasons: [],
       entity_id: 'test-entity',
       action_type: 'transact',
       scope: null,
     });
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
 
@@ -383,7 +465,7 @@ describe('POST /api/commit/verify — response shape', () => {
       { status: 500, code: 'COMMIT_VERIFY_DB_ERROR' },
     ));
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
     const serialized = JSON.stringify(data);
@@ -457,6 +539,55 @@ describe('POST /api/commit/[commitId]/revoke — response shape', () => {
 });
 
 // ============================================================================
+// Event log: who issued, checked and revoked
+// ============================================================================
+
+describe('commit events name the authenticated caller', () => {
+  const CALLER_ROW_ID = '00000000-0000-4000-8000-00000000000a';
+
+  /** [command, actor] of every event the routes appended. */
+  const loggedActors = () => mockServiceClient.from.mock.calls.flatMap(([table], call) => (
+    table === 'protocol_events'
+      ? ['insert', 'upsert'].flatMap((write) => mockServiceClient.from.mock.results[call].value[write].mock.calls)
+        .map(([event]) => [event.command_type, event.actor_authority_id])
+      : []
+  ));
+
+  beforeEach(() => {
+    authenticateRequest.mockResolvedValue({
+      entity: { id: CALLER_ROW_ID, entity_id: 'test-entity' },
+      permissions: ['write'],
+    });
+  });
+
+  it('records the caller when a commit is issued and its gate_ref is checked', async () => {
+    issueCommit.mockResolvedValue(MOCK_COMMIT);
+
+    const res = await issueRoute(makeRequest({
+      action_type: 'transact',
+      entity_id: 'test-entity',
+      gate_ref: 'epc_gate_allow',
+    }));
+
+    expect(res.status).toBe(201);
+    expect(loggedActors()).toEqual([
+      ['verify_commit', CALLER_ROW_ID],
+      ['issue_commit', CALLER_ROW_ID],
+    ]);
+  });
+
+  it('records the caller when a commit is revoked', async () => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    revokeCommit.mockResolvedValue({ success: true, commit_id: 'epc_test_123' });
+
+    const res = await revokeRoute(makeRequest({ reason: 'policy_change' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(200);
+    expect(loggedActors()).toEqual([['revoke_commit', CALLER_ROW_ID]]);
+  });
+});
+
+// ============================================================================
 // POST /api/commit/[commitId]/receipt
 // ============================================================================
 
@@ -487,5 +618,33 @@ describe('POST /api/commit/[commitId]/receipt — response shape', () => {
     const res = await receiptRoute(req, makeParams('epc_test_123'));
 
     expect(res.status).toBe(400);
+  });
+
+  it.each([
+    [404, 'RECEIPT_NOT_FOUND', 'Receipt not found'],
+    [409, 'RECEIPT_ENTITY_MISMATCH', 'The receipt is about another entity than this commit'],
+  ])('answers %i and leaves the commit open when the library refuses the receipt (%s)', async (status, code, message) => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    bindReceiptToCommit.mockRejectedValue(new CommitError(message, status, code));
+
+    const res = await receiptRoute(makeRequest({ receipt_id: 'no-such-receipt' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({
+      type: `https://emiliaprotocol.ai/errors/${code.toLowerCase()}`, status, detail: message,
+    });
+    expect(fulfillCommit).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 without the message of the database', async () => {
+    getCommitStatus.mockResolvedValue(MOCK_COMMIT);
+    bindReceiptToCommit.mockRejectedValue(
+      new CommitError('Failed to bind receipt: relation "secret_table" does not exist', 500, 'DB_ERROR'));
+
+    const res = await receiptRoute(makeRequest({ receipt_id: 'ep_rcpt_abc' }), makeParams('epc_test_123'));
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('secret_table');
+    expect(fulfillCommit).not.toHaveBeenCalled();
   });
 });

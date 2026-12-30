@@ -19,6 +19,7 @@ import { logger } from '../../../lib/logger.js';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     // Enforce operator-level authorization: caller must have audit.view permission.

@@ -54,7 +54,7 @@ function samplesFor(vertical: string, orgId: any): Array<[string, string, Record
         { organization_id: orgId, enforcement_mode: 'observe', payment_instruction_id: 'pi_001', amount: 82000, currency: 'USD', before_state: { status: 'pending' }, after_state: { status: 'released' } }],
       ['$1.4M payment release (dual-auth tier)', '/api/v1/adapters/fin/payment-release/precheck',
         { organization_id: orgId, enforcement_mode: 'observe', payment_instruction_id: 'pi_002', amount: 1400000, currency: 'USD', before_state: { status: 'pending' }, after_state: { status: 'released' } }],
-      ['$300 refund (allowed)', '/api/v1/adapters/fin/payment-release/precheck',
+      ['$300 refund (below the amount tiers)', '/api/v1/adapters/fin/payment-release/precheck',
         { organization_id: orgId, enforcement_mode: 'observe', payment_instruction_id: 'pi_003', amount: 300, currency: 'USD', before_state: { status: 'pending' }, after_state: { status: 'released' } }],
     ];
   }
@@ -77,8 +77,8 @@ function samplesFor(vertical: string, orgId: any): Array<[string, string, Record
       { organization_id: orgId, enforcement_mode: 'observe', case_id: 'case_g2', before_state: { determination: 'auto_deny' }, after_state: { determination: 'manual_approve' } }],
     ['Eligibility override', '/api/v1/adapters/gov/eligibility-override/precheck',
       { organization_id: orgId, enforcement_mode: 'observe', case_id: 'case_g5', eligibility_status: 'approved', before_state: { eligibility_status: 'denied' }, after_state: { eligibility_status: 'approved' } }],
-    ['Routine address note (allowed)', '/api/v1/adapters/gov/benefit-bank-change/precheck',
-      { organization_id: orgId, enforcement_mode: 'observe', recipient_id: 'case_g3', target_changed_fields: ['note'], before_state: { note: 'a' }, after_state: { note: 'b' } }],
+    ['Display-name correction (allowed)', '/api/v1/adapters/gov/benefit-address-change/precheck',
+      { organization_id: orgId, enforcement_mode: 'observe', recipient_id: 'case_g3', target_changed_fields: ['display_name'], before_state: { display_name: 'A. Lee' }, after_state: { display_name: 'Ana Lee' } }],
   ];
 }
 
@@ -181,6 +181,10 @@ export default function SandboxPage(): React.ReactElement {
           and get the automated evidence packet of <strong>what would have required a named human&rsquo;s approval</strong> —
           the exact &ldquo;what would have been blocked before money moved&rdquo; artifact a controller, IG, or procurement
           team asks for. No sales call, no enforcement, no risk. The same engine that runs <a href="/try" style={lnk}>/try</a>.
+        </p>
+        <p style={{ ...styles.body, maxWidth: 640, fontSize: 14 }}>
+          An ordinary API key needs an entry in your organization&rsquo;s authority registry, even in observe mode.
+          A guided pilot starts on a pilot key like the one below, which observes without an entry.
         </p>
 
         {/* Step 1 — provision */}

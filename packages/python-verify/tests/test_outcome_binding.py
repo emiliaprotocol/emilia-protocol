@@ -43,7 +43,7 @@ def test_existing_predicate_vectors_match_exact_outcomes_and_reasons():
     predicate_vectors = [
         vector for vector in SEMANTIC_SUITE["vectors"] if vector["kind"] == "predicate"
     ]
-    assert len(predicate_vectors) == 24
+    assert len(predicate_vectors) == 25
     for vector in predicate_vectors:
         result = evaluate_predicted_effects(
             vector.get("predicted_effects"), vector.get("observed_effects")

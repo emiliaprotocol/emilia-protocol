@@ -113,6 +113,7 @@ describe('POST /api/entities/register hardening', () => {
     expect(calls.entityInsert.organization_id).toMatch(/^@org:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(calls.entityInsert.organization_id).not.toBe('acme-agent-1');
     expect(body.entity.organization_id).toBe(calls.entityInsert.organization_id);
+    expect(body.receipt_audience).toBe(`ep:org:${body.entity.organization_id}:production`);
     expect(calls.entityInsert.display_name_key).toBe('acmeagent');
     expect(calls.apiKeyInsert.entity_id).toBe('uuid-entity');
   });

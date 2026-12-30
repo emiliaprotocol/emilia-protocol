@@ -153,7 +153,7 @@ In delegated handshake mode, the presenter must match either the declared party 
 3. At verification time, delegation-specific checks are applied:
    - Delegation expiry validation
    - Delegation scope validation (action must be in scope)
-   - These are steps 9 in the verification pipeline (see HANDSHAKE.md)
+   - This is step 10 of the verification pipeline (see HANDSHAKE.md)
 
 If delegation verification fails, the handshake is rejected with delegation-specific reason codes.
 
@@ -180,11 +180,13 @@ The 0.15 weight is deliberately weak. A single delegation gone wrong should not 
 
 ### Attribution Mechanics
 
-After a receipt is written for a delegated action:
+After `POST /api/receipts/submit` has stored a new receipt for a delegated action, `attributeToPrincipal()` runs in the background:
 
-1. `buildAttributionChain(receipt)` constructs the chain from `receipt.delegation_id` and `receipt.context.principal_id`.
-2. `applyAttributionChain(receipt, chain)` writes the agent attribution via the main receipt path and the principal attribution as a lightweight signal to `principal_delegation_signals`.
-3. Both `delegation_id` AND `principal_id` must be present for principal attribution. A bare `principal_id` without a delegation record is not sufficient -- the delegation record is the proof.
+1. `buildAttributionChain(receipt)` constructs the chain from `delegation_id` and `context.principal_id`. Both must be present for principal attribution.
+2. `verifyDelegation(delegation_id)` looks up the delegation. It must be valid now, name `context.principal_id` as the principal and the entity that submits the receipt as the agent. What the receipt says is only a claim -- the delegation record is the proof.
+3. `applyAttributionChain(receipt, chain)` writes the principal attribution as a lightweight signal to `principal_delegation_signals`. The agent attribution is the receipt itself.
+
+If the delegation is unknown, revoked, expired or between other parties, the receipt is stored all the same, without a signal: the outcome is real, but it says nothing about somebody who did not delegate this work. A receipt gives at most one signal. A repeated request returns the stored receipt and adds none.
 
 ### Delegation Judgment Score
 
@@ -213,7 +215,7 @@ Delegation creation and revocation do not emit `protocol_events`. This is a know
 | Component | File | Purpose |
 |---|---|---|
 | Delegation lifecycle | `lib/delegation.js` | `createDelegation()`, `verifyDelegation()`, `revokeDelegation()` |
-| Attribution chain | `lib/attribution.js` | `buildAttributionChain()`, `applyAttributionChain()`, `getDelegationJudgmentScore()` |
+| Attribution chain | `lib/attribution.js` | `attributeToPrincipal()`, `buildAttributionChain()`, `applyAttributionChain()`, `getDelegationJudgmentScore()` |
 | Create route | `app/api/delegations/create/route.js` | Principal auth enforcement, rate limiting |
 | Verify route | `app/api/delegations/[delegationId]/verify/route.js` | Public verification endpoint |
 | Commit authorization | `lib/commit-auth.js` | `authorizeCommitIssuance()` -- delegation-aware |

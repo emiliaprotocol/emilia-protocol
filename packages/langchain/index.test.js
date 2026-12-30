@@ -16,11 +16,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { requireReceiptForLangChainTool, guardAction, withGuard, _resetConsumed, } from './index.js';
+import { requireReceiptForLangChainTool, makeLangChainReceiptGate, guardAction, withGuard, _resetConsumed, } from './index.js';
 import { bindToolAction } from '../require-receipt/index.js';
+import { startRedirectingHost } from '../../tests/helpers/production-hosts.mjs';
 test('package metadata pins the current receipt gate release line', () => {
     const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-    assert.equal(packageJson.version, '0.4.2');
+    assert.equal(packageJson.version, '0.4.3');
     assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.9.1');
     assert.ok(packageJson.files.includes('CHANGELOG.md'));
 });
@@ -36,12 +37,14 @@ function canonicalize(v) {
 }
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const TRUSTED_KEY = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-function mintReceipt({ action, createdAt } = {}) {
+function mintReceipt({ action, createdAt, ...members } = {}) {
     const payload = {
         receipt_id: 'rcpt_' + crypto.randomUUID(),
         subject: 'alice@futureenterprises.example',
         created_at: createdAt || new Date().toISOString(),
+        ...members,
         claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'alice@futureenterprises.example' },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'alice@futureenterprises.example' },
     };
     const sig = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey);
     return {
@@ -228,6 +231,23 @@ test('legacy hosted guard allows only an explicit successful allow verdict', asy
     assert.equal(review.allow, false);
     assert.equal(review.signoffRequired, true);
 });
+test('legacy hosted guard refuses a redirect and sends its target nothing', async () => {
+    for (const status of [301, 302, 303, 307, 308]) {
+        const hosts = await startRedirectingHost({ status, reply: { decision: 'allow' } });
+        try {
+            const result = await guardAction({ action: 'payment.release', gateUrl: `${hosts.origin}/api/trust/gate` });
+            assert.deepEqual([result.allow, result.deny, result.reason], [false, true, 'redirect_refused']);
+            assert.equal(hosts.received.length, 1);
+            assert.deepEqual(hosts.elsewhere, []);
+            // The target would have allowed the action.
+            const answer = await (await fetch(hosts.target)).json();
+            assert.equal(answer.decision, 'allow');
+        }
+        finally {
+            await hosts.close();
+        }
+    }
+});
 test('legacy withGuard callbacks and hosted allow verdicts cannot authorize execution', async () => {
     const tool = fakeTool();
     const fetchImpl = async () => gateResponse({ decision: 'review' });
@@ -389,4 +409,64 @@ test('E-1: legacy withGuard refuses on every entry point, not just .invoke', asy
     await assert.rejects(() => guarded._call({ amount: 10 }), /legacy hosted gate execution/);
     await assert.rejects(() => guarded.func({ amount: 10 }), /legacy hosted gate execution/);
     assert.equal(tool.calls.length, 0);
+});
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone was accepted.
+test('REGRESSION: a misspelled assurance level cannot build a guarded tool', () => {
+    for (const name of ['assuranceClass', 'assurance_class']) {
+        for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+            const options = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], [name]: level };
+            assert.throws(() => requireReceiptForLangChainTool(fakeTool(), options), /assurance_class_unknown/);
+            assert.throws(() => makeLangChainReceiptGate({ ...options, toolName: 'wire', input: {} }), /assurance_class_unknown/);
+        }
+    }
+});
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+    _resetConsumed();
+    const input = { to: 'acct_1' };
+    for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+        const tool = fakeTool();
+        const guarded = requireReceiptForLangChainTool(tool, {
+            action: 'payment.release', trustedKeys: [TRUSTED_KEY], ...options,
+        });
+        await assert.rejects(() => guarded.invoke(input, cfg(mintReceipt({ action: exact(input) }))), (error) => error.emilia.reason === 'assurance_proof_required');
+        assert.equal(tool.calls.length, 0);
+    }
+});
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool runs only on a receipt that is for its own audience', async () => {
+    _resetConsumed();
+    const input = { to: 'acct_1' };
+    const ours = 'ep:org:acme:production';
+    const theirs = 'ep:org:mallory:production';
+    for (const [options, audience, expected] of [
+        [{ audience: ours }, ours, 'ran'],
+        [{ audience: [ours, theirs] }, theirs, 'ran'],
+        [{}, undefined, 'ran'],
+        [{ audience: ours }, theirs, 'audience_mismatch'],
+        [{}, ours, 'audience_unpinned'],
+        [{ audience: ours }, undefined, 'audience_missing'],
+    ]) {
+        const tool = fakeTool('wire');
+        const base = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], ...options };
+        const present = () => mintReceipt({
+            action: bindToolAction('wire', input, 'payment.release'), ...(audience === undefined ? {} : { audience }),
+        });
+        const outcome = await requireReceiptForLangChainTool(tool, base)
+            .invoke(input, { configurable: { emiliaReceipt: present() } })
+            .then(() => 'ran', (error) => error.emilia.reason);
+        assert.equal(outcome, expected);
+        assert.equal(tool.calls.length, expected === 'ran' ? 1 : 0);
+        const gate = makeLangChainReceiptGate({ ...base, toolName: 'wire', input });
+        const checked = await gate.run(present(), {}, () => 'ran');
+        assert.equal(checked.ok ? checked.result : checked.body.rejected.reason, expected);
+    }
+});
+test('an audience that names nobody cannot build a guarded tool', () => {
+    for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+        const options = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], audience };
+        assert.throws(() => requireReceiptForLangChainTool(fakeTool(), options), /audience_option_invalid/);
+        assert.throws(() => makeLangChainReceiptGate({ ...options, toolName: 'wire', input: {} }), /audience_option_invalid/);
+    }
 });

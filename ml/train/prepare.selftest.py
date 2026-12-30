@@ -116,8 +116,8 @@ class PrepareTests(unittest.TestCase):
             contract = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertIsNone(contract["training_backend"])
             self.assertIsNone(contract["weights"])
-            self.assertEqual(contract["counts"]["prepared_rows"], 5)
-            self.assertEqual(contract["counts"]["pending_review_rows"], 3)
+            self.assertEqual(contract["counts"]["prepared_rows"], 8)
+            self.assertEqual(contract["counts"]["pending_review_rows"], 0)
 
 
 if __name__ == "__main__":

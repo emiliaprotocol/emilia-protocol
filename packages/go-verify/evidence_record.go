@@ -63,10 +63,10 @@ func VerifyEvidenceRecord(record map[string]any, opts map[string]any) EvidenceRe
 		return EvidenceRecordResult{false, checks}
 	}
 	tsaKeys := getMap(opts["tsaKeys"])
-	if ph, ok := opts["protectedHash"].(string); ok {
-		_, a := algOf(record["protected_hash"])
-		_, b := algOf(ph)
-		if a != b {
+	// Given, it has to be met: an artifact hash that is not text matches no record.
+	if given := opts["protectedHash"]; given != nil {
+		_, expected := algOf(given)
+		if _, protected := algOf(record["protected_hash"]); expected == "" || protected != expected {
 			fail("protected_bound")
 		}
 	}

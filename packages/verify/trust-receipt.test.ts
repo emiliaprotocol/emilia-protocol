@@ -19,6 +19,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   REVOCATION_VERSION,
   auditApproverKeyDirectoryTransition,
@@ -834,6 +835,33 @@ test('step 6 — committed_at outside the context window fails', () => {
   assert.equal(r.checks.windows, false);
 });
 
+// ── Official vectors: one broken rule each ───────────────────────────────────
+// A vector with a failure_class has to fail in that check and nowhere else. Only
+// then does a verifier that lost the rule accept it, and the conformance run
+// notices. Without a single valid signoff nothing is left to count or to date,
+// so `sod` and `windows` follow.
+test('official vectors — each rule vector breaks one rule and no other', () => {
+  const suite = JSON.parse(readFileSync(new URL('../../conformance/vectors/trust-receipt.exec.v1.json', import.meta.url), 'utf8'));
+  const covered = new Set<string>();
+  for (const { id, failure_class: failureClass, trust_receipt: receipt, verification, verify_opts: verifyOpts } of suite.vectors) {
+    if (failureClass === undefined) continue;
+    covered.add(failureClass);
+    const r = verifyTrustReceipt(receipt, {
+      approverKeys: verification.approver_keys, logPublicKey: verification.log_public_key, ...(verifyOpts ?? {}),
+    });
+    const onlySignoffFailed = failureClass === 'signoff_signatures' && receipt.signoffs.length === 1;
+    assert.equal(r.valid, false, id);
+    assert.deepEqual(
+      Object.keys(r.checks).filter((name) => r.checks[name] !== true),
+      onlySignoffFailed ? ['signoff_signatures', 'sod', 'windows'] : [failureClass],
+      id,
+    );
+    const reasons = r.errors.filter((error: string) => !error.startsWith('approval count 0 '));
+    assert.equal(reasons.length, 1, `${id}: ${JSON.stringify(r.errors)}`);
+  }
+  assert.deepEqual([...covered], ['action_hash', 'context_commitments', 'signoff_signatures', 'sod', 'inclusion', 'windows']);
+});
+
 // ── fail-closed on missing inputs ────────────────────────────────────────────
 
 test('fails closed on a receipt with no contexts/signoffs', () => {
@@ -1247,4 +1275,37 @@ test('step 5 — an empty inclusion_path with a nonzero leaf_index is REFUSED ev
   assert.equal(r.checks.inclusion, false);
   assert.equal(r.valid, false);
   assert.match(r.errors.join(' '), /empty inclusion_path requires leaf_index 0 in a single-leaf tree/);
+});
+
+// ── a presenter may put any JSON value anywhere ─────────────────────────────
+test('ids, digests and signatures that are not text are refused by name, never converted', () => {
+  const places = [
+    ['action_hash'], ['log_proof', 'leaf_hash'], ['log_proof', 'checkpoint', 'root_hash'],
+    ['log_proof', 'checkpoint', 'log_signature'],
+    ...['action_hash', 'policy_hash', 'approver'].map((key) => ['contexts', '1', key]),
+    ...['context_hash', 'approver_key_id'].map((key) => ['signoffs', '1', key]),
+  ];
+  for (const opts of [OPTS, STRICT_OPTS]) {
+    for (const path of places) {
+      for (const wrap of [(text: string) => [text], () => ({ toString: 1 }), () => 5]) {
+        const receipt = buildReceipt();
+        const holder = path.slice(0, -1).reduce((value, key) => value[key], receipt);
+        holder[path.at(-1)!] = wrap(holder[path.at(-1)!]);
+        const { valid, errors } = verifyTrustReceipt(receipt, opts);
+        assert.equal(valid, false, path.join('.'));
+        assert.match(errors.join(), /must be objects, and their ids, digests and signatures must be text/, path.join('.'));
+      }
+    }
+    for (const list of ['contexts', 'signoffs']) {
+      const receipt = buildReceipt();
+      receipt[list] = [...receipt[list], null];
+      assert.match(verifyTrustReceipt(receipt, opts).errors.join(), /contexts and signoffs must be objects/);
+    }
+  }
+});
+
+test('an advisory report names a trigger that is not text by its kind', () => {
+  const { valid, attestation } = verifyTrustReceipt(buildReceipt({ attestation: { escalation_trigger: { toString: 1 } } }), OPTS);
+  assert.equal(valid, true, 'the report stays advisory');
+  assert.match(attestation.issues.join(), /invalid escalation_trigger "object"/);
 });

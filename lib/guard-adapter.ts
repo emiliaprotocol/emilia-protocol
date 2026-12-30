@@ -13,6 +13,12 @@
 // Everything else (auth, hashing, mode application, audit emission,
 // response shape) is identical. This module factors out the identical
 // path so each route file is a thin spec object.
+//
+// What has to hold before the receipt is created (the caller's authority, the
+// organization's quorum template, a supplied quorum) is decided by
+// lib/guard-receipt-checks.ts, the same function POST /api/v1/trust-receipts runs.
+// The before and after state, the AML history and the limits of a pilot key are
+// demanded here on top of that.
 
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -25,8 +31,13 @@ import { getGuardedClient } from './write-guard.js';
 import { epProblem } from './errors.js';
 import { logger } from './logger.js';
 import {
-  evaluateGuardPolicy,
-  applyEnforcementMode,
+  authorityAnswer,
+  authorityRecord,
+  checkGuardReceipt,
+  claimedActorRefusal,
+} from './guard-receipt-checks.js';
+import { accountReceiptAudience } from './receipt-audience.js';
+import {
   buildInitiatorAttestation,
   hashCanonicalAction,
   computeGuardPolicyHash,
@@ -43,6 +54,7 @@ import {
   extractGuardActionDetails,
   resolveGuardChangedFields,
   resolveGuardEnforcementMode,
+  undeclaredGuardChangedFields,
   validateGuardActionInput,
 } from './guard-action-inputs.js';
 
@@ -81,7 +93,7 @@ type ReadLimitedJsonResult =
 export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
-    if (auth.error) return epProblem(401, 'unauthorized', auth.error);
+    if (auth.error) return epProblem(auth.status || 401, auth.code || 'unauthorized', auth.error);
     // auth.entity is the resolved entity object; actor_id must be the string
     // entity_id (same unwrap as /api/receipt + the v1 routes, 7c5cfcf).
     const actorId = authEntityId(auth);
@@ -94,12 +106,16 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
     )) as ReadLimitedJsonResult;
     if (!parsed.ok) return epProblem(parsed.status, parsed.code, parsed.detail);
     const body: any = parsed.value;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      return epProblem(400, 'invalid_body', 'request body must be a JSON object');
+    }
 
     // Defense in depth for the public pilot: authenticateRequest owns the
     // route-level allowlist, while the adapter owns the parsed action mode.
     // Even a mocked/bypassed authenticator or a stale pilot row carrying
     // write/admin cannot turn the observe credential into an enforce-mode
     // receipt issuer.
+    let observePilot = false;
     if (isObserveScoped(auth)) {
       const permissions = Array.isArray(auth.permissions) ? auth.permissions : [];
       const pilotMode = resolveGuardEnforcementMode(body, ENFORCEMENT_MODES.ENFORCE);
@@ -114,6 +130,9 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
           'Observe-mode pilot keys may issue only observe-mode prechecks.',
         );
       }
+      // The server marked this key itself, and it can do nothing but observe. Only
+      // such a key may run without an authority entry (lib/guard-receipt-checks.ts).
+      observePilot = true;
     }
 
     // ── Tenant binding: derive org from the AUTHENTICATED entity, not the body.
@@ -126,14 +145,21 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
     // Normalize so every downstream read of body.organization_id (canonical
     // action, policy eval, audit write, AML tenant_id queries) uses the authorized org.
     body.organization_id = orgResolution.organizationId;
+    const audience = accountReceiptAudience(auth);
 
     const targetResourceId = body[spec.targetResourceField];
     if (!targetResourceId) {
       return epProblem(400, `missing_${spec.targetResourceField}`, `${spec.targetResourceField} is required`);
     }
+    // Normalize like organization_id above. The signed action, and with it the
+    // "Target" line an approver reads, carries this value as target_resource_id,
+    // so the input checks below must see it under that name.
+    body.target_resource_id = targetResourceId;
     if (!body.before_state || !body.after_state) {
       return epProblem(400, 'missing_state', 'before_state and after_state are required');
     }
+    const actorRefusal = claimedActorRefusal(body, actorId);
+    if (actorRefusal) return epProblem(actorRefusal.status, actorRefusal.code, actorRefusal.detail);
     // resolveGuardChangedFields() (lib/guard-action-inputs.ts, owned by a
     // different conversion pass) returns `unknown` — deliberately, since it
     // hands back whatever the caller supplied unvalidated. This call-site
@@ -173,30 +199,6 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
       grantHash = body.grant_hash;
     }
 
-    const canonicalActionBase = {
-      organization_id: body.organization_id,
-      actor_id: actorId,
-      action_type: spec.actionType,
-      target_resource_id: targetResourceId,
-      before_state_hash: beforeHash,
-      after_state_hash: afterHash,
-      policy_id: policyId,
-      policy_hash: policyHash,
-      // grant_hash is included ONLY when supplied, so an action minted without a
-      // standing grant canonicalizes and hashes exactly as before (optional +
-      // backwards-compatible). When present it is part of the signed Action Object.
-      ...(grantHash !== undefined ? { grant_hash: grantHash } : {}),
-      nonce,
-      expires_at: expiresAt.toISOString(),
-      requested_at: now.toISOString(),
-    };
-    // extractGuardActionDetails's `changedFields` parameter (lib/guard-action-inputs.ts)
-    // is typed `unknown`, so the real string[] `changedFields` value here needs
-    // no cast to pass through it.
-    const actionDetails = extractGuardActionDetails(body, changedFields);
-    const canonicalAction = enrichCanonicalActionForExecution(canonicalActionBase, actionDetails);
-    const actionHash = hashCanonicalAction(canonicalAction);
-
     // actor_role + spec.actorRole are advisory policy context, not verified
     // authentication claims. Authentication strength comes only from the
     // server-derived auth projection; an unlabeled credential remains
@@ -232,20 +234,58 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
       amlHistoryStatus = 'degraded';
     }
 
-    const baseDecision = evaluateGuardPolicy({
-      organizationId: body.organization_id,
-      actorId,
-      actorRole: body.actor_role || spec.actorRole || 'unknown',
-      actionType: spec.actionType,
-      targetChangedFields: changedFields,
-      amount: body.amount,
-      currency: body.currency,
-      riskFlags: body.risk_flags || [],
-      authStrength,
-      aml,
+    const checked = await checkGuardReceipt({
+      supabase,
+      receiptId,
+      now,
+      mode,
+      policyHash,
+      quorumPolicy: body.quorum_policy,
+      observePilot,
+      policyInput: {
+        organizationId: body.organization_id,
+        actorId,
+        actorRole: body.actor_role || spec.actorRole || 'unknown',
+        actionType: spec.actionType,
+        targetChangedFields: changedFields,
+        undeclaredChangedFields: undeclaredGuardChangedFields(body, changedFields),
+        amount: body.amount,
+        currency: body.currency,
+        riskFlags: body.risk_flags || [],
+        authStrength,
+        aml,
+      },
     });
+    if (checked.refusal) return epProblem(checked.refusal.status, checked.refusal.code, checked.refusal.detail);
+    const { baseDecision, decision, authority } = checked;
 
-    const decision = applyEnforcementMode(baseDecision, mode);
+    const canonicalActionBase = {
+      organization_id: body.organization_id,
+      actor_id: actorId,
+      action_type: spec.actionType,
+      target_resource_id: targetResourceId,
+      before_state_hash: beforeHash,
+      after_state_hash: afterHash,
+      policy_id: policyId,
+      policy_hash: policyHash,
+      // Which authority was relied on, under the action hash and so under every
+      // approver's signature, as in POST /api/v1/trust-receipts.
+      authority: authority.binding,
+      // grant_hash is included ONLY when supplied, so an action minted without a
+      // standing grant canonicalizes and hashes exactly as before (optional +
+      // backwards-compatible). When present it is part of the signed Action Object.
+      ...(grantHash !== undefined ? { grant_hash: grantHash } : {}),
+      nonce,
+      expires_at: expiresAt.toISOString(),
+      requested_at: now.toISOString(),
+    };
+    // extractGuardActionDetails's `changedFields` parameter (lib/guard-action-inputs.ts)
+    // is typed `unknown`, so the real string[] `changedFields` value here needs
+    // no cast to pass through it.
+    const actionDetails = extractGuardActionDetails(body, changedFields);
+    const canonicalAction = enrichCanonicalActionForExecution(canonicalActionBase, actionDetails);
+    const actionHash = hashCanonicalAction(canonicalAction);
+
     const executionBinding = buildExecutionBindingContract({
       canonicalAction,
       actionDetails,
@@ -305,6 +345,8 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
         before_state: null,
         after_state: {
           organization_id: body.organization_id,
+          // For whom the receipt is (lib/receipt-audience.ts).
+          audience,
           action_type: spec.actionType,
           policy_id: policyId,
           policy_hash: policyHash,
@@ -317,6 +359,10 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
           required_assurance: decision.requiredAssurance ?? null,
           aml_signals: decision.aml_signals || null,
           initiator_attestation: initiator_attestation || null,
+          // Who has to approve together, if the caller asked for a quorum. Consume
+          // demands exactly this quorum.
+          quorum_policy: body.quorum_policy ?? null,
+          ...authorityRecord(authority),
           receipt_status,
           action_hash: actionHash,
           canonical_action: canonicalAction,
@@ -345,6 +391,7 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
 
     return NextResponse.json({
       receipt_id: receiptId,
+      audience,
       decision: decision.decision,
       observed_decision: decision.observed_decision || null,
       action_hash: actionHash,
@@ -360,13 +407,14 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
       receipt_status,
       evidence_status: evidenceStatus,
       aml_history_status: amlHistoryStatus,
+      authority: authorityAnswer(authority),
       reasons: decision.reasons,
       next_step: mode === ENFORCEMENT_MODES.OBSERVE
         ? 'Observation recorded. No authorization was issued and no consume step is available.'
-        : receipt_status === 'pending_signoff'
-        ? 'POST /api/v1/signoffs/request with this receipt_id'
         : receipt_status === 'denied'
         ? 'Action denied. See reasons.'
+        : receipt_status === 'pending_signoff' || body.quorum_policy
+        ? 'POST /api/v1/signoffs/request with this receipt_id'
         : 'POST /api/v1/trust-receipts/{receipt_id}/consume with action_hash to complete the change.',
     }, { status: 201 });
   } catch (err) {

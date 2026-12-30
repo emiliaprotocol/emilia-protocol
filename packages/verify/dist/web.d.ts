@@ -104,16 +104,13 @@ export declare function verifyWebAuthnSignoff(signoff: JsonObject, approverPubli
     };
     error?: undefined;
 }>;
-/** @returns {Promise<{valid:boolean, claim:object|null, error?:string}>} */
-export declare function verifyCommitmentProof(proof: JsonObject, publicKeyBase64url: string, options?: WebOptions): Promise<{
-    valid: boolean;
-    claim: any;
-    error: string;
-} | {
-    valid: boolean;
-    claim: any;
-    error?: undefined;
-}>;
+/**
+ * Verify an EP commitment proof (EP-PROOF-v1) in the browser. Mirrors index.js:
+ * the signature covers the whole document without its `signature` member, and
+ * the claim and the end date are read only after it verified.
+ * @returns {Promise<{valid:boolean, claim:object|null, signed?:boolean, expires_at?:string|null, error?:string}>}
+ */
+export declare function verifyCommitmentProof(proof: JsonObject, publicKeyBase64url: string, options?: WebOptions): Promise<JsonObject>;
 /** @returns {Promise<{valid:boolean, total:number, verified:number, failed:string[]}>} */
 export declare function verifyReceiptBundle(bundle: JsonObject, publicKeyBase64url: string): Promise<{
     valid: boolean;

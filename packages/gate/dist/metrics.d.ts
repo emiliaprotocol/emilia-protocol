@@ -35,7 +35,7 @@ export declare const REASON_CLASSES: string[];
  * @param {string} reason e.g. 'replay_refused', 'receipt_rejected:bad_signature'
  * @returns {string} one of REASON_CLASSES
  */
-export declare function classifyDenialReason(reason: any): "replay" | "receipt_missing" | "receipt_invalid" | "assurance" | "execution_binding" | "infrastructure" | "other";
+export declare function classifyDenialReason(reason: any): "replay" | "receipt_missing" | "receipt_invalid" | "assurance" | "execution_binding" | "action_unlisted" | "infrastructure" | "other";
 /**
  * Create a metrics registry for one gate.
  * @param {object} [o]

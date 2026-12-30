@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Generic, List, Mapping, Optional, TypeVar, Union
+from typing import Any, Callable, Dict, Generic, List, Mapping, Optional, Sequence, TypeVar, Union
 
 
 JsonObject = Dict[str, Any]
@@ -24,9 +24,15 @@ class Party:
 
     entity_ref: str
     role: str
+    #: The level stated for this party: low, medium, substantial or high. The
+    #: check compares it with the minimum that the policy has for the role.
+    assurance_level: Optional[str] = None
 
     def to_dict(self) -> JsonObject:
-        return {"entity_ref": self.entity_ref, "role": self.role}
+        party: JsonObject = {"entity_ref": self.entity_ref, "role": self.role}
+        if self.assurance_level is not None:
+            party["assurance_level"] = self.assurance_level
+        return party
 
 
 @dataclass(frozen=True)
@@ -199,18 +205,27 @@ class CreateTrustReceiptParams:
 
 @dataclass(frozen=True)
 class RequestSignoffParams:
-    """Request one named-human signoff for a pending receipt."""
+    """Request named-human signoff for a pending receipt.
+
+    ``approver_id`` is the person to ask when the receipt needs one.
+    ``approver_ids`` are both people to ask when it needs two
+    (``signoff_tier == "dual"`` and no quorum policy); send one or the other.
+    """
 
     receipt_id: str
     approver_id: Optional[str] = None
     expires_in_minutes: Optional[int] = None
     comment: Optional[str] = None
+    approver_ids: Optional[Sequence[str]] = None
 
     def to_dict(self) -> JsonObject:
         return _without_none(
             {
                 "receipt_id": self.receipt_id,
                 "approver_id": self.approver_id,
+                "approver_ids": list(self.approver_ids)
+                if self.approver_ids is not None
+                else None,
                 "expires_in_minutes": self.expires_in_minutes,
                 "comment": self.comment,
             }
@@ -274,6 +289,8 @@ class Handshake:
     interaction_id: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    action_hash: Optional[str] = None
+    policy_hash: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "Handshake":
@@ -289,6 +306,8 @@ class Handshake:
             interaction_id=value.get("interaction_id") or value.get("interactionId"),
             created_at=value.get("created_at") or value.get("createdAt"),
             updated_at=value.get("updated_at") or value.get("updatedAt"),
+            action_hash=value.get("action_hash") or value.get("actionHash"),
+            policy_hash=value.get("policy_hash") or value.get("policyHash"),
         )
 
 
@@ -415,6 +434,10 @@ class TrustReceipt:
     canonical_action: JsonObject = field(default_factory=dict)
     execution_binding: Optional[JsonObject] = None
     authority: Optional[JsonObject] = None
+    signoff_tier: Optional[str] = None
+    # For whom the receipt is: ep:org:<organization id>:<environment>, from your account.
+    # Set the same value as `audience` in the verifier or gate that accepts it.
+    audience: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TrustReceipt":
@@ -440,6 +463,8 @@ class TrustReceipt:
             canonical_action=deepcopy(dict(value.get("canonical_action") or {})),
             execution_binding=_copy_object(value.get("execution_binding")),
             authority=_copy_object(value.get("authority")),
+            signoff_tier=value.get("signoff_tier"),
+            audience=value.get("audience"),
         )
 
 
@@ -460,6 +485,9 @@ class TrustReceiptState:
     receipt_status: str = ""
     signoff_key_class: Optional[str] = None
     timeline_event_count: int = 0
+    approvals_required: Optional[int] = None
+    approvals_counted: Optional[int] = None
+    approval_refusal: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TrustReceiptState":
@@ -479,6 +507,9 @@ class TrustReceiptState:
             receipt_status=str(value.get("receipt_status") or ""),
             signoff_key_class=value.get("signoff_key_class"),
             timeline_event_count=int(value.get("timeline_event_count") or 0),
+            approvals_required=value.get("approvals_required"),
+            approvals_counted=value.get("approvals_counted"),
+            approval_refusal=value.get("approval_refusal"),
         )
 
 
@@ -493,6 +524,7 @@ class SignoffRequest:
     status: str = ""
     quorum: Optional[JsonObject] = None
     signoffs: List[JsonObject] = field(default_factory=list)
+    approvals_required: Optional[int] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "SignoffRequest":
@@ -506,6 +538,7 @@ class SignoffRequest:
             status=str(value.get("status") or ""),
             quorum=_copy_object(value.get("quorum")),
             signoffs=deepcopy(list(value.get("signoffs") or [])),
+            approvals_required=value.get("approvals_required"),
         )
 
 
@@ -604,6 +637,8 @@ class RequireReceiptParams:
     observed_action: Optional[Observation] = None
     execution_id: Optional[Union[str, Callable[[Any], Optional[str]]]] = None
     fetch_evidence: bool = False
+    # Both people to ask when the amount needs two (signoff_tier "dual").
+    approver_ids: Optional[Sequence[str]] = None
 
     def to_create_params(self) -> CreateTrustReceiptParams:
         return CreateTrustReceiptParams(

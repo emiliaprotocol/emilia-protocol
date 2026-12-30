@@ -89,9 +89,22 @@ def make_client_assertion(config: ClientConfig) -> str:
     return signing_input + "." + b64url(signature)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Leaves a redirect to the caller, as an HTTPError: only the configured
+    server may get the token or give an answer."""
+
+    def http_error_302(self, *_args: Any) -> None:
+        return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def _read_json(request: urllib.request.Request) -> dict[str, Any]:
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with _opener.open(request, timeout=30) as response:
             body = response.read()
             result = json.loads(body) if body else {}
             result["_http_status"] = response.status

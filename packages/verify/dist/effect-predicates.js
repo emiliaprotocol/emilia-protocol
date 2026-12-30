@@ -42,6 +42,12 @@
  * lying executor defeats observation; this module makes divergence
  * machine-detectable and attributable, not impossible. Tolerance bounds are
  * policy: wide bounds prove little.
+ *
+ * NOR DOES in_bounds SAY THAT NOTHING ELSE HAPPENED. A prediction constrains
+ * only the effect_type and target it names. An observed effect that no
+ * prediction names is compared with nothing and changes nothing. Whoever needs
+ * an effect ruled out has to name it, with the op `absent`; targets are literal,
+ * so there is no way to rule out "everything else".
  */
 import crypto from 'node:crypto';
 import { canonicalizeStrictJson } from './strict-json.js';
@@ -378,6 +384,9 @@ function evaluateEntry(entry, matches) {
  * Evaluate a signed predicted_effects array against executor-attested
  * observed effects. Pure and deterministic: same inputs -> same outcome,
  * same reasons, in the same order (replayable by any third party).
+ *
+ * `in_bounds` means that every prediction held. An observed effect that no
+ * prediction names (by effect_type and target) does not change the outcome.
  *
  * @param {Array} predicted  [{effect_type, target, predicate}] — the array
  *                           the human signed (validated strictly here).

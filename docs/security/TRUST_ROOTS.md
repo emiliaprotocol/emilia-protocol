@@ -51,7 +51,11 @@ There is no atomic "swap" operation. Both keys are concurrently valid during the
 
 ### 2.3 Revocation
 
-Setting `status = 'revoked'` on an authority row immediately untrusts the issuer. Any in-flight or future presentation referencing the revoked `key_id` will receive `issuer_status: 'authority_revoked'` and `verified: false`.
+Setting `status = 'revoked'` on an authority row immediately untrusts the issuer:
+
+- A new presentation that references the revoked `key_id` receives `issuer_status: 'authority_revoked'` and `verified: false`.
+- A handshake that already has a presentation from this issuer, but was not checked yet, is rejected with `issuer_revoked_{role}`. The check asks the registry again.
+- A handshake that was already accepted stays accepted until a party revokes it.
 
 Revocation is immediate and non-reversible in the trust evaluation path. A revoked authority cannot be "unrevoked" -- a new authority row with a new `key_id` must be provisioned instead.
 
@@ -85,6 +89,10 @@ persisted as verified, the database rechecks the same authority UUID and
 `key_id`, algorithm, status, revocation state, and validity window under lock.
 Any mismatch downgrades the row to unverified.
 
+**Step 5 -- Recheck at verification**: `_handleVerifyHandshake()` looks up the
+issuers of all verified presentations again. One that is no longer active and
+in-window does not count, whatever the presentation row says.
+
 **Invariant enforcement**: `checkIssuerTrusted()` and `checkAuthorityNotRevoked()` in `lib/handshake/invariants.js` provide pure-function checks used by `runAllInvariants()` during verification.
 
 ---
@@ -93,9 +101,9 @@ Any mismatch downgrades the row to unverified.
 
 If a trust root key is compromised:
 
-1. **Immediate revocation**: Set `status = 'revoked'` on the compromised authority row. All subsequent presentations referencing this `key_id` are rejected.
+1. **Immediate revocation**: Set `status = 'revoked'` on the compromised authority row. All subsequent presentations referencing this `key_id` are rejected, and so are handshakes that rely on it and were not checked yet.
 2. **Audit**: Query `handshake_presentations` for all presentations where `issuer_ref` matches the compromised `key_id` and `verified = true`. These represent handshakes that may have been authorized under a compromised key.
-3. **Handshake invalidation**: Active (unconsumed) handshakes that relied on the compromised issuer should be expired or revoked via status transition.
+3. **Handshake invalidation**: Accepted handshakes that relied on the compromised issuer should be revoked.
 4. **Re-provisioning**: Issue a new authority row with a fresh `key_id`. Upstream issuers must update their signing infrastructure to use the new key.
 
 There is no "re-sign" mechanism. Presentations issued under the compromised key cannot be migrated. New presentations must be submitted.

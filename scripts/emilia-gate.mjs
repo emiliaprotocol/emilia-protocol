@@ -5,9 +5,8 @@
  * emilia-gate — EMILIA's pre-action gate, as one dependency-light file.
  * @license Apache-2.0
  *
- * Runs EMILIA's REAL policy engine (lib/guard-policies.js — the same
- * formally-modeled logic behind GovGuard/FinGuard) in-process to decide whether
- * a high-risk action may proceed:  allow  /  allow_with_signoff  /  deny.
+ * Runs EMILIA's REAL policy engine (lib/guard-policies.js — the logic behind
+ * GovGuard/FinGuard) in-process to decide whether a high-risk action may proceed:  allow  /  allow_with_signoff  /  deny.
  * No network. No API key. Emits a signed, offline-verifiable receipt of the
  * decision (Ed25519, verifiable with @emilia-protocol/verify).
  *
@@ -25,13 +24,13 @@ import crypto from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readFileSync as _r } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { evaluateGuardPolicy, GUARD_ACTION_TYPES, GUARD_DECISIONS } from '../lib/guard-policies.js';
+import { evaluateGuardPolicy, GUARD_ACTION_TYPES, GUARD_DECISIONS, isKnownGuardAction } from '../lib/guard-policies.js';
 import { strictJsonGate } from '../lib/strict-json.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ── Shell-command → action classifier ────────────────────────────────────────
 // Money/benefit actions are decided by the REAL engine (evaluateGuardPolicy).
 // Irreversible-infra actions use the gate's own high-risk rule (clearly labeled
-// so we never claim the formal engine covers what it doesn't).
+// so we never claim the engine covers what it doesn't).
 const MONEY_PATTERNS = [
     { re: /\bsk_live_[A-Za-z0-9]+/, what: 'a live Stripe secret key' },
     { re: /\bstripe\b[\s\S]*\b(payout|charge|transfer|refund|paymentlink|price|subscription)s?\b[\s\S]*\b(create|update|cancel|del)/i, what: 'a Stripe money/billing mutation' },
@@ -211,8 +210,11 @@ async function main() {
         catch {
             failClosed('Could not parse the action as strict JSON.');
         }
+        if (!isKnownGuardAction(input?.actionType)) {
+            failClosed(`The guard policy has no action type ${JSON.stringify(input?.actionType ?? null)}.`, `Known action types: ${Object.values(GUARD_ACTION_TYPES).join(', ')}.`);
+        }
         const base = evaluateGuardPolicy(input);
-        verdict = { actionType: input.actionType || 'custom', engine: 'guard-policies', what: 'a policy-engine action', ...base };
+        verdict = { actionType: input.actionType, engine: 'guard-policies', what: 'a policy-engine action', ...base };
         subject = input.actorId ? `actor:${input.actorId}` : subject;
     }
     else if (command) {

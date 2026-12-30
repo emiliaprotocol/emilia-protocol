@@ -32,6 +32,8 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize, verifyTrustReceipt, verifyQuorum, verifyWebAuthnSignoff } from './index.js';
+import { parseInstant } from './instant.js';
+import { isApprovalContext } from './quorum.js';
 import {
   EP_PLATFORM_ATTESTATION_COMPONENT,
   verifyPlatformAttestation,
@@ -56,10 +58,6 @@ const IDENT_CHAR = /[A-Za-z0-9_.:-]/;
 const IDENT = /^[A-Za-z0-9_.:-]+$/;
 function isHex256(value: string): boolean {
   return /^[0-9a-f]{64}$/.test(value);
-}
-
-function rfc3339Match(value: string): RegExpMatchArray | null {
-  return value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/);
 }
 
 function isRecord(v: any): boolean {
@@ -87,31 +85,18 @@ function normDigest(d: any): string | null {
   return isHex256(bare) ? bare : null;
 }
 
-function strictInstantMs(value: any): number {
-  if (typeof value !== 'string') return NaN;
-  const match = rfc3339Match(value);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
-}
-
 function freshAt(context: any, verificationTime: any, maxAgeSec: any): boolean {
-  const at = strictInstantMs(verificationTime);
-  const issued = strictInstantMs(context?.issued_at);
-  const expires = strictInstantMs(context?.expires_at);
+  const at = parseInstant(verificationTime);
+  const issued = parseInstant(context?.issued_at);
+  const expires = parseInstant(context?.expires_at);
   return Number.isFinite(at) && Number.isFinite(issued) && Number.isFinite(expires)
     && Number.isInteger(maxAgeSec) && maxAgeSec >= 0
     && issued <= at && at <= expires && (at - issued) <= maxAgeSec * 1000;
 }
 
 function freshRegistrySnapshot(profile: any, verificationTime: any): boolean {
-  const at = strictInstantMs(verificationTime);
-  const checked = strictInstantMs(profile?.registry_checked_at);
+  const at = parseInstant(verificationTime);
+  const checked = parseInstant(profile?.registry_checked_at);
   return Number.isFinite(at) && Number.isFinite(checked)
     && Number.isInteger(profile?.max_registry_age_sec) && profile.max_registry_age_sec >= 0
     && checked <= at && (at - checked) <= profile.max_registry_age_sec * 1000;
@@ -119,12 +104,12 @@ function freshRegistrySnapshot(profile: any, verificationTime: any): boolean {
 
 function activeDirectoryEntry(entry: any, verificationTime: any): boolean {
   if (!isRecord(entry) || entry.status !== 'active') return false;
-  const at = strictInstantMs(verificationTime);
-  const from = strictInstantMs(entry.valid_from);
-  const to = strictInstantMs(entry.valid_to);
+  const at = parseInstant(verificationTime);
+  const from = parseInstant(entry.valid_from);
+  const to = parseInstant(entry.valid_to);
   if (!Number.isFinite(at) || !Number.isFinite(from) || !Number.isFinite(to) || at < from || at > to) return false;
   if (entry.revoked_at === undefined || entry.revoked_at === null) return true;
-  const revoked = strictInstantMs(entry.revoked_at);
+  const revoked = parseInstant(entry.revoked_at);
   return Number.isFinite(revoked) && at < revoked;
 }
 
@@ -299,12 +284,18 @@ function builtinVerifiers(): Obj {
         }
       }
 
-      const r = /** @type {{valid?:boolean, checks?:any}} */ (verifyQuorum(evidence, {
+      // A member that did not approve makes the quorum invalid here, not merely
+      // uncounted: verifyQuorum reads every signed decision.
+      const r = /** @type {{valid?:boolean, checks?:any, reason?:string}} */ (verifyQuorum(evidence, {
         rpId: profile.rp_id,
         allowedOrigins: [...allowedOrigins],
         expectedPolicy: profile.policy,
       }) || {});
-      return { valid: !!r.valid, action_digest: r.valid ? (evidence?.action_hash ?? null) : null, detail: r.checks };
+      return {
+        valid: !!r.valid,
+        action_digest: r.valid ? (evidence?.action_hash ?? null) : null,
+        detail: r.reason ? { ...r.checks, reason: r.reason } : r.checks,
+      };
     },
     // A Section 6.2 human-authorization Trust Receipt. A bare operator-signed
     // EP-RECEIPT-v1 envelope is not human evidence. Acceptance requires a fresh
@@ -1013,7 +1004,7 @@ function humanNativeFacts(result: Obj, contexts: Obj[], revision: string): AecNa
   // Defensive path: without signed contexts or protected times there is no
   // checked integrity claim to report, so the result is not VERIFIED.
   if (!result.valid || contexts.length === 0) return { verified: false, accepted: false, reason: 'native_human_evidence_invalid' };
-  const times = contexts.map(c => ({ issued: strictInstantMs(c.issued_at), expires: strictInstantMs(c.expires_at) }));
+  const times = contexts.map(c => ({ issued: parseInstant(c.issued_at), expires: parseInstant(c.expires_at) }));
   if (times.some(t => !Number.isFinite(t.issued) || !Number.isFinite(t.expires))) return { verified: false, accepted: false, reason: 'native_human_evidence_invalid' };
   return {
     verified: true, accepted: true, format_revision: revision, action_digest: result.action_digest,
@@ -1241,18 +1232,20 @@ function structuredBuiltin(type: string, trust: Obj, hooks: Obj): CapturedAecVer
       verificationTime: ctx.verification_time, action: ctx.action,
     });
     if (result.valid !== true) return { verified: true, accepted: false, reason: 'native_builtin_pins_refused' };
-    // A terminal receipt may log selected contexts without completed signoffs.
-    // Inclusion is not human authorization: only contexts authenticated by the
-    // successfully verified human signoffs can supply subjects or time claims.
+    // A terminal receipt may log selected contexts without completed signoffs,
+    // and signed denials beside enough approvals. Inclusion is not human
+    // authorization: only contexts authenticated by the successfully verified
+    // human signoffs, and only those that approve, can supply subjects or time
+    // claims. A subject here is counted by the distinct-subject constraint.
     const signedDigests = type === 'ep-receipt'
       ? new Set(ev.signoffs.map((s: Obj) => normDigest(s.context_hash))) : null;
     const contexts = type === 'ep-quorum' ? ev.members.map((m: Obj) => m.signoff.context)
-      : ev.contexts.filter((c: Obj) => signedDigests!.has(sha256hex(canonicalize(c))));
+      : ev.contexts.filter((c: Obj) => isApprovalContext(c) && signedDigests!.has(sha256hex(canonicalize(c))));
     const native = humanNativeFacts(result, contexts, ctx.profile.native_format_revision);
     if (native.accepted && freshRegistrySnapshot(profile, ctx.verification_time)) {
       native.status = { authenticated: true, status: 'active', snapshot_digest: aecDigest(profile),
         checked_at: profile.registry_checked_at,
-        expires_at: new Date(strictInstantMs(profile.registry_checked_at) + profile.max_registry_age_sec * 1000).toISOString() };
+        expires_at: new Date(parseInstant(profile.registry_checked_at) + profile.max_registry_age_sec * 1000).toISOString() };
     }
     return native;
   };
@@ -1370,7 +1363,7 @@ export function createAuthorizationChainEvaluator(configuration: AecEvaluatorCon
           || chain.components.length > limits.maxComponents) return finish('aec_chain_invalid');
       const boundary = strictSnapshot(acceptance, limits);
       if (!closedKeys(boundary, ['verificationTime'], ['expectedAction', 'expectedActionDigest', 'expectedCaid'])
-          || !Number.isFinite(strictInstantMs(boundary.verificationTime))) return finish('aec_acceptance_inputs_invalid');
+          || !Number.isFinite(parseInstant(boundary.verificationTime))) return finish('aec_acceptance_inputs_invalid');
       replay.verification_time = boundary.verificationTime;
       let expected: string | null = null;
       if (own(boundary, 'expectedAction')) {
@@ -1470,8 +1463,8 @@ export function createAuthorizationChainEvaluator(configuration: AecEvaluatorCon
         }
         if (!['MATCH', 'EQUIVALENT_UNDER_PROFILE'].includes(fact.mapping_verdict)) fact.reasons.push('material_action_not_matched');
         if (own(requirement.freshness_sec, type)) {
-          const at = strictInstantMs(boundary.verificationTime);
-          const issued = strictInstantMs(native.issued_at), expires = strictInstantMs(native.expires_at);
+          const at = parseInstant(boundary.verificationTime);
+          const issued = parseInstant(native.issued_at), expires = parseInstant(native.expires_at);
           const fresh = Number.isFinite(issued) && Number.isFinite(expires) && issued <= at && at < expires
             && (at - issued) / 1000 <= requirement.freshness_sec![type];
           fact.freshness = { result: fresh ? 'FRESH' : 'REFUSED', issued_at: typeof native.issued_at === 'string' ? native.issued_at : null, expires_at: typeof native.expires_at === 'string' ? native.expires_at : null };
@@ -1479,8 +1472,8 @@ export function createAuthorizationChainEvaluator(configuration: AecEvaluatorCon
         }
         if (requirement.status_required?.includes(type)) {
           const status = native.status;
-          const at = strictInstantMs(boundary.verificationTime);
-          const checked = strictInstantMs(status?.checked_at), expires = strictInstantMs(status?.expires_at);
+          const at = parseInstant(boundary.verificationTime);
+          const checked = parseInstant(status?.checked_at), expires = parseInstant(status?.expires_at);
           const validShape = closedKeys(status, ['authenticated', 'status', 'snapshot_digest', 'checked_at', 'expires_at']);
           const fresh = validShape && status.authenticated === true && status.status === 'active'
             && digestValue(status.snapshot_digest) && verifier.statusMaxAgeSec !== null
@@ -1561,7 +1554,7 @@ export const __aecSecurityInternals = Object.freeze({
   own,
   sha256hex,
   normDigest,
-  strictInstantMs,
+  strictInstantMs: parseInstant,
   freshAt,
   freshRegistrySnapshot,
   activeDirectoryEntry,

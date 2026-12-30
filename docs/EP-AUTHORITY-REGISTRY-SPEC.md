@@ -65,6 +65,26 @@ substrate. 131 adds the scope/limit/delegation/policy columns:
 | `delegation_parent TEXT` | the authority this one narrows; constrained dimensions are inherited, so omission cannot reopen them |
 | `policy_hash TEXT` | when set, pins the grant to a specific policy |
 
+### Whose ceiling is compared
+
+One rule applies to everybody who takes part in an action: a grant covers an amount up
+to and including its ceiling, in the currency of the ceiling. An amount in another
+currency is not covered (`currency_mismatch`), a higher one is not either
+(`over_ceiling`), and a grant with a ceiling does not cover an action that states no
+amount or no currency (`amount_or_ceiling_unprovable`). A grant without a ceiling covers
+every amount.
+
+- The grant of whoever starts the action is compared when the receipt is created. The
+  verdict is `amount_exceeded`.
+- The grant of every person who approves it is compared when the receipt is consumed,
+  and in every answer that says how many approvals count. An approval that no grant of
+  this person covers does not count: not alone, not as one of two people and not in a
+  seat of a quorum. The refusal names the reason, and with several people the person.
+- An approver whose grants do not cover the amount is told so before the passkey is
+  asked for, and can still reject.
+
+A receipt that was already consumed stays as it is when a ceiling changes later.
+
 ## Registry epoch and head
 
 Each org's registry has a monotonic `epoch` (a counter bumped by trigger on any
@@ -103,6 +123,54 @@ pretend a different authority decision was relied on:
 subject, issued_at) alongside the verdict, so two authorizations that share a
 verdict but differ in amount produce different hashes.
 
+## Amounts, and the v1 and v2 records
+
+`authority_result_hash` and the registry head are SHA-256 over the canonical JSON
+of a record. Canonical JSON holds whole numbers only, up to 2^53 - 1, because
+implementations write other numbers in different ways. A record can hold two kinds
+of amounts: the `amount` of the action, and the `max_amount_usd` of a grant.
+
+- A whole amount is a JSON number, such as `82000`.
+- Any other amount is a decimal string, such as `"129.99"`, `"1000.5"` or `"0.1"`:
+  digits, a point, and one to six decimals of which the last is not zero, with at
+  most 15 digits in all. It has no exponent, and no leading zero other than the one
+  before the point. A negative amount starts with `-`.
+- Every other amount is refused, because a JSON number may no longer hold it exactly.
+  A request gets 400 `invalid_amount`. A grant with such a ceiling makes the registry
+  unavailable.
+
+A record that holds a decimal string says `"@version": "EP-AUTHORITY-REGISTRY-v2"`.
+Every other record says `EP-AUTHORITY-REGISTRY-v1`, and its hash is the one it has
+always had. The receipt does not repeat the version: it follows from the amounts in
+the record. For the registry head, those are the ceilings of all grants of the
+organization.
+
+This record of an authorized payment of 129.99 has the hash
+`sha256:b10be33f4e02cdc413339e567d1b5cce7edc69a4864e254de03434165178be18`:
+
+```json
+{
+  "@version": "EP-AUTHORITY-REGISTRY-v2",
+  "action_type": "large_payment_release",
+  "amount": "129.99",
+  "authority_id": "auth_ada",
+  "currency": "USD",
+  "issued_at": "2026-07-07T00:00:00.000Z",
+  "max_amount_usd": 1000,
+  "policy_hash": null,
+  "registry_epoch": 17,
+  "role": "cfo",
+  "scope": ["large_payment_release"],
+  "subject_ref": "ada",
+  "verdict": "authorized"
+}
+```
+
+The canonical action carries `amount` and `benefit_amount` in the same form. So
+`"129.99"` is what the approver reads and signs, what the evidence receipt carries,
+and what `executed_action` repeats. An executor may report the amount in
+`observed_action` as a JSON number; it is compared in this form.
+
 ## Staged enforcement (server-pinned)
 
 Authority enforcement rolls out on its own axis, resolved from the environment
@@ -126,6 +194,21 @@ shadow  →  warn  →  enforce_critical  →  enforce_default
   non-`authorized` verdict, including `registry_unavailable` and a revoked
   authority. An unset or unrecognized `EP_AUTHORITY_ENFORCEMENT` resolves here,
   so a missing or misspelled variable cannot silently disable enforcement.
+
+**Where it applies.** `POST /api/v1/trust-receipts` and the finance and government
+prechecks (`/api/v1/adapters/fin/*/precheck`, `/api/v1/adapters/gov/*/precheck`)
+run the same check (`lib/guard-receipt-checks.ts`) and give the same answers, in
+every enforcement mode the caller names. A key that calls one of them needs an
+entry whose `subject_ref` is its entity id, in its organization, that covers the
+action type and the amount. The operator adds the entry; there is no address for it.
+
+There is one exception. A key that the server itself issued as a self-serve pilot
+(`/api/pilot/sandbox/provision`) can do nothing but observe, and its organization
+starts with an empty registry. For such a key a missing entry does not refuse. The
+verdict is written into the receipt and the audit event with
+`admissibility: "observed"`. An entry that is revoked, has expired or does not cover
+the action refuses a pilot key too, and so does a registry that cannot be read. An
+observe receipt can be neither approved, signed, consumed nor attested.
 
 The rollout discipline runs the other way: a deployment that is still populating
 its registry sets `shadow` or `warn` deliberately, reads the
@@ -158,7 +241,9 @@ as `scoped-human-authority-valid-at-authorization`:
 case for every failure mode (unknown, revoked, expired, not-yet-valid,
 out-of-scope, wrong-role, over-limit, currency-mismatch, policy-mismatch,
 delegation-broken, unavailable, stale, plus proof unpinned/tampered/head-
-mismatch/stale/forged-key-id). Driven by `tests/authority-registry.test.ts`. The
+mismatch/stale/forged-key-id). `conformance/vectors/authority.v2.json` carries the
+exact records and hashes for amounts and ceilings that are not whole, next to whole
+ones that stay v1. Both are driven by `tests/authority-registry.test.ts`. The
 authority-claim guard (`scripts/check-authority-claims.mjs`, CI) fails the build
 if any public surface claims enforced/scoped authority without this registry
 entry and these passing vectors.

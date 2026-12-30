@@ -91,6 +91,8 @@ Output:
 
 **This is the key property:** verification doesn't require EP infrastructure. Like a Bitcoin transaction, the proof is self-contained.
 
+A valid signature says who signed, not for whom. A receipt of the hosted service names the customer in `audience`; before anything runs on a receipt, let [`@emilia-protocol/require-receipt`](../../packages/require-receipt/README.md#only-receipts-that-are-for-you) compare it with your own value.
+
 ---
 
 ## Step 5: Run a handshake ceremony (30 seconds)
@@ -125,7 +127,7 @@ The handshake is consumed exactly once. Replay attacks are structurally impossib
 | I want to... | Do this |
 |-------------|---------|
 | Use the full production protocol | Deploy [emilia-protocol](https://github.com/emilia-protocol) with Supabase + Vercel |
-| Add trust to my AI agent | Use the [MCP server](https://github.com/emilia-protocol/mcp-server) (36 tools) |
+| Add trust to my AI agent | Use the [MCP server](https://github.com/emilia-protocol/mcp-server) (38 tools) |
 | Integrate via SDK | `npm install @emilia-protocol/sdk` (TypeScript) or `pip install emilia-protocol` (Python) |
 | Read the specification | [PROTOCOL-STANDARD.md](https://github.com/emilia-protocol/docs/PROTOCOL-STANDARD.md) |
 | Check compliance mappings | [NIST AI RMF](../compliance/NIST-AI-RMF-MAPPING.md) · [EU AI Act](../compliance/EU-AI-ACT-MAPPING.md) |

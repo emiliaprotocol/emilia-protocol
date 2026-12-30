@@ -34,6 +34,9 @@ export const ART14_HONESTY_NOTICE =
 // reason is surfaced as `unmapped:<reason>` — visible, never genericized away.
 const FAILING_PREDICATE_BY_REASON = {
   receipt_required: 'authorization_receipt_present',
+  action_not_in_manifest: 'action_listed_in_manifest',
+  action_not_named: 'action_named_by_the_call',
+  action_not_guarded: 'action_requires_receipt',
   replay_refused: 'one_time_consumption',
   consumption_store_lacks_reserve: 'one_time_consumption',
   assurance_too_low: 'assurance_tier_sufficient',
@@ -158,7 +161,8 @@ export function buildArt14EvidencePack(entries: Array<Record<string, any>> = [],
 
     if (e.allow) {
       if (e.reason === 'not_guarded') {
-        // Passed through OUTSIDE the manifest: no receipt, no human oversight —
+        // Ran without a receipt, because the manifest lists the action as
+        // harmless or the gate lets unlisted actions pass: no human oversight —
         // an exception the assessor must see, not a covered decision.
         exceptions.push({ at: e.at, action, selector: e.selector ?? null, hash: ref.hash });
         return;

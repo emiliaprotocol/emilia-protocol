@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Real PostgreSQL 17 proof for 20260926120000_agent_record_acl_repair and
- * 20260926120100_drop_foreign_activation_definers under a Supabase-shaped,
+ * Real PostgreSQL 17 proof for 20260926120000_agent_record_acl_repair,
+ * 20260926120100_drop_foreign_activation_definers, and
+ * 20261230050000_agent_record_reader_check under a Supabase-shaped,
  * non-superuser migration role.
  *
  * The migration operator mirrors the production postgres role: NOSUPERUSER
@@ -36,6 +37,7 @@ const ACL_REPAIR_MIGRATION = readMigration('20260926120000_agent_record_acl_repa
 const FOREIGN_DEFINER_MIGRATION = readMigration(
   '20260926120100_drop_foreign_activation_definers.sql',
 );
+const READER_CHECK_MIGRATION = readMigration('20261230050000_agent_record_reader_check.sql');
 
 const suite = process.env.INTEGRATION_POSTGRES === '1'
   ? describe
@@ -66,6 +68,8 @@ const GLOBAL_ROLES = [...GENERIC_ROLES, ...STORE_ROLES] as const;
 
 const SOURCE_FN = 'public.read_agent_record_refusal_source(text,text,text)';
 const ADOPTION_FN = 'public.read_agent_adoption_session(uuid,text)';
+const PUBLIC_FN = 'public.read_agent_record_public(text)';
+const READER_CHECK_FN = 'public.check_agent_record_readers()';
 const SOURCE_SQL = 'SELECT public.read_agent_record_refusal_source($1, $2, $3) AS source';
 const NO_PRIVILEGE_WARNING = /^WARNING: no privileges (could be revoked|were granted) for /;
 
@@ -237,6 +241,28 @@ async function bindTrialSource(): Promise<boolean> {
     );
     return result.rows[0].bound;
   });
+}
+
+/**
+ * Runs the reader check as service_role in the READ ONLY transaction PostgREST
+ * gives a STABLE function, after an optional superuser-made fault. Everything
+ * is rolled back.
+ */
+async function checkReaders(fault = 'SELECT 1'): Promise<boolean> {
+  if (!database) throw new Error('database is unavailable');
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(fault);
+    await client.query('SET TRANSACTION READ ONLY; SET LOCAL ROLE service_role');
+    const result = await client.query<{ ready: boolean }>(
+      'SELECT public.check_agent_record_readers() AS ready',
+    );
+    return result.rows[0].ready;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 }
 
 async function functionAcl(signature: string): Promise<string[]> {
@@ -836,6 +862,115 @@ suite('Agent Record ACL repair on a Supabase-shaped PostgreSQL 17', () => {
       record_id: recordId,
       public_projection: publicProjection,
     });
+  });
+
+  it('refuses to add the reader check where a reader does not work', async () => {
+    await database!.query(`REVOKE EXECUTE ON FUNCTION ${PUBLIC_FN} FROM service_role`);
+    try {
+      await expect(applyAsOperator(READER_CHECK_MIGRATION)).rejects.toMatchObject({
+        code: '42501',
+        message: 'permission denied for function read_agent_record_public',
+      });
+    } finally {
+      await database!.query(`GRANT EXECUTE ON FUNCTION ${PUBLIC_FN} TO service_role`);
+    }
+    const leftover = await database!.query<{ present: boolean }>(
+      'SELECT pg_catalog.to_regprocedure($1) IS NOT NULL AS present',
+      [READER_CHECK_FN],
+    );
+    expect(leftover.rows).toEqual([{ present: false }]);
+  });
+
+  it('proves the three readers as service_role without raising an error', async () => {
+    await operator!.query(
+      `SET SESSION AUTHORIZATION ${identifier(CLI_LOGIN)}; SET ROLE ${identifier(OPERATOR)}`,
+    );
+    try {
+      const notices = await applyAsOperator(READER_CHECK_MIGRATION);
+      expect(notices.filter((notice) => NO_PRIVILEGE_WARNING.test(notice))).toEqual([]);
+      const identity = await operator!.query<{ session_user: string; current_user: string }>(
+        'SELECT SESSION_USER AS session_user, CURRENT_USER AS current_user',
+      );
+      expect(identity.rows).toEqual([{ session_user: CLI_LOGIN, current_user: OPERATOR }]);
+    } finally {
+      await operator!.query(`RESET ROLE; SET SESSION AUTHORIZATION ${identifier(OPERATOR)}`);
+    }
+
+    // Called directly, each reader raises the P0002 that PostgREST answers with
+    // HTTP 500. The check makes the same calls and returns a value instead.
+    await expect(readSourceAs('service_role', UNKNOWN_ATTEMPT_ID))
+      .rejects.toMatchObject({ code: 'P0002' });
+    expect(await checkReaders()).toBe(true);
+
+    // As a definer function it would prove the owner's privileges, not
+    // service_role's. With a superuser owner it could never fail.
+    const definition = await database!.query(
+      `SELECT prosecdef AS security_definer, provolatile::text AS volatility
+         FROM pg_catalog.pg_proc WHERE oid = $1::regprocedure`,
+      [READER_CHECK_FN],
+    );
+    expect(definition.rows).toEqual([{ security_definer: false, volatility: 's' }]);
+
+    expect(await aclEntries(READER_CHECK_FN)).toEqual([
+      `${OPERATOR}=EXECUTE/${OPERATOR}`,
+      `service_role=EXECUTE/${OPERATOR}`,
+    ]);
+    for (const role of ['anon', 'authenticated'] as const) {
+      await expect(asRole(role, (client) => client.query(`SELECT ${READER_CHECK_FN}`)))
+        .rejects.toMatchObject({ code: '42501' });
+    }
+  });
+
+  it.each([
+    [
+      'service_role cannot execute the adoption-session reader',
+      `REVOKE EXECUTE ON FUNCTION ${ADOPTION_FN} FROM service_role`,
+      '42501',
+    ],
+    [
+      'service_role cannot execute the refusal-source reader',
+      `REVOKE EXECUTE ON FUNCTION ${SOURCE_FN} FROM service_role`,
+      '42501',
+    ],
+    [
+      'service_role cannot execute the public reader',
+      `REVOKE EXECUTE ON FUNCTION ${PUBLIC_FN} FROM service_role`,
+      '42501',
+    ],
+    [
+      'the refusal-source reader cannot read its table',
+      'REVOKE SELECT ON public.arena_attempts FROM agent_record_source_reader',
+      '42501',
+    ],
+    [
+      'the public reader cannot read its table',
+      'REVOKE SELECT ON agent_record_private.records FROM agent_record_store_owner',
+      '42501',
+    ],
+    [
+      'a reader is missing',
+      `DROP FUNCTION ${PUBLIC_FN}`,
+      '42883',
+    ],
+    [
+      'a reader parameter was renamed',
+      `DROP FUNCTION ${PUBLIC_FN};
+       CREATE FUNCTION public.read_agent_record_public(p_id TEXT) RETURNS JSONB
+         LANGUAGE plpgsql AS
+         $f$ BEGIN RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002'; END $f$;
+       GRANT EXECUTE ON FUNCTION ${PUBLIC_FN} TO service_role`,
+      '42883',
+    ],
+  ])('still raises a real fault: %s', async (_name, fault, code) => {
+    await expect(checkReaders(fault)).rejects.toMatchObject({ code });
+    expect(await checkReaders()).toBe(true);
+  });
+
+  it('is not ready when a reader answers for an identifier that does not exist', async () => {
+    expect(await checkReaders(`
+      CREATE OR REPLACE FUNCTION public.read_agent_record_public(p_record_id TEXT)
+        RETURNS JSONB LANGUAGE sql AS $f$ SELECT '{}'::jsonb $f$
+    `)).toBe(false);
   });
 
   it('drops only the foreign activation definers', async () => {

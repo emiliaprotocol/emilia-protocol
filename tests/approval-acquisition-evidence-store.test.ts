@@ -154,6 +154,27 @@ describe('approval evidence storage and binding hostility', () => {
     await expect(loadApprovalStatus(row())).rejects.toBeInstanceOf(ApprovalEvidenceError);
   });
 
+  it('fails closed when the approver registry cannot be read', async () => {
+    const receiptId = 'receipt-1';
+    const events = [
+      {
+        event_type: 'guard.trust_receipt.created', actor_id: 'ep:cloud-key:producer-key', created_at: '2026-07-22T03:00:00.000Z',
+        after_state: { organization_id: 'tenant-a', action_hash: 'a', signoff_required: true, required_assurance: 'A' },
+      },
+      { event_type: 'guard.signoff.requested', actor_id: 'ep:cloud-key:producer-key', after_state: { signoff_id: 'sig_1', approver_id: 'approver@example.test' } },
+      { event_type: 'guard.signoff.approved', actor_id: 'approver@example.test', after_state: { signoff_id: 'sig_1', approver_id: 'approver@example.test' } },
+    ];
+    const audit = query({ data: events, error: null });
+    mocks.getServiceClient.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'audit_events') return audit.client.from();
+        throw new Error('registry down');
+      },
+    });
+    await expect(loadApprovalStatus(row({ receipt_id: receiptId }), new Date('2026-07-22T04:00:00.000Z')))
+      .rejects.toBeInstanceOf(ApprovalEvidenceError);
+  });
+
   it('normalizes service-client construction failures', async () => {
     mocks.getServiceClient.mockImplementation(() => { throw new Error('secret detail'); });
     await expect(loadApprovalStatus(row())).rejects.toMatchObject({
@@ -164,6 +185,7 @@ describe('approval evidence storage and binding hostility', () => {
   it('signs and self-verifies the portable operator receipt with a pinned keypair', () => {
     const pair = crypto.generateKeyPairSync('ed25519');
     mocks.getEvidenceSigningKeypair.mockReturnValue({
+      keyId: 'operator-key-2027',
       privateKey: pair.privateKey,
       publicKeySpkiB64u: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     });
@@ -172,7 +194,7 @@ describe('approval evidence storage and binding hostility', () => {
     });
     expect(signed).toMatchObject({
       '@version': 'EP-RECEIPT-v1',
-      signature: { algorithm: 'Ed25519', key_class: 'C', key_id: 'ep-signing-key-1' },
+      signature: { algorithm: 'Ed25519', key_class: 'C', key_id: 'operator-key-2027' },
       metadata: { profile: 'EP-APPROVAL-v1' },
     });
     mocks.getEvidenceSigningKeypair.mockReturnValue(null);
@@ -180,6 +202,7 @@ describe('approval evidence storage and binding hostility', () => {
 
     const other = crypto.generateKeyPairSync('ed25519');
     mocks.getEvidenceSigningKeypair.mockReturnValue({
+      keyId: 'operator-key-2027',
       privateKey: pair.privateKey,
       publicKeySpkiB64u: other.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     });

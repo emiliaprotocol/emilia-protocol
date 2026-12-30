@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import crypto from 'crypto';
 
 const TRANSITION_AAAA = vi.hoisted((): Record<string, string> => ({
@@ -87,7 +87,6 @@ import {
   computeSignature,
   deliverWebhook,
   deliverTenantEvent,
-  retryFailedDeliveries,
 } from '../lib/cloud/webhooks.js';
 import { getServiceClient } from '@/lib/supabase';
 
@@ -139,7 +138,8 @@ const DELIVERY = {
   endpoint_id: 'ep-1',
   event_type: 'receipt.created',
   payload: { id: 'evt-1', type: 'receipt.created' },
-  attempts: 0,
+  attempts: 1,
+  next_retry_at: '2026-12-30T12:05:00.000Z',
   status: 'pending',
 };
 
@@ -473,14 +473,10 @@ describe('deliverWebhook', () => {
   it('sets status to failed after max retries exhausted', async () => {
     const failedDelivery = { ...DELIVERY, status: 'failed', attempts: 6 };
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      text: async () => 'Unavailable',
-    });
+    setHttpsResponse(503, 'Unavailable');
 
-    // Simulate a delivery that already has 5 attempts (retryIndex = 5 >= RETRY_INTERVALS_MS.length = 5)
-    const exhaustedDelivery = { ...DELIVERY, attempts: 5 };
+    // The sixth attempt is the last: the first one and one after each interval.
+    const exhaustedDelivery = { ...DELIVERY, attempts: 6 };
     const epChain = makeChain({ data: ENDPOINT, error: null });
     const deliveryInsertChain = makeChain({ data: exhaustedDelivery, error: null });
     const deliveryUpdateChain = makeChain({ data: failedDelivery, error: null });
@@ -501,12 +497,15 @@ describe('deliverWebhook', () => {
 
     const result = await deliverWebhook('ep-1', 'receipt.created', { id: 'evt-1' });
     expect(result.delivery.status).toBe('failed');
+    expect(deliveryUpdateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', next_retry_at: null }),
+    );
   });
 
-  it('handles network timeout / fetch error', async () => {
+  it('handles a network error', async () => {
     const retriedDelivery = { ...DELIVERY, status: 'retrying', attempts: 1 };
 
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error('fetch failed'));
+    setHttpsError('connect ECONNREFUSED');
 
     const epChain = makeChain({ data: ENDPOINT, error: null });
     const deliveryInsertChain = makeChain({ data: DELIVERY, error: null });
@@ -528,6 +527,9 @@ describe('deliverWebhook', () => {
 
     const result = await deliverWebhook('ep-1', 'receipt.created', { id: 'evt-1' });
     expect(result.delivery).toBeDefined();
+    expect(deliveryUpdateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'retrying', response_status: null, response_body: 'connect ECONNREFUSED' }),
+    );
   });
 
   it('sends correct headers including X-EP-Signature', async () => {
@@ -591,210 +593,13 @@ describe('deliverWebhook', () => {
     };
     getServiceClient.mockReturnValue(supabase);
 
-    // Should not actually make a fetch request
-    globalThis.fetch = vi.fn();
-
     const result = await deliverWebhook('ep-1', 'receipt.created', {});
-    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(_https.lastOptions).toBeNull(); // no request was made
     expect(result.delivery).toBeDefined();
+    expect(deliveryUpdateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'retrying', response_body: expect.stringContaining('SSRF blocked') }),
+    );
   });
 });
 
-// ── retryFailedDeliveries ─────────────────────────────────────────────────────
-
-describe('retryFailedDeliveries', () => {
-  let originalFetch;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    originalFetch = globalThis.fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  it('returns zero counts when no deliveries are due', async () => {
-    const chain = makeChain({ data: [], error: null });
-    const supabase = { from: vi.fn(() => chain) };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result).toEqual({ processed: 0, succeeded: 0, failed: 0 });
-  });
-
-  it('returns zero counts on DB error', async () => {
-    const chain = makeChain({ data: null, error: { message: 'db error' } });
-    const supabase = { from: vi.fn(() => chain) };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result).toEqual({ processed: 0, succeeded: 0, failed: 0 });
-  });
-
-  it('marks delivery as failed when its endpoint is disabled', async () => {
-    const deliveryWithDisabledEp = {
-      ...DELIVERY,
-      webhook_endpoints: { ...ENDPOINT, status: 'disabled' },
-    };
-
-    const listChain = makeChain({ data: [deliveryWithDisabledEp], error: null });
-    const updateChain = makeChain({ data: { ...DELIVERY, status: 'failed' }, error: null });
-
-    let listCallCount = 0;
-    const supabase = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          listCallCount++;
-          if (listCallCount === 1) return listChain;
-          return updateChain;
-        }
-        return makeChain({ data: null, error: null });
-      }),
-    };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result.processed).toBe(1);
-    expect(result.failed).toBe(1);
-    expect(result.succeeded).toBe(0);
-  });
-
-  it('marks delivery as failed when endpoint is null', async () => {
-    const deliveryNoEp = { ...DELIVERY, webhook_endpoints: null };
-
-    const listChain = makeChain({ data: [deliveryNoEp], error: null });
-    const updateChain = makeChain({ data: { ...DELIVERY, status: 'failed' }, error: null });
-
-    let listCallCount = 0;
-    const supabase = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          listCallCount++;
-          if (listCallCount === 1) return listChain;
-          return updateChain;
-        }
-        return makeChain({ data: null, error: null });
-      }),
-    };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result.failed).toBe(1);
-  });
-
-  it('retries active endpoint and counts succeeded', async () => {
-    const deliveryWithActiveEp = {
-      ...DELIVERY,
-      webhook_endpoints: ENDPOINT,
-    };
-
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      text: async () => 'OK',
-    });
-
-    const updatedDelivery = { ...DELIVERY, status: 'delivered', attempts: 1 };
-    const listChain = makeChain({ data: [deliveryWithActiveEp], error: null });
-    const deliveryUpdateChain = makeChain({ data: updatedDelivery, error: null });
-    const endpointUpdateChain = makeChain({ data: {}, error: null });
-
-    const supabase = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          // We need to distinguish the list query vs update queries
-          // The list chain is awaitable directly
-          return listChain;
-        }
-        if (table === 'webhook_endpoints') return endpointUpdateChain;
-        return makeChain({ data: null, error: null });
-      }),
-    };
-
-    // The tricky part: the same table (webhook_deliveries) is used for both
-    // listing and updating. We track calls to distinguish.
-    let wdCallCount = 0;
-    const supabase2 = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          wdCallCount++;
-          if (wdCallCount === 1) return listChain;
-          return deliveryUpdateChain;
-        }
-        if (table === 'webhook_endpoints') return endpointUpdateChain;
-        return makeChain({ data: null, error: null });
-      }),
-    };
-    getServiceClient.mockReturnValue(supabase2);
-
-    const result = await retryFailedDeliveries();
-    expect(result.processed).toBe(1);
-    expect(result.succeeded).toBe(1);
-    expect(result.failed).toBe(0);
-  });
-
-  it('counts failed when retry attempt fails (non-2xx)', async () => {
-    const deliveryWithActiveEp = {
-      ...DELIVERY,
-      webhook_endpoints: ENDPOINT,
-    };
-
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      text: async () => 'Error',
-    });
-
-    const retriedDelivery = { ...DELIVERY, status: 'retrying', attempts: 1 };
-    const listChain = makeChain({ data: [deliveryWithActiveEp], error: null });
-    const deliveryUpdateChain = makeChain({ data: retriedDelivery, error: null });
-
-    let wdCallCount = 0;
-    const supabase = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          wdCallCount++;
-          if (wdCallCount === 1) return listChain;
-          return deliveryUpdateChain;
-        }
-        if (table === 'webhook_endpoints') return makeChain({ data: {}, error: null });
-        return makeChain({ data: null, error: null });
-      }),
-    };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result.processed).toBe(1);
-    expect(result.failed).toBe(1);
-    expect(result.succeeded).toBe(0);
-  });
-
-  it('processes multiple deliveries in one batch', async () => {
-    const deliveries = [
-      { ...DELIVERY, delivery_id: 'del-1', webhook_endpoints: null },
-      { ...DELIVERY, delivery_id: 'del-2', webhook_endpoints: null },
-      { ...DELIVERY, delivery_id: 'del-3', webhook_endpoints: null },
-    ];
-
-    const listChain = makeChain({ data: deliveries, error: null });
-    const updateChain = makeChain({ data: { ...DELIVERY, status: 'failed' }, error: null });
-
-    let wdCallCount = 0;
-    const supabase = {
-      from: vi.fn((table) => {
-        if (table === 'webhook_deliveries') {
-          wdCallCount++;
-          if (wdCallCount === 1) return listChain;
-          return updateChain;
-        }
-        return makeChain({ data: null, error: null });
-      }),
-    };
-    getServiceClient.mockReturnValue(supabase);
-
-    const result = await retryFailedDeliveries();
-    expect(result.processed).toBe(3);
-    expect(result.failed).toBe(3);
-  });
-});
+// The scheduled retries are covered by tests/cloud-webhook-retry.test.ts.

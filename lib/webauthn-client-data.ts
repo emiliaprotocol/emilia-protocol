@@ -16,10 +16,21 @@
 
 import { decodeClientDataJSON } from '@simplewebauthn/server/helpers';
 
+/**
+ * What a browser sends in these members is base64url text. The library would also
+ * take other types, and turn a number or an object into bytes of its own.
+ */
+const TEXT_MEMBERS = ['clientDataJSON', 'attestationObject', 'authenticatorData', 'signature'];
+
 export function assertSameOriginWebAuthnResponse(response: unknown): void {
-  const encoded = (response as { response?: { clientDataJSON?: unknown } } | null)?.response?.clientDataJSON;
-  // A missing or non-string clientDataJSON is left to the library, which
-  // refuses it.
+  const members = (response as { response?: Record<string, unknown> } | null)?.response;
+  for (const name of TEXT_MEMBERS) {
+    if (members?.[name] !== undefined && typeof members[name] !== 'string') {
+      throw new Error(`WebAuthn ${name} is not text`);
+    }
+  }
+  const encoded = members?.clientDataJSON;
+  // Missing client data is left to the library, which refuses it.
   if (typeof encoded !== 'string') return;
   let clientData: unknown;
   try {

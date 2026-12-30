@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
+import { isSigningKeyId } from '../lib/env.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const SPEC_PATHS = ['openapi.yaml', 'docs/api/govguard-v1.yaml'];
@@ -145,6 +146,43 @@ describe('connected approval OpenAPI source contract', () => {
     }
   });
 
+  it('documents the second approver of a two-person amount and one review path for each person', () => {
+    for (const { spec } of SPECS) {
+      const create = spec.paths[APPROVAL_PATH].post;
+      const input = requestSchema(spec, APPROVAL_PATH, 'post');
+      const output = responseSchema(spec, APPROVAL_PATH, 'post', '201');
+      const queue = responseSchema(spec, APPROVAL_PATH, 'get', '200');
+      const record = resolveLocalRef(spec, queue.properties.approvals.items.$ref);
+
+      expect(input.properties.second_approver_id.pattern).toBe(input.properties.approver_id.pattern);
+      expect(input.required).not.toContain('second_approver_id');
+      expect(create.description).toContain('second_approver_id');
+      expect(create.responses['422'].description).toContain('second_approver_required');
+      expect(output.required).toEqual(expect.arrayContaining(['approvals_required', 'approvals_counted', 'reviews']));
+      expect(output.properties.reviews.items.required).toEqual(['approver_id', 'signoff_id', 'review_path']);
+      expect(singleLine(record.properties.status.description)).toContain('one of two approvals is `pending`');
+      for (const field of ['approvals_required', 'approvals_counted', 'approval_refusal', 'reviews']) {
+        expect(record.properties[field], field).toBeDefined();
+      }
+    }
+  });
+
+  it('documents both approvers of a two-person receipt and when it is approved and signed', () => {
+    for (const { spec } of SPECS) {
+      const ask = requestSchema(spec, '/api/v1/signoffs/request', 'post');
+      expect(ask.properties.approver_ids).toMatchObject({ minItems: 2, maxItems: 2, uniqueItems: true });
+      const state = responseSchema(spec, '/api/v1/trust-receipts/{receiptId}', 'get', '200');
+      const packet = responseSchema(spec, '/api/v1/trust-receipts/{receiptId}/evidence', 'get', '200');
+      const signoff = resolveLocalRef(spec, packet.properties.signoff.$ref);
+      for (const field of ['approvals_required', 'approvals_counted', 'approval_refusal']) {
+        expect(state.properties[field], field).toEqual(signoff.properties[field]);
+      }
+      expect(singleLine(spec.paths['/api/v1/trust-receipts/{receiptId}/evidence'].get.description))
+        .toContain('present only once everyone who must approve has');
+      expect(spec.components.schemas.TrustReceipt.properties.signoff_tier.enum).toEqual(['single', 'dual']);
+    }
+  });
+
   it('exposes action_caid directly in the queue and documents its signed evidence location', () => {
     for (const { spec } of SPECS) {
       const queue = responseSchema(spec, APPROVAL_PATH, 'get', '200');
@@ -168,6 +206,18 @@ describe('connected approval OpenAPI source contract', () => {
       expect(spec.paths[EVIDENCE_PATH].get.description).toContain('action_caid');
       expect(singleLine(spec.paths[EVIDENCE_PATH].get.description))
         .toContain('does not establish authorization');
+    }
+  });
+
+  it('accepts every label an operator can give the receipt signing key, and no other', () => {
+    for (const { relativePath, spec } of SPECS) {
+      const pattern = new RegExp(
+        spec.components.schemas.ApprovalAcquisitionReceipt.properties.signature.properties.key_id.pattern,
+      );
+      for (const label of [
+        'ep-signing-key-1', 'commit-key-2027', 'A', `k${'a'.repeat(63)}`,
+        '', ' key', 'key ', 'two words', 'constructor', 'prototype', `k${'a'.repeat(64)}`,
+      ]) expect(pattern.test(label), `${relativePath} ${JSON.stringify(label)}`).toBe(isSigningKeyId(label));
     }
   });
 
@@ -301,7 +351,7 @@ describe('EP-APPROVAL-v1 acquisition OpenAPI contract', () => {
       const output = responseSchema(spec, ACQUISITION_PATH, 'post', '201');
 
       expect(Object.keys(operation.responses).sort()).toEqual([
-        '201', '400', '401', '403', '409', '413', '415', '429', '503',
+        '201', '400', '401', '403', '409', '413', '415', '422', '429', '503',
       ]);
       expect(output.additionalProperties).toBe(false);
       expect(output.required).toEqual([
@@ -311,6 +361,7 @@ describe('EP-APPROVAL-v1 acquisition OpenAPI contract', () => {
       expect(output.properties.poll_token.pattern).toBe('^apt_[a-f0-9]{48}$');
       expect(output.properties.status.enum).toEqual(['pending', 'expired']);
       expect(output.properties.receipt).toBeUndefined();
+      expect(operation.description).toContain('second_approver_required');
     }
   });
 

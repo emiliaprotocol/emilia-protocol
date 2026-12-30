@@ -49,7 +49,9 @@ vi.mock('../lib/delegation.js', () => ({
 }));
 
 vi.mock('../lib/env.js', () => ({
-  getCommitSigningConfig: () => ({ signingKey: null, isProduction: false, trustedKeys: null }),
+  DEFAULT_SIGNING_KEY_ID: 'ep-signing-key-1',
+  getCommitSigningConfig: () => ({ signingKeyId: 'ep-signing-key-1', signingKey: null, isProduction: false, trustedKeys: null }),
+  signingKeyIdConflict: () => null,
   getKeyCustodyConfig: () => ({
     mode: 'local-dev',
     keyId: null,
@@ -287,70 +289,23 @@ describe('Operational Failure Modeling', () => {
       );
     });
 
-    it('protocol event append fails gracefully (non-truth-bearing) but logs', async () => {
-      const makeFullChain = (overrides = {}) => {
-        const chain = {};
-        for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'in', 'contains', 'order', 'limit', 'or', 'lt', 'gte', 'is']) {
-          chain[m] = vi.fn().mockReturnValue(chain);
-        }
-        chain.single = vi.fn().mockResolvedValue({ data: null, error: null });
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        Object.assign(chain, overrides);
-        return chain;
-      };
-
-      const client = {
-        from: vi.fn((table) => {
-          if (table === 'protocol_events') {
-            return {
-              insert: vi.fn().mockRejectedValue(new Error('relation "protocol_events" does not exist')),
-            };
-          }
-          if (table === 'receipts') {
-            return makeFullChain({
-              single: vi.fn().mockResolvedValue({
-                data: {
-                  receipt_id: 'r-1', entity_id: 'ent-1', submitted_by: 'other-ent',
-                  bilateral_status: 'pending_confirmation', confirmation_deadline: null,
-                },
-                error: null,
-              }),
-              maybeSingle: vi.fn().mockResolvedValue({
-                data: {
-                  receipt_id: 'r-1',
-                  bilateral_status: 'confirmed',
-                  provenance_tier: 'bilateral',
-                },
-                error: null,
-              }),
-            });
-          }
-          if (table === 'entities') {
-            return makeFullChain({
-              single: vi.fn().mockResolvedValue({
-                data: ENTITY_DATA,
-                error: null,
-              }),
-            });
-          }
-          return makeFullChain();
+    it('trust profile materialization stores no profile when the disputes cannot be read', async () => {
+      const entities = { update: vi.fn(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        single: vi.fn().mockResolvedValue({ data: ENTITY_DATA, error: null }) };
+      const client = buildEvaluationClient({
+        entities: () => entities,
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, error: { message: 'connection refused' } }),
         }),
-        rpc: vi.fn().mockResolvedValue({ data: 75, error: null }),
-      };
+      });
+      client.rpc = vi.fn().mockResolvedValue({ data: 80, error: null });
       mockGetServiceClient.mockReturnValue(client);
 
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { materializeTrustProfile } = await import('../lib/canonical-writer.js');
 
-      const { canonicalBilateralConfirm } = await import('../lib/canonical-writer.js');
-
-      // The operation should succeed even though event persistence fails.
-      // canonicalBilateralConfirm triggers emitEvent -> persistEvent internally,
-      // which catches errors and logs a warning (non-truth-bearing).
-      const result = await canonicalBilateralConfirm('r-1', 'ent-1', true);
-      expect(result).toBeDefined();
-      expect(result.bilateral_status).toBe('confirmed');
-
-      warnSpy.mockRestore();
+      await expectProtocolWriteError(materializeTrustProfile('entity-db-id-1'), /dispute fetch error/);
+      expect(entities.update).not.toHaveBeenCalled();
     });
 
     it('commit issuance fails closed when commits table is unavailable', async () => {
@@ -411,7 +366,7 @@ describe('Operational Failure Modeling', () => {
       expect(typeof result.valid).toBe('boolean');
     });
 
-    it('evaluation still works when dispute table is unavailable (non-blocking dispute fetch)', async () => {
+    it('evaluation works when the disputes lookup finds nothing', async () => {
       const client = buildEvaluationClient({
         disputes: () => ({
           select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
@@ -427,6 +382,23 @@ describe('Operational Failure Modeling', () => {
       const result = await canonicalEvaluate('test-entity', { includeDisputes: true });
       expect(result.entity_id).toBe('test-entity');
       expect(result.score).toBeDefined();
+    });
+
+    it('evaluation fails closed when the disputes lookup fails', async () => {
+      const client = buildEvaluationClient({
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+          in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, count: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { canonicalEvaluate } = await import('../lib/canonical-evaluator.js');
+
+      await expect(canonicalEvaluate('test-entity', { includeDisputes: true }))
+        .rejects.toMatchObject({ name: 'TrustEvaluationError', code: 'DISPUTES_LOOKUP_FAILED' });
     });
 
     it('system clearly distinguishes trust-bearing failures from telemetry failures', () => {
@@ -501,16 +473,23 @@ describe('Operational Failure Modeling', () => {
       const { protocolWrite, COMMAND_TYPES, _internals } = await import('../lib/protocol-write.js');
       _internals._idempotencyCache.clear();
 
-      let insertCount = 0;
+      // A request for a commit is evaluated every time. Its revocation is a
+      // write that a retry may be answered for from the cache.
+      let updateCount = 0;
       const client = buildEvaluationClient({
-        commits: () => ({
-          select: vi.fn().mockReturnThis(),
-          insert: vi.fn().mockImplementation(() => {
-            insertCount++;
-            return Promise.resolve({ data: null, error: null });
-          }),
-          eq: vi.fn().mockReturnThis(),
-        }),
+        commits: () => {
+          const commits = {
+            select: vi.fn().mockReturnThis(),
+            update: vi.fn().mockImplementation(() => {
+              updateCount++;
+              return commits;
+            }),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { status: 'active' }, error: null }),
+            then: (resolve) => resolve({ data: [{ commit_id: 'epc_1' }], error: null }),
+          };
+          return commits;
+        },
       });
       // protocol_events — fire-and-forget
       const origFrom = client.from;
@@ -526,15 +505,15 @@ describe('Operational Failure Modeling', () => {
       const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
 
       const command = {
-        type: COMMAND_TYPES.ISSUE_COMMIT,
-        input: { entity_id: 'test-entity', action_type: 'install' },
+        type: COMMAND_TYPES.REVOKE_COMMIT,
+        input: { commit_id: 'epc_1', reason: 'no longer needed' },
         actor: 'actor-1',
       };
 
       // First call executes
       const result1 = await protocolWrite(command);
       expect(result1).toBeDefined();
-      expect(insertCount).toBe(1);
+      expect(updateCount).toBe(1);
 
       // Retry storm: same command 5 more times
       const results = await Promise.all([
@@ -548,8 +527,8 @@ describe('Operational Failure Modeling', () => {
       for (const r of results) {
         expect(r._idempotent).toBe(true);
       }
-      // DB insert count unchanged
-      expect(insertCount).toBe(1);
+      // DB update count unchanged
+      expect(updateCount).toBe(1);
 
       infoSpy.mockRestore();
     });

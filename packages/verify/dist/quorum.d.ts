@@ -1,6 +1,9 @@
 interface QuorumContext {
     approver?: unknown;
     action_hash?: unknown;
+    decision?: unknown;
+    authorization_instance?: unknown;
+    audience?: unknown;
     issued_at?: unknown;
     initiator?: unknown;
     prev_context_hash?: unknown;
@@ -52,6 +55,12 @@ export declare const SIGNOFF_CHAIN_PROFILE = "EP-QUORUM-SIGNOFF-CHAIN-v1";
  * prior proof. It does not establish trusted wall-clock time or comprehension.
  */
 export declare function completedSignoffHash(signoff: unknown): string;
+/**
+ * Whether a signed Authorization Context is an approval: it says exactly
+ * `approved`, or it predates typed decisions and carries no decision at all.
+ * The caller verifies the signature separately.
+ */
+export declare function isApprovalContext(context: unknown): boolean;
 /**
  * @param {object} quorum  EP-QUORUM-v1 document:
  *   {

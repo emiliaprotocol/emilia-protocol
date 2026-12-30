@@ -15,7 +15,7 @@
  */
 import { check, sleep } from 'k6';
 import { Trend, Rate, Counter } from 'k6/metrics';
-import { standardStages, SLO, epPost, createHandshake, presentBothParties, verifyHandshake, makeChallengePayload, makeAttestationPayload, makeConsumePayload, } from './config.js';
+import { standardStages, SLO, epPost, createHandshake, presentBothParties, verifyHandshake, wasAccepted, makeChallengePayload, makeAttestationPayload, makeConsumePayload, } from './config.js';
 // ── Custom metrics ───────────────────────────────────────────────────────────
 const consumeDuration = new Trend('ep_consume_duration', true);
 const consumeErrors = new Rate('ep_consume_errors');
@@ -42,21 +42,21 @@ export function setup() {
     for (let i = 0; i < count; i++) {
         try {
             // Create handshake
-            const { id: hsId, error: hsErr } = createHandshake();
-            if (hsErr) {
-                console.warn(`Setup [${i}]: handshake creation failed: ${hsErr}`);
+            const handshake = createHandshake();
+            if (handshake.error) {
+                console.warn(`Setup [${i}]: handshake creation failed: ${handshake.error}`);
                 continue;
             }
             // Present both parties
-            presentBothParties(hsId);
+            presentBothParties(handshake.id);
             // Verify
-            const verifyRes = verifyHandshake(hsId);
-            if (verifyRes.status !== 200) {
-                console.warn(`Setup [${i}]: verify failed: ${verifyRes.status}`);
+            const verifyRes = verifyHandshake(handshake);
+            if (!wasAccepted(verifyRes)) {
+                console.warn(`Setup [${i}]: verify failed: ${verifyRes.status} ${JSON.stringify(verifyRes.json())}`);
                 continue;
             }
             // Issue challenge
-            const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(hsId));
+            const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(handshake.id));
             if (challengeRes.status !== 201) {
                 console.warn(`Setup [${i}]: challenge failed: ${challengeRes.status}`);
                 continue;

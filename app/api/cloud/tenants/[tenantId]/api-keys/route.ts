@@ -11,6 +11,7 @@ import {
 } from '@/lib/cloud/tenant-manager.js';
 import { epProblem, EP_ERRORS } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
+import { receiptAudience } from '@/lib/receipt-audience.js';
 import { logger } from '@/lib/logger.js';
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -148,6 +149,9 @@ export async function POST(
     return NextResponse.json({
       api_key: (result as any).api_key,
       tenant_id: tenantId,
+      // What every receipt made with this key says in `audience`, and what a checker
+      // of those receipts has to be set to.
+      receipt_audience: receiptAudience(tenantId, environment),
       note: 'Store this key now; it is not retrievable after this response.',
     }, {
       status: 201,

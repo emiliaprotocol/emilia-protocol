@@ -7,7 +7,7 @@ import type { NextRequest } from 'next/server';
 import { getPublicBaseUrl } from '@/lib/env';
 import { readEpJson } from '@/lib/http/route-body';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { random } from '@/lib/exchange/passkeys';
+import { answerOn, random } from '@/lib/exchange/passkeys';
 import { misfitting, publishedTerms, signedInstruction } from '@/lib/exchange/service';
 import { normalizeDomain } from '@/lib/standing/domain';
 import { answer, call, json, read, Refusal } from '@/lib/standing/service';
@@ -26,6 +26,8 @@ export async function POST(request: NextRequest): Promise<Response> {
       json({ state: asked.decision ?? 'waiting', page: `${getPublicBaseUrl()}/company/approve#${asked.approval_id}`, expires_at: asked.expires_at });
     // Checking for the answer is free, so somebody who repeats an instruction cannot use up what the agent needs.
     const before = await read(getGuardedClient().from('exchange_approvals').select('approval_id, decision, expires_at').eq('instruction_hash', instruction.hash).maybeSingle());
+    // An answered question cannot be asked again, so only a new instruction helps.
+    if (before?.decision === 'yes' && !(await answerOn(instruction.hash))!.counts) throw new Refusal('approval_ended');
     if (before) return said(before);
     if (!(await checkRateLimit(`${agent.authority_id}>${instruction.to}`, 'exchange_approval')).allowed) throw new Refusal('too_many_requests');
     const terms = (await publishedTerms(instruction.to)).find((t) => t.action_type === instruction.action);

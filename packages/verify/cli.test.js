@@ -85,6 +85,14 @@ test('CLI is fail-closed across every EP-QUORUM-v1 vector', () => {
         assert.strictEqual(r.code, expected, `${v.id}: expected exit ${expected}, got ${r.code}`);
     }
 });
+test('CLI names the reason when a quorum member did not approve', () => {
+    const quorum = structuredClone(vectors.vectors.find((v) => v.expect.valid === true).quorum);
+    quorum.members[0].signoff.context.decision = 'denied';
+    const r = runCli(quorum, QUORUM_TRUST);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /decisions_approved/);
+    assert.match(r.out, /reason: quorum_decision_not_approved/);
+});
 test('CLI refuses a WebAuthn quorum when relying-party pins are omitted', () => {
     const ok = vectors.vectors.find((v) => v.id === 'accept_ordered_3of3');
     const r = runCli(ok.quorum);
@@ -108,6 +116,25 @@ test('CLI explicit --key cannot be overridden by an artifact-embedded key', () =
     const r = runCli(doc, ['--key', trustedKey]);
     assert.strictEqual(r.code, 1);
     assert.match(r.out, /NOT VERIFIED/);
+});
+test('CLI reports the end date of a commitment proof only as far as it is signed', () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    const sign = (value) => crypto.sign(null, Buffer.from(canonicalize(value)), privateKey).toString('base64url');
+    const body = { '@version': 'EP-PROOF-v1', claim: { domain: 'demo' }, commitment: { digest: 'sha256:5f3a' }, expires_at: '2099-01-01T00:00:00Z' };
+    const proof = (members, signed = members) => ({ ...members, signature: { algorithm: 'Ed25519', value: sign(signed) } });
+    const dated = runCli(proof(body), ['--key', key]);
+    assert.strictEqual(dated.code, 0);
+    assert.match(dated.out, /signed end date is 2099-01-01T00:00:00Z/);
+    const { expires_at: _end, ...openEnded } = body;
+    assert.match(runCli(proof(openEnded), ['--key', key]).out, /carries no end date/);
+    // Moved end date, and a signature that never covered it.
+    for (const bad of [{ ...proof(body), expires_at: '2199-01-01T00:00:00Z' }, proof(body, body.commitment)]) {
+        const r = runCli(bad, ['--key', key]);
+        assert.strictEqual(r.code, 1);
+        assert.match(r.out, /NOT VERIFIED/);
+        assert.doesNotMatch(r.out, /end date is/);
+    }
 });
 test('CLI rejects duplicate-member JSON before document dispatch', () => {
     const r = runCliRaw('{"@version":"EP-RECEIPT-v1","payload":{},"payload":{"forged":true}}');

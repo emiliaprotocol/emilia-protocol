@@ -146,7 +146,7 @@ Infrastructure and operational concerns. Necessary for running an EP node, but n
 | `lib/env.js` | Environment configuration loading |
 | `lib/rate-limit.js` | Rate limiting (operational, not protocol) |
 | `middleware.js` | HTTP middleware: auth, CORS, rate limiting |
-| `app/api/cron/expire/route.js` | Cron: expire stale commits/handshakes |
+| `app/api/cron/expire/route.js` | Cron: expire overdue confirmations and continuity claims, escalate overdue disputes |
 | `app/api/audit/route.js` | Audit log retrieval |
 | `app/api/stats/route.js` | System statistics |
 | `app/api/health/route.ts` | Production readiness probe (also listed under kernel) |
@@ -174,7 +174,7 @@ Business features built ON the protocol. These consume trust decisions but do no
 |---|---|
 | `app/api/entities/register/route.js` | Entity management |
 | `app/api/entities/search/route.js` | Entity discovery |
-| `app/api/entities/[entityId]/auto-receipt/route.js` | Automated receipt submission |
+| `app/api/entities/[entityId]/auto-receipt/route.js` | Auto-receipt setting (cannot be turned on) |
 | `app/api/needs/[id]/claim/route.js` | Marketplace: claim a need |
 | `app/api/needs/[id]/complete/route.js` | Marketplace: complete a need |
 | `app/api/needs/[id]/rate/route.js` | Marketplace: rate completion |
@@ -194,7 +194,7 @@ Business features built ON the protocol. These consume trust decisions but do no
 | `app/api/identity/continuity/` | Identity continuity (EP-IX extension) |
 | `app/api/identity/lineage/` | Identity lineage tracking |
 | `app/api/identity/principal/` | Principal-agent relationship management |
-| `app/api/receipts/auto-submit/route.js` | Auto-receipt configuration |
+| `app/api/receipts/auto-submit/route.js` | Batch receipt submission |
 | `app/api/commit/[commitId]/receipt/route.js` | Commit-to-receipt linking |
 | `app/api/commit/[commitId]/dispute/route.js` | Commit dispute UI flow |
 | `app/api/disputes/[disputeId]/route.js` | Dispute detail retrieval |
@@ -205,7 +205,7 @@ Business features built ON the protocol. These consume trust decisions but do no
 
 | File | Category |
 |---|---|
-| `lib/auto-receipt-config.js` | Auto-receipt business logic |
+| `lib/auto-receipt-config.js` | Auto-receipt setting |
 | `lib/attribution.js` | Attribution tracking |
 | `lib/domain-scoring.js` | Domain-specific score computation |
 | `lib/ep-ix.js` | EP-IX identity continuity extension |

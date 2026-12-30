@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
+import { enrichCanonicalActionForExecution } from '../lib/execution/binding-contract.js';
+import { extractGuardActionDetails } from '../lib/guard-action-inputs.js';
 import { hashCanonicalAction } from '../lib/guard-policies.js';
 import {
   buildPolicyRolloutAfterState,
@@ -43,7 +45,8 @@ const request = buildPolicyRolloutReceiptRequest({
   beforeState,
   afterState,
 });
-const canonicalAction = {
+// The action as POST /api/v1/trust-receipts builds it from that request.
+const canonicalAction = enrichCanonicalActionForExecution({
   organization_id: tenantId,
   actor_id: 'initiator-1',
   action_type: 'policy_rollout',
@@ -56,20 +59,7 @@ const canonicalAction = {
   nonce: 'nonce_1',
   expires_at: '2026-07-19T20:15:00.000Z',
   requested_at: '2026-07-19T20:00:00.000Z',
-  executing_key_id: request.executing_key_id,
-  rollout_policy_id: request.rollout_policy_id,
-  rollout_policy_key: request.rollout_policy_key,
-  rollout_policy_version: request.rollout_policy_version,
-  rollout_policy_rules: request.rollout_policy_rules,
-  rollout_policy_mode: request.rollout_policy_mode,
-  rollout_policy_status: request.rollout_policy_status,
-  rollout_environment: request.rollout_environment,
-  rollout_strategy: request.rollout_strategy,
-  rollout_canary_pct: request.rollout_canary_pct,
-  rollout_metadata: request.rollout_metadata,
-  rollout_before_state: request.before_state,
-  rollout_after_state: request.after_state,
-};
+}, extractGuardActionDetails(request));
 const actionHash = hashCanonicalAction(canonicalAction);
 
 function validEvents() {

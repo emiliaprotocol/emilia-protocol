@@ -30,7 +30,6 @@ var (
 	authorityProofDigestRE = regexp.MustCompile(`(?i)^sha256:[0-9a-f]{64}$`)
 	authorityIssuerKIDRE   = regexp.MustCompile(`^ep:authority-issuer-key:sha256:[0-9a-f]{64}$`)
 	authorityProofKeyIDRE  = regexp.MustCompile(`^ep:authority-registry-key:sha256:[0-9a-f]{64}$`)
-	authorityRFC3339RE     = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$`)
 )
 
 var authorityCheckNames = []string{
@@ -155,29 +154,6 @@ func authoritySafeInteger(value any) (int, bool) {
 	return int(number), true
 }
 
-func authorityInstant(value any) (time.Time, bool) {
-	raw, ok := value.(string)
-	if !ok {
-		return time.Time{}, false
-	}
-	match := authorityRFC3339RE.FindStringSubmatch(raw)
-	if match == nil {
-		return time.Time{}, false
-	}
-	if match[9] != "" {
-		hour, errHour := strconv.Atoi(match[9])
-		minute, errMinute := strconv.Atoi(match[10])
-		if errHour != nil || errMinute != nil || hour > 23 || minute > 59 {
-			return time.Time{}, false
-		}
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return parsed, true
-}
-
 func authorityStableIdentifier(value any) bool {
 	raw, ok := value.(string)
 	if !ok || raw == "" || utf8.RuneCountInString(raw) > 512 {
@@ -273,8 +249,8 @@ func authorityDocumentList(value any) ([]map[string]any, bool) {
 	}
 }
 
-func authorityTerminalRevocation(documents []map[string]any, kid string) (time.Time, bool) {
-	var terminal time.Time
+func authorityTerminalRevocation(documents []map[string]any, kid string) (int64, bool) {
+	var terminal int64
 	found := false
 	for _, document := range documents {
 		entries, ok := document["issuer_keys"].([]any)
@@ -295,8 +271,8 @@ func authorityTerminalRevocation(documents []map[string]any, kid string) (time.T
 			if !present {
 				continue
 			}
-			revokedAt, valid := authorityInstant(revokedAtRaw)
-			if valid && (!found || revokedAt.Before(terminal)) {
+			revokedAt, valid := instantOf(revokedAtRaw)
+			if valid && (!found || revokedAt < terminal) {
 				terminal = revokedAt
 				found = true
 			}
@@ -378,7 +354,7 @@ func authorityVerifyChain(value any) authorityChainResult {
 			!authoritySameOptionalValue(org, firstOrg, "id")) {
 			return authorityChainResult{Breaks: breaks}
 		}
-		if _, valid := authorityInstant(document["issued_at"]); !valid {
+		if _, valid := instantOf(document["issued_at"]); !valid {
 			return authorityChainResult{Breaks: breaks}
 		}
 		if _, _, valid := authorityEd25519Key(document["root_key"]); !valid {
@@ -395,13 +371,13 @@ func authorityVerifyChain(value any) authorityChainResult {
 				return authorityChainResult{Breaks: breaks}
 			}
 			kids[kid] = true
-			validFrom, fromOK := authorityInstant(entry["valid_from"])
-			validTo, toOK := authorityInstant(entry["valid_to"])
-			if !fromOK || !toOK || validFrom.After(validTo) {
+			validFrom, fromOK := instantOf(entry["valid_from"])
+			validTo, toOK := instantOf(entry["valid_to"])
+			if !fromOK || !toOK || validFrom > validTo {
 				return authorityChainResult{Breaks: breaks}
 			}
 			if revokedRaw, present := entry["revoked_at"]; present {
-				if _, valid := authorityInstant(revokedRaw); !valid {
+				if _, valid := instantOf(revokedRaw); !valid {
 					return authorityChainResult{Breaks: breaks}
 				}
 			}
@@ -461,9 +437,9 @@ func authorityVerifyChain(value any) authorityChainResult {
 		if getStr(document, "prev_doc_digest") != AuthorityDocumentCoreDigest(previous) {
 			return authorityChainResult{Breaks: breaks}
 		}
-		issuedAt, issuedOK := authorityInstant(document["issued_at"])
-		previousIssuedAt, previousOK := authorityInstant(previous["issued_at"])
-		if !issuedOK || !previousOK || !issuedAt.After(previousIssuedAt) {
+		issuedAt, issuedOK := instantOf(document["issued_at"])
+		previousIssuedAt, previousOK := instantOf(previous["issued_at"])
+		if !issuedOK || !previousOK || issuedAt <= previousIssuedAt {
 			return authorityChainResult{Breaks: breaks}
 		}
 
@@ -471,12 +447,12 @@ func authorityVerifyChain(value any) authorityChainResult {
 		previousEntries, _ := authorityIssuerEntries(previous)
 		for _, entry := range previousEntries {
 			usages, usagesOK := authorityStringSlice(entry["usages"])
-			validFrom, fromOK := authorityInstant(entry["valid_from"])
-			validTo, toOK := authorityInstant(entry["valid_to"])
+			validFrom, fromOK := instantOf(entry["valid_from"])
+			validTo, toOK := instantOf(entry["valid_to"])
 			revokedAt, revoked := authorityTerminalRevocation(documents, getStr(entry, "kid"))
 			if usagesOK && contains(usages, "authority_doc_rotation") &&
-				fromOK && toOK && !issuedAt.Before(validFrom) && !issuedAt.After(validTo) &&
-				(!revoked || issuedAt.Before(revokedAt)) {
+				fromOK && toOK && issuedAt >= validFrom && issuedAt <= validTo &&
+				(!revoked || issuedAt < revokedAt) {
 				continuityKeys = append(continuityKeys, entry["key"])
 			}
 		}
@@ -504,19 +480,19 @@ func authorityVerifyChain(value any) authorityChainResult {
 
 func authorityResolveIssuerKeyAt(value any, kid string, atISO any) *authorityResolvedKey {
 	documents, ok := authorityDocumentList(value)
-	at, validAt := authorityInstant(atISO)
+	at, validAt := instantOf(atISO)
 	if !ok || !validAt {
 		return nil
 	}
 	if revokedAt, revoked := authorityTerminalRevocation(documents, kid); revoked &&
-		!at.Before(revokedAt) {
+		at >= revokedAt {
 		return nil
 	}
 
 	var effective map[string]any
 	for index := len(documents) - 1; index >= 0; index-- {
-		issuedAt, valid := authorityInstant(documents[index]["issued_at"])
-		if valid && !issuedAt.After(at) {
+		issuedAt, valid := instantOf(documents[index]["issued_at"])
+		if valid && issuedAt <= at {
 			effective = documents[index]
 			break
 		}
@@ -538,9 +514,9 @@ func authorityResolveIssuerKeyAt(value any, kid string, atISO any) *authorityRes
 	if found == nil {
 		return nil
 	}
-	validFrom, fromOK := authorityInstant(found["valid_from"])
-	validTo, toOK := authorityInstant(found["valid_to"])
-	if !fromOK || !toOK || at.Before(validFrom) || at.After(validTo) {
+	validFrom, fromOK := instantOf(found["valid_from"])
+	validTo, toOK := instantOf(found["valid_to"])
+	if !fromOK || !toOK || at < validFrom || at > validTo {
 		return nil
 	}
 	usages, _ := authorityStringSlice(found["usages"])
@@ -728,14 +704,15 @@ func VerifyAuthorityProofViaDocument(proof map[string]any, documentValue any, op
 	if !hasProofTime {
 		return fail("authority_proof_time_anchor_required")
 	}
-	if _, valid := authorityInstant(expectedProofTime); !valid {
+	if _, valid := instantOf(expectedProofTime); !valid {
 		return fail("authority_proof_time_anchor_invalid")
 	}
-	proofIssuedAt, proofTimeValid := authorityInstant(proof["issued_at"])
+	proofIssuedAt, proofTimeValid := instantOf(proof["issued_at"])
 	if !proofTimeValid {
 		return fail("authority_proof_time_anchor_invalid")
 	}
-	if getStr(proof, "issued_at") != expectedProofTime || proofIssuedAt.IsZero() {
+	// An expected time left at Go's zero value is a pin nobody set.
+	if getStr(proof, "issued_at") != expectedProofTime || proofIssuedAt == (time.Time{}).UnixMilli() {
 		return fail("authority_proof_time_anchor_mismatch")
 	}
 	checks["proof_time_anchor"] = true

@@ -1,6 +1,6 @@
 # EP Disaster Recovery Runbook
 **Version:** 1.0  
-**Last Updated:** 2026-04-07  
+**Last Updated:** 2026-12-30  
 **Owner:** On-call operator  
 **RTO Target:** 4 hours  
 **RPO Target:** 1 hour  
@@ -34,7 +34,7 @@ It does **not** cover user data breach response (see `INCIDENT_RESPONSE.md`).
 Before any DR action, confirm you have access to:
 - [ ] Vercel dashboard (vercel.com/team)
 - [ ] Supabase dashboard (`<project-ref>`)
-- [ ] GitHub repo (emilia-protocol)
+- [ ] GitHub repos: `emilia-protocol`, and the company repository the live site is deployed from (see "Deployment ownership" in `DEPLOYMENT.md`)
 - [ ] Environment variable store (Vercel env settings)
 - [ ] Basescan (basescan.org) to verify anchor transactions
 
@@ -63,9 +63,12 @@ Or via Vercel dashboard: Deployments → select the prior green deployment → "
 
 **3c. Verify**
 ```bash
-curl https://emiliaprotocol.com/api/health
-# Expected: { "status": "ok" }
+curl -i https://www.emiliaprotocol.ai/api/health
+# Expected: HTTP status 200 and {"status":"ready"}
 ```
+HTTP status 503 with `{"status":"not_ready"}` means the app is running but a
+production dependency is not ready. The response never says which one; see
+[HEALTH_PROBES.md](HEALTH_PROBES.md) for what is checked.
 
 **3d. Root-cause the build failure**
 ```bash
@@ -191,20 +194,21 @@ vercel logs [deployment-url] --since 1h
    ```
    Check balance on basescan.org. Fund if below 0.005 ETH.
 
-2. **Retry failed anchors:**
-   Failed batches that have a Merkle root but no `transaction_hash` can be re-anchored:
+2. **Find failed batches:**
+   A failed batch has a Merkle root but no `transaction_hash`:
    ```sql
-   SELECT batch_id, merkle_root, created_at
+   SELECT batch_id, merkle_root, leaf_count, created_at
    FROM anchor_batches
    WHERE transaction_hash IS NULL
      AND skipped_onchain = false
    ORDER BY created_at;
    ```
-   Re-run the anchor cron manually: `POST /api/blockchain/anchor` with cron auth.
+   Each run of the anchor cron first publishes the oldest failed batch again, with the same root, and then takes new receipts. To do this sooner, call `POST /api/blockchain/anchor` with cron auth, once for each failed batch. The response names the batch under `retried`.
+
+   If the first transaction did arrive and only its answer was lost, the root is on chain twice. That is harmless: the batch records the confirmed one. A batch that does not hold all the receipts in its `leaf_count` is not published.
 
 3. **If Base L2 is down:**
-   Receipts continue to be issued and Merkle trees continue to be built.
-   Anchoring will succeed when Base L2 recovers.
+   Receipts continue to be issued. The anchor cron tries the same failed batch on every run, and new receipts wait until it succeeds.
    The `anchor_batch` DB record is the source of truth — Base L2 is the tamper-evidence layer.
 
 ---
@@ -233,16 +237,21 @@ pg_dump \
 
 ## 8. Recovery Drill (Run Quarterly)
 
-Run this drill on a staging branch, not production.
+Run this drill on staging, not production: a Supabase branch, and a staging
+Vercel project that does not serve `emiliaprotocol.ai`. If there is no staging
+project yet, create one first; [ENVIRONMENTS.md](ENVIRONMENTS.md#staging) lists
+its settings.
 
 1. [ ] Verify you can access all pre-requisites in Section 2
 2. [ ] Create a Supabase branch: `main → staging-dr-drill-[date]`
 3. [ ] Restore from PITR to 1 hour ago on the staging branch
 4. [ ] Verify row counts on key tables match expectation
-5. [ ] Run `vercel rollback` to the previous deployment on a preview URL
-6. [ ] Verify `/api/health` returns 200
-7. [ ] Post results to `#security` Slack channel with timestamp and duration
-8. [ ] Update this runbook with any gaps found
+5. [ ] Point the staging Vercel project at the Supabase branch. The restored database holds the hash of the production `EP_AGENT_RECORD_CREATION_CAPABILITY`, so configure the staging value on the branch, or `/api/health` stays `not_ready` (see [AGENT-RECORD-CREATION-CAPABILITY.md](../AGENT-RECORD-CREATION-CAPABILITY.md))
+6. [ ] Rehearse the rollback in the staging project: make two production deployments with `vercel --prod`, then run `vercel rollback` with the URL of the first. A preview URL will not do, because `vercel rollback` acts only on production deployments
+7. [ ] Verify that the staging project's `/api/health` returns 200 with `{"status":"ready"}`
+8. [ ] Run `vercel promote` with the URL of the second deployment. After a rollback, new deployments do not get the production domain until this is done
+9. [ ] Post results to `#security` Slack channel with timestamp and duration
+10. [ ] Update this runbook with any gaps found
 
 ---
 

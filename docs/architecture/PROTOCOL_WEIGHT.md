@@ -20,7 +20,7 @@ For each of the five core operations, this section counts the exact resources co
 | Hash computations | 5 | payload_hash (SHA-256), action_hash (SHA-256), party_set_hash (SHA-256), context_hash (SHA-256), binding_hash (SHA-256 of canonical material) |
 | Policy lookups | 0-1 | 1 if policy_id provided (to compute policy_hash at bind time) |
 | Crypto operations | 1 | nonce generation (32 bytes, `crypto.randomUUID`) |
-| Event writes | 1 | `requireHandshakeEvent` (append-only, must succeed or operation fails) |
+| Event writes | 2 | `handshake_events` and `protocol_events`, in the transaction of the change |
 
 **Total DB round-trips (typical):** 4-5
 **Total hash computations:** 5
@@ -101,7 +101,6 @@ These operations are explicitly excluded from the critical path. They run asynch
 
 | Operation | Trigger | Impact on Trust Path |
 |---|---|---|
-| `persistEvent()` in `canonical-writer.js` | Fire-and-forget after canonical writes | None. Event persistence is audit/observability. Failure does not block trust writes. |
 | Trust score recomputation | After receipt submission or dispute resolution | None. Scores are materialized projections, not live computations on the trust path. |
 | Blockchain anchoring (`lib/blockchain.js`) | Explicit call to `/api/blockchain/anchor` | None. Optional integrity proof. Never on the handshake hot path. |
 | Feed generation (`/api/feed`) | User request | None. Reads materialized data. |

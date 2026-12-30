@@ -311,7 +311,7 @@ export interface TrustProfileResult {
  *
  * @param receipts - Receipt history, most recent first
  * @param entityMeta - { created_at, total_receipts }
- * @param disputedReceiptIds - Set of receipt IDs currently under active dispute.
+ * @param disputedReceiptIds - Set of receipt IDs (receipt_id) currently under active dispute.
  *   Receipts in this set receive DISPUTE_DAMPENING_FACTOR (0.3x) weight.
  * @param weights - Custom scoring weights. If null/undefined, uses EP_WEIGHTS_V2
  *   (protocol defaults). Must have keys: behavioral, consistency, delivery, product, price, returns.
@@ -426,9 +426,9 @@ export function computeTrustProfile(
     let w = submitterWeight * timeWeight * graphWeight * provenanceWeight;
 
     // Dispute dampening: receipts under active dispute count at 30% weight.
-    // This is temporary — resolved disputes restore full weight (dismissed)
-    // or remove the receipt entirely (upheld).
-    if (r.id != null && disputedReceiptIds.has(r.id)) {
+    // This is temporary — a resolved dispute restores the full weight (upheld,
+    // dismissed) or removes the receipt entirely (reversed).
+    if (r.receipt_id != null && disputedReceiptIds.has(r.receipt_id)) {
       w *= DISPUTE_DAMPENING_FACTOR;
       disputeDampenedCount++;
     }

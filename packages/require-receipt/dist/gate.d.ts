@@ -60,14 +60,27 @@ export { receiptAssuranceTier };
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. An issuer that serves several relying parties with one key, such as the
+ *   EMILIA hosted service, says in every receipt for whom it is. Such a receipt opens
+ *   this gate only when it names a value given here (`audience_mismatch`,
+ *   `audience_unpinned`), and once this is set a receipt has to name one
+ *   (`audience_missing`). An empty value throws here (`audience_option_invalid`).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']]
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   on the issuer's word. By default the receipt must record the approval or
+ *   carry evidence of it that verifies; see verifyEmiliaReceipt. Has no effect at
+ *   Class A and quorum, where the approval itself is verified.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
- * @param {string} [opts.assuranceClass]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass] level a receipt must
+ *   prove; `software` when left out. `assurance_class` is an accepted alias. Any
+ *   other spelling throws here instead of becoming the weakest level.
  * @param {object} [opts.quorum]
  * @param {{authorization_endpoint:string,flow:'EP-APPROVAL-v1'}} [opts.authorization]
  *   relying-party-pinned acquisition descriptor exposed in challenges.

@@ -236,6 +236,8 @@ function snapshotCommand(command) {
 }
 export class EdgeActuatorGate {
     trustedKeys;
+    /** Who this gate is in receipts. A receipt that names somebody else loads no envelope. */
+    audience;
     now;
     envelope;
     /** Gate-level halt latched by revoke(). Private: only clearHalt() lifts it; no load does. */
@@ -244,8 +246,9 @@ export class EdgeActuatorGate {
     #revokedReceiptIds;
     /** Highest gate-clock reading used so far (ms); a lower later reading is refused. */
     #clockHighWaterMs;
-    constructor({ trustedKeys = [], now = Date.now } = {}) {
+    constructor({ trustedKeys = [], audience = null, now = Date.now } = {}) {
         this.trustedKeys = trustedKeys;
+        this.audience = audience;
         this.now = now;
         this.envelope = null;
         this.#halted = false;
@@ -302,6 +305,7 @@ export class EdgeActuatorGate {
         const nowMs = clock.ms;
         const v = verifyEmiliaReceipt(doc, {
             trustedKeys: this.trustedKeys,
+            audience: this.audience,
             maxAgeSec: 0, // envelope validity is its own window, enforced on every command, not created_at age
             allowedOutcomes: ['allow_with_signoff', 'allow'],
             now: () => nowMs, // the same clock permit() uses

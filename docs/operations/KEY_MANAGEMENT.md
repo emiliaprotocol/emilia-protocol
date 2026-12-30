@@ -20,7 +20,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 **Storage**:
 - The plaintext key is returned to the entity exactly once at registration time.
 - Only the SHA-256 hash is stored in the `api_keys` table (`key_hash` column).
-- The first 16 characters of the key are used as a rate-limit identity prefix in middleware.
+- The key plays no part in the middleware's rate limits. They count by client IP address, because the key has not been checked yet at that point.
 
 **Authentication flow** (`authenticateRequest` in `lib/supabase.js`):
 1. Extract `Bearer ep_...` from the `Authorization` header.
@@ -52,68 +52,77 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 1. Generate a new service role key in the Supabase dashboard (Settings > API).
 2. Update `SUPABASE_SERVICE_ROLE_KEY` in Vercel environment variables.
 3. Redeploy. The old key is invalidated by Supabase immediately.
-4. Verify via `/api/health` that `checks.database.status` is `"ok"`.
+4. Verify that `GET /api/health` returns `200` with `{"status":"ready"}` (live site: `https://www.emiliaprotocol.ai/api/health`). In production this check calls the database with the service role key, so a missing or rejected key returns `503` with `{"status":"not_ready"}`. Any other failed dependency returns the same `503`; see [HEALTH_PROBES.md](HEALTH_PROBES.md).
 
 ### 3. Auto-Submit Machine Secret (`EP_AUTO_SUBMIT_SECRET`)
 
-**Purpose**: Authenticates machine-to-machine requests to `/api/receipts/auto-submit`. This endpoint accepts high-volume automated receipt submissions from trusted integrations.
+**Not needed.** `/api/receipts/auto-submit` takes an API key. A request with this secret in the `x-ep-auto-key` header is refused with 403, because a shared secret is not a registered entity and every receipt needs one as its submitter. Any other value in that header gets 401, and so does every value while the secret is not set.
 
-**Where it is used**: `lib/env.js` -- `getAutoSubmitSecret()`.
+**Where it is used**: `lib/env.js` -- `getAutoSubmitSecret()`, to tell the holder of the secret that it is refused.
 
-**Security constraints**:
-- Must be at least 64 characters of cryptographic randomness.
-- Transmitted in request headers, never in query strings or request bodies.
-- In production, a missing secret causes all auto-submit requests to be rejected with 401.
-- In development, a missing secret also causes rejection (no fallback).
-
-**Rotation**:
-1. Generate a new secret: `openssl rand -hex 64`.
-2. Update `EP_AUTO_SUBMIT_SECRET` in Vercel environment variables.
-3. Update all machine clients that call `/api/receipts/auto-submit` to use the new secret.
-4. Redeploy. There is no grace period -- the old secret stops working immediately.
+Leave it unset. A deployment that has it can remove it: nothing depends on it.
 
 ### 4. Cron Secret (`CRON_SECRET`)
 
-**Purpose**: Authenticates Vercel Cron Job requests to `/api/blockchain/anchor` and `/api/cron/expire`.
+**Purpose**: Authenticates Vercel Cron Job requests to the scheduled jobs in `vercel.json` (see [Cron Jobs](DEPLOYMENT.md#cron-jobs)).
 
 **Where it is used**: `lib/env.js` -- `getCronSecret()`.
 
-**How it works**: Vercel automatically sets `CRON_SECRET` and sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations. The cron route handler validates this header.
+**How it works**: Set `CRON_SECRET` in the Vercel project's environment variables; Vercel does not create it. Vercel then sends it as the `Authorization: Bearer <CRON_SECRET>` header on cron invocations, and the cron route handler validates this header. Without the variable every scheduled job returns `401`.
 
-**Rotation**: Managed by Vercel. If you need to rotate, regenerate in the Vercel dashboard under project settings.
+**Rotation**: Set a new random value in the Vercel dashboard under project settings, then redeploy. The old value stays in use until the new deployment is live.
 
 ### 5. Commit Signing Key (`EP_COMMIT_SIGNING_KEY`)
 
-**Purpose**: Ed25519 signing key for cryptographically signing trust commitments.
+**Purpose**: Ed25519 signing key for commits, for the receipts that the operator signs, and for Agent Records.
 
 **Format**: Base64-encoded 32-byte Ed25519 seed.
 
 **Where it is used**: `lib/env.js` -- `getCommitSigningConfig()`.
 
 **Behavior by environment**:
-- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. Its absence is a fatal startup error.
+- **Production**: `EP_COMMIT_SIGNING_KEY` is REQUIRED. The application starts without it, but `GET /api/health` returns `503` and signing fails when it is first used; see [ENVIRONMENTS.md](ENVIRONMENTS.md#missing-ep_commit_signing_key).
 - **Development/Test**: If absent, an ephemeral key is generated for convenience.
 
-**Key rotation with `EP_COMMIT_SIGNING_KEYS`**:
+**Labels**: whatever this key signs carries the key's label (`kid`), and a verifier looks the public key up by that label. Three variables belong together:
 
-The `EP_COMMIT_SIGNING_KEYS` variable supports key rotation by maintaining a map of key IDs to public keys:
+| Variable | Value |
+|---|---|
+| `EP_COMMIT_SIGNING_KEY` | The seed of the current key. Secret. |
+| `EP_COMMIT_SIGNING_KEY_ID` | The label of the current key: 1 to 64 letters, digits, `.`, `_`, `:` or `-`, starting with a letter or digit. `ep-signing-key-1` when unset. |
+| `EP_COMMIT_SIGNING_KEYS` | A JSON object that maps labels to public keys. Each value is the base64 of the raw 32-byte public key, never a seed. |
 
-```json
-{
-  "ep-signing-key-1": "base64-public-key-1",
-  "ep-signing-key-2": "base64-public-key-2"
-}
-```
+A label names one key for good. Every new key needs a label that was never used before, also when the old key is gone. With a KMS or HSM signer (`EP_KEY_CUSTODY_MODE`), commits carry the id of that key instead; receipts and Agent Records still use this key and its label.
 
-Rotation procedure:
-1. Generate a new Ed25519 keypair.
-2. Add the new public key to `EP_COMMIT_SIGNING_KEYS` with a new `kid`.
-3. Update `EP_COMMIT_SIGNING_KEY` to the new private seed.
-4. Redeploy. New commits are signed with the new key.
-5. Old commits remain verifiable via the old public key in `EP_COMMIT_SIGNING_KEYS`.
-6. After a grace period (e.g., 90 days), remove the old key from `EP_COMMIT_SIGNING_KEYS`.
+Nothing is signed under a revoked label. Until a key with a new label is deployed, issuing a new commit returns `503 commit_signing_key_revoked`, evidence packets are unsigned, and no approval receipt or Agent Record is created. `GET /api/health` still returns `200`.
 
-**If `EP_COMMIT_SIGNING_KEYS` contains invalid JSON in production**, the application throws a fatal error at startup.
+**Key rotation**:
+
+A rotation takes two deployments. After the first, every running instance knows the new public key; only the second one signs with it. Commits signed before, during and after the change therefore verify on every instance.
+
+1. Generate a new seed and derive its public key with the commands in [Secret Generation Commands](#secret-generation-commands).
+2. Read the current key's label and public key from `GET /api/commit/keys`. Set `EP_COMMIT_SIGNING_KEYS` to a map with the current key under its label and the new key under a new label. Keep the entries that are already in it:
+
+   ```json
+   {
+     "ep-signing-key-1": "<current public key>",
+     "ep-signing-key-2": "<new public key>"
+   }
+   ```
+
+   This map is published, so make sure that it holds the new public key and not the seed. If `EP_AGENT_RECORD_SIGNING_KEY_ID` is set to a label of its own, add the current public key under that label too.
+3. Deploy, with `EP_COMMIT_SIGNING_KEY` and `EP_COMMIT_SIGNING_KEY_ID` unchanged. Check that `GET /api/health` returns `200` and that `GET /api/commit/keys` lists both keys.
+4. Set `EP_COMMIT_SIGNING_KEY` to the new seed and `EP_COMMIT_SIGNING_KEY_ID` to its label, here `ep-signing-key-2`. If `EP_AGENT_RECORD_SIGNING_KEY_ID` is set, set it to the new label too. Deploy these changes together.
+5. Check that `GET /api/health` returns `200`. New commits carry the new label. Commits issued before step 4 verify until they expire, at most 15 minutes after they were issued.
+6. Keep the old public key in `EP_COMMIT_SIGNING_KEYS` for as long as anything it signed must verify. For Agent Records that is at least 365 days after the last one ([AGENT-RECORD.md](../AGENT-RECORD.md#operator-signing-key-rotation)). Receipts that were exported before step 4 also verify against `/.well-known/ep-keys.json` only while the entry is there. Then remove it.
+
+**If `EP_COMMIT_SIGNING_KEYS` cannot be used in production**, the application still starts, but `GET /api/health` returns `503`, and the server log names the problem (`[health] commit signing is not ready`):
+
+| Problem | Effect |
+|---|---|
+| It is not valid JSON, or not an object | Issuing or verifying a commit returns `500`, evidence packets are unsigned, and Agent Record answers `503` |
+| A value is not the base64 of a 32-byte public key | The entry is ignored, so nothing its key signed verifies |
+| It lists a different public key under the label of the current key | Nothing is signed under that label: issuing a commit returns `500`, evidence packets are unsigned, and no Agent Record is created. What the listed key signed still verifies |
 
 ## Compromise Response Procedures
 
@@ -137,20 +146,18 @@ Rotation procedure:
 
 ### Auto-Submit Secret Compromised (`EP_AUTO_SUBMIT_SECRET`)
 
-1. **Immediate**: Rotate the secret in Vercel environment variables and redeploy.
-2. Update all legitimate machine clients with the new secret.
-3. Review recent auto-submit receipts in `protocol_events` for anomalous volumes or patterns.
-4. If fraudulent receipts were submitted, dispute them through the standard dispute process.
+The secret gives no access: `/api/receipts/auto-submit` refuses it. Remove it from the Vercel environment variables and redeploy.
 
 ### Commit Signing Key Compromised (`EP_COMMIT_SIGNING_KEY`)
 
-1. **Immediate**: Generate a new Ed25519 keypair.
-2. Update `EP_COMMIT_SIGNING_KEY` to the new seed.
-3. Add the new public key to `EP_COMMIT_SIGNING_KEYS`.
-4. Remove the compromised public key from `EP_COMMIT_SIGNING_KEYS`.
-5. Redeploy.
-6. All commits signed with the compromised key can no longer be verified as trusted.
-7. Review all commits signed during the compromise window and consider revocation.
+The full response procedure is in the private operator runbook. When it is complete, all of these are true:
+
+- `EP_COMMIT_SIGNING_KEY` holds a new seed.
+- `EP_COMMIT_SIGNING_KEY_ID` is a label that was never used before.
+- The old label is revoked (`POST /api/commit-keys/revoke`), and so is the old Agent Record label if there was a separate one.
+- The old public key is not in `EP_COMMIT_SIGNING_KEYS`.
+
+Commits with the old label are refused. Commits with the new label are not affected. Agent Records signed with the old key stop verifying.
 
 ## Secret Generation Commands
 
@@ -158,12 +165,19 @@ Rotation procedure:
 # API key (done programmatically, but for reference)
 node -e "console.log('ep_live_' + require('crypto').randomBytes(32).toString('hex'))"
 
-# Auto-submit secret
-openssl rand -hex 64
-
 # Ed25519 signing key (32-byte seed, base64)
 openssl rand -base64 32
 
-# Cron secret (managed by Vercel, but for local testing)
+# Public key of such a seed, as EP_COMMIT_SIGNING_KEYS takes it. Paste the seed,
+# press Enter and then Ctrl-D: that way it is not in the shell history.
+node -e '
+const crypto = require("crypto");
+const seed = Buffer.from(require("fs").readFileSync(0, "utf8"), "base64");
+const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+const key = crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+console.log(crypto.createPublicKey(key).export({ type: "spki", format: "der" }).subarray(12).toString("base64"));
+'
+
+# Cron secret
 openssl rand -hex 32
 ```

@@ -1,7 +1,7 @@
 # Government Pilot Brief
 
 ## What's new (June 2026)
-- **21 suites / 340 vectors across three same-team language ports**, plus a separately authored Rust verifier rebuilt from pinned public source and tested against 359 hostile cases — external interoperability evidence a relying party can reproduce without trusting the vendor.
+- **21 suites / 397 vectors across three same-team language ports**, plus a separately authored Rust verifier rebuilt from pinned public source and tested against 359 hostile cases — external interoperability evidence a relying party can reproduce without trusting the vendor.
 - **Composition (EP-AEC):** EP composes delegation, policy-permit, and human-authorization receipts into one offline SATISFIED/UNSATISFIED evidence verdict. The agency's executor makes the separate authorization decision.
 - **Regulated-domain reach:** EU AI Act Article 14 alignment plus a healthcare profile (the mandated independent double-check, PHI-free receipts) extend the same primitive across oversight regimes.
 
@@ -32,10 +32,10 @@ Government fraud and unauthorized action often occur inside approved-looking wor
 
 ## Operational evidence
 - **Internal security review (self-administered, see docs/security/AUDIT_METHODOLOGY.md): 100/100** (2026-04-02) — all 10 categories at maximum: formal verification, test quality, documentation, security, CI/CD, developer experience, MCP server, performance, licensing, and production readiness
-- Full 7-step Accountable Signoff chain proven end-to-end under load (0% error rate)
-- 329 complete chains executed with zero correctness violations
+- Load test of 28 and 29 March 2026 on the production setup (Vercel Pro, Supabase; k6, 50 concurrent users): full 7-step Accountable Signoff chain end to end with a 0% error rate. The whole chain took 2.1 seconds at the median and 10.4 seconds at p90; creating a handshake took 253ms at the median and 336ms at p90
+- 329 complete chains in the final run of that test, with zero correctness violations
 - 11/11 post-load-test DB integrity checks passing
-- Atomic transactions: all endpoints use single-roundtrip atomic RPCs, no partial state; handshake p95 87ms at 500 concurrent users
+- Atomic transactions: all endpoints use single-roundtrip atomic RPCs, no partial state
 - 7,000+ automated Vitest cases across 370+ files, with all platform-applicable cases required to pass; Stryker.js mutation gate ≥90%; property-based and linearizability testing included
 - 86 red team cases documented; repository checks pass; Strix reports all 24 STRIX-25 through STRIX-48 targeted retests `Fixed`, with production deployment and schema validation separately recorded in the public finding register
 - 26 TLA+ safety properties verified (TLC 2.19, 413,137 states, 0 errors); 35 Alloy facts + 32 assertions across four models verified (Alloy 6.2.0, 0 counterexamples) — both enforced in CI on every change
@@ -43,8 +43,8 @@ Government fraud and unauthorized action often occur inside approved-looking wor
 - Database: 46 EP-only tables, zero foreign artifacts
 - 27 CI quality gates across 12 automated workflows; all GitHub Actions SHA-pinned for supply chain security
 - Production observability: structured JSON logging with correlation IDs, Sentry error reporting on client/server/edge runtimes, graceful shutdown, Kubernetes liveness/readiness probe documentation
-- Explicit supported-band and overload-band operating envelopes published
-- Fast 503 backpressure under overload — no timeout collapse, no silent failures
+- Operating envelope from the March 2026 load test published
+- Rate limits per endpoint category: a request over the limit gets HTTP 429 with the time to wait, and almost every write endpoint refuses requests while the limiter is down
 
 ## 30-day pilot outcome
 - One payment destination change workflow protected

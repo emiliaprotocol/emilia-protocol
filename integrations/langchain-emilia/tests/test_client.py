@@ -5,12 +5,16 @@ import pytest
 from langchain_emilia import EmiliaGateClient, EmiliaConfigError, EmiliaUnreachable
 
 
-ACTION_HASH = "sha256:" + "a" * 64
+ACTION_HASH = "a" * 64  # the service returns it without a prefix
 CANONICAL_ACTION = {"action_type": "ai_agent_payment_action", "target_resource_id": "tool#digest"}
 
 
-def mint(receipt_id, *, signoff_required=False, decision="allow"):
+OURS = "ep:org:acme:production"
+
+
+def mint(receipt_id, *, signoff_required=False, decision="allow", **members):
     return {
+        **members,
         "decision": decision,
         "signoff_required": signoff_required,
         "receipt_id": receipt_id,
@@ -29,6 +33,7 @@ class ScriptedClient(EmiliaGateClient):
     def __init__(self, script, **kwargs):
         kwargs.setdefault("api_key", "ep_test_key")
         kwargs.setdefault("org_id", "org-test")
+        kwargs.setdefault("approver_id", "ep:approver:test")
         kwargs.setdefault("poll_interval_s", 0.0)
         super().__init__(**kwargs)
         self.script = list(script)
@@ -50,6 +55,58 @@ def test_policy_allow_no_signoff():
     assert c.calls[-1][0] == "/api/v1/trust-receipts/tr_abc/consume"
 
 
+def test_a_vendor_bank_change_names_its_field():
+    c = ScriptedClient([mint("tr_v", signoff_required=True), {"signoff_id": "sig_v"}])
+    c.gate("vendor_bank_account_change", "update_vendor#1", wait_for_approval=False)
+    assert c.calls[0][1]["target_changed_fields"] == ["bank_account"]
+
+
+def test_other_actions_name_no_field():
+    c = ScriptedClient([mint("tr_o", signoff_required=True), {"signoff_id": "sig_o"}])
+    c.gate("ai_agent_payment_action", "wire_transfer#1", wait_for_approval=False)
+    assert "target_changed_fields" not in c.calls[0][1]
+
+
+@pytest.mark.parametrize("setting, named, reason", [
+    (OURS, {"audience": OURS}, None),
+    (["ep:org:acme:staging", OURS], {"audience": OURS}, None),
+    (OURS, {"audience": "ep:org:mallory:production"}, "audience_mismatch"),
+    (OURS, {"audience": "ep:org:acme:staging"}, "audience_mismatch"),
+    (OURS, {"audience": [OURS]}, "audience_mismatch"),
+    (OURS, {"audience": None}, "audience_missing"),
+    (OURS, {}, "audience_missing"),
+    (None, {"audience": "ep:org:mallory:production"}, None),
+    (None, {}, None),
+])
+def test_a_key_of_somebody_else_is_noticed_before_anybody_is_asked(monkeypatch, setting, named, reason):
+    monkeypatch.delenv("EP_RECEIPT_AUDIENCE", raising=False)
+    for signoff_required in (False, True):
+        c = ScriptedClient([
+            mint("tr_abc", signoff_required=signoff_required, **named),
+            {"signoff_id": "sig_now"} if signoff_required else consumed("tr_abc"),
+        ], audience=setting)
+        r = c.gate("ai_agent_payment_action", "t#1", wait_for_approval=False)
+        if reason:
+            assert r.decision == "deny" and r.reasons[0].startswith(reason)
+            assert len(c.calls) == 1, "nobody was asked and nothing was consumed"
+        else:
+            assert r.decision == ("pending" if signoff_required else "allow")
+
+
+def test_the_audience_can_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", f"ep:org:acme:staging, {OURS}")
+    assert ScriptedClient([]).audience == {"ep:org:acme:staging", OURS}
+    assert ScriptedClient([], audience=OURS).audience == {OURS}
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", "  ")
+    assert ScriptedClient([]).audience is None
+    monkeypatch.setenv("EP_RECEIPT_AUDIENCE", ",")
+    with pytest.raises(EmiliaConfigError):
+        ScriptedClient([])
+    for broken in ("", [], [OURS, None], 7):
+        with pytest.raises(EmiliaConfigError):
+            ScriptedClient([], audience=broken)
+
+
 def test_policy_deny():
     c = ScriptedClient([{"decision": "deny", "reasons": ["amount over threshold"], "receipt_id": "tr_d"}])
     r = c.gate("large_payment_release", "t#1")
@@ -69,7 +126,25 @@ def test_signoff_approved_after_polling():
     assert r.signoff_url.endswith("/signoff/sig_abc123")
     # mint, signoff request, two polls, atomic consume
     assert len(c.calls) == 5
+    assert c.calls[0][1]["amount"] == 82000.0
+    assert c.calls[1][1]["approver_id"] == "ep:approver:test"
     assert c.calls[-1][0].endswith("/tr_s1/consume")
+
+
+def test_gives_the_approvers_link_before_it_waits():
+    c = ScriptedClient([
+        mint("tr_link", signoff_required=True),
+        {"signoff_id": "sig_link"},
+        {"receipt_status": "approved"},
+        consumed("tr_link"),
+    ])
+    opened = []
+    r = c.gate("ai_agent_payment_action", "t#link", on_signoff=lambda pending: opened.append((pending, len(c.calls))))
+    [(pending, requests)] = opened
+    assert pending.decision == "pending" and pending.receipt_id == "tr_link"
+    assert pending.signoff_url.endswith("/signoff/sig_link")
+    assert requests == 2  # mint and signoff request, no poll yet
+    assert r.decision == "allow"
 
 
 def test_signoff_rejected_by_human():
@@ -100,6 +175,34 @@ def test_no_wait_returns_pending_with_url():
     r = c.gate("ai_agent_payment_action", "t#5", wait_for_approval=False)
     assert r.decision == "pending" and r.signoff_url.endswith("/signoff/sig_now")
     assert len(c.calls) == 2  # no polling
+
+
+def test_request_carries_no_amount_when_the_call_has_none():
+    c = ScriptedClient([mint("tr_none"), consumed("tr_none")])
+    c.gate("ai_agent_payment_action", "send_email#deadbeef")
+    assert "amount" not in c.calls[0][1]
+
+
+@pytest.mark.parametrize("approver", ["", "me", "Jane Chen", "a" * 129, "ep:approver:test\n"])
+def test_holds_without_a_request_when_nobody_is_named_to_approve(approver):
+    c = ScriptedClient([], approver_id=approver)
+    r = c.gate("ai_agent_payment_action", "t#unnamed")
+    assert r.decision == "pending" and "Set EP_APPROVER_ID" in r.reasons[0]
+    assert c.calls == []
+
+
+def test_approver_comes_from_the_environment_unless_passed(monkeypatch):
+    monkeypatch.setenv("EP_APPROVER_ID", "ep:approver:from-environment")
+    assert EmiliaGateClient(api_key="k", org_id="o").approver_id == "ep:approver:from-environment"
+    assert EmiliaGateClient(api_key="k", org_id="o", approver_id="ep:approver:x").approver_id == "ep:approver:x"
+
+
+@pytest.mark.parametrize("action_hash", [None, "", "sha256:" + "a" * 64, "A" * 64, "a" * 63, "a" * 64 + "\n"])
+def test_action_hash_the_service_would_not_consume_is_refused(action_hash):
+    c = ScriptedClient([{**mint("tr_hash"), "action_hash": action_hash}])
+    r = c.gate("ai_agent_payment_action", "t#hash")
+    assert r.decision == "deny" and "action hash" in r.reasons[0]
+    assert len(c.calls) == 1  # no consume
 
 
 def test_malformed_receipt_id_fails_closed():

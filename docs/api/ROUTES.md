@@ -1,8 +1,8 @@
 # EMILIA Protocol -- API Route Map
 
 > This document covers the protocol-essential endpoints classified in
-> `docs/architecture/API_SURFACE_CLASSIFICATION.md` plus the implemented cloud
-> control-plane routes that operate them.
+> `docs/architecture/API_SURFACE_CLASSIFICATION.md`, the handshake policies, and
+> the implemented cloud control-plane routes that operate them.
 
 ## Authentication
 
@@ -14,9 +14,11 @@ Authorization: Bearer ep_live_...
 
 The token is hashed with SHA-256 and looked up in the `api_keys` table. Public endpoints (marked below) do not require authentication.
 
+When a key cannot be looked up, every endpoint answers `503` (`auth_service_unavailable`). That says nothing about the key.
+
 ## Error Format
 
-All errors use RFC 7807 Problem Details:
+Most errors use RFC 7807 Problem Details:
 
 ```json
 {
@@ -28,6 +30,19 @@ All errors use RFC 7807 Problem Details:
 ```
 
 See `docs/api/ERRORS.md` for the full error code reference.
+
+The handshake endpoints, except `revoke`, answer with a numbered code instead. `docs/api/ERROR_CODES.md` lists those codes.
+
+```json
+{
+  "error": {
+    "code": "EP-2001",
+    "message": "Invalid input",
+    "detail": "Specific description of what went wrong",
+    "timestamp": "2025-01-01T00:00:00.000Z"
+  }
+}
+```
 
 ---
 
@@ -68,6 +83,43 @@ List all available trust policies.
 
 ## 2. Handshake
 
+`openapi.yaml` describes every field, and `docs/api/EXAMPLES.md` shows two handshakes from start to end.
+
+### GET /api/handshake-policies
+
+List the active policies that a handshake can be checked against. They are not the trust policies of `GET /api/policies`.
+
+**Auth**: Required.
+
+**Query parameters**:
+
+| Param | Type | Description |
+|---|---|---|
+| `policy_key` | string | Only the policy with this key |
+
+**Response** (200):
+
+```json
+{
+  "protocol_version": "EP/1.1",
+  "policies": [
+    {
+      "policy_id": "38d189ec-cfa8-4d10-a3ae-31b027a985db",
+      "policy_key": "mutual_counterparty_high_value_v1",
+      "version": 1,
+      "name": "Mutual Counterparty High Value",
+      "mode": "mutual",
+      "status": "active"
+    }
+  ],
+  "_note": "Use policy_id as the policy_id field in POST /api/handshake."
+}
+```
+
+**Error codes**: `EP-1001` (401)
+
+---
+
 ### POST /api/handshake
 
 Initiate a new handshake.
@@ -78,16 +130,16 @@ Initiate a new handshake.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `mode` | string | Yes | `basic`, `mutual`, `selective`, `delegated` |
-| `policy_id` | string | Yes | Policy governing this handshake |
-| `parties` | array | Yes | At least 2 party objects (see below) |
-| `payload` | object | No | Canonical payload to bind |
+| `mode` | string | Yes | `basic`, `mutual` (needs a responder), `selective`, `delegated` (needs a delegate, which must be the authenticated entity too) |
+| `policy_id` | string | Yes | ID of a handshake policy (a UUID), from `GET /api/handshake-policies` |
+| `parties` | array | Yes | At least 2 party objects (see below), exactly one of them the initiator |
+| `payload` | object | No | Canonical payload to bind. `verify` has to repeat it |
 | `interaction_id` | string | No | Reference to subject interaction |
-| `action_type` | string | No | `install`, `connect`, `delegate`, `transact` |
+| `action_type` | string | No | `install`, `connect`, `delegate`, `transact`. The trust gate refuses a handshake without it |
 | `resource_ref` | string | No | Target resource reference |
 | `intent_ref` | string | No | Intent reference |
-| `binding_ttl_ms` | number | No | Binding TTL in ms (clamped to 60s--1800s) |
-| `idempotency_key` | string | No | Client-provided dedup key |
+| `binding_ttl_ms` | number | No | Binding TTL in ms (default 600s, clamped to 60s--1800s) |
+| `idempotency_key` | string | No | Client-provided dedup key, a new one for every new handshake. It belongs to the caller: a repeat with the same key returns the caller's own handshake, with everything `verify` needs and `idempotent: true`. The handshake record shows a hash of the key |
 
 **Party object**:
 
@@ -95,10 +147,12 @@ Initiate a new handshake.
 |---|---|---|
 | `role` | string | Yes (`initiator`, `responder`, `verifier`, `delegate`) |
 | `entity_ref` | string | Yes |
+| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`). The level that the initiator states for this party. Nothing proves it yet. A party without one counts as `low`, and a policy that asks for more does not accept the handshake |
+| `delegation_chain` | object | For a `delegate` (`scope`, `expires_at`) |
 
-**Response** (201): Handshake record with binding details, parties, and binding hash.
+**Response** (201): Handshake record with parties and binding. `verify` needs its `action_hash`, `policy_hash` and `binding.nonce`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `unauthorized_handshake_access` (403), `handshake_initiation_failed` (500)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-3007` and `EP-1002` (403), `EP-5001` (404)
 
 ---
 
@@ -112,12 +166,12 @@ List handshakes for the authenticated entity.
 
 | Param | Type | Description |
 |---|---|---|
-| `status` | string | Filter by handshake status |
+| `status` | string | `initiated`, `pending_verification`, `verified`, `rejected`, `expired`, `revoked` |
 | `mode` | string | Filter by handshake mode |
 
-**Response** (200): Array of handshake records.
+**Response** (200): `{ "handshakes": [...] }`, the newest 100 with `handshake_id`, `mode`, `policy_id`, `status`, `interaction_id` and `created_at`.
 
-**Error codes**: `unauthorized` (401), `handshake_list_failed` (500)
+**Error codes**: `EP-1001` (401)
 
 ---
 
@@ -129,13 +183,13 @@ Get full handshake state including parties, presentations, binding, and result.
 
 **Response** (200): Full handshake record with nested parties, presentations, binding, and result objects.
 
-**Error codes**: `unauthorized` (401), `not_party` (403), `handshake_not_found` (404)
+**Error codes**: `EP-2001` (400, the ID is not a UUID), `EP-1001` (401), `EP-1002` (403, also for a handshake that does not exist)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/present
 
-Add an identity presentation to a handshake.
+Add an identity presentation to a handshake that has no verdict yet.
 
 **Auth**: Required. Authenticated entity must match the party's `entity_ref`.
 
@@ -150,7 +204,7 @@ Add an identity presentation to a handshake.
 | `issuer_proof` | object | No | Exact `{profile, algorithm, key_id, signature}` proof; required for issuer-backed verification and described below |
 | `disclosure_mode` | string | No | `full`, `selective`, `commitment` (default: `full`) |
 
-**Response** (201): Presentation record with `presentation_hash`, `issuer_status`, `verified`, and `normalized_claims`.
+**Response** (201): Presentation record with `presentation_hash`, `issuer_status`, `verified` and `revocation_status`.
 
 For issuer-backed verification, `issuer_proof.profile` must be
 `EP-HANDSHAKE-ISSUER-PROOF-v1`, `algorithm` must be `Ed25519`, and `key_id`
@@ -167,32 +221,36 @@ statement from the authenticated actor and canonicalized request data. An
 issuer reference without a valid proof is retained for audit but is stored as
 unverified.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `presentation_failed` (500)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked, or this party has already made a presentation of this type)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/verify
 
-Evaluate presentations against the policy and consume the binding.
+Evaluate presentations against the policy. Every verdict is final and closes the handshake.
 
-**Auth**: Required.
+**Auth**: Required. Initiator, responder or verifier of the handshake.
 
 **Request body**:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `payload_hash` | string | No | Hash to match against binding's payload hash |
-| `nonce` | string | No | Nonce to match against binding's nonce |
+| `nonce` | string | Yes | `binding.nonce` of the handshake |
+| `action_hash` | string | Yes | `action_hash` of the handshake |
+| `policy_hash` | string | Yes | `policy_hash` of the handshake |
+| `payload` | object | Yes | The `payload` of the handshake, or `{}` if it has none |
 
-**Response** (200): Verification result with `outcome` (`accepted`, `rejected`, `partial`, `expired`), `reason_codes[]`, and consumption details.
+A request that lacks one of them is answered, with `outcome: "rejected"`.
 
-**Error codes**: `unauthorized` (401), `handshake_verification_failed` (500)
+**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`. A handshake that was accepted before gets `rejected` with `binding_already_consumed`, also after it was revoked.
+
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was rejected, expired or revoked without being accepted)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/revoke
 
-Revoke an active handshake.
+Revoke a handshake that is open, or that is accepted and not used yet.
 
 **Auth**: Required. Only parties to the handshake may revoke it.
 
@@ -200,11 +258,11 @@ Revoke an active handshake.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `reason` | string | Yes | Reason for revocation |
+| `reason` | string | Yes | Reason for revocation, up to 1000 characters |
 
-**Response** (200): Revocation result with updated status.
+**Response** (200): `handshake_id`, `status: "revoked"` and `reason`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `handshake_revocation_failed` (500)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409, the handshake was used, was not accepted, or was revoked before)
 
 ---
 
@@ -226,10 +284,10 @@ Issue a signed pre-action authorization token.
 | `counterparty_entity_id` | string | No | Counterparty entity |
 | `delegation_id` | string | No | Delegation reference |
 | `scope` | object | No | Additional scope constraints |
-| `max_value_usd` | number | No | Transaction value cap |
-| `context` | object | No | Additional context |
+| `max_value_usd` | number | No | Transaction value cap. A number that is not negative; anything else, also a number written as text, is refused with `400 invalid_max_value_usd` |
+| `context` | object | No | Additional context. A member `gate_ref` in it is not stored: the service writes it itself |
 | `policy` | string | No | Policy name |
-| `gate_ref` | string | Conditional | Required for `transact` and `connect` actions -- must reference a prior gate `allow` commit |
+| `gate_ref` | string | Conditional | Required for `transact` and `connect` actions -- must reference a prior gate `allow` commit. The commit then carries it as `context.gate_ref`. Other actions ignore it |
 
 **Response** (201):
 
@@ -262,7 +320,7 @@ Verify a commit's validity. Public endpoint.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `commit_id` | string | Yes | Commit to verify |
+| `commit_id` | string | Yes | Commit to verify: `epc_` and 32 hexadecimal digits |
 
 **Response** (200):
 
@@ -278,7 +336,7 @@ Verify a commit's validity. Public endpoint.
 
 Minimum disclosure: verification does not expose the full commit payload (no scope, entity_id, action_type, or context).
 
-**Error codes**: `missing_commit_id` (400)
+**Error codes**: `missing_commit_id` (400), `invalid_commit_id` (400, the value cannot be the id of a commit)
 
 ---
 
@@ -314,6 +372,8 @@ Get full commit status and metadata.
 
 Revoke an active commit.
 
+A decision of the trust gate can be revoked until it is used. Afterwards the commit that was made from it is the one to revoke, and the answer names it.
+
 **Auth**: Required. Only the issuing entity or principal may revoke.
 
 **Request body**:
@@ -332,7 +392,7 @@ Revoke an active commit.
 }
 ```
 
-**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404)
+**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404), `invalid_state_transition` (409, the commit is used, revoked or expired), `gate_already_consumed` (409, the gate decision was already used)
 
 ---
 
@@ -341,6 +401,8 @@ Revoke an active commit.
 Bind a receipt to a commit and mark it as fulfilled.
 
 **Auth**: Required. Only the issuing entity may bind a receipt.
+
+The receipt has to exist. It has to be about the entity of the commit, or about the agent that acted for that entity under the delegation of the commit. A receipt that is refused leaves the commit active.
 
 **Request body**:
 
@@ -358,7 +420,7 @@ Bind a receipt to a commit and mark it as fulfilled.
 }
 ```
 
-**Error codes**: `missing_receipt_id` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404)
+**Error codes**: `missing_receipt_id` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404), `receipt_not_found` (404), `receipt_entity_mismatch` (409), `receipt_already_bound` (409), `invalid_state_for_receipt` (409)
 
 ---
 
@@ -427,7 +489,7 @@ Evaluate an entity against a trust policy.
 
 ### POST /api/trust/gate
 
-Pre-action trust gate. Returns allow/deny with optional commit issuance.
+Pre-action trust gate. Returns `allow` with a commit, or `deny` with the reasons. Both have status 200.
 
 **Auth**: Required.
 
@@ -435,12 +497,13 @@ Pre-action trust gate. Returns allow/deny with optional commit issuance.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `entity_id` | string | Yes | Entity requesting action |
-| `action` | string | Yes | Action type |
+| `entity_id` | string | Yes | Entity requesting action. Must be the authenticated entity, unless `delegation_id` is given |
+| `action` | string | Yes | `install`, `connect`, `delegate`, `transact`. Any other action is denied |
 | `policy` | string | No | `strict`, `standard`, `permissive` (default: `standard`) |
 | `value_usd` | number | No | Transaction value (triggers escalation above $10,000) |
 | `delegation_id` | string | No | Delegation to verify |
-| `handshake_id` | string | No | Handshake to verify and consume |
+| `handshake_id` | string | No | Accepted handshake that `entity_id` initiated for this action |
+| `counterparty_entity_id` | string | No | Other side of the action. With `handshake_id`, must be the responder of the handshake |
 | `resource_ref` | string | No | Resource reference for handshake binding check |
 | `intent_ref` | string | No | Intent reference for action hash check |
 
@@ -458,15 +521,15 @@ Pre-action trust gate. Returns allow/deny with optional commit issuance.
   "profile_summary": { "confidence": "confident", "evidence_level": 45, "dispute_rate": 0 },
   "action": "install",
   "display_name": "...",
-  "commit_ref": "ep_commit_...",
+  "commit_ref": "epc_...",
   "delegation_verified": true,
   "handshake_verified": true
 }
 ```
 
-On `allow`: a commit is issued via `protocolWrite(ISSUE_COMMIT)` and its ID returned as `commit_ref`. If `handshake_id` was provided and verified, the binding is consumed.
+On `allow`: a commit is issued via `protocolWrite(ISSUE_COMMIT)` and its ID returned as `commit_ref`. If `handshake_id` was provided, the handshake is used up: a second request with it is denied.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `cross_entity_authorization_required` (403), `trust_evaluation_unavailable` (503)
 
 ---
 
@@ -570,7 +633,10 @@ is a super-capability. The four `receipt.*` permissions let an integration mint
 an exact grant for reading the receipt envelope, reading its evidence,
 consuming it, or recording execution without granting unrelated tenant access.
 
-**Response** (201): The one-time `api_key`, `tenant_id`, and storage warning.
+**Response** (201): The one-time `api_key`, `tenant_id`, `receipt_audience`, and
+storage warning. `receipt_audience` is `ep:org:<tenant id>:<environment>`: every
+receipt that is made with this key names it, and the verifier or gate that is to
+accept those receipts has to be set to exactly this value (option `audience`).
 
 ---
 
@@ -793,6 +859,14 @@ policy row and rules, environment, strategy, canary percentage, metadata,
 current quorum policy, and the complete before/after rollout state. Changing
 any of it after approval is refused.
 
+Rules and metadata may hold decimals. Signed material holds whole numbers only,
+so the signed action, and with it the approver's page, states a decimal as a
+string: a rule of `0.85` reads `"0.85"`. The state hashes in the same action
+cover the stored values with their types, and the stored values are what is
+activated. A number that is not exact in JSON (a whole one above 2^53 - 1, or one
+with more than 15 digits or 6 decimals) is refused when the receipt is created,
+with 400 and its place, such as `rollout_policy_rules.limits[0]`.
+
 **Response** (200): The active rollout plus its
 `authorization_receipt_id`, `authorization_action_hash`, and
 `authorization_execution_reference_id`. Receipt replay and stale before-state
@@ -826,7 +900,7 @@ Compare two versions of a policy.
 ## Lifecycle Summary
 
 ```
-Policy           GET /api/policies                        (discover policies)
+Policy           GET /api/handshake-policies              (discover handshake policies)
                    |
 Handshake        POST /api/handshake                      (initiate)
                    |

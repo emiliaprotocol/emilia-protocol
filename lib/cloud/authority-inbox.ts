@@ -37,6 +37,8 @@ export interface AuthorityInboxSource {
   review_path: string | null;
   consumed_at: string | null;
   decision_at: string | null;
+  approvals_required?: number;
+  approvals_counted?: number;
   material_changes?: readonly string[];
   named_refusal?: string | null;
   provider_entry?: {
@@ -83,6 +85,9 @@ export interface AuthorityInboxEntry {
   approver_id: string | null;
   approver_role: string | null;
   required_assurance: string | null;
+  /** How many different people must approve, and how many approvals count so far. */
+  approvals_required: number | null;
+  approvals_counted: number | null;
   expires_at: string | null;
   profile_digest: string | null;
   one_time_status: 'not_issued' | 'unconsumed' | 'consumed' | 'unknown';
@@ -205,6 +210,8 @@ export function projectAuthorityInboxEntry(source: AuthorityInboxSource): Author
     approver_id: source.approver_id,
     approver_role: source.approver_role,
     required_assurance: source.required_assurance,
+    approvals_required: source.approvals_required ?? null,
+    approvals_counted: source.approvals_counted ?? null,
     expires_at: source.expires_at,
     profile_digest: source.profile_digest,
     one_time_status: !receiptIssued

@@ -21,6 +21,7 @@ import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { HandshakeError } from './errors.js';
 import { ASSURANCE_RANK, checkAssuranceLevel } from './invariants.js';
 import { checkBinding, checkDelegation } from './bind.js';
+import { issuerProblem } from './issuer-proof.js';
 import { resolvePolicy, checkClaimsAgainstPolicy, getRequiredPartiesForMode } from './policy.js';
 import { computePolicyHash, hashBinding, canonicalizeBinding, computePayloadHash } from './binding.js';
 import { logger } from '@/lib/logger.js';
@@ -106,6 +107,41 @@ export async function verifyHandshake(
 }
 
 /**
+ * Ask the authority registry about the issuer of every verified presentation
+ * again. It was valid when the party presented, and may have been revoked
+ * since. A presentation whose issuer is no longer valid counts as unverified.
+ */
+async function withCurrentIssuers(supabase: any, presentations: VerifyRecords): Promise<VerifyRecords> {
+  const isVouchedFor = (pres: VerifyRecord) => pres.verified && pres.issuer_ref;
+  const issuers = new Set(presentations.filter(isVouchedFor).map((pres) => pres.issuer_ref));
+  if (issuers.size === 0) return presentations;
+
+  const { data: authorities, error } = await supabase
+    .from('authorities')
+    .select('key_id, status, valid_from, valid_to, revoked_at')
+    .in('key_id', [...issuers]);
+  if (error) {
+    throw new HandshakeError(`Failed to check issuer authority: ${error.message}`, 500, 'DB_ERROR');
+  }
+
+  return presentations.map((pres) => {
+    if (!isVouchedFor(pres)) return pres;
+    const problem = issuerProblem(authorities?.find((row: VerifyRecord) => row.key_id === pres.issuer_ref));
+    if (!problem) return pres;
+    return { ...pres, verified: false, ...(problem === 'authority_revoked' ? { revocation_status: 'revoked' } : {}) };
+  });
+}
+
+/** The id of a handshake as PostgreSQL writes it, whichever spelling of the UUID came in. */
+function oneSpelling(id: string): string {
+  if (typeof id !== 'string') return id;
+  const hex = id.replace(/[{}-]/g, '').toLowerCase();
+  return /^[0-9a-f]{32}$/.test(hex)
+    ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    : id;
+}
+
+/**
  * Internal protocol-write handler for verify_handshake commands.
  * Called by protocolWrite() — not intended for direct use.
  *
@@ -132,7 +168,11 @@ export async function _handleVerifyHandshake(command: {
   aggregateId: string;
   _protocolEventWritten?: boolean;
 }> {
-  const { handshake_id, payload: providedPayload, nonce: providedNonce, action_hash: providedActionHash, policy_hash: providedPolicyHash } = command.input;
+  const { payload: providedPayload, nonce: providedNonce, action_hash: providedActionHash, policy_hash: providedPolicyHash } = command.input;
+  // PostgreSQL reads a UUID in several spellings: upper case, in braces, with
+  // other hyphens or none. The check works with one, so that the same handshake
+  // has one event per answer and hour however its id was written.
+  const handshake_id = oneSpelling(command.input.handshake_id);
   // Server-side recomputation: hash is derived from the raw payload the caller presents,
   // never accepted as a caller-provided value. If no payload is provided, the check in
   // checkBinding will enforce payload_hash_required when binding.payload_hash is set.
@@ -201,7 +241,6 @@ export async function _handleVerifyHandshake(command: {
 
   const handshake = ctx.handshake;
   const parties: VerifyRecords = Array.isArray(ctx.parties) ? ctx.parties : [];
-  const presentations: VerifyRecords = Array.isArray(ctx.presentations) ? ctx.presentations : [];
   const binding: VerifyBindingRecord | null = ctx.binding || null;
 
   if (handshake.status !== 'initiated' && handshake.status !== 'pending_verification') {
@@ -210,6 +249,8 @@ export async function _handleVerifyHandshake(command: {
       409, 'INVALID_STATE',
     );
   }
+
+  const presentations = await withCurrentIssuers(supabase, Array.isArray(ctx.presentations) ? ctx.presentations : []);
 
   // Check action_hash: if handshake has an action_hash, verify it matches
   if (handshake.action_hash) {
@@ -393,10 +434,11 @@ export async function _handleVerifyHandshake(command: {
         }
       }
 
-      // 6b: Check assurance level against policy minimum
-      if (roleReqs.minimum_assurance && party && party.assurance_level) {
+      // 6b: Check assurance level against policy minimum. No stated level, or no
+      // party in this role, counts as the lowest.
+      if (roleReqs.minimum_assurance) {
         const assuranceResult = checkAssuranceLevel(
-          party.assurance_level,
+          party?.assurance_level || 'low',
           roleReqs.minimum_assurance,
           ASSURANCE_RANK,
         );
@@ -450,7 +492,9 @@ export async function _handleVerifyHandshake(command: {
     : outcome === 'expired' ? 'handshake_expired'
     : 'handshake_rejected';
   const policyVersion = handshake.policy_version || handshake.policy_id;
-  const eventDetail = { outcome, reason_codes, assurance_achieved, policy_version: policyVersion };
+  // The caller sent a payload and a nonce along. Neither belongs in an
+  // append-only log, and the rest of the result is in handshake_results.
+  const eventDetail = { handshake_id, outcome, reason_codes };
 
   // Build party updates
   const partyUpdates = parties.map((party) => {

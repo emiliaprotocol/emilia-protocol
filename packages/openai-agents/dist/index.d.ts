@@ -6,9 +6,14 @@ export declare function _resetConsumed(): void;
  *
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer public keys you trust.
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Needed when the issuer serves others with the same key, as the EMILIA
+ *   hosted service does; only a receipt for you is approved. An empty value throws.
  * @param {boolean} [opts.allowInlineKey=false] also accept a receipt's own inline
  *   key (proves integrity, NOT trust — leave OFF in production).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this.
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass='software'] level a
+ *   receipt must prove. Any other spelling throws here, before a call can arrive.
  * @param {(toolName:string, args:any)=>string} [opts.actionFor] optional base
  *   action mapper. Complete arguments and the OpenAI callId are always hashed
  *   into the final action binding; omission defaults to openai.tool.<toolName>.

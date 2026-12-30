@@ -96,6 +96,12 @@ signing. This is a faithful review surface contract, not a claim that a
 compromised operating system displayed honest pixels or that the user perceived
 them.
 
+The hosted supersession endpoint refuses a `presentation` that holds
+bidirectional controls, zero-width characters, or control characters
+(`400 hostile_display_codepoints`), as the web approval page does. If your own
+adapter creates actions, apply the same check first: `scanHostileDeep()` from
+`@emilia-protocol/verify` returns the characters it finds.
+
 Challenge issuance now uses `EP-MOBILE-CHALLENGE-v2`. The outer challenge
 remains `AE-CHALLENGE-v1`, while its closed signed `authorization_context`
 includes:

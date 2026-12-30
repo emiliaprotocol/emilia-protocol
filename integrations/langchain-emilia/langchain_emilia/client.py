@@ -19,11 +19,12 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional, Union
 
 DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,128}$")
-_ACTION_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
+_ACTION_HASH = re.compile(r"[0-9a-f]{64}")  # as the service returns it, without a prefix
+_APPROVER_ID = re.compile(r"[A-Za-z0-9:_.@-]{3,128}")  # what the service accepts
 
 # Production action_type enum (server-validated; learned from the live API).
 ACTION_TYPES = (
@@ -70,6 +71,21 @@ class GateResult:
     consumed: bool = False
 
 
+def _accepted_audience(explicit: Union[str, list[str], None]) -> Optional[frozenset[str]]:
+    """The values that name you in receipts, from the argument or EP_RECEIPT_AUDIENCE
+    (several separated by commas). None when nothing is set. A setting that names
+    nobody is an error, not a missing setting."""
+    if explicit is None:
+        raw = os.environ.get("EP_RECEIPT_AUDIENCE", "").strip()
+        if not raw:
+            return None
+        explicit = [part.strip() for part in raw.split(",") if part.strip()]
+    values = list(explicit) if isinstance(explicit, (list, tuple, set, frozenset)) else [explicit]
+    if not values or any(not isinstance(value, str) or not value.strip() for value in values):
+        raise EmiliaConfigError("audience must be a non-empty string or a non-empty list of them")
+    return frozenset(values)
+
+
 def _safe_base_url(url: str) -> str:
     url = (url or DEFAULT_BASE_URL).rstrip("/")
     if url.startswith("https://") or url.startswith("http://localhost") or url.startswith("http://127.0.0.1"):
@@ -88,13 +104,18 @@ class EmiliaGateClient:
         signoff_timeout_s: float = 280.0,
         poll_interval_s: float = 3.0,
         request_timeout_s: float = 15.0,
+        approver_id: Optional[str] = None,
+        audience: Union[str, list[str], None] = None,
     ) -> None:
         self.api_key = api_key if api_key is not None else os.environ.get("EP_API_KEY", "")
         self.org_id = org_id if org_id is not None else os.environ.get("EP_ORG_ID", "")
+        self.approver_id = approver_id if approver_id is not None else os.environ.get("EP_APPROVER_ID", "")
         self.base_url = _safe_base_url(base_url or os.environ.get("EP_BASE_URL", DEFAULT_BASE_URL))
         self.signoff_timeout_s = min(float(signoff_timeout_s), 590.0)
         self.poll_interval_s = float(poll_interval_s)
         self.request_timeout_s = float(request_timeout_s)
+        # Whom the receipts of this key have to be for: ep:org:<organization id>:<environment>.
+        self.audience = _accepted_audience(audience)
 
     # -- low-level ------------------------------------------------------------
 
@@ -132,6 +153,22 @@ class EmiliaGateClient:
             conn.close()
 
     # -- gate flow ------------------------------------------------------------
+
+    def _audience_refusal(self, mint: dict) -> Optional[str]:
+        """Why the receipt this key just created is not for us, or None.
+
+        This client only uses receipts it creates itself, so none of somebody else can
+        reach it. The setting catches a key of another organization or environment,
+        for example a staging key in production, before anybody is asked to approve.
+        """
+        if self.audience is None:
+            return None
+        named = mint.get("audience")
+        if named is None:
+            return "audience_missing: the receipt does not say for whom it is"
+        if not isinstance(named, str) or named not in self.audience:
+            return f"audience_mismatch: this API key creates receipts for {named!r}, not for the audience that is set"
+        return None
 
     @staticmethod
     def _execution_reference(target: str) -> str:
@@ -211,20 +248,31 @@ class EmiliaGateClient:
         amount: Optional[float] = None,
         comment: str = "",
         wait_for_approval: bool = True,
+        on_signoff: Optional[Callable[[GateResult], None]] = None,
     ) -> GateResult:
         """Run the full gate flow for one action. Blocking; fail-closed.
 
         Never returns 'allow' unless policy allowed it or a named human
         approved it. Raises EmiliaUnreachable on transport failure (callers
         treat that as deny/hold), EmiliaConfigError on missing credentials.
+        Holds the action without contacting EMILIA when no approver is named.
+
+        on_signoff gets the pending result, with the approver's link, before
+        the wait begins. EMILIA does not send the approver that link.
         """
         self.require_creds()
+        if not _APPROVER_ID.fullmatch(self.approver_id):
+            return GateResult("pending", reasons=[
+                "nobody is named to approve it. Set EP_APPROVER_ID (or pass approver_id to EmiliaGateClient) to the "
+                "ID your approver enrolled with (3-128 letters, digits or : _ . @ -)"])
 
         mint = self._request("/api/v1/trust-receipts", {
             "organization_id": self.org_id,
             "action_type": action_type,
+            # Named, as the MCP server does, so that a server on an earlier policy asks a person as well.
+            **({"target_changed_fields": ["bank_account"]} if action_type == "vendor_bank_account_change" else {}),
             "target_resource_id": target[:200],
-            "amount": amount,
+            **({"amount": amount} if amount is not None else {}),
             "currency": "USD",
             "risk_flags": ["langchain_tool_call"],
         })
@@ -232,6 +280,9 @@ class EmiliaGateClient:
         receipt_id = str(mint.get("receipt_id", ""))
         if mint.get("decision") == "deny":
             return GateResult("deny", receipt_id or None, reasons=list(mint.get("reasons") or ["denied by policy"]))
+        not_for_us = self._audience_refusal(mint)
+        if not_for_us:
+            return GateResult("deny", receipt_id if _SAFE_ID.match(receipt_id) else None, reasons=[not_for_us])
         if not mint.get("signoff_required"):
             if not _SAFE_ID.match(receipt_id):
                 return GateResult("deny", reasons=["malformed receipt id from server; failing closed"])
@@ -239,14 +290,18 @@ class EmiliaGateClient:
         if not _SAFE_ID.match(receipt_id):
             return GateResult("deny", reasons=["malformed receipt id from server; failing closed"])
 
-        sig = self._request("/api/v1/signoffs/request", {"receipt_id": receipt_id, "comment": comment[:500]})
+        sig = self._request("/api/v1/signoffs/request", {
+            "receipt_id": receipt_id, "approver_id": self.approver_id, "comment": comment[:500]})
         signoff_id = str(sig.get("signoff_id", ""))
         if not _SAFE_ID.match(signoff_id):
             return GateResult("deny", receipt_id, reasons=["malformed signoff id from server; failing closed"])
         signoff_url = f"{self.base_url}/signoff/{signoff_id}"
 
+        opened = GateResult("pending", receipt_id, signoff_id, signoff_url)
         if not wait_for_approval:
-            return GateResult("pending", receipt_id, signoff_id or None, signoff_url)
+            return opened
+        if on_signoff:
+            on_signoff(opened)
 
         deadline = time.monotonic() + self.signoff_timeout_s
         while time.monotonic() < deadline:

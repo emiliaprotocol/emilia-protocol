@@ -95,7 +95,7 @@
   }
   .metric-item .number { font-size: 2.4rem; font-weight: 900; color: var(--accent-light); line-height: 1; }
   .metric-item .label { font-size: 13px; color: var(--muted); margin-top: 6px; }
-  .metric-item .sublabel { font-size: 11px; color: var(--border-light); margin-top: 2px; font-family: var(--mono); }
+  .metric-item .sublabel { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
 
   /* SECTION HEADER */
   .section-header { text-align: center; margin-bottom: 60px; }
@@ -307,28 +307,13 @@
     <div class="metrics-bar">
       <div class="metric-item">
         <div class="number">72h</div>
-        <div class="label">Max review SLA</div>
-        <div class="sublabel">enforced by cron</div>
-      </div>
-      <div class="metric-item">
-        <div class="number">100%</div>
-        <div class="label">Decisions public</div>
-        <div class="sublabel">audit trail on every action</div>
+        <div class="label">Review target</div>
+        <div class="sublabel">planned, not enforced yet</div>
       </div>
       <div class="metric-item">
         <div class="number">3</div>
         <div class="label">Outcomes</div>
         <div class="sublabel">upheld · reversed · dismissed</div>
-      </div>
-      <div class="metric-item">
-        <div class="number">&lt;1%</div>
-        <div class="label">Override rate</div>
-        <div class="sublabel">algorithmic first, human last</div>
-      </div>
-      <div class="metric-item">
-        <div class="number">0</div>
-        <div class="label">Closed reviews</div>
-        <div class="sublabel">no private decisions</div>
       </div>
     </div>
   </div>
@@ -483,7 +468,7 @@
     <div class="section-header">
       <div class="section-label">Decision Process</div>
       <h2>From appeal to outcome</h2>
-      <p>Every appeal follows the same structured process. No discretion over procedure — only over judgment.</p>
+      <p>Every appeal follows the same structured process. No discretion over procedure — only over judgment. The times are targets of the planned operator program; nothing enforces them yet.</p>
     </div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start;">
@@ -520,7 +505,7 @@
           <div class="flow-content">
             <h3>Evidence review</h3>
             <p>Operator reviews the trust profile, receipt chain, dispute history, and any submitted evidence. They may request additional evidence with a 48h window. All evidence requests are logged.</p>
-            <div class="sla"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> &lt;72h total SLA</div>
+            <div class="sla"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> &lt;72h total (target)</div>
           </div>
         </div>
 
@@ -574,7 +559,7 @@
             <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Delete or modify submitted receipts or evidence</span></div>
             <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Act on appeals involving their own receipts</span></div>
             <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Issue decisions without written reasoning</span></div>
-            <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Exceed the 72h SLA without escalation flag</span></div>
+            <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Exceed the 72h review target without an escalation flag (planned)</span></div>
             <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Access private data outside the appeal record</span></div>
             <div class="perm"><span class="dot dot-red"></span><span style="font-size:13px;color:var(--muted)">Coordinate with other operators on the same case</span></div>
           </div>
@@ -613,9 +598,9 @@
       <div class="mechanic-card">
         <h3>
           <div class="mechanic-icon yellow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-          SLA enforcement
+          Deadlines
         </h3>
-        <p>The <code style="font-family:var(--mono);font-size:12px;color:var(--accent-light)">cron/expire</code> job escalates overdue dispute responses at the 7-day deadline today; the 72h appeal SLA applies when the operator cohort goes live. Escalations count against the assigned operator's SLA score.</p>
+        <p>The <code style="font-family:var(--mono);font-size:12px;color:var(--accent-light)">cron/expire</code> job moves a dispute to review when the other party has not responded within 7 days. A 72h limit for appeal reviews is planned for the first operator cohort, with missed limits counted in the operator's record. No job enforces it yet.</p>
       </div>
 
       <div class="mechanic-card">
@@ -813,7 +798,7 @@
       <div>
         <div class="apply-form">
           <h3>Apply to review disputes</h3>
-          <p style="font-size:14px;color:var(--muted);margin-bottom:8px;">Applications are reviewed within 7 days. We'll respond to every application.</p>
+          <p style="font-size:14px;color:var(--muted);margin-bottom:8px;">Applications are reviewed within 5 business days. We'll respond to every application.</p>
 
           <div class="form-field">
             <label>Your name or handle</label>
@@ -971,7 +956,7 @@
       if (res.ok) {
         btn.textContent = '✓ Application submitted';
         btn.style.background = 'var(--green)';
-        document.querySelector('.form-note').textContent = 'We\'ll respond within 7 days. Thank you for your interest in making trust accountable.';
+        document.querySelector('.form-note').textContent = 'We\'ll respond within 5 business days. Thank you for your interest in making trust accountable.';
       } else {
         const err = await res.json().catch(() => ({}));
         btn.textContent = 'Submit Application →';

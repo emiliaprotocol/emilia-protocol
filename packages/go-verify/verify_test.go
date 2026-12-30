@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -146,6 +147,156 @@ func TestTamperedAnchorFails(t *testing.T) {
 	}
 	if r.Checks.Anchor == nil || *r.Checks.Anchor {
 		t.Fatalf("expected anchor=false after tamper: %+v", r.Checks)
+	}
+}
+
+// TestReceiptAnchorShapes runs the anchor table that the Node, browser and
+// Python suites also run: web.test.ts and test_receipt_shapes.py.
+func TestReceiptAnchorShapes(t *testing.T) {
+	data, pub := load(t)
+	signed := decodeT(t, data)
+	anchor := signed["anchor"].(map[string]any)
+	with := func(member string, value any) map[string]any {
+		changed := map[string]any{}
+		for k, v := range anchor {
+			changed[k] = v
+		}
+		changed[member] = value
+		return changed
+	}
+	without := func(member string) map[string]any {
+		changed := with(member, nil)
+		delete(changed, member)
+		return changed
+	}
+	yes, no := true, false
+
+	type anchorCase struct {
+		value any
+		want  *bool // checks.anchor; nil means no anchor
+		err   string
+	}
+	oneLeaf := with("merkle_proof", []any{})
+	oneLeaf["merkle_root"] = anchor["leaf_hash"]
+	cases := []anchorCase{
+		{nil, nil, ""},
+		{anchor, &yes, ""},
+		{oneLeaf, &yes, ""},
+	}
+	one, zero, five := json.Number("1"), json.Number("0"), json.Number("5")
+	refused := []any{
+		"x", "", []any{one}, []any{}, one, zero, true, false,
+		map[string]any{}, map[string]any{"alg": MerkleV2Alg},
+		without("leaf_hash"), without("merkle_proof"), without("merkle_root"),
+	}
+	for _, v := range []any{nil, "", five, zero, false, []any{}, map[string]any{}} {
+		refused = append(refused, with("leaf_hash", v), with("merkle_root", v))
+	}
+	for _, v := range []any{nil, "x", "", five, zero, false, map[string]any{}} {
+		refused = append(refused, with("merkle_proof", v))
+	}
+	for _, v := range refused {
+		cases = append(cases, anchorCase{v, &no, anchorIncomplete})
+	}
+
+	check := func(name string, r Result, c anchorCase) {
+		t.Helper()
+		if !r.Checks.Version || !r.Checks.Signature {
+			t.Fatalf("%s: version and signature must pass: %+v", name, r)
+		}
+		if (r.Checks.Anchor == nil) != (c.want == nil) || (c.want != nil && *r.Checks.Anchor != *c.want) {
+			t.Errorf("%s: unexpected checks.anchor: %+v", name, r.Checks)
+		}
+		if want := c.want == nil || *c.want; r.Valid != want {
+			t.Errorf("%s: valid = %v, want %v", name, r.Valid, want)
+		}
+		if r.Error != c.err {
+			t.Errorf("%s: error = %q, want %q", name, r.Error, c.err)
+		}
+	}
+	verify := func(value any, opts ...Option) Result {
+		t.Helper()
+		signed["anchor"] = value
+		raw, err := json.Marshal(signed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return VerifyReceiptJSON(raw, pub, opts...)
+	}
+	for _, c := range cases {
+		name := "anchor " + Canonicalize(c.value)
+		// With and without the legacy opt-in, the result is the same.
+		check(name, verify(c.value), c)
+		check(name+" (legacy opt-in)", verify(c.value, WithAllowLegacyMerkle()), c)
+	}
+
+	// A complete legacy anchor verifies only under the opt-in.
+	step := anchor["merkle_proof"].([]any)[0].(map[string]any)
+	pair := []string{anchor["leaf_hash"].(string), step["hash"].(string)}
+	sort.Strings(pair)
+	root := sha256.Sum256([]byte(pair[0] + pair[1]))
+	legacy := without("alg")
+	legacy["merkle_root"] = hex.EncodeToString(root[:])
+	check("legacy anchor", verify(legacy), anchorCase{legacy, &no, ""})
+	check("legacy anchor (legacy opt-in)", verify(legacy, WithAllowLegacyMerkle()), anchorCase{legacy, &yes, ""})
+
+	delete(signed, "anchor")
+	check("no anchor member", VerifyReceipt(signed, pub), cases[0])
+}
+
+// TestIncompleteAnchorFails proves that an anchor which is present but
+// incomplete makes the receipt invalid instead of being skipped, and that an
+// absent or null anchor is no anchor.
+func TestIncompleteAnchorFails(t *testing.T) {
+	data, pub := load(t)
+	set := func(member string, value any) func(map[string]any) any {
+		return func(a map[string]any) any { a[member] = value; return a }
+	}
+	without := func(member string) func(map[string]any) any {
+		return func(a map[string]any) any { delete(a, member); return a }
+	}
+	fixed := func(value any) func(map[string]any) any {
+		return func(map[string]any) any { return value }
+	}
+	cases := map[string]func(map[string]any) any{
+		"empty object":      fixed(map[string]any{}),
+		"no leaf_hash":      without("leaf_hash"),
+		"no merkle_root":    without("merkle_root"),
+		"no merkle_proof":   without("merkle_proof"),
+		"empty leaf_hash":   set("leaf_hash", ""),
+		"empty merkle_root": set("merkle_root", ""),
+		"null leaf_hash":    set("leaf_hash", nil),
+		"null merkle_proof": set("merkle_proof", nil),
+		"object as proof":   set("merkle_proof", map[string]any{}),
+		"number as root":    set("merkle_root", json.Number("7")),
+		"string":            fixed("pending"),
+		"list":              fixed([]any{}),
+		"number":            fixed(json.Number("1")),
+		"false":             fixed(false),
+		"empty string":      fixed(""),
+	}
+	for name, change := range cases {
+		doc := decodeT(t, data)
+		doc["anchor"] = change(doc["anchor"].(map[string]any))
+		for _, opts := range [][]Option{nil, {WithAllowLegacyMerkle()}} {
+			r := VerifyReceipt(doc, pub, opts...)
+			if r.Valid || !r.Checks.Signature {
+				t.Fatalf("%s: expected an invalid receipt with a good signature: %+v", name, r)
+			}
+			if r.Checks.Anchor == nil || *r.Checks.Anchor || !strings.HasPrefix(r.Error, "anchor_incomplete: ") {
+				t.Fatalf("%s: expected anchor=false with a named reason: %+v", name, r)
+			}
+		}
+	}
+
+	doc := decodeT(t, data)
+	doc["anchor"] = nil
+	if r := VerifyReceipt(doc, pub); !r.Valid || r.Checks.Anchor != nil {
+		t.Fatalf("a null anchor is no anchor: %+v", r)
+	}
+	delete(doc, "anchor")
+	if r := VerifyReceipt(doc, pub); !r.Valid || r.Checks.Anchor != nil {
+		t.Fatalf("a receipt without an anchor is complete: %+v", r)
 	}
 }
 

@@ -46,6 +46,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { verifyRevocation } from './revocation.js';
 import { signAgileSet, verifyAgileSignatureSet, ML_DSA_65_PUBLIC_KEY_BYTES, ML_DSA_65_SECRET_KEY_BYTES, } from './pq-signature-agility.js';
 export const CONSENT_GRANT_VERSION = 'EP-CONSENT-GRANT-v1';
@@ -57,18 +58,8 @@ function sha256Hex(input) {
 // '' if malformed. '' can never equal a real digest, so comparisons fail closed.
 // Mirrors revocation.js hexOf() exactly (cross-language consistent).
 function hexOf(h) {
-    const s = String(h ?? '').replace(HASH_PREFIX, '').toLowerCase();
+    const s = (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
     return /^[0-9a-f]{64}$/.test(s) ? s : '';
-}
-// Canonical EP timestamp profile: RFC 3339 with an EXPLICIT UTC offset ("Z" or
-// ±hh:mm). No-timezone and date-only forms are REJECTED as ambiguous. Identical
-// to parseInstant() in index.js — the one profile JS, Python, and Go all parse
-// and reject identically (fail-closed). Returns epoch ms or NaN.
-const RFC3339_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-function parseInstant(value) {
-    if (typeof value !== 'string' || !RFC3339_OFFSET.test(value))
-        return NaN;
-    return Date.parse(value);
 }
 function normalizeNow(now) {
     if (now === undefined)

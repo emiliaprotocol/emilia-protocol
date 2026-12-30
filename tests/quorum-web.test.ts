@@ -6,7 +6,9 @@
 // fail-closed behavior as packages/verify/quorum.js: a happy ordered quorum
 // authorizes; each adversarial mutation drives the whole quorum invalid.
 import { describe, it, expect } from 'vitest';
-import { verifyQuorum } from '../lib/quorum-web.js';
+import { readFileSync } from 'node:fs';
+import { parseInstant, verifyQuorum } from '../lib/quorum-web.js';
+import { parseInstant as parseNodeInstant } from '../packages/verify/instant.js';
 import { verifyQuorum as verifyNodeQuorum } from '../packages/verify/src/quorum.js';
 
 const HOST = 'emiliaprotocol.ai';
@@ -133,6 +135,78 @@ describe.each([
   });
 });
 
+// The signed text decides whether a member approved. The browser twin and the
+// package must give the same verdict, the same failing check and the same reason.
+describe.each([
+  ['browser', verifyQuorum],
+  ['node', verifyNodeQuorum],
+])('%s reads what every member signed', (_name, verify) => {
+  const APPROVED = { decision: 'approved' };
+  const policy = { mode: 'threshold', required: 2, approvers: ROSTER.map((r) => ({ role: r.role, approver: r.approver })), distinct_humans: true, window_sec: 900 };
+  const judge = async (...extras) => {
+    ACTION = 'a'.repeat(64);
+    const members = await Promise.all(extras.map(async (extra, i) => (
+      { ...await signSim({ ...ctx(ROSTER[i], i), ...extra }), role: ROSTER[i].role })));
+    const { valid, checks, reason } = await verify(quorum(members, policy), { rpId: HOST });
+    return [valid, Object.keys(checks).filter((name) => !checks[name]), reason];
+  };
+
+  it.each([
+    ['say approved', APPROVED, APPROVED],
+    ['predate typed decisions', {}, {}],
+    ['name one ceremony and one audience', { ...APPROVED, authorization_instance: 'i1', audience: 'https://a.example' }, { ...APPROVED, authorization_instance: 'i1', audience: 'https://a.example' }],
+  ])('accepts members that %s', async (_case, first, second) => {
+    expect(await judge(first, second)).toEqual([true, [], undefined]);
+  });
+
+  it.each(['denied', 'rejected', 'APPROVED', '', null, true])('refuses a document with a third member that answered %j', async (decision) => {
+    expect(await judge(APPROVED, APPROVED, { decision })).toEqual([false, ['decisions_approved'], 'quorum_decision_not_approved']);
+  });
+
+  it('counts no refusal toward the threshold', async () => {
+    const [valid, failing, reason] = await judge({ decision: 'denied' }, { decision: 'denied' });
+    expect([valid, reason]).toEqual([false, 'quorum_decision_not_approved']);
+    expect(failing).toContain('threshold_met');
+    expect(failing).not.toContain('all_signatures_valid');
+  });
+
+  it('puts a member whose issued_at cannot be read inside no window', async () => {
+    expect(await judge({}, { issued_at: '2026-06-11T02:01:00.0000000001+02:00' })).toEqual([true, [], undefined]);
+    for (const issued_at of ['2026-06-11', '2026-06-11T00:01:00', '2026-06-11 00:01:00Z', 1781136060000, null]) {
+      expect(await judge({}, { issued_at })).toEqual([false, ['within_window'], undefined]);
+    }
+  });
+
+  it.each([
+    ['authorization_instance', 'authorization_instance_shared', 'quorum_authorization_instance_mismatch'],
+    ['audience', 'audience_shared', 'quorum_audience_mismatch'],
+  ])('refuses members that do not share one %s', async (field, check, reason) => {
+    for (const [first, second] of [['one', 'two'], ['one', undefined], [undefined, 'one'], ['', ''], [null, null]]) {
+      const extra = (value) => (value === undefined ? APPROVED : { ...APPROVED, [field]: value });
+      expect(await judge(extra(first), extra(second))).toEqual([false, [check], reason]);
+    }
+  });
+});
+
+it('the browser twin gives the published answer to every quorum vector', async () => {
+  const { vectors } = JSON.parse(readFileSync(new URL('../conformance/vectors/quorum.v1.json', import.meta.url), 'utf8'));
+  for (const { id, quorum: document, expect: published } of vectors) {
+    const { valid } = await verifyQuorum(document, { rpId: 'emiliaprotocol.ai', allowedOrigins: ['https://www.emiliaprotocol.ai'] });
+    expect(valid, id).toBe(published.valid);
+  }
+});
+
+describe('time text in the browser twin', () => {
+  it('reads the shared table exactly as the published package does', () => {
+    const table = JSON.parse(readFileSync(new URL('../conformance/vectors/time-text.v1.json', import.meta.url), 'utf8'));
+    for (const { text, ms } of table.cases) {
+      expect(parseInstant(text), JSON.stringify(text)).toBe(ms ?? NaN);
+      expect(parseNodeInstant(text), JSON.stringify(text)).toBe(ms ?? NaN);
+    }
+    for (const value of [...table.not_text, undefined]) expect(parseInstant(value)).toBeNaN();
+  });
+});
+
 describe('lib/quorum-web.js — EP-QUORUM-v1 (Web Crypto)', () => {
   it('authorizes a genuine ordered 3-of-3 quorum (every check passes)', async () => {
     ACTION = Array.from(await sha(utf8(canon({ a: 'release', amt: 40000000 }))), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -151,6 +225,16 @@ describe('lib/quorum-web.js — EP-QUORUM-v1 (Web Crypto)', () => {
   it('rejects: under threshold', async () => {
     const r = await verifyQuorum(quorum([await member(0), await member(1)]), { rpId: HOST });
     expect(r.valid).toBe(false); expect(r.checks.threshold_met).toBe(false);
+  });
+
+  it('rejects: a role and a name split at another blank', async () => {
+    // Smith signs as "cfo John". The seat belongs to John Smith, the cfo.
+    const pol = { mode: 'threshold', required: 2, approvers: [{ role: 'cfo', approver: 'John Smith' }, ROSTER[1]], distinct_humans: true, window_sec: 900 };
+    const smith = { ...await member(0, {}, 'Smith'), role: 'cfo John' };
+    const r = await verifyQuorum(quorum([smith, await member(1)], pol), { rpId: HOST });
+    expect(r.valid).toBe(false); expect(r.checks.roles_admitted).toBe(false); expect(r.checks.threshold_met).toBe(false);
+    const john = { ...await member(0, {}, 'John Smith'), role: 'cfo' };
+    expect((await verifyQuorum(quorum([john, await member(1)], pol), { rpId: HOST })).valid).toBe(true);
   });
 
   it('rejects: same human in two slots (separation of duties)', async () => {

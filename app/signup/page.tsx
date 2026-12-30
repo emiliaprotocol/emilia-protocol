@@ -4,17 +4,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import SiteNav from '@/components/SiteNav';
 import SiteFooter from '@/components/SiteFooter';
+import { FIRST_ACTIONS, START_FREE_PATH, startFreeBody, type StartFreeResult } from '@/lib/start-free';
 import { styles, cta, color, font, radius } from '@/lib/tokens';
 
-const TYPES = [
-  ['agent', 'AI agent'],
-  ['mcp_server', 'MCP server'],
-  ['service_provider', 'Service / app'],
-  ['npm_package', 'npm package'],
-];
-
-const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
-const rand = () => Math.random().toString(36).slice(2, 6);
 
 interface FieldProps {
   label: React.ReactNode;
@@ -46,67 +38,32 @@ function CopyRow({ label, value }: CopyRowProps) {
     <div style={{ marginBottom: 14 }}>
       <div style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1, textTransform: 'uppercase', color: color.t3, marginBottom: 6 }}>{label}</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
-        <code tabIndex={0} style={{ flex: 1, fontFamily: font.mono, fontSize: 12.5, background: '#1C1917', color: '#D6D3D1', padding: '12px 14px', borderRadius: radius.sm, overflowX: 'auto', whiteSpace: 'nowrap' }}>{value}</code>
+        <code tabIndex={0} style={{ flex: 1, fontFamily: font.mono, fontSize: 12.5, background: '#1C1917', color: '#D6D3D1', padding: '12px 14px', borderRadius: radius.sm, overflowX: 'auto', whiteSpace: 'pre' }}>{value}</code>
         <button onClick={copy} className="ep-cta-secondary" style={{ ...cta.secondary, padding: '0 16px' }}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
     </div>
   );
 }
 
-interface RegisteredEntity {
-  id: string;
-  entity_id: string;
-  display_name: string;
-  entity_type: string;
-  confidence: string;
-  status: string;
-  created_at: string;
-}
-
-interface RegisterResult {
-  entity: RegisteredEntity;
-  api_key: string;
-  owner_id: string;
-  message: string;
-  _note: string;
-}
-
 export default function SignupPage() {
-  const [form, setForm] = useState({ display_name: '', description: '', entity_type: 'agent' });
+  const [form, setForm] = useState({ name: '', first: 'fin' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<RegisterResult | null>(null);
+  const [result, setResult] = useState<StartFreeResult | null>(null);
   const update = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
-
-  async function register(entityId: string) {
-    const res = await fetch('/api/entities/register', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        entity_id: entityId,
-        display_name: form.display_name.trim(),
-        entity_type: form.entity_type,
-        description: form.description.trim(),
-      }),
-    });
-    return res;
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true); setError(null);
     try {
-      const base = slugify(form.display_name) || 'agent';
-      let res = await register(`${base}-${rand()}`);
-      if (res.status === 400) {
-        // Most likely a handle collision — retry once with a fresh suffix.
-        res = await register(`${base}-${rand()}${rand()}`);
-      }
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error((body as any).detail || (body as any).title || 'Registration failed. Try a different name.');
-      }
-      setResult(await res.json());
+      const res = await fetch(START_FREE_PATH, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(startFreeBody(form)),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || body.title || 'That did not work. Please try again.');
+      setResult(body);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -123,61 +80,60 @@ export default function SignupPage() {
             <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 500, letterSpacing: 2.5, textTransform: 'uppercase', color: color.gold, marginBottom: 20 }}>
               Start free
             </div>
-            <h1 style={{ ...styles.h1, marginBottom: 12 }}>Get a sandbox API key in 30 seconds.</h1>
+            <h1 style={{ ...styles.h1, marginBottom: 12 }}>Get a test key in 30 seconds.</h1>
             <p style={{ ...styles.body, maxWidth: 560 }}>
-              Register an entity on the live network and get a real EMILIA API key &mdash; no credit
-              card, no sales call. Free sandbox tier. Use it to issue authorization receipts, run handshakes,
-              and call the gate from your agent.
+              Send one risky action and see what EMILIA would have done with it: let it pass, ask a
+              person first, or refuse. The key only watches. It cannot approve or stop anything, so
+              nothing of yours can break. No credit card, no sales call.
             </p>
 
             <form onSubmit={handleSubmit} style={{ ...styles.card, marginTop: 28 }}>
-              <Field label="Name" hint="Your agent, app, or service. Becomes your public entity handle.">
-                <input className="ep-input" style={styles.input} value={form.display_name} onChange={(e) => update('display_name', e.target.value)} placeholder="Acme Invoice Agent" maxLength={200} />
+              <Field label="Name" hint="Your team, your agent or your app.">
+                <input className="ep-input" style={styles.input} value={form.name} onChange={(e) => update('name', e.target.value)} placeholder="Acme invoice agent" maxLength={160} />
               </Field>
-              <Field label="What is it?" hint="One line — what it does. Required.">
-                <input className="ep-input" style={styles.input} value={form.description} onChange={(e) => update('description', e.target.value)} placeholder="Pays vendor invoices from approved POs" />
-              </Field>
-              <Field label="Type">
-                <select className="ep-input" style={styles.input} value={form.entity_type} onChange={(e) => update('entity_type', e.target.value)}>
-                  {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              <Field label="What do you want to try first?" hint="It selects the example you get. The key works for all of them.">
+                <select className="ep-input" style={styles.input} value={form.first} onChange={(e) => update('first', e.target.value)}>
+                  {FIRST_ACTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </Field>
-              {error && <p style={{ color: color.red, fontSize: 13, margin: '4px 0 14px' }}>{error}</p>}
+              {error && <p role="alert" style={{ color: color.red, fontSize: 13, margin: '4px 0 14px' }}>{error}</p>}
               <button
                 type="submit"
                 className="ep-cta"
-                disabled={submitting || !form.display_name.trim() || !form.description.trim()}
-                style={{ ...((!form.display_name.trim() || !form.description.trim()) ? cta.disabled : cta.primary), width: '100%', justifyContent: 'center' }}
+                disabled={submitting || !form.name.trim()}
+                style={{ ...(!form.name.trim() ? cta.disabled : cta.primary), width: '100%', justifyContent: 'center' }}
               >
-                {submitting ? 'Creating your key…' : 'Create my sandbox key →'}
+                {submitting ? 'Creating your key…' : 'Create my test key →'}
               </button>
               <p style={{ fontSize: 12, color: color.t3, marginTop: 14, textAlign: 'center' }}>
-                Free sandbox · rate-limited · no card. Need scale or SLAs? <Link href="/pricing" style={{ color: color.gold }}>See pricing</Link>.
+                Rather click than type? <Link href="/pilot/sandbox" style={{ color: color.gold }}>Try it in the browser</Link>.
               </p>
             </form>
           </>
         ) : (
           <>
             <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 500, letterSpacing: 2.5, textTransform: 'uppercase', color: color.green, marginBottom: 20 }}>
-              You&rsquo;re on the network
+              Your key is ready
             </div>
             <h1 style={{ ...styles.h1, marginBottom: 12 }}>Save your key &mdash; it&rsquo;s shown once.</h1>
             <p style={{ ...styles.body, maxWidth: 560 }}>
-              <strong style={{ color: color.t1 }}>{result.entity?.display_name}</strong> is registered as{' '}
-              <code style={{ fontFamily: font.mono, fontSize: 13, color: color.t1 }}>{result.entity?.entity_id}</code>. Copy these now and store them in your secret manager.
+              Treat it like a password. Then run the two commands below in a terminal.
             </p>
             <div style={{ ...styles.card, marginTop: 24, borderColor: color.gold }}>
-              <CopyRow label="API key (shown once)" value={result.api_key} />
-              <CopyRow label="Owner ID" value={result.owner_id} />
-              <p style={{ fontSize: 12.5, color: color.t2, lineHeight: 1.6, margin: '4px 0 0' }}>
-                These won&rsquo;t be shown again. Treat the API key like a password. Establish durable
-                ownership with <code style={{ fontFamily: font.mono, fontSize: 12 }}>POST /api/identity/bind</code>.
-              </p>
+              <CopyRow label="Test key (shown once)" value={result.api_key} />
+              <CopyRow label="Organization ID" value={result.organization_id} />
             </div>
+            <div style={{ ...styles.card, marginTop: 16 }}>
+              <CopyRow label="1. Send your first action" value={result.try_now.curl} />
+              <CopyRow label="2. See what would have needed a person" value={result.try_now.report_curl} />
+            </div>
+            <p style={{ fontSize: 13.5, color: color.t2, lineHeight: 1.7, margin: '20px 0 0' }}>
+              This key watches and reports. To let EMILIA stop a real action until the right person
+              has approved it, <Link href="/pilot" style={{ color: color.gold }}>ask for a guided pilot</Link>.
+            </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
-              <Link href="/docs" className="ep-cta" style={cta.primary}>Read the quickstart →</Link>
-              <Link href="/agent-guard" className="ep-cta-secondary" style={cta.secondary}>Guard an agent</Link>
-              <Link href="/explorer" className="ep-cta-ghost" style={cta.ghost}>Find yourself on the network →</Link>
+              <Link href="/pilot" className="ep-cta" style={cta.primary}>Ask for a pilot →</Link>
+              <Link href="/docs" className="ep-cta-secondary" style={cta.secondary}>Read the quickstart</Link>
             </div>
           </>
         )}

@@ -91,7 +91,7 @@ Key properties:
 **Aggregate type**: N/A (meta-object)
 **Backing table**: `protocol_events`
 
-Protocol events form the immutable audit trail of every trust-changing state transition in the system. Every successful `protocolWrite()` call appends an event to this table. If event persistence fails, the entire write is rejected -- an unlogged trust transition is never acceptable.
+Protocol events form the immutable audit trail of every trust-changing state transition in the system. Every successful `protocolWrite()` call that changes something appends an event to this table. If event persistence fails, the command fails (see [Ordering Principle](EVENT_MODEL.md#ordering-principle) for what became of the change).
 
 Key properties:
 - **Append-only**: Events are never updated or deleted. They form a hash-chained audit log.

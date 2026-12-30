@@ -45,6 +45,7 @@ from emilia_crewai import require_receipt, using_receipt
 @require_receipt(
     "payment.release",
     trusted_keys=TRUSTED_ISSUER_KEYS,
+    audience=MY_AUDIENCE,
     store=CONSUMPTION_STORE,
     assurance_class="class_a",
     verify_assurance=verify_human_receipt,
@@ -59,7 +60,10 @@ with using_receipt(receipt):
 
 This is a configuration sketch, not a ready-to-run payment integration.
 `TRUSTED_ISSUER_KEYS` and the independent `verify_human_receipt` implementation must be pinned
-by the executor. The human verifier must check genuine signed affirmative Class-A evidence,
+by the executor, and so must `MY_AUDIENCE`, the value that names you in receipts,
+`ep:org:<organization id>:<environment>`
+([where to find it](../packages/crewai/README.md#only-receipts-that-are-for-you)). Leave it out
+only if your issuer signs for nobody else and names no audience. The human verifier must check genuine signed affirmative Class-A evidence,
 the exact action, enrolled approver and relying-party context; an operator's approval label
 does not establish a human ceremony. `CONSUMPTION_STORE` must provide atomic, persistent
 reserve/commit/release operations. The core binds the function name and complete arguments
@@ -72,15 +76,16 @@ of the agent process and mediate every protected execution path for a non-bypass
 ## xAI Grok — live demo
 
 `grok-guard.mjs` is the one **live** example: a real xAI Grok agent (needs an `XAI_API_KEY`)
-whose `release_payment` tool is gated by the **actual** verified engine — `evaluateGuardPolicy`
+whose `release_payment` tool is gated by the **actual** policy engine — `evaluateGuardPolicy`
 from [`../lib/guard-policies.js`](../lib/guard-policies.js), imported directly, not stubbed.
 Grok proposing an $82k wire trips `allow_with_signoff` and blocks until a named human signs;
-a $30 refund flows freely. Point `XAI_BASE_URL` / `XAI_MODEL` at any OpenAI-compatible API
+so does a $30 refund, because a payment that an agent releases always needs a person. Looking
+up an invoice runs freely. Point `XAI_BASE_URL` / `XAI_MODEL` at any OpenAI-compatible API
 (OpenAI, Together, …) and the accountability layer is identical.
 
-> Scope: EMILIA's 26 TLA+ theorems / 35 Alloy facts cover the policy **engine** (no
-> self-approval, no replay, money-destination + $50k+ always gated). They do **not** verify
-> Grok. This example is honest glue around a verified core.
+> Scope: EMILIA's formal models cover the **protocol** (no self-approval, no replay, a
+> sign-off used once). The policy engine is covered by tests, and nothing here verifies
+> Grok. This example is honest glue around both.
 
 ### What the Python guard (`executor_approval_gate.py`) verifies — and what it does not
 
@@ -93,14 +98,23 @@ these offline checks passes in-process (each fails closed):
    (`EP_TRUSTED_SIGNER_KEYS` / `trusted_signer_keys=`). The guard does **not** trust the
    `public_key` the `/evidence` response served. With **no** pinned set it fails closed
    (`untrusted_signer`) — it never falls back to the inline key.
-3. **Request binding** — the signed `receipt_id` / amount / currency / destination / approver
+3. **Audience** — the receipt is for you. The operator signs for all its customers with one
+   key and names the customer in every receipt (`audience`), so a pinned key alone also lets
+   the receipts of the others through. Set yours with `EP_RECEIPT_AUDIENCE` / `audience=`:
+   `ep:org:<organization id>:<environment>`. The answer that issues an API key has it as
+   `receipt_audience`, the answer to every receipt you create as `audience`. A receipt for
+   somebody else is refused (`audience_mismatch`), and so is every receipt that names an
+   audience while you have set none (`audience_unpinned`).
+4. **Request binding** — the signed `receipt_id` / amount / currency / destination / approver
    equal what the agent actually requested. A genuinely-signed $1 receipt cannot approve an
-   $82k wire (`claim_mismatch`).
-4. **Freshness** — signed `issued_at` is evaluated against the relying party's local
+   $82k wire (`claim_mismatch`). The signed payload must also record that the approval was
+   given (`authorization.status`), or the receipt is refused (`approval_not_recorded` /
+   `approval_not_granted`, or `already_consumed` when the approval was used before).
+5. **Freshness** — signed `created_at` is evaluated against the relying party's local
    `max_receipt_age_s` window (`expired` / `not_yet_valid`).
-5. **Single-use** — a `receipt_id` is redeemable at most once via an injectable `replay_store`
+6. **Single-use** — a `receipt_id` is redeemable at most once via an injectable `replay_store`
    (`replay`); `receipt_status: consumed` is treated as already-spent (`already_consumed`).
-6. **Anchor** (opt-in, `require_anchor=True`) — the Merkle inclusion proof must be present and
+7. **Anchor** (opt-in, `require_anchor=True`) — the Merkle inclusion proof must be present and
    valid (`anchor_required`).
 
 It does **not** prove the approver is wise or the action good. The headline receipt establishes
@@ -117,7 +131,7 @@ reject some valid JS receipts, never the reverse), so it is a false-negative ris
 For a production-grade verifier that fails closed on a missing inclusion proof, see
 `@emilia-protocol/verify`'s `verifyTrustReceipt()` and the EP Internet-Draft §6.3.
 
-Twenty-one checks across seven adversarial classes plus genuine controls are re-run permanently by
+Twenty-three checks across eight adversarial classes plus genuine controls are re-run permanently by
 [`tests/test_executor_approval_gate_redteam.py`](tests/test_executor_approval_gate_redteam.py):
 
 ```

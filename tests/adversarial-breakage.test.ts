@@ -143,7 +143,9 @@ function buildCommitSupabase(options = {}) {
             }),
             update: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
+                eq: vi.fn().mockReturnValue({
+                  select: vi.fn().mockResolvedValue({ data: [options.commitOverride], error: null }),
+                }),
                 select: vi.fn().mockReturnValue({
                   single: vi.fn().mockResolvedValue({ data: insertedCommits[0], error: null }),
                 }),
@@ -230,14 +232,10 @@ describe('Adversarial breakage tests', () => {
       expect(result.reasons).toContain('expired');
     });
 
-    it('protocolWrite idempotency returns cached result, not duplicate', async () => {
-      // Two identical protocolWrite calls should return same result.
+    it('a repeated issue request is evaluated again, not answered from the cache', async () => {
       mockPassingEvaluation();
       const { client } = buildCommitSupabase();
       mockGetServiceClient.mockReturnValue(client);
-
-      // Clear the idempotency cache
-      pwInternals._idempotencyCache.clear();
 
       const command = {
         type: COMMAND_TYPES.ISSUE_COMMIT,
@@ -246,12 +244,13 @@ describe('Adversarial breakage tests', () => {
       };
 
       const result1 = await protocolWrite(command);
-      expect(result1.commit_id).toBeTruthy();
+      expect(result1.decision).toBe('allow');
 
-      // Second call -- same command -- should return cached
+      // Trust in the entity is gone. The same request may not say allow again.
+      mockCanonicalEvaluate.mockResolvedValue({ score: 5, policyResult: { pass: false, failures: ['min_score'], warnings: [] } });
       const result2 = await protocolWrite(command);
-      expect(result2._idempotent).toBe(true);
-      expect(result2.commit_id).toBe(result1.commit_id);
+      expect(result2.decision).toBe('deny');
+      expect(result2.commit_id).not.toBe(result1.commit_id);
     });
   });
 
@@ -266,7 +265,7 @@ describe('Adversarial breakage tests', () => {
       mockGetServiceClient.mockReset();
     });
 
-    it('auto-submit with entity_id that does not match authenticated principal is rejected', async () => {
+    it('auto-submit by an entity about itself is rejected', async () => {
       // canonicalSubmitAutoReceipt enforces self-score prevention via createReceipt.
       // If the submitter IS the target entity, createReceipt rejects it.
       // We verify that the submitter entity_id check runs.
@@ -458,7 +457,9 @@ describe('Adversarial breakage tests', () => {
                 }
                 return {
                   eq: vi.fn().mockReturnValue({
-                    eq: vi.fn().mockResolvedValue({ error: null }),
+                    eq: vi.fn().mockReturnValue({
+                      select: vi.fn().mockResolvedValue({ data: storedCommit.slice(-1), error: null }),
+                    }),
                   }),
                 };
               }),
@@ -700,6 +701,14 @@ describe('Adversarial breakage tests', () => {
   // ============================================================================
 
   describe('Concurrent duplicate retries', () => {
+    // A request for a commit is evaluated every time. A revocation is one of the
+    // commands that an identical retry may be answered for from the cache.
+    const revokeCommand = {
+      type: COMMAND_TYPES.REVOKE_COMMIT,
+      input: { commit_id: 'epc_dup', reason: 'no longer needed' },
+      actor: 'actor-dup',
+    };
+
     beforeEach(() => {
       _resetForTesting();
       mockCanonicalEvaluate.mockReset();
@@ -708,49 +717,28 @@ describe('Adversarial breakage tests', () => {
     });
 
     it('same idempotency key submitted twice returns same result', async () => {
-      mockPassingEvaluation();
-      const sb = buildCommitSupabase();
+      const sb = buildCommitSupabase({ commitOverride: { status: 'active' } });
       mockGetServiceClient.mockReturnValue(sb.client);
 
-      const command = {
-        type: COMMAND_TYPES.ISSUE_COMMIT,
-        input: { entity_id: 'ent-dup', action_type: 'delegate' },
-        actor: 'actor-dup',
-      };
+      const r1 = await protocolWrite(revokeCommand);
+      const r2 = await protocolWrite(revokeCommand);
 
-      const r1 = await protocolWrite(command);
-      const r2 = await protocolWrite(command);
-
-      expect(r2._idempotent).toBe(true);
-      expect(r2.commit_id).toBe(r1.commit_id);
-      expect(r2.nonce).toBe(r1.nonce);
+      expect(r2).toEqual({ ...r1, _idempotent: true });
     });
 
     it('different content with same idempotency key returns FIRST result', async () => {
-      mockPassingEvaluation();
-      const sb = buildCommitSupabase();
+      const sb = buildCommitSupabase({ commitOverride: { status: 'active' } });
       mockGetServiceClient.mockReturnValue(sb.client);
 
-      // computeIdempotencyKey uses type + actor + JSON.stringify(input)
-      // So we need SAME type+actor+input to collide. But conceptually,
-      // if we manually set the same key, the cache returns the first result.
-      const command = {
-        type: COMMAND_TYPES.ISSUE_COMMIT,
-        input: { entity_id: 'ent-first', action_type: 'install' },
-        actor: 'actor-same',
-      };
+      // Two inputs only share a key when they are the same input, whatever the
+      // order of its members.
+      const r1 = await protocolWrite(revokeCommand);
+      const r2 = await protocolWrite({ ...revokeCommand, input: { reason: 'no longer needed', commit_id: 'epc_dup' } });
 
-      const r1 = await protocolWrite(command);
-
-      // Manually set the cache entry for a different command to the same key
-      const key = pwInternals.computeIdempotencyKey(command);
-      // The cache already has r1. Calling again returns r1, not new result.
-      const r2 = await protocolWrite(command);
-      expect(r2._idempotent).toBe(true);
-      expect(r2.commit_id).toBe(r1.commit_id);
+      expect(r2).toEqual({ ...r1, _idempotent: true });
     });
 
-    it('concurrent protocolWrite calls with same command converge to same result', async () => {
+    it('concurrent protocolWrite calls for a commit each get their own', async () => {
       mockPassingEvaluation();
       const sb = buildCommitSupabase();
       mockGetServiceClient.mockReturnValue(sb.client);
@@ -761,47 +749,31 @@ describe('Adversarial breakage tests', () => {
         actor: 'actor-conc',
       };
 
-      // Fire two concurrently. The first sets the cache; the second may
-      // also execute (race), but both should produce a valid commit_id.
       const [r1, r2] = await Promise.all([
         protocolWrite(command),
         protocolWrite(command),
       ]);
 
-      // At minimum, both should have a commit_id. At best, one is idempotent.
       expect(r1.commit_id).toBeTruthy();
       expect(r2.commit_id).toBeTruthy();
-
-      // If the second was served from cache, it will have _idempotent: true
-      // and match the first. If both raced, they both have valid (possibly different)
-      // commit_ids but the system did not crash or corrupt state.
-      if (r2._idempotent) {
-        expect(r2.commit_id).toBe(r1.commit_id);
-      }
+      expect(r2.commit_id).not.toBe(r1.commit_id);
     });
 
     it('idempotency cache entry expires after TTL, allowing re-execution', async () => {
-      mockPassingEvaluation();
-      const sb = buildCommitSupabase();
+      const sb = buildCommitSupabase({ commitOverride: { status: 'active' } });
       mockGetServiceClient.mockReturnValue(sb.client);
 
-      const command = {
-        type: COMMAND_TYPES.ISSUE_COMMIT,
-        input: { entity_id: 'ent-ttl', action_type: 'install' },
-        actor: 'actor-ttl',
-      };
-
-      const r1 = await protocolWrite(command);
+      await protocolWrite(revokeCommand);
 
       // Manually expire the cache entry
-      const key = pwInternals.computeIdempotencyKey(command);
+      const key = pwInternals.computeIdempotencyKey(revokeCommand);
       const cached = pwInternals._idempotencyCache.get(key);
       cached.timestamp = Date.now() - (11 * 60 * 1000); // 11 min ago, past 10 min TTL
 
-      const r2 = await protocolWrite(command);
+      const r2 = await protocolWrite(revokeCommand);
       // Should NOT be idempotent -- the cache entry expired
       expect(r2._idempotent).toBeUndefined();
-      expect(r2.commit_id).toBeTruthy();
+      expect(r2.success).toBe(true);
     });
   });
 });

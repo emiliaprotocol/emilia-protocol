@@ -5,9 +5,9 @@
 | Severity | Definition | Response Time | Examples |
 |---|---|---|---|
 | **S1 -- Critical** | Trust system integrity compromised. Unauthorized writes possible or detected. | Immediate (< 15 min) | Service role key compromise, write-guard bypass, event store corruption |
-| **S2 -- High** | Trust system degraded. Incorrect trust decisions possible. | < 1 hour | Double consumption detected, policy resolution cascade failure, commit signing key compromise |
-| **S3 -- Medium** | Operational degradation. Trust system functional but impaired. | < 4 hours | Rate limiter backend offline, blockchain anchoring failure, abuse detection false positives |
-| **S4 -- Low** | Minor issue. No trust impact. | < 24 hours | Health check reporting degraded, non-critical cron failure, telemetry emission failure |
+| **S2 -- High** | Trust system degraded. Incorrect trust decisions possible. | < 1 hour | Double consumption detected, policy resolution cascade failure, commit signing key compromise, rate limiter backend offline (almost every write is refused) |
+| **S3 -- Medium** | Operational degradation. Trust system functional but impaired. | < 4 hours | Blockchain anchoring failure, abuse detection false positives |
+| **S4 -- Low** | Minor issue. No trust impact. | < 24 hours | Non-critical cron failure, telemetry emission failure |
 
 ## Incident Response Procedures
 
@@ -27,9 +27,8 @@ See `docs/operations/KEY_MANAGEMENT.md` for detailed per-key procedures. Summary
 4. Run `npm run reconstitute` to verify projection consistency.
 
 **Commit Signing Key (`EP_COMMIT_SIGNING_KEY`)** -- Severity S2:
-1. Generate new keypair, rotate environment variables, redeploy.
-2. Remove compromised public key from `EP_COMMIT_SIGNING_KEYS`.
-3. Audit commits signed during compromise window.
+1. Follow the private operator runbook. `KEY_MANAGEMENT.md` lists what must be true when it is complete.
+2. Audit commits signed during compromise window.
 
 ### 2. Write-Path Bypass Detection
 
@@ -123,7 +122,7 @@ Policy resolution (`lib/handshake/policy.js`) is fail-closed. If policy cannot b
    WHERE status = 'active'
    ORDER BY policy_key, version DESC;
    ```
-3. **If database is down**: This is a broader infrastructure incident. Rate limiting will fail-close on write categories, limiting blast radius.
+3. **If database is down**: This is a broader infrastructure incident. Rate limits do not fail closed because of it: the limiter uses Redis. With `EP_RATE_LIMIT_BACKEND=postgres` it uses the same database, and almost every write route returns `503`.
 4. **If policies were accidentally deleted/deactivated**: Restore from backup. Policy resolution failure is fail-closed by design -- no handshakes proceed without a valid policy.
 5. **Temporary mitigation**: There is no bypass. This is intentional. Policy resolution must succeed for handshakes to proceed.
 
@@ -135,12 +134,12 @@ The `protocol_events` table is the primary investigation tool. Every trust-chang
 
 Key columns:
 - `event_id`: unique event identifier
-- `aggregate_type`: `receipt`, `commit`, `dispute`, `report`, `handshake`
+- `aggregate_type`: `receipt`, `commit`, `dispute`, `report`, `handshake`, `signoff`, `continuity`, `eye`
 - `aggregate_id`: the entity's ID for this aggregate
 - `command_type`: which of the 17 command types produced this event
 - `payload_hash`: SHA-256 of the canonical input payload
 - `actor_authority_id`: who performed the action
-- `idempotency_key`: SHA-256 of `type:actor:input` for dedup detection
+- `idempotency_key`: Unique per event. To find repeated writes, compare `command_type`, `actor_authority_id` and `payload_hash`. Checks with the same answer to the same actor share one event per hour
 - `created_at`: timestamp
 
 ### Handshake Event Log

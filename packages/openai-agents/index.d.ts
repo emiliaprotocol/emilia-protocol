@@ -32,6 +32,11 @@ export interface ResolveResult {
 export interface RequireReceiptForOpenAIAgentOptions {
   /** base64url SPKI-DER issuer public keys you trust. */
   trustedKeys?: string[];
+  /**
+   * The value, or values, that name you in receipts. Needed when the issuer serves
+   * others with the same key, as the EMILIA hosted service does.
+   */
+  audience?: string | readonly string[];
   /** Also accept a receipt's own inline key (integrity, NOT trust). Default false. */
   allowInlineKey?: boolean;
   /** Reject receipts older than this many seconds. Default 900. */

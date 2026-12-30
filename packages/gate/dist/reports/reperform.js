@@ -39,7 +39,7 @@
  */
 import crypto from 'node:crypto';
 import { createEvidenceLog } from '../evidence.js';
-import { validatePinnedQuorumPolicy, verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
+import { pinnedAudience, validatePinnedQuorumPolicy, verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
 import { verifyQuorum, verifyWebAuthnSignoff } from '@emilia-protocol/verify';
 export const REPERFORMANCE_VERSION = 'EP-GATE-REPERFORMANCE-v1';
 // Wire-format identifiers of the packs compareToReported() can cross-check.
@@ -97,7 +97,13 @@ function collectMaterial(e) {
  * Freshness is intentionally not re-enforced (maxAgeSec: 0): it was a runtime
  * property of the decision moment and cannot be re-performed at audit time —
  * what IS re-performed is the cryptography (signature, issuer trust, action
- * binding, ceremony checks).
+ * binding, ceremony checks). Whether an approval that the issuer did not record
+ * was acceptable is likewise the relying party's policy at that moment, and it
+ * is not part of the carried material (allowUnrecordedApproval: true). This only
+ * reads: a receipt that records its approval as used stays readable
+ * (allowConsumedApproval: true), while Gate refuses to run an action on it.
+ * For whom a receipt was issued is part of the signed material, so it IS checked:
+ * a receipt that names an audience needs the auditor's own pin for it.
  */
 function spkiFingerprint(value) {
     if (typeof value !== 'string')
@@ -122,10 +128,11 @@ function pinnedApproverEntry(approverKeys, approver, carriedKey = null) {
     }
     return candidates.length === 1 ? candidates[0] : null;
 }
-function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approverKeys, quorumPolicy, quorumPolicies, }) {
+function reverifyMaterial(m, { issuerKeys, audience, action, allowed, rpId, allowedOrigins, approverKeys, quorumPolicy, quorumPolicies, }) {
     if (m.type === 'receipt') {
         const r = verifyEmiliaReceipt(m.doc, {
-            trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0,
+            trustedKeys: issuerKeys, audience, allowInlineKey: false, action, maxAgeSec: 0,
+            allowUnrecordedApproval: true, allowConsumedApproval: true,
         });
         return r.ok ? null : `receipt:${r.reason}`;
     }
@@ -138,7 +145,12 @@ function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approve
         if (!entry)
             return 'signoff:approver_key_unpinned_or_ambiguous';
         const r = verifyWebAuthnSignoff(m.doc, entry.public_key, { mode: 'relying-party', rpId, allowedOrigins });
-        return r.valid ? null : `signoff:${r.error ? `error:${r.error}` : `checks_failed:${failingChecks(r.checks)}`}`;
+        if (!r.valid)
+            return `signoff:${r.error ? `error:${r.error}` : `checks_failed:${failingChecks(r.checks)}`}`;
+        // A signed denial is genuine evidence for a refusal. Under an entry that let
+        // the action run it contradicts the entry, so it is named, never counted.
+        const decision = m.doc.context.decision;
+        return allowed && decision !== undefined && decision !== 'approved' ? 'signoff:decision_not_approved' : null;
     }
     if (m.type === 'quorum') {
         if (typeof rpId !== 'string' || !rpId || !Array.isArray(allowedOrigins) || allowedOrigins.length === 0) {
@@ -185,6 +197,9 @@ function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approve
  * @param {object} [o]
  * @param {string[]} [o.issuerKeys=[]]  pinned base64url SPKI issuer keys, sourced
  *   by the AUDITOR out of band — never from the entries themselves
+ * @param {string|string[]} [o.audience] the value, or values, that name the audited
+ *   relying party in receipts, sourced by the auditor like the keys. Without it a
+ *   receipt that names an audience is reported as `receipt:audience_unpinned`.
  * @param {number|function} [o.now=Date.now]  clock for generated_at (pin for determinism)
  * @param {object} [o.approverKeys={}] auditor-pinned identity-bound approver keys
  * @param {string|null} [o.rpId] bind carried WebAuthn assertions to this relying-party id
@@ -195,13 +210,14 @@ function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approve
  *   { chain: {ok, entries, head}, receipts: {reverified, failed, not_reverifiable},
  *     counts: {allows, denies, replays_blocked, by_action_type}, ... }
  */
-export async function reperformEvidence(entries = [], { issuerKeys = [], approverKeys = {}, now = Date.now, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, } = {}) {
+export async function reperformEvidence(entries = [], { issuerKeys = [], audience = null, approverKeys = {}, now = Date.now, rpId = null, allowedOrigins = [], quorumPolicy = null, quorumPolicies = {}, } = {}) {
     if (!Array.isArray(entries)) {
         throw new Error('reperform: entries must be an array (evidence.all() or a full export)');
     }
     if (!Array.isArray(issuerKeys)) {
         throw new Error('reperform: issuerKeys must be an array of base64url SPKI issuer keys');
     }
+    const pinnedFor = pinnedAudience({ audience }, 'reperform');
     /* ------------------------------- chain -------------------------------- */
     const rebuilt = createEvidenceLog();
     let broken = null;
@@ -285,8 +301,10 @@ export async function reperformEvidence(entries = [], { issuerKeys = [], approve
             for (const m of material) {
                 const reason = reverifyMaterial(m, {
                     issuerKeys,
+                    audience: pinnedFor,
                     approverKeys,
                     action: typeof e.action === 'string' && e.action ? e.action : null,
+                    allowed: e.allow === true,
                     rpId,
                     allowedOrigins,
                     quorumPolicy,

@@ -69,7 +69,7 @@ export default async function NetworkPage(): Promise<React.ReactElement> {
           </p>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <Link href="/explorer" className="ep-cta" style={cta.primary}>Verify a receipt &rarr;</Link>
-            <Link href="/signup" className="ep-cta-secondary" style={cta.secondary}>Join the network</Link>
+            <Link href="/signup" className="ep-cta-secondary" style={cta.secondary}>Get a test key</Link>
           </div>
         </C>
       </section>
@@ -139,8 +139,8 @@ export default async function NetworkPage(): Promise<React.ReactElement> {
                 can&rsquo;t be faked, because the number isn&rsquo;t yours to set. Links straight to the
                 Explorer for full verification.
               </p>
-              <Link href="/signup" style={{ fontFamily: font.mono, fontSize: 12, color: color.gold, letterSpacing: 0.5, textDecoration: 'underline', textUnderlineOffset: 3 }}>
-                Get your badge &rarr;
+              <Link href="/contact" style={{ fontFamily: font.mono, fontSize: 12, color: color.gold, letterSpacing: 0.5, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                Ask for your badge &rarr;
               </Link>
             </div>
             <pre tabIndex={0} style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.7, color: '#D6D3D1', background: '#1C1917', border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px', margin: 0, overflowX: 'auto', whiteSpace: 'pre' }}>{EMBED_SNIPPET}</pre>
@@ -156,7 +156,7 @@ export default async function NetworkPage(): Promise<React.ReactElement> {
               Put your trust on the record.
             </h2>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <Link href="/signup" className="ep-cta" style={cta.primary}>Register an entity</Link>
+              <Link href="/signup" className="ep-cta" style={cta.primary}>Get a test key</Link>
               <Link href="/explorer" className="ep-cta-secondary" style={cta.secondary}>Explore the network</Link>
             </div>
           </div>

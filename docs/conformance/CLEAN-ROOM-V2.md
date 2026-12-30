@@ -5,7 +5,7 @@ listed below; an immutable source commit is supplied separately when the kit
 is built:
 
 - 21 counted suites;
-- 340 counted vectors;
+- 397 counted vectors;
 - Authority Document execution companion SHA-256
   `121a358459ffed223a41a79570cc5307693eaa89a59b3ad330710c5e2f286959`;
   and

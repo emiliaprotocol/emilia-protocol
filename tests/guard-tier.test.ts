@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import { countDistinctValidApprovers, requiredApprovalsForTier } from '../lib/guard-tier.js';
+import { approvalsForPaymentRelease, countDistinctValidApprovers, requiredApprovalsForTier } from '../lib/guard-tier.js';
+import { evaluateGuardPolicy } from '../lib/guard-policies.js';
 
 // Authorize everyone unless the approval explicitly sets authorized:false
 // (simulates a revoked / out-of-window / unregistered authority).
@@ -12,6 +13,21 @@ describe('requiredApprovalsForTier', () => {
     expect(requiredApprovalsForTier('single')).toBe(1);
     expect(requiredApprovalsForTier(null)).toBe(1);
     expect(requiredApprovalsForTier(undefined)).toBe(1);
+  });
+});
+
+describe('approvalsForPaymentRelease', () => {
+  it('asks for two people exactly where the policy engine sets the dual tier', () => {
+    for (const currency of ['USD', 'EUR', 'JPY', 'KWD', 'XYZ']) {
+      for (const amount of [0.01, 82_000, 999_999.99, 1_000_000, 5_000_000, 200_000_000, 1_000_000_000_000]) {
+        const { signoffTier } = evaluateGuardPolicy({
+          actionType: 'large_payment_release', amount, currency, targetChangedFields: [], riskFlags: [], actorRole: 'unknown',
+        });
+        expect(approvalsForPaymentRelease(amount, currency), `${amount} ${currency}`).toBe(signoffTier === 'dual' ? 2 : 1);
+      }
+    }
+    expect(approvalsForPaymentRelease(999_999.99, 'USD')).toBe(1);
+    expect(approvalsForPaymentRelease(1_000_000, 'USD')).toBe(2);
   });
 });
 

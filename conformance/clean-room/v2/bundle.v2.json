@@ -3,8 +3,8 @@
   "claim_scope": "source-free current-bundle conformance input; independent construction acceptance requires a separate trusted-attestor signature",
   "source_manifest": {
     "path": "conformance/conformance-manifest.json",
-    "sha256": "c725ab8fe0120b36b934729fd9690470e6c3d07ce5192eb3c576a29839d3a026",
-    "manifest_sha256": "c22e67fa377202c05e371521e9fd540e279bb279bf347e990ef183f1f9cce304"
+    "sha256": "de1dddcc7b58cd592b8bea1059fcd314bd26671bfdfe6d28f75c6c162bbb2454",
+    "manifest_sha256": "f85d74681fcb9bc29038d37ce862731e59abe9a1df202bfddd1e5780e8105b5c"
   },
   "runner_protocol": {
     "version": "EP-CONFORMANCE-FILE-RUNNER-v2",
@@ -16,8 +16,8 @@
   "suites": [
     {
       "path": "conformance/vectors/receipts.v1.json",
-      "sha256": "e27b31759c9c901f5cd6e2986758a249175ea14dbc818e401d42fb71280aa83b",
-      "vectors": 14,
+      "sha256": "ca78303aa48d61d919bf1f15dfa1c488931fc8eced3f056f1b8012349bf5f3b4",
+      "vectors": 22,
       "result_contract": "typed_object"
     },
     {
@@ -34,20 +34,20 @@
     },
     {
       "path": "conformance/vectors/quorum.v1.json",
-      "sha256": "f8149c155003a2a5de7e4c1d869244d775000aa2237a9c40f0de7b7f01fea2c4",
-      "vectors": 24,
+      "sha256": "b67aa2e6f05844eadbf2c4c7d4f73fb4c938022396b6bcc1bf02170bc42add88",
+      "vectors": 39,
       "result_contract": "typed_object"
     },
     {
       "path": "conformance/vectors/revocation.exec.v2.json",
-      "sha256": "84df5f5a9057878f77a556faccfb0a4fb45f92f87edd02dc679294fa8367f115",
+      "sha256": "00b354a86fc6e3f03d2092fdc850dcfad71b9c2534b554f056571f1f567c73ac",
       "vectors": 19,
       "result_contract": "typed_object"
     },
     {
       "path": "conformance/vectors/outcome-binding.v1.json",
-      "sha256": "c549c9fc53eab2e716dfb0f20957a84dd80f8cf263f8b3d8a51d86f5f3ed8152",
-      "vectors": 35,
+      "sha256": "9ca55b3529ca258e31d0ad2fb43c83dd4ce4f311596e9747299c737357527769",
+      "vectors": 36,
       "result_contract": "typed_object"
     },
     {
@@ -72,8 +72,8 @@
     },
     {
       "path": "conformance/vectors/trust-receipt.exec.v1.json",
-      "sha256": "f7c88e60ebfa21788700485d72573506b824d315c8acf5a10751acb106700bcc",
-      "vectors": 16,
+      "sha256": "4436adcf9ef0f054a9ac331a770a17699f30ed09f1f11900483f13890bdf310a",
+      "vectors": 49,
       "result_contract": "typed_object"
     },
     {
@@ -145,6 +145,6 @@
   ],
   "totals": {
     "suites": 21,
-    "vectors": 340
+    "vectors": 397
   }
 }

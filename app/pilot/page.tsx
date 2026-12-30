@@ -196,6 +196,10 @@ export default function PilotPage(): React.ReactElement {
         )}
 
         <p style={{ fontSize: 13, color: color.t3, lineHeight: 1.7, marginTop: 28 }}>
+          A guided pilot starts on a <a href="/pilot/sandbox" style={lnk}>pilot key</a>, which can only observe.
+          An ordinary key needs an entry in your organization&rsquo;s authority registry, even in observe mode.
+        </p>
+        <p style={{ fontSize: 13, color: color.t3, lineHeight: 1.7, marginTop: 12 }}>
           Prefer plain email? <a href="mailto:team@emiliaprotocol.ai?subject=Pilot%20request" style={lnk}>team@emiliaprotocol.ai</a>.
           Want to evaluate first? <a href="/try" style={lnk}>/try</a> (be the approver), <a href="/verify" style={lnk}>/verify</a> (check a receipt offline),
           {' '}<a href="/auditors" style={lnk}>/auditors</a> (for your assurance team).

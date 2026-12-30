@@ -546,6 +546,49 @@ describe('POST /api/v1/trust-receipts', () => {
     expect(body.execution_binding.required_fields).toContain('after_state_hash');
   });
 
+  it.each([
+    ['no list', {}],
+    ['a null list', { target_changed_fields: null }],
+    ['an empty list', { target_changed_fields: [] }],
+    ['a field name the policy does not know', { target_changed_fields: ['account_number'] }],
+  ])('holds a vendor bank-account change for a person when the request carries %s', async (_label, extra) => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const res = await createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'vendor_bank_account_change',
+      target_resource_id: 'vendor_1',
+      amount: 5_000_000,
+      currency: 'USD',
+      ...extra,
+    }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      decision: 'allow_with_signoff',
+      signoff_required: true,
+      required_assurance: 'A',
+      receipt_status: 'pending_signoff',
+    });
+  });
+
+  it('refuses a request whose two changed-field lists disagree', async () => {
+    authedAs('user_1');
+    mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
+    const request = (changed_fields: unknown) => createReceipt(req({
+      organization_id: 'org_1',
+      action_type: 'benefit_address_change',
+      target_resource_id: 'recipient_1',
+      target_changed_fields: ['display_name'],
+      changed_fields,
+    }));
+    const refused = await request(['mailing_address']);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).type).toContain('ambiguous_changed_fields');
+    // A list with text that has no canonical form is still a refusal, not a crash.
+    expect((await request(['\ud800'])).status).toBe(400);
+    expect((await request(['display_name'])).status).toBe(201);
+  });
+
   it('binds payment material into the canonical action and execution contract', async () => {
     authedAs('user_1');
     mockGetGuardedClient.mockReturnValue(makeSupabase({ audit_events: { resolve: { data: null, error: null } } }));
@@ -754,16 +797,30 @@ describe('GET /api/v1/trust-receipts/:id', () => {
       { event_type: 'guard.signoff.requested', actor_id: 'user_1', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:00:30Z' },
       { event_type: 'guard.signoff.approved', actor_id: 'user_2', after_state: { signoff_id: 'sig_1', approver_id: 'user_2' }, created_at: '2026-04-26T00:01:00Z' },
     ];
-    mockGetGuardedClient.mockReturnValue(makeSupabase({
-      audit_events: { resolve: { data: events, error: null } },
-    }));
-    const res = await readReceipt(req(), {
-      params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const read = async (authorityRows) => {
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: events, error: null } },
+        authorities: { resolve: { data: authorityRows, error: null } },
+      }));
+      const res = await readReceipt(req(), {
+        params: Promise.resolve({ receiptId: 'tr_' + 'a'.repeat(32) }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    const body = await read([{ authority_id: 'auth_1', status: 'active', subject_ref: 'user_2', role: null }]);
     expect(body.receipt_status).toBe('approved_pending_consume');
     expect(body.timeline_event_count).toBe(3);
+    expect(body).toMatchObject({ approvals_required: 1, approvals_counted: 1, approval_refusal: null });
+
+    // Consume refuses an approver without authority, so the status is not "approved".
+    expect(await read([])).toMatchObject({
+      receipt_status: 'pending_signoff',
+      approvals_required: 1,
+      approvals_counted: 0,
+      approval_refusal: 'authority_invalid',
+    });
   });
 
   it('hides a receipt from a same-organization peer without receipt.read', async () => {
@@ -1967,6 +2024,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
         actor_type: 'principal',
         after_state: {
           organization_id: 'org_treasury',
+          audience: 'ep:org:org_treasury:production',
           action_type: 'vendor_bank_account_change',
           decision: 'allow_with_signoff',
           enforcement_mode: 'enforce',
@@ -1988,6 +2046,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     ];
     mockGetGuardedClient.mockReturnValue(makeSupabase({
       audit_events: { resolve: { data: events, error: null } },
+      revoked_commit_keys: { resolve: { data: [], error: null } },
     }));
     const res = await readEvidence(req(), { params: Promise.resolve({ receiptId: 'tr_signed' }) });
     expect(res.status).toBe(200);
@@ -1997,6 +2056,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     expect(body.signed).toBe(true);
     expect(body.document['@version']).toBe('EP-RECEIPT-v1');
     expect(typeof body.public_key).toBe('string');
+    expect(body.document.payload.audience).toBe('ep:org:org_treasury:production');
     expect(body.document.payload.claim.canonical_action).toEqual(canonicalAction);
     expect(body.document.payload.authorization.approver_id).toBe('ap_controller_jane');
     expect(body.document.payload.authorization.status).toBe('consumed');
@@ -2094,6 +2154,43 @@ describe('POST /api/v1/signoffs/request', () => {
       approver_id: 'approver_1',
       status: 'pending',
     });
+  });
+
+  it('binds an approval acquisition to the tenant and the environment of the key that asks', async () => {
+    const TENANT = '33333333-3333-4333-8333-333333333333';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const binding = {
+      acquisition_request_id: `apr_${'a'.repeat(32)}`,
+      acquisition_request_digest: `sha256:${'4'.repeat(64)}`,
+      acquisition_tenant_id: TENANT,
+      acquisition_environment: 'production',
+    };
+    const ask = async ({ key = {}, stored = {}, sent = {} } = {}) => {
+      mockAuthenticateCloudRequest.mockResolvedValue({
+        tenantId: TENANT, environment: 'production', permissions: ['approval_request'], keyId: 'key-approval', ...key,
+      });
+      mockGetGuardedClient.mockReturnValue(makeSupabase({
+        audit_events: { resolve: { data: [{
+          event_type: 'guard.trust_receipt.created',
+          actor_id: 'ep:cloud-key:key-approval',
+          after_state: {
+            organization_id: TENANT, action_type: 'large_payment_release', signoff_required: true, required_assurance: 'A',
+            action_hash: 'a', expires_at: '2999-01-01T00:00:00.000Z', ...binding, ...stored,
+          },
+          created_at: '2026-07-19T20:00:00.000Z',
+        }], error: null } },
+      }));
+      return (await requestSignoff(req({
+        receipt_id: VALID_RECEIPT_ID, approver_id: 'approver_1', return_existing: true, ...binding, ...sent,
+      }, 'ept_live_approval'))).status;
+    };
+    expect(await ask()).toBe(201);
+    // The record and the request agree with each other, and the key belongs to somebody else.
+    expect(await ask({ key: { tenantId: OTHER } })).toBe(409);
+    expect(await ask({ key: { environment: 'staging' } })).toBe(409);
+    expect(await ask({ sent: { acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ stored: { organization_id: OTHER, acquisition_tenant_id: OTHER } })).toBe(409);
+    expect(await ask({ sent: { acquisition_environment: 'staging' } })).toBe(409);
   });
 
   it('selects actor_id so creator-bound signoff receives the creator identity', async () => {
@@ -2642,6 +2739,105 @@ describe('POST /api/v1/trust-receipts/:id/execution', () => {
       { event_type: 'guard.trust_receipt.executed', after_state: {} },
     ]);
     expect((await attestExecution(req({ executed_action: EXECUTED, executing_system: 's' }), P)).status).toBe(409);
+  });
+
+  describe('a report that states values instead of the canonical action', () => {
+    /**
+     * A consumed payment receipt. `inserted` lists what requests add to the audit log. No
+     * request sees what another one added, as when two arrive at once.
+     */
+    function consumedPayment(binding: unknown = HIGH_RISK_BINDING) {
+      const inserted: any[] = [];
+      const events = [
+        created({ after_state: { action_hash: HIGH_RISK_HASH, execution_binding: binding } }),
+        { event_type: 'guard.trust_receipt.consumed', after_state: { consumed_by_system: 'payments_core' } },
+      ];
+      const query: any = {
+        select: () => query, eq: () => query, order: () => query,
+        insert: async (row: any) => {
+          if (inserted.some(({ id }) => id === row.id)) return { error: { code: '23505' } };
+          inserted.push(row);
+          return { error: null };
+        },
+        then: (resolve: any) => resolve({ data: events, error: null }),
+      };
+      mockGetGuardedClient.mockReturnValue({ from: () => query });
+      authedAs('sys');
+      return inserted;
+    }
+    const report = (observed_action: unknown) => attestExecution(req({ observed_action }), P);
+
+    it('records which values are as approved and which are not stated', async () => {
+      const inserted = consumedPayment();
+      const { target_resource_id, amount } = HIGH_RISK_EXECUTED;
+      const res = await report({ target_resource_id, amount });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ status: 'executed', binding_status: 'partly_stated', as_approved: ['target_resource_id', 'amount'] });
+      expect(body.not_stated).toContain('currency');
+      // No canonical action was reported, so no hash of one may be claimed.
+      expect(body).not.toHaveProperty('executed_action_hash');
+      expect(inserted).toMatchObject([{
+        event_type: 'guard.trust_receipt.executed',
+        after_state: { executed_action_hash: null, binding_status: 'partly_stated', executing_system: 'payments_core', stated_values: { target_resource_id, amount } },
+      }]);
+    });
+
+    it.each([
+      ['a value that differs', { amount: 75000 }, ['amount']],
+      ['a value the approval does not name', { amount: HIGH_RISK_EXECUTED.amount, iban: 'DE02120300000000202051' }, ['iban']],
+    ])('records %s as drift', async (_case, stated, different) => {
+      const inserted = consumedPayment();
+      const res = await report(stated);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ type: expect.stringContaining('execution_binding_mismatch'), binding_status: 'drift', different });
+      expect(inserted).toMatchObject([{ event_type: 'guard.trust_receipt.execution_drift', after_state: { different, stated_values: stated } }]);
+    });
+
+    // A receipt takes one report. A slip in its form must not use that one up.
+    it.each([
+      ['no value', {}, undefined, /states no value/],
+      ['only empty values', { amount: null }, undefined, /states no value/],
+      ['an unknown member', { amount: 1, amonut: 2 }, undefined, /does not know: amonut/],
+      ['a member of Object.prototype', JSON.parse('{"__proto__": 1}'), undefined, /does not know: __proto__/],
+      ['another type', { amount: '82000' }, undefined, /amount must be a number, as in the approved action/],
+      ['a currency in another form', { currency: 'usd' }, undefined, /currency must be a three-letter uppercase code/],
+      ['an empty text', { target_resource_id: '' }, undefined, /target_resource_id is empty\. Leave out what is not known\./],
+      ['a receipt that keeps no approved values', { amount: 1 }, null, /keeps no approved values/],
+    ])('refuses %s before anything is recorded', async (_case, stated, binding, detail) => {
+      const inserted = consumedPayment(binding);
+      const res = await report(stated);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ type: expect.stringContaining('invalid_observed_action'), detail: expect.stringMatching(detail) });
+      expect(inserted).toEqual([]);
+    });
+
+    it.each([
+      ['two differences', { observed_action: { amount: 1 } }, { observed_action: { amount: 2 } }],
+      ['a difference and a match', { observed_action: { amount: 1 } }, { observed_action: { amount: HIGH_RISK_EXECUTED.amount } }],
+      ['a report with the canonical action and one without', { observed_action: { amount: 1 } },
+        { executed_action: HIGH_RISK_EXECUTED, observed_action: HIGH_RISK_EXECUTED, executing_system: 'payments_core' }],
+    ])('keeps the first of %s that arrive at once', async (_case, first, second) => {
+      const inserted = consumedPayment();
+      expect((await attestExecution(req(first), P)).status).toBe(409);
+      const res = await attestExecution(req(second), P);
+      expect(res.status).toBe(409);
+      expect((await res.json()).type).toContain('execution_already_attested');
+      expect(inserted).toMatchObject([{ after_state: { stated_values: first.observed_action } }]);
+      expect(inserted[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    });
+
+    it('says in a report with the canonical action, too, what the executor did not observe', async () => {
+      const inserted = consumedPayment();
+      const res = await attestExecution(req({
+        executed_action: HIGH_RISK_EXECUTED, observed_action: { amount: HIGH_RISK_EXECUTED.amount }, executing_system: 'payments_core',
+      }), P);
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ binding_status: 'match', as_approved: ['amount'] });
+      expect(body.not_stated).toContain('currency');
+      expect(inserted[0].after_state.not_stated).toEqual(body.not_stated);
+    });
   });
 
   it('refuses execution attestation from a different organization even when the receipt id is known', async () => {

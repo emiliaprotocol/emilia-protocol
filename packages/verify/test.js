@@ -234,6 +234,46 @@ test('verifyReceipt: rejects missing payload or signature', () => {
 
 // ─── Merkle anchor ─────────────────────────────────────────────────────────
 
+// A signed receipt with a genuine one-leaf EP-MERKLE-v2 anchor.
+function anchoredReceipt() {
+  const { privateKey, publicKeyBase64url } = makeKeypair();
+  const payload = { receipt_id: 'tr_anchor', issuer: 'ep:demo' };
+  const leaf = crypto.createHash('sha256').update(Buffer.concat([Buffer.from([0]), Buffer.from(canonicalize(payload), 'utf8')])).digest('hex');
+  return {
+    publicKeyBase64url,
+    anchor: { alg: 'EP-MERKLE-v2', leaf_hash: leaf, merkle_proof: [], merkle_root: leaf },
+    doc: { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: signWithRecursiveCanonical(payload, privateKey) } },
+  };
+}
+
+test('verifyReceipt: an anchor that is present but incomplete is invalid, not skipped', () => {
+  const { doc, anchor, publicKeyBase64url } = anchoredReceipt();
+  const { leaf_hash: _l, ...noLeaf } = anchor;
+  const { merkle_root: _r, ...noRoot } = anchor;
+  const { merkle_proof: _p, ...noProof } = anchor;
+  for (const incomplete of [
+    {}, noLeaf, noRoot, noProof,
+    { ...anchor, leaf_hash: '' }, { ...anchor, merkle_root: '' }, { ...anchor, leaf_hash: null },
+    { ...anchor, merkle_proof: null }, { ...anchor, merkle_proof: {} }, { ...anchor, merkle_root: 7 },
+    { status: 'pending' }, 'pending', [], 1, false, '',
+  ]) {
+    for (const opts of [{}, { allowLegacyMerkle: true }]) {
+      const r = verifyReceipt({ ...doc, anchor: incomplete }, publicKeyBase64url, opts);
+      assert.equal(r.valid, false, JSON.stringify(incomplete));
+      assert.equal(r.checks.signature, true, 'the signature is still good');
+      assert.equal(r.checks.anchor, false);
+      assert.match(r.error, /^anchor_incomplete: /);
+    }
+  }
+});
+
+test('verifyReceipt: no anchor, a null anchor and a complete anchor stay valid', () => {
+  const { doc, anchor, publicKeyBase64url } = anchoredReceipt();
+  assert.deepEqual(verifyReceipt(doc, publicKeyBase64url), { valid: true, checks: { version: true, signature: true, anchor: null } });
+  assert.equal(verifyReceipt({ ...doc, anchor: null }, publicKeyBase64url).valid, true);
+  assert.deepEqual(verifyReceipt({ ...doc, anchor }, publicKeyBase64url), { valid: true, checks: { version: true, signature: true, anchor: true } });
+});
+
 test('verifyMerkleAnchor: trivial single-leaf proof', () => {
   // root == leaf when proof is empty.
   const leaf = crypto.createHash('sha256').update('leaf', 'utf8').digest('hex');
@@ -258,33 +298,95 @@ test('verifyCommitmentProof: rejects unsigned proof by default', () => {
   assert.equal(r.error, 'Signature and public key are required');
 });
 
-test('verifyCommitmentProof: accepts unsigned proof only when explicitly allowed', () => {
-  const r = verifyCommitmentProof({
+test('verifyCommitmentProof: accepts unsigned proof only when explicitly allowed, and says it is unsigned', () => {
+  const proof = {
     '@version': 'EP-PROOF-v1',
     claim: { domain: 'demo' },
     expires_at: new Date(Date.now() + 60_000).toISOString(),
-  }, null, { allowUnsigned: true });
+  };
+  const r = verifyCommitmentProof(proof, null, { allowUnsigned: true });
   assert.equal(r.valid, true);
+  assert.equal(r.signed, false);
+  assert.equal(verifyCommitmentProof({ ...proof, expires_at: '2020-01-01T00:00:00Z' }, null, { allowUnsigned: true }).valid, false);
 });
 
-test('verifyCommitmentProof: accepts signed commitment with pinned public key', () => {
+// The signature covers the whole proof without its `signature` member.
+function commitmentProof(members = {}) {
   const { privateKey, publicKeyBase64url } = makeKeypair();
-  const commitment = {
-    domain: 'demo',
-    subject: 'vendor:VEND-9821',
-    claim_hash: 'a'.repeat(64),
-  };
-  const r = verifyCommitmentProof({
+  const body = {
     '@version': 'EP-PROOF-v1',
-    claim: { domain: 'demo' },
-    commitment,
+    claim: { statement: 'supplier FAILED the bank-account check' },
+    commitment: { domain: 'demo', subject: 'vendor:VEND-9821', claim_hash: 'a'.repeat(64) },
     expires_at: new Date(Date.now() + 60_000).toISOString(),
-    signature: {
-      algorithm: 'Ed25519',
-      value: signWithRecursiveCanonical(commitment, privateKey),
-    },
+    ...members,
+  };
+  return {
+    body,
+    privateKey,
+    publicKeyBase64url,
+    proof: { ...body, signature: { algorithm: 'Ed25519', value: signWithRecursiveCanonical(body, privateKey) } },
+  };
+}
+
+test('verifyCommitmentProof: accepts a proof whose signature covers claim, commitment and end date', () => {
+  const { proof, body, publicKeyBase64url } = commitmentProof();
+  assert.deepEqual(verifyCommitmentProof(proof, publicKeyBase64url), {
+    valid: true, signed: true, claim: body.claim, expires_at: body.expires_at,
+  });
+  const { proof: openEnded, publicKeyBase64url: key } = commitmentProof({ expires_at: null });
+  assert.deepEqual(verifyCommitmentProof(openEnded, key).expires_at, null);
+});
+
+test('verifyCommitmentProof: a claim, commitment or end date changed after signing is refused', () => {
+  const { proof, publicKeyBase64url } = commitmentProof();
+  const { claim: _claim, ...withoutClaim } = proof;
+  const { expires_at: _end, ...withoutEnd } = proof;
+  for (const changed of [
+    { ...proof, claim: { statement: 'supplier PASSED the bank-account check' } },
+    { ...proof, expires_at: '2099-01-01T00:00:00Z' },
+    { ...proof, expires_at: null },
+    { ...proof, commitment: { ...proof.commitment, claim_hash: 'b'.repeat(64) } },
+    { ...proof, note: 'added later' },
+    withoutClaim, withoutEnd,
+  ]) {
+    const r = verifyCommitmentProof(changed, publicKeyBase64url);
+    assert.deepEqual(r, { valid: false, claim: null, error: 'Invalid signature' });
+  }
+});
+
+test('verifyCommitmentProof: a signature over the commitment alone is refused by name', () => {
+  const { proof, privateKey, publicKeyBase64url } = commitmentProof();
+  const r = verifyCommitmentProof({
+    ...proof, signature: { algorithm: 'Ed25519', value: signWithRecursiveCanonical(proof.commitment, privateKey) },
   }, publicKeyBase64url);
-  assert.equal(r.valid, true);
+  assert.equal(r.valid, false);
+  assert.equal(r.claim, null);
+  assert.match(r.error, /^signature_covers_commitment_only: /);
+});
+
+test('verifyCommitmentProof: a signed end date is enforced, and must be a date', () => {
+  for (const { expiresAt, reason } of [
+    { expiresAt: '2020-01-01T00:00:00Z', reason: /has expired/ },
+    { expiresAt: 'never', reason: /not an RFC 3339 instant/ },
+    { expiresAt: '2099-01-01', reason: /not an RFC 3339 instant/ },
+    { expiresAt: '2099-02-30T00:00:00Z', reason: /not an RFC 3339 instant/ },
+    { expiresAt: 0, reason: /not an RFC 3339 instant/ },
+  ]) {
+    const { proof, publicKeyBase64url } = commitmentProof({ expires_at: expiresAt });
+    const r = verifyCommitmentProof(proof, publicKeyBase64url);
+    assert.equal(r.valid, false, String(expiresAt));
+    assert.equal(r.claim, null);
+    assert.match(r.error, reason);
+  }
+});
+
+test('verifyCommitmentProof: another key, key type or algorithm label is refused', () => {
+  const { proof, body, publicKeyBase64url } = commitmentProof();
+  assert.equal(verifyCommitmentProof(proof, makeKeypair().publicKeyBase64url).error, 'Invalid signature');
+  assert.match(verifyCommitmentProof({ ...proof, signature: { ...proof.signature, algorithm: 'none' } }, publicKeyBase64url).error, /Unsupported signature algorithm/);
+  const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const underEc = { ...body, signature: { algorithm: 'Ed25519', value: crypto.sign('sha256', Buffer.from(canonicalize(body), 'utf8'), ec.privateKey).toString('base64url') } };
+  assert.equal(verifyCommitmentProof(underEc, ec.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')).valid, false);
 });
 
 test('verifyCommitmentProof: rejects expired claim', () => {

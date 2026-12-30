@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
-import { authEntityReceiptSubmitter } from '@/lib/auth-projections.js';
+import { authEntityId, authEntityReceiptSubmitter } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readLimitedJson } from '@/lib/http/body-limit';
-import { buildAttributionChain, applyAttributionChain } from '@/lib/attribution';
+import { attributeToPrincipal } from '@/lib/attribution';
 import { logger } from '../../../../lib/logger.js';
 
 const MAX_BODY_BYTES = 100 * 1024;
@@ -25,6 +25,7 @@ type ReadLimitedJsonResult =
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -106,30 +107,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     // === ATTRIBUTION CHAIN (fire-and-forget) ===
-    // If the receipt carries a delegation_id, propagate the outcome up the
+    // If a new receipt carries a delegation_id, propagate the outcome up the
     // chain to the authorizing principal as a weak delegation authority signal.
     // This runs entirely async — it must never delay or fail the submit response.
     if (body.delegation_id && result.receipt && !result.deduplicated) {
-      const receiptForAttribution = {
+      attributeToPrincipal({
         ...result.receipt,
-        entity_id: body.entity_id,
+        entity_id: authEntityId(auth), // The agent is the one who submits
         agent_behavior: body.agent_behavior || null,
         delegation_id: body.delegation_id,
         context: body.context || null,
-      };
-      const chain = buildAttributionChain(receiptForAttribution);
-      // Only run if the chain actually includes a principal (i.e., context.principal_id
-      // was provided alongside the delegation_id).
-      if (chain.length > 1) {
-        applyAttributionChain(receiptForAttribution, chain).catch((err) => {
-          logger.error('[EP Attribution] Background attribution failed:', err.message);
-        });
-      }
+      }).catch((err) => {
+        logger.error('[EP Attribution] Background attribution failed:', err.message);
+      });
     }
 
     return NextResponse.json(response, { status: 201 });
   } catch (err) {
     logger.error('Receipt submission error:', err);
-    return epProblem(500, 'internal_error', 'Internal server error');
+    return protocolWriteProblem(err, 'Receipt submission');
   }
 }

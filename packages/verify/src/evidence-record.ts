@@ -31,6 +31,8 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyTimeAttestation, timeAttestationSignedBytes, type TimeAttestation } from './time-attestation.js';
 import {
   AGILE_SIGNATURE_ALGORITHMS,
@@ -59,7 +61,7 @@ interface EvidenceRecordOptions {
 
 // Parse "sha384:<hex>" (or bare hex, defaulting to sha256) -> { alg, hex }.
 function algOf(hashed: unknown): { alg: string; hex: string } {
-  const s = String(hashed ?? '');
+  const s = typeof hashed === 'string' ? hashed : '';
   const i = s.indexOf(':');
   if (i < 0) return { alg: 'sha256', hex: s.toLowerCase() };
   return { alg: s.slice(0, i).toLowerCase(), hex: s.slice(i + 1).toLowerCase() };
@@ -109,7 +111,7 @@ function walkEvidenceRecord(
 
   try {
     if (record?.['@version'] !== EVIDENCE_RECORD_VERSION) {
-      errors.push(`unsupported version: ${record?.['@version']}`);
+      errors.push(`unsupported version: ${shown(record?.['@version'])}`);
       return { valid: false, checks, errors };
     }
     checks.version = true;
@@ -121,8 +123,10 @@ function walkEvidenceRecord(
       return { valid: false, checks, errors };
     }
 
-    if (typeof opts.protectedHash === 'string') {
-      if (algOf(record.protected_hash).hex !== algOf(opts.protectedHash).hex) {
+    // Given, it has to be met: an artifact hash that is not text matches no record.
+    if (opts.protectedHash !== undefined && opts.protectedHash !== null) {
+      const { hex: expected } = algOf(opts.protectedHash);
+      if (expected === '' || algOf(record.protected_hash).hex !== expected) {
         fail('protected_bound', 'record protected_hash does not match the supplied artifact hash');
       }
     }
@@ -145,13 +149,13 @@ function walkEvidenceRecord(
         if (cur.hex !== expected) fail('chain_linked', `renewal ${i} does not cover the previous attestation`);
       }
 
-      const time = typeof ta?.time === 'string' ? ta.time : '';
-      const t = Date.parse(time);
+      const time = ta?.time;
+      const t = parseInstant(time);
       if (Number.isNaN(t)) {
         fail('monotonic_time', `archive timestamp ${i} has no parseable time`);
       } else {
         if (prevTime !== null && !(t > prevTime)) fail('monotonic_time', `renewal ${i} time is not after the previous`);
-        if (firstTime === null) firstTime = time;
+        if (firstTime === null) firstTime = time as string; // parseInstant reads nothing but strings
         prevTime = t;
       }
     }
@@ -279,7 +283,7 @@ async function agileAttestationValid(
   const pin = tsaKeys[authorityId];
   if (att['@version'] !== 'EP-TIME-ATTESTATION-v1') return false;
   if (!pin || typeof pin !== 'object') return false;
-  if (typeof att.time !== 'string' || Number.isNaN(Date.parse(att.time))) return false;
+  if (Number.isNaN(parseInstant(att.time))) return false;
 
   let messageBytes: Uint8Array;
   try {
@@ -598,9 +602,7 @@ export async function verifyReattestationChain(
   // Monotonic time across the chain (oldest to newest strictly increasing).
   let prevMs: number | null = null;
   for (let i = 0; i < entries.length; i++) {
-    const t = typeof (entries[i] as Partial<ReattestationEntry>)?.reattested_at === 'string'
-      ? Date.parse((entries[i] as ReattestationEntry).reattested_at)
-      : NaN;
+    const t = parseInstant((entries[i] as Partial<ReattestationEntry>)?.reattested_at);
     const link = links.find((l) => l.index === i)!;
     if (Number.isNaN(t)) {
       fail(i, link, 'reattested_at is absent or not a well-formed instant');

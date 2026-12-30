@@ -209,6 +209,8 @@ export async function loadPolicyById(
   const { data, error } = await query.maybeSingle();
 
   if (error) {
+    // 22P02: the value is not a UUID, so no policy has it as its ID.
+    if (error.code === '22P02') return null;
     throw new Error(`Failed to load policy by ID: ${error.message}`);
   }
 
@@ -255,8 +257,18 @@ export function getRequiredPartiesForMode(policy: Record<string, any> | null): s
 }
 
 /**
+ * Whether a claim holds: it is true, or a value that is not empty. A policy that
+ * requires sanctions_screened is not satisfied by "sanctions_screened: false".
+ */
+function holds(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim() !== '';
+  if (typeof value === 'object' && value !== null) return Object.keys(value).length > 0;
+  return Boolean(value);
+}
+
+/**
  * Check whether normalized claims satisfy the policy requirements for a
- * given role.
+ * given role. A required claim that does not hold counts as missing.
  *
  * @param {Record<string, unknown>} normalizedClaims — the claims presented
  * @param {{ required_claims: string[], minimum_assurance?: string }} policyRequirements
@@ -274,7 +286,7 @@ export function checkClaimsAgainstPolicy(
   const missing: string[] = [];
 
   for (const claim of policyRequirements.required_claims) {
-    if (!(claim in claims) || claims[claim] === undefined || claims[claim] === null) {
+    if (!Object.hasOwn(claims, claim) || !holds(claims[claim])) {
       missing.push(claim);
     }
   }

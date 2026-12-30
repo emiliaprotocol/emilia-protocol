@@ -34,6 +34,7 @@ import {
   INITIATOR_ATTESTATION_FIELD,
 } from './index.js';
 import { buildConsistencyProof, merkleRoot } from './consistency.js';
+import { createTestTsa } from './test-support/rfc3161-tsa.mjs';
 
 // ── canonicalize + sha256: must match index.js ───────────────────────────────
 function canonicalize(value) {
@@ -110,8 +111,9 @@ function buildReceipt(mutate = {}) {
     required_approvals: 2,
     issued_at: '2026-06-09T17:21:05Z',
     expires_at: '2026-06-09T17:36:05Z',
+    ...(mutate.context || {}),
   };
-  const ctx1 = { ...baseCtx, approver: 'ep:approver:jchen-controller', approver_index: 1, nonce: 'n-1' };
+  const ctx1 = { ...baseCtx, approver: 'ep:approver:jchen-controller', approver_index: 1, nonce: 'n-1', ...(mutate.firstContext || {}) };
   const ctx2 = { ...baseCtx, approver: 'ep:approver:mrios-cfo', approver_index: 2, nonce: 'n-2' };
   const d1 = sha256hex(canonicalize(ctx1));
   const d2 = sha256hex(canonicalize(ctx2));
@@ -127,7 +129,7 @@ function buildReceipt(mutate = {}) {
     action_hash,
     contexts: [ctx1, ctx2],
     signoffs,
-    consumption: { nonce: 'n-consume', state: 'COMMITTED', committed_at: '2026-06-09T17:25:02Z' },
+    consumption: { nonce: mutate.consumptionNonce ?? 'n-consume', state: 'COMMITTED', committed_at: '2026-06-09T17:25:02Z' },
   };
 
   const leaf = leafHashV2(canonicalize(receipt));
@@ -271,44 +273,121 @@ test('KNOB witnessQuorum — set but the receipt has no checkpoint fails closed'
 });
 
 // ══════════════════════════════════════════════════════════════════════════
-// KNOB 2 — timestampProof (RFC 3161). Reuses the sibling's real token vector.
+// KNOB 2 — timestampProof (RFC 3161). The token must be about THIS receipt.
 // ══════════════════════════════════════════════════════════════════════════
 
+const tsa = createTestTsa();
+const GEN_TIME = '2026-06-09T17:26:00Z';
+const digestsOf = (receipt) => {
+  const { log_proof: _lp, ...leafContent } = receipt;
+  return {
+    action_hash: receipt.action_hash,
+    receipt_leaf: `sha256:${leafHashV2(canonicalize(leafContent))}`,
+    checkpoint_root: receipt.log_proof.checkpoint.root_hash,
+  };
+};
+
+// A real openssl token (from timestamp-proof.test.ts) over bytes that have
+// nothing to do with any receipt here.
 const TS = {
   DIGEST1: '8c554d22ef5028ca8314bcae8f6bd6b1d1b8717f366be3b582fbac3ec1a4b0bb',
   TOKEN1: 'MIIC6wYJKoZIhvcNAQcCoIIC3DCCAtgCAQMxDzANBglghkgBZQMEAgEFADCBpwYLKoZIhvcNAQkQAQSggZcEgZQwgZECAQEGBCoDBAEwMTANBglghkgBZQMEAgEFAAQgjFVNIu9QKMqDFLyuj2vWsdG4cX82a+O1gvusPsGksLsCAQIYDzIwMjYwNzA2MDM1NDQ5WjAKAgEBgAIB9IEBZAEB/6AwpC4wLDEUMBIGA1UEAwwLRVAgVGVzdCBUU0ExFDASBgNVBAoMC0VNSUxJQSBUZXN0MYICFjCCAhICAQEwRDAsMRQwEgYDVQQDDAtFUCBUZXN0IFRTQTEUMBIGA1UECgwLRU1JTElBIFRlc3QCFApPxUFPArNHXcoEjcCGW8713Ip8MA0GCWCGSAFlAwQCAQUAoIGkMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUxDxcNMjYwNzA2MDM1NDQ5WjAvBgkqhkiG9w0BCQQxIgQgAal5/9QEFRIYpPzNpW+Y499A9LzP0OEs1nyu3ImgSNYwNwYLKoZIhvcNAQkQAi8xKDAmMCQwIgQgXypn8plPJ9pykPrEQFWOZ0ApgZP47wX1qBov7/hNFFowDQYJKoZIhvcNAQEBBQAEggEAEpJbOrSfII6AE3p9ewZAQgSwV6dKLTxMPu5rge7HCPHlbCTdhSV+jjlNK2F9RUdB4DqYRGvPzbu+mMRzFIXAGBEnePPwPUjuQWmlqczR8TN7fkEAWsFGmskrL4MVwaNIjhyFrRkVWpYMzdGV3Xduufq3q5XUPRxnASRa/0ZflOCblb3qhgHasSsc4R6gMjO4SonRibmDUVSjId4igSSQsxn5ekrsJ7IxN9vuoERaCj03rLh1Tp/6M9wT34eyke0IfjaOLVrfjWDKPrSmT++Jbgt6aWsXNHaLNcIEE4JUGgfziNcV74eIqGUHQRZRmo57noEAmz7dzQoZmG6cxt1gLw==',
   SIGNER_SPKI: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtqo1wQcRsO9Cdm1fsyL7Cbi+rpgg4ayBykXrDy+P2Irj/0qiudo2D9SCjCB1dHAdgPSzAJ52GI16iP7WxRlL0SDEJE1XIE5qjy9YKZzGZjXBuuE4paD4k9Zna7bDoCYbxdTVN1NMJ4OGkC4BjV9Pte2h+4DnNziMdA0bqCeXMQlD87d64+AejpUtA2ed5RhClhyf8oEXjlFAEFDvgVY74N5lDzNBcUDnNHfpl8/S5XPfAl1y3IV++sEnwtgZA+uYnuIzcuyv9E+MT1/CvuFBkmgB4hJIsEhrK2TkR7LesHgP4Hq4TQ3CKsHvlymcteUfySwTCYgehoOWGxR0pVb7+wIDAQAB',
 };
 
-test('KNOB timestampProof — an authentic pinned token over the expected digest passes', () => {
-  const r = verifyTrustReceipt(buildReceipt(), {
+test('KNOB timestampProof — a pinned token over a digest of this receipt passes, and says which', () => {
+  const receipt = buildReceipt();
+  for (const [name, digest] of Object.entries(digestsOf(receipt))) {
+    const token = tsa.stamp(digest, GEN_TIME);
+    const bare = digest.replace('sha256:', '');
+    // The verifier derives the digests itself; naming one of them is optional.
+    for (const expectedDigest of [undefined, digest, bare, Buffer.from(bare, 'hex')]) {
+      const r = verifyTrustReceipt(receipt, {
+        ...OPTS,
+        timestampProof: { token, pinnedTsaKeys: tsa.publicKey, ...(expectedDigest === undefined ? {} : { expectedDigest }) },
+      });
+      assert.equal(r.checks.timestamp_proof, true, `${name}: ${JSON.stringify(r.errors)}`);
+      assert.equal(r.timestamp_proof.verified, true);
+      assert.equal(r.timestamp_proof.bound_to, name);
+      assert.equal(r.timestamp_proof.gen_time, GEN_TIME);
+      assert.equal(r.valid, true);
+    }
+  }
+});
+
+test('KNOB timestampProof — a genuine token about other bytes does not satisfy the check', () => {
+  const other = digestsOf(buildReceipt({ action: { target: { system: 'treasury.example', resource: 'wire/9999' } } }));
+  const foreign = [
+    { token: TS.TOKEN1, digest: `sha256:${TS.DIGEST1}`, pinnedTsaKeys: TS.SIGNER_SPKI },
+    ...Object.values(other).map((digest) => ({ token: tsa.stamp(digest, GEN_TIME), digest, pinnedTsaKeys: tsa.publicKey })),
+  ];
+  for (const { token, digest, pinnedTsaKeys } of foreign) {
+    const named = verifyTrustReceipt(buildReceipt(), { ...OPTS, timestampProof: { token, expectedDigest: digest, pinnedTsaKeys } });
+    assert.equal(named.checks.timestamp_proof, false);
+    assert.equal(named.timestamp_proof.verified, false);
+    assert.equal(named.timestamp_proof.reason, 'digest_not_derived_from_receipt');
+    assert.equal(named.valid, false);
+    const unnamed = verifyTrustReceipt(buildReceipt(), { ...OPTS, timestampProof: { token, pinnedTsaKeys } });
+    assert.equal(unnamed.timestamp_proof.reason, 'digest_mismatch');
+    assert.equal(unnamed.valid, false);
+  }
+});
+
+test('KNOB timestampProof — the digest the caller names is the one the token must cover', () => {
+  const receipt = buildReceipt();
+  const { action_hash: actionHash, checkpoint_root: root } = digestsOf(receipt);
+  const r = verifyTrustReceipt(receipt, {
     ...OPTS,
-    timestampProof: { token: TS.TOKEN1, expectedDigest: `sha256:${TS.DIGEST1}`, pinnedTsaKeys: TS.SIGNER_SPKI },
+    timestampProof: { token: tsa.stamp(actionHash, GEN_TIME), expectedDigest: root, pinnedTsaKeys: tsa.publicKey },
   });
-  assert.equal(r.checks.timestamp_proof, true, JSON.stringify(r.errors));
-  assert.equal(r.timestamp_proof.verified, true);
-  assert.ok(r.timestamp_proof.gen_time);
-  assert.equal(r.valid, true);
+  assert.equal(r.timestamp_proof.reason, 'digest_mismatch');
+  assert.equal(r.valid, false);
+});
+
+test('KNOB timestampProof — a checkpoint root counts only when the receipt is shown to be under it', () => {
+  const badPath = buildReceipt();
+  badPath.log_proof.inclusion_path[0].hash = sha256hex('some-other-leaf');
+  const badSignature = buildReceipt();
+  const fields = { ...badSignature.log_proof.checkpoint };
+  delete fields.log_signature;
+  badSignature.log_proof.checkpoint.log_signature = crypto.sign(
+    null, crypto.createHash('sha256').update(canonicalize(fields), 'utf8').digest(), ed25519().privateKey,
+  ).toString('base64url');
+  for (const receipt of [badPath, badSignature]) {
+    const root = receipt.log_proof.checkpoint.root_hash;
+    const r = verifyTrustReceipt(receipt, {
+      ...OPTS, timestampProof: { token: tsa.stamp(root, GEN_TIME), expectedDigest: root, pinnedTsaKeys: tsa.publicKey },
+    });
+    assert.equal(r.checks.timestamp_proof, false);
+    assert.equal(r.timestamp_proof.reason, 'digest_not_derived_from_receipt');
+    assert.equal(r.valid, false);
+  }
+});
+
+test('KNOB timestampProof — the high-value financial gate needs a token about that receipt', () => {
+  // USD 2,400,000 wire in current mode: a time proof is mandatory.
+  const receipt = buildReceipt();
+  const current = { ...OPTS, verificationMode: 'current', now: '2026-06-09T17:27:00Z' };
+  assert.equal(verifyTrustReceipt(receipt, current).valid, false);
+  const unrelated = verifyTrustReceipt(receipt, {
+    ...current, timestampProof: { token: TS.TOKEN1, expectedDigest: `sha256:${TS.DIGEST1}`, pinnedTsaKeys: TS.SIGNER_SPKI },
+  });
+  assert.equal(unrelated.valid, false);
+  const about = verifyTrustReceipt(receipt, {
+    ...current, timestampProof: { token: tsa.stamp(receipt.action_hash, GEN_TIME), pinnedTsaKeys: tsa.publicKey },
+  });
+  assert.equal(about.valid, true, JSON.stringify(about.errors));
 });
 
 test('KNOB timestampProof — an unpinned TSA fails closed', () => {
-  const r = verifyTrustReceipt(buildReceipt(), {
+  const receipt = buildReceipt();
+  const r = verifyTrustReceipt(receipt, {
     ...OPTS,
-    timestampProof: { token: TS.TOKEN1, expectedDigest: `sha256:${TS.DIGEST1}`, pinnedTsaKeys: [] },
+    timestampProof: { token: tsa.stamp(receipt.action_hash, GEN_TIME), pinnedTsaKeys: [] },
   });
   assert.equal(r.checks.timestamp_proof, false);
   assert.equal(r.timestamp_proof.verified, false);
   assert.equal(r.timestamp_proof.reason, 'unpinned_tsa');
-  assert.equal(r.valid, false);
-});
-
-test('KNOB timestampProof — wrong expected digest fails closed', () => {
-  const r = verifyTrustReceipt(buildReceipt(), {
-    ...OPTS,
-    timestampProof: { token: TS.TOKEN1, expectedDigest: `sha256:${'00'.repeat(32)}`, pinnedTsaKeys: TS.SIGNER_SPKI },
-  });
-  assert.equal(r.checks.timestamp_proof, false);
-  assert.equal(r.timestamp_proof.reason, 'digest_mismatch');
   assert.equal(r.valid, false);
 });
 
@@ -386,7 +465,7 @@ function denseLeaf(content) {
     .update(Buffer.concat([Buffer.from([0x00]), Buffer.from(content, 'utf8')]))
     .digest('hex');
 }
-function makeConsumptionBundle({ nonce = 'nonce-A', otherNonces = ['nonce-B', 'nonce-C'], m = 3, n = 6 } = {}) {
+function makeConsumptionBundle({ nonce = 'n-consume', otherNonces = ['nonce-B', 'nonce-C'], m = 3, n = 6 } = {}) {
   const treeBefore = new ReferenceConsumptionTree();
   for (const o of otherNonces) treeBefore.insert(o);
   const niProof = treeBefore.prove(nonce);
@@ -410,7 +489,7 @@ function makeConsumptionBundle({ nonce = 'nonce-A', otherNonces = ['nonce-B', 'n
   };
 }
 
-test('KNOB consumptionProof — a valid absent->present bundle passes', () => {
+test('KNOB consumptionProof — a valid absent->present bundle about this receipt passes', () => {
   const r = verifyTrustReceipt(buildReceipt(), {
     ...OPTS,
     consumptionProof: makeConsumptionBundle(),
@@ -418,6 +497,44 @@ test('KNOB consumptionProof — a valid absent->present bundle passes', () => {
   assert.equal(r.checks.consumption, true, JSON.stringify(r.errors));
   assert.equal(r.consumption.valid, true);
   assert.equal(r.valid, true);
+  // The contexts of this receipt sign other numbers; only the log signed this one.
+  assert.equal(r.consumption.nonce_signed_by_approvers, false);
+});
+
+test('KNOB consumptionProof — a proof about another number does not satisfy the check', () => {
+  // Including the approvers' own per-context nonces: the receipt's number is consumption.nonce.
+  for (const nonce of ['PAY-1', 'n-1', 'N-CONSUME']) {
+    const r = verifyTrustReceipt(buildReceipt(), { ...OPTS, consumptionProof: makeConsumptionBundle({ nonce }) });
+    assert.equal(r.checks.consumption, false, nonce);
+    assert.equal(r.consumption.valid, false);
+    assert.equal(r.consumption.reason, 'nonce_not_signed_in_receipt');
+    assert.equal(r.decision_scope.replay_status, 'not_evaluated');
+    assert.equal(r.valid, false);
+  }
+});
+
+test('KNOB consumptionProof — where the approvers signed an authorization_instance, it is that number', () => {
+  const instance = 'round-1';
+  const consumptionProof = makeConsumptionBundle({ nonce: instance });
+  const check = (mutate) => verifyTrustReceipt(buildReceipt(mutate), { ...OPTS, consumptionProof });
+
+  const good = check({ context: { authorization_instance: instance }, consumptionNonce: instance });
+  assert.equal(good.valid, true, JSON.stringify(good.errors));
+  assert.equal(good.consumption.nonce_signed_by_approvers, true);
+
+  // The log says round-1 was used, but the approvers signed another round, or
+  // one of them signed none.
+  for (const mutate of [
+    { context: { authorization_instance: 'round-2' } },
+    { context: { authorization_instance: instance }, firstContext: { authorization_instance: 'round-2' } },
+    { context: { authorization_instance: instance }, firstContext: { authorization_instance: null } },
+  ]) {
+    const r = check({ ...mutate, consumptionNonce: instance });
+    assert.equal(r.checks.consumption, false);
+    assert.equal(r.consumption.reason, 'nonce_is_not_the_signed_authorization_instance');
+    assert.equal(r.decision_scope.replay_status, 'not_evaluated');
+    assert.equal(r.valid, false);
+  }
 });
 
 test('KNOB consumptionProof — a non-inclusion proof asserting present fails closed', () => {
@@ -540,7 +657,7 @@ test('COMPOSITION — witness + timestamp + currency + consumption all active an
       pinnedWitnessKeys: [{ witness_id: 'witness-a', public_key: w1.pub }],
       k: 1,
     },
-    timestampProof: { token: TS.TOKEN1, expectedDigest: `sha256:${TS.DIGEST1}`, pinnedTsaKeys: TS.SIGNER_SPKI },
+    timestampProof: { token: tsa.stamp(cp.root_hash, GEN_TIME), expectedDigest: cp.root_hash, pinnedTsaKeys: tsa.publicKey },
     currency: { now: '2026-07-05T00:00:00Z', maxStalenessSeconds: 3600, freshHead: { observed_at: '2026-07-05T00:00:00Z' } },
     consumptionProof: makeConsumptionBundle(),
   });

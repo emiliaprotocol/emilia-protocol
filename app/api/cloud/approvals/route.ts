@@ -8,10 +8,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission, CloudAuthorizationError } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem } from '@/lib/errors';
+import { AuthUnavailableError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { APPROVER_ID_PATTERN } from '@/lib/webauthn';
+import { approvalsForPaymentRelease } from '@/lib/guard-tier.js';
+import { normalizeUserName } from '@/lib/scim/core.js';
 import { loadTenantApprovalQueue } from '@/lib/cloud/approval-queue.js';
 import {
   authorityInboxMetrics,
@@ -21,6 +23,7 @@ import {
 import { POST as createTrustReceipt } from '../../v1/trust-receipts/route.js';
 import { POST as requestSignoff } from '../../v1/signoffs/request/route.js';
 import { approvalActionHash } from '@emilia-protocol/require-receipt';
+import { hasHostileText } from '@emilia-protocol/verify';
 import { buildPaymentReleaseActionIdentity } from '@/lib/approval-acquisition/contract.js';
 
 const MAX_APPROVAL_REQUEST_BYTES = 32 * 1024;
@@ -30,9 +33,44 @@ const SHA256_DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const ACQUISITION_REQUEST_PATTERN = /^apr_[a-f0-9]{32}$/;
 const APPROVAL_BOUNDARY_HEADER = 'x-emilia-approval-boundary';
 
-function preBoundary<T extends NextResponse>(response: T): T {
+/**
+ * A refusal before anything was created. The approval acquisition flow passes
+ * it on to its own caller, and recognizes it by this header and the code.
+ */
+function refuseBeforeBoundary(status: number, code: string, detail: string): NextResponse {
+  const response = epProblem(status, code, detail, { code });
   response.headers.set(APPROVAL_BOUNDARY_HEADER, 'not-entered');
   return response;
+}
+
+/**
+ * Who has to approve this payment. The policy puts large amounts in the
+ * two-person tier; then a second, different person is named before anything is
+ * created, because a receipt that asks only one of two people can never be
+ * consumed.
+ */
+function approversFor(body: any): { approvers: string[] } | { refusal: [number, string, string] } {
+  const { approver_id: first, second_approver_id: second } = body;
+  const secondNamed = second !== undefined && second !== null && second !== '';
+  if (approvalsForPaymentRelease(body.amount, body.currency) < 2) {
+    return secondNamed
+      ? { refusal: [422, 'second_approver_not_applicable', 'This payment takes one approver: leave second_approver_id out'] }
+      : { approvers: [first] };
+  }
+  if (body.acquisition_request_id !== undefined) {
+    return { refusal: [422, 'second_approver_required', 'This payment requires two different people to approve, and an approval acquisition request names one'] };
+  }
+  if (!secondNamed) {
+    return { refusal: [422, 'second_approver_required', 'This payment requires two different people to approve: name the second one in second_approver_id'] };
+  }
+  if (typeof second !== 'string' || !APPROVER_ID_PATTERN.test(second)) {
+    return { refusal: [400, 'invalid_second_approver_id', 'second_approver_id must be 3-128 characters of [A-Za-z0-9:_.@-]'] };
+  }
+  // The directory treats "Alice@corp" and "alice@corp" as one person.
+  if (normalizeUserName(first) === normalizeUserName(second)) {
+    return { refusal: [422, 'approvers_not_distinct', 'second_approver_id must name a different person than approver_id'] };
+  }
+  return { approvers: [first, second] };
 }
 
 function authHeader(request: NextRequest): string {
@@ -93,8 +131,12 @@ function validateApprovalInput(
   if (typeof body.counterparty_name !== 'string'
       || !body.counterparty_name.trim()
       || body.counterparty_name.length > 160
-      || CONTROL_CHARACTERS.test(body.counterparty_name)) {
-    return ['invalid_counterparty_name', 'counterparty_name must be 1-160 printable characters'];
+      || CONTROL_CHARACTERS.test(body.counterparty_name)
+      || hasHostileText(body.counterparty_name)) {
+    return [
+      'invalid_counterparty_name',
+      'counterparty_name must be 1-160 printable characters without hidden or direction-changing characters',
+    ];
   }
   if (!APPROVER_ID_PATTERN.test(body.approver_id || '')) {
     return ['invalid_approver_id', 'approver_id must be 3-128 characters of [A-Za-z0-9:_.@-]'];
@@ -194,6 +236,7 @@ export async function GET(request: NextRequest) {
       headers: { 'cache-control': 'no-store, private' },
     });
   } catch (error) {
+    if (error instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (error instanceof CloudAuthorizationError) {
       return epProblem(403, 'approval_request_permission_required', error.message);
     }
@@ -206,14 +249,17 @@ export async function POST(request: NextRequest) {
   let boundaryEntered = false;
   try {
     const auth = await authenticateCloudRequest(request);
-    if (!auth) return preBoundary(epProblem(401, 'unauthorized', 'A valid Cloud API key is required'));
+    if (!auth) return refuseBeforeBoundary(401, 'unauthorized', 'A valid Cloud API key is required');
     requirePermission(auth, 'approval_request');
 
     const parsed = await readLimitedJson(request, MAX_APPROVAL_REQUEST_BYTES, { invalidValue: {} });
-    if (!parsed.ok) return preBoundary(epProblem(parsed.status, parsed.code, parsed.detail));
+    if (!parsed.ok) return refuseBeforeBoundary(parsed.status, parsed.code, parsed.detail);
     const body = parsed.value;
     const inputError = validateApprovalInput(body, auth);
-    if (inputError) return preBoundary(epProblem(400, inputError[0], inputError[1]));
+    if (inputError) return refuseBeforeBoundary(400, inputError[0], inputError[1]);
+    const asked = approversFor(body);
+    if ('refusal' in asked) return refuseBeforeBoundary(...asked.refusal);
+    const { approvers } = asked;
 
     const authorization = authHeader(request);
     boundaryEntered = true;
@@ -260,7 +306,7 @@ export async function POST(request: NextRequest) {
       authorization,
       {
         receipt_id: receipt.receipt_id,
-        approver_id: body.approver_id,
+        ...(approvers.length > 1 ? { approver_ids: approvers } : { approver_id: approvers[0] }),
         expires_in_minutes: 60,
         comment: typeof body.comment === 'string' ? body.comment.slice(0, 500) : null,
         ...(body.acquisition_request_id ? {
@@ -281,29 +327,43 @@ export async function POST(request: NextRequest) {
       return failed;
     }
     const signoff = await signoffResponse.json();
+    // One review address for each person who has to approve.
+    const reviews = (signoff.signoffs || [signoff]).map((entry: any, index: number) => ({
+      approver_id: entry.approver_id || approvers[index],
+      signoff_id: entry.signoff_id,
+      review_path: `/signoff/${entry.signoff_id}`,
+    }));
 
     return NextResponse.json({
       receipt_id: receipt.receipt_id,
       action_hash: receipt.action_hash,
       action_caid: receipt.canonical_action?.action_caid || receipt.action_caid || null,
       expires_at: receipt.expires_at,
-      signoff_id: signoff.signoff_id,
-      approver_id: signoff.approver_id,
+      // The first person asked. `reviews` has everyone.
+      signoff_id: reviews[0].signoff_id,
+      approver_id: reviews[0].approver_id,
       required_assurance: receipt.required_assurance,
       status: 'pending',
-      review_path: `/signoff/${signoff.signoff_id}`,
+      review_path: reviews[0].review_path,
+      approvals_required: approvers.length,
+      approvals_counted: 0,
+      reviews,
       implementation_status: 'prototype',
     }, {
       status: 201,
       headers: { 'cache-control': 'no-store, private' },
     });
   } catch (error) {
+    if (error instanceof AuthUnavailableError) {
+      const answer = boundaryEntered ? epProblem : refuseBeforeBoundary;
+      return answer(503, 'auth_service_unavailable', 'Authentication service unavailable');
+    }
     if (error instanceof CloudAuthorizationError) {
-      const response = epProblem(403, 'approval_request_permission_required', error.message);
-      return boundaryEntered ? response : preBoundary(response);
+      const answer = boundaryEntered ? epProblem : refuseBeforeBoundary;
+      return answer(403, 'approval_request_permission_required', error.message);
     }
     logger.error('[cloud/approvals] POST failed:', error);
-    const response = epProblem(500, 'internal_error', 'Approval request failed');
-    return boundaryEntered ? response : preBoundary(response);
+    const answer = boundaryEntered ? epProblem : refuseBeforeBoundary;
+    return answer(500, 'internal_error', 'Approval request failed');
   }
 }

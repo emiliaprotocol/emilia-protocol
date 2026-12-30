@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { collectCalibrationData, computeWeightRecommendation, VERTICAL_PACKS } from '@/lib/cloud/calibration';
-import { epProblem } from '@/lib/errors';
+import { AuthUnavailableError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 /**
@@ -84,6 +84,7 @@ export async function GET(request: NextRequest) {
       _protocol_version: 'EP/1.1-v2',
     });
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', err.message);
     }

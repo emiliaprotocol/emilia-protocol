@@ -73,6 +73,7 @@ function fixture({
   effectTimeoutMs = 1000,
   projectResult = null,
   trustBaseReceipt = true,
+  manifest = createDefaultActionRiskManifest(),
 } = {}) {
   const harness = createEg1Harness({ action, now: () => NOW, idPrefix: 'receipt-program' });
   const capabilityIssuer = generateKeyPairSync('ed25519');
@@ -100,7 +101,7 @@ function fixture({
   assert.equal(capabilityStore.registerCapability(capability.capabilityReceipt), true);
   const runtimeMonitor = createRuntimeMonitor({ now: () => NOW });
   const gate = createGate({
-    manifest: createDefaultActionRiskManifest(),
+    manifest,
     trustedKeys: trustBaseReceipt ? [harness.publicKey] : [],
     approverKeys: harness.approverKeys,
     quorumPolicy: harness.quorumPolicy,
@@ -422,6 +423,33 @@ test('Gate denial emits a verifiable refused certificate', async () => {
   assert.equal(out.certificate.authorization_ref.allow, false);
   const checked = verifyCertificate(f, out.certificate, out.certificate_evidence);
   assert.equal(checked.ok, true, `${checked.reason}: ${JSON.stringify(out.certificate)}`);
+});
+
+test('REGRESSION: no certificate vouches for an action that ran without a checked receipt', async () => {
+  // Gate lets a harmless action run without looking at the receipt, and the
+  // certificate of such a program used to say that a receipt had been matched.
+  const harmless = createDefaultActionRiskManifest({
+    includePassThrough: false,
+    extraActions: [{
+      id: 'status', action_type: 'read.status', receipt_required: false, match: { protocol: 'mcp', tool: 'read_status' },
+    }],
+  });
+  for (const [selector, reason] of [
+    [{ protocol: 'mcp', tool: 'read_status' }, 'action_not_guarded'],
+    [{ protocol: 'mcp', tool: 'relase_payment' }, 'action_not_in_manifest'],
+  ]) {
+    const f = fixture({ manifest: harmless });
+    let effects = 0;
+    const out = await f.kernel.run(request(f, { selector }), async () => { effects += 1; return { status: 'ran' }; });
+    assert.equal(effects, 0);
+    assert.equal(out.ok, false);
+    assert.equal(out.outcome, 'refused');
+    assert.deepEqual(out.certificate.steps.map((step) => step.opcode), ['RECEIPT', 'MATCH', 'REFUSE', 'CERTIFY']);
+    const decision = f.gate.evidence.all().find((entry) => entry.kind === 'decision');
+    assert.equal(decision.allow, false);
+    assert.equal(decision.reason, reason);
+    assert.equal(f.capabilityStore.getState('cap_receipt_program_100').consumed_amount, 0, 'nothing is spent');
+  }
 });
 
 test('constructor-pinned result projection prevents successful provider secret disclosure', async () => {

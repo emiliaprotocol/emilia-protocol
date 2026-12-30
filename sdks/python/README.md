@@ -5,7 +5,7 @@ the deliberately narrow EMILIA API surface listed below. Version 0.11.0 uses
 the canonical `emilia_protocol` import namespace.
 
 ```bash
-python -m pip install emilia-protocol==0.11.0
+python -m pip install emilia-protocol==0.11.2
 ```
 
 ```python
@@ -82,6 +82,11 @@ For a signoff-required receipt, pass `approver_id` and an
 The wrapper still calls the consume endpoint after that callback, and it will
 not invoke the mutation unless the server confirms `status == "consumed"`.
 
+Payments of 1,000,000 and above need two different people. Name both in
+`approver_ids`; the SDK uses them when the receipt says `signoff_tier == "dual"`,
+and `approver_id` otherwise. `signoff.signoffs` then has one entry for each of
+them, and the mutation runs only after both approved.
+
 For a multi-party ceremony, pass a `QuorumPolicy` with role-bound approvers.
 The SDK asks the server to fan out those signoff seats, hands the full response
 to `on_signoff_required`, and still treats only successful one-time consumption
@@ -111,7 +116,7 @@ only as a tenant-binding cross-check.
 | `initiate_handshake(...)` | `POST /api/handshake` |
 | `get_handshake(handshake_id)` | `GET /api/handshake/{handshakeId}` |
 | `present(...)` | `POST /api/handshake/{handshakeId}/present` |
-| `verify(handshake_id)` | `POST /api/handshake/{handshakeId}/verify` |
+| `verify(handshake_id, nonce, payload, action_hash, policy_hash)` | `POST /api/handshake/{handshakeId}/verify` |
 | `revoke_handshake(handshake_id, reason)` | `POST /api/handshake/{handshakeId}/revoke` |
 | `gate(...)` | `POST /api/trust/gate` |
 | `create_trust_receipt(params)` | `POST /api/v1/trust-receipts` |
@@ -136,12 +141,15 @@ receipt batching.
 from emilia_protocol import EPClient, Party
 
 client = EPClient(api_key="ep_live_...")
+payload = {"amount": 82000, "currency": "USD"}
 handshake = client.initiate_handshake(
     mode="mutual",
-    policy_id="strict",
+    policy_id="...",  # one that GET /api/handshake-policies lists; a name is not accepted
+    payload=payload,
     parties=[
-        Party(entity_ref="agent-a", role="initiator"),
-        Party(entity_ref="service-b", role="responder"),
+        # State the level that the policy asks for each role.
+        Party(entity_ref="agent-a", role="initiator", assurance_level="high"),
+        Party(entity_ref="service-b", role="responder", assurance_level="substantial"),
     ],
     action_type="payment.release",
     resource_ref="payment-123",
@@ -153,16 +161,26 @@ client.present(
     presentation_type="attestation",
     claims={"subject": "agent-a"},
 )
-verification = client.verify(handshake.handshake_id)
+verification = client.verify(
+    handshake.handshake_id,
+    nonce=handshake.binding["nonce"],
+    payload=payload,
+    action_hash=handshake.action_hash,
+    policy_hash=handshake.policy_hash,
+)
 print(verification.outcome)
 ```
+
+Pass every value to `verify`: the service counts a missing one as wrong and then
+rejects the handshake for good. A handshake is accepted once, so ask only when you
+are about to act on the answer. `get_handshake` shows the state without changing it.
 
 ## Configuration and errors
 
 `EPClient` reads `EP_API_KEY` and `EP_BASE_URL` when constructor arguments are
-omitted. The default base URL is `https://emiliaprotocol.ai`. Remote cleartext
-HTTP is refused unless `allow_insecure_http=True`; loopback HTTP remains usable
-for local development.
+omitted. The default base URL is `https://www.emiliaprotocol.ai`. Remote
+cleartext HTTP is refused unless `allow_insecure_http=True`; loopback HTTP
+remains usable for local development.
 
 ```python
 from emilia_protocol import EPClient, EPError
@@ -176,6 +194,10 @@ except EPError as error:
 
 Automatic retries apply only to read-only `GET` requests. State-changing
 `POST` requests are never replayed by the client.
+
+Redirects are refused. The client raises `EPError` with code
+`redirect_refused` and names the host the redirect points to. Set `base_url`
+to the address that serves the API.
 
 The API package and import names differ by Python convention:
 

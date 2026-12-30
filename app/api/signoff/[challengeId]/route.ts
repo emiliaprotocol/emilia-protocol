@@ -4,7 +4,7 @@ import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
-import { EP_ERRORS, epProblem, epDbError } from '@/lib/errors';
+import { AuthUnavailableError, epDbError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../lib/logger.js';
 
 /**
@@ -33,7 +33,7 @@ export async function GET(
       // authenticate above. Serve them from the same tenant-scoped read the
       // rest of the cloud plane uses.
       const cloudAuth = await authenticateCloudRequest(request);
-      if (!cloudAuth) return EP_ERRORS.UNAUTHORIZED();
+      if (!cloudAuth) return auth.status === 503 ? EP_ERRORS.AUTH_UNAVAILABLE() : EP_ERRORS.UNAUTHORIZED();
       requirePermission(cloudAuth, 'read');
 
       const { data: scoped, error: scopedError } = await getGuardedClient()
@@ -83,6 +83,7 @@ export async function GET(
 
     return NextResponse.json(challenge);
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if ((err as any)?.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', (err as any).message);
     }

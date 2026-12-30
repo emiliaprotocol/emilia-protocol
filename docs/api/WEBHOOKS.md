@@ -4,7 +4,7 @@ Real-time event notifications delivered to your endpoints via signed HTTP POST r
 
 ## Overview
 
-The EP Webhooks system lets tenants register HTTPS endpoints to receive event notifications as they occur. Each delivery is signed with HMAC-SHA256 so you can verify authenticity, and the system automatically retries failed deliveries with exponential backoff.
+The EP Webhooks system lets tenants register HTTPS endpoints to receive event notifications as they occur. Each delivery is signed with HMAC-SHA256 so you can verify authenticity, and a failed delivery is sent again (see [Retry Policy](#retry-policy)).
 
 ## Registering an Endpoint
 
@@ -14,7 +14,7 @@ Authorization: Bearer ep_live_...
 
 {
   "url": "https://example.com/webhooks/ep",
-  "events": ["receipt.created", "commit.finalized", "dispute.opened"]
+  "events": ["signoff.challenge.notification_requested"]
 }
 ```
 
@@ -25,7 +25,7 @@ The response includes a `secret` field (format: `whsec_...`). **Store this immed
   "endpoint": {
     "endpoint_id": "a1b2c3d4-...",
     "url": "https://example.com/webhooks/ep",
-    "events": ["receipt.created", "commit.finalized", "dispute.opened"],
+    "events": ["signoff.challenge.notification_requested"],
     "status": "active"
   },
   "secret": "whsec_abc123..."
@@ -54,7 +54,7 @@ Authorization: Bearer ep_live_...
 
 {
   "url": "https://new-url.example.com/webhook",
-  "events": ["receipt.created"],
+  "events": ["signoff.*"],
   "status": "paused"
 }
 ```
@@ -65,30 +65,29 @@ Endpoint status values: `active`, `paused`, `disabled`.
 
 | Event Type | Description |
 |------------|-------------|
-| `receipt.created` | A new receipt has been issued |
-| `commit.finalized` | A commit has been finalized |
-| `dispute.opened` | A new dispute has been raised |
-| `dispute.resolved` | A dispute has been resolved |
-| `handshake.completed` | A handshake ceremony completed |
-| `policy.updated` | A governance policy was changed |
-| `webhook.test` | Test event (sent via the test endpoint) |
+| `signoff.challenge.notification_requested` | A reminder for an open signoff challenge was requested with `POST /api/cloud/signoff/notify` |
+| `webhook.test` | Test event (sent via the test endpoint, whatever the endpoint subscribes to) |
+
+No other event is sent yet. Registration does not check event names, so an endpoint can subscribe to a name that is never sent. `*` subscribes to every event, and `signoff.*` to every event that begins with `signoff.`.
 
 ## Signature Verification
 
-Every webhook delivery includes two headers for verification:
+Every webhook delivery includes these headers:
 
 | Header | Description |
 |--------|-------------|
 | `X-EP-Signature` | HMAC-SHA256 hex digest |
 | `X-EP-Timestamp` | Unix timestamp (seconds) of signing |
 | `X-EP-Event` | The event type |
-| `X-EP-Delivery` | Unique delivery ID |
+| `X-EP-Delivery` | Delivery ID, the same in every attempt of one delivery |
 
 The signature is computed as:
 
 ```
 HMAC-SHA256(secret, timestamp + "." + JSON.stringify(payload))
 ```
+
+It covers the timestamp and the body, not the `X-EP-Event` and `X-EP-Delivery` headers.
 
 ### Verification Example (JavaScript / Node.js)
 
@@ -177,26 +176,42 @@ def handle_webhook():
 
 ## Retry Policy
 
-Failed deliveries are retried with exponential backoff:
+An attempt is considered failed if:
+- The endpoint returns a non-2xx status code
+- No status arrives within 15 seconds
+- A network error occurs
 
-| Attempt | Retry After |
-|---------|-------------|
+A failed delivery is sent again, up to five times:
+
+| Retry | Earliest time after the failed attempt |
+|-------|-------------|
 | 1 | 1 minute |
 | 2 | 5 minutes |
 | 3 | 30 minutes |
 | 4 | 2 hours |
 | 5 | 12 hours |
 
-After 5 failed attempts (including the initial delivery), the delivery is marked as permanently `failed`.
+A scheduled job sends the retries. It runs every five minutes, so a retry can come a few minutes later than the table says, and later still when many deliveries wait for an endpoint that answers slowly. The last one comes about 15 hours after the first attempt. If it fails too, the delivery is marked as permanently `failed`.
 
-A delivery is considered failed if:
-- The endpoint returns a non-2xx status code
-- The request times out (15 seconds)
-- A network error occurs
+A delivery is also marked `failed`, without another attempt, when:
+- The endpoint is not `active` when a retry is due
+- The delivery is more than 24 hours old
+
+Every attempt carries the same `X-EP-Delivery` value and the same body. The timestamp and the signature are new. An event can arrive twice, for example when your endpoint accepted it but its answer got lost: remember the `X-EP-Delivery` values you have processed, and answer a repeat with a 2xx status.
+
+On your own deployment, retries need the scheduled job `/api/cron/webhook-retry` (see [Cron Jobs](../operations/DEPLOYMENT.md#cron-jobs)).
 
 ## Failure Handling
 
-The system tracks consecutive failures per endpoint. After **10 consecutive failures**, the endpoint is automatically **disabled** to prevent unnecessary load.
+An endpoint that stays down is automatically **disabled**. All of this must be true:
+
+- An event has not arrived for more than 24 hours, and no delivery has succeeded since it was created.
+- At least **10 attempts in a row** have failed. Retries count, and a success sets the count back to zero.
+- A delivery runs out of retries: its last attempt fails, or an attempt fails after the time that all retries take (14 hours 36 minutes).
+
+An outage of a few hours therefore does not disable your endpoint, and the deliveries that wait for it get their retries.
+
+A disabled endpoint gets no new events, and a delivery that waits for it is marked `failed` when its retry is due. Re-enable the endpoint before that to keep the delivery.
 
 To re-enable a disabled endpoint:
 
@@ -218,7 +233,7 @@ POST /api/cloud/webhooks/:endpoint_id/test
 Authorization: Bearer ep_live_...
 ```
 
-This sends a `webhook.test` event with a test payload to your endpoint and returns the delivery result.
+This sends a `webhook.test` event with a test payload to your endpoint and returns the delivery result. A failed test is retried like any other delivery, so you can use it to see how your receiver handles a repeat.
 
 ## Viewing Delivery History
 
@@ -229,12 +244,18 @@ Authorization: Bearer ep_live_...
 
 Query parameters:
 - `limit` — Maximum results (default: 50, max: 200)
-- `status` — Filter by status: `pending`, `delivered`, `failed`, `retrying`
+- `status` — Filter by status:
+  - `pending`: the first attempt is under way
+  - `retrying`: an attempt failed, and the next one is due at `next_retry_at`
+  - `delivered`: your endpoint returned a 2xx status
+  - `failed`: given up, not sent again
+
+`attempts` counts the attempts so far. `response_status` and `response_body` show the last answer, or the error if there was none.
 
 ## Best Practices
 
 1. **Always verify signatures** — Use the HMAC signature and timestamp to authenticate deliveries.
 2. **Respond quickly** — Return a 2xx status within 15 seconds. Process events asynchronously if needed.
 3. **Handle duplicates** — Use the `X-EP-Delivery` header to deduplicate. The same event may be delivered more than once during retries.
-4. **Use HTTPS** — While HTTP is supported for development, always use HTTPS in production.
-5. **Monitor your endpoint** — Check delivery history regularly and address failures before auto-disable kicks in.
+4. **Use a public HTTPS address** — `http://` URLs and private or internal addresses are refused, also for development.
+5. **Monitor your endpoint** — Check delivery history regularly and address failures before auto-disable kicks in. Nothing notifies you when a delivery is given up or an endpoint is disabled.

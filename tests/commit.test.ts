@@ -85,7 +85,7 @@ function buildMockDb(commitRecord = null, {
       error: updateError,
     }),
     maybeSingle: vi.fn().mockResolvedValue({ data: null, error: updateError }),
-    then: (resolve) => Promise.resolve({ data: null, error: updateError }).then(resolve),
+    then: (resolve) => Promise.resolve({ data: updateError ? null : [commitRecord], error: updateError }).then(resolve),
   };
 
   const fromFn = vi.fn((table) => {
@@ -825,12 +825,26 @@ describe('state machine', () => {
  * Mock DB for bindReceiptToCommit whose commit-status read returns `status`,
  * whose UPDATE reports `affectedRows` rows changed, and which exposes the
  * update spy so a test can assert whether any mutation was even attempted.
+ *
+ * The commit is one of `entity-1`. Unless a test says otherwise, the receipt
+ * exists and is about that entity. `failing` names a table that cannot be read.
  */
-function buildBindMockDb(status, { affectedRows = 1, updateError = null, existingReceiptId = null } = {}) {
-  const readChain = makeChain({
-    data: status ? { commit_id: 'epc_bind', status, receipt_id: existingReceiptId } : null,
-    error: null,
-  });
+function buildBindMockDb(status, {
+  affectedRows = 1, updateError = null, existingReceiptId = null,
+  commitEntity = 'entity-1', delegationId = null, delegation = null,
+  receipt = { entity_id: 'row-of-entity-1' }, entities = [{ id: 'row-of-entity-1' }], failing = null,
+} = {}) {
+  const reads = {
+    commits: status
+      ? { commit_id: 'epc_bind', status, receipt_id: existingReceiptId, entity_id: commitEntity, delegation_id: delegationId }
+      : null,
+    receipts: receipt,
+    delegations: delegation,
+    entities,
+  };
+  const chains = Object.fromEntries(Object.entries(reads).map(([table, data]) => [table, makeChain(
+    table === failing ? { data: null, error: { message: 'relation "secret_table" does not exist' } } : { data, error: null },
+  )]));
   const updateResult = {
     data: Array.from({ length: affectedRows }, () => ({ commit_id: 'epc_bind' })),
     error: updateError,
@@ -843,12 +857,12 @@ function buildBindMockDb(status, { affectedRows = 1, updateError = null, existin
   };
   const updateSpy = vi.fn(() => updateChain);
   const db = {
-    from: vi.fn(() => ({
-      select: (...args) => { readChain.select(...args); return readChain; },
+    from: vi.fn((table) => ({
+      select: (...args) => { chains[table].select(...args); return chains[table]; },
       update: updateSpy,
     })),
   };
-  return { db, updateSpy, updateChain };
+  return { db, updateSpy, updateChain, chains };
 }
 
 describe('bindReceiptToCommit', () => {
@@ -936,6 +950,88 @@ describe('bindReceiptToCommit', () => {
 
     // The UPDATE was attempted but matched nothing (the CAS predicate held).
     expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  // A commit used to count as fulfilled with any text as its receipt.
+  it('refuses a receipt that does not exist, and performs no mutation', async () => {
+    const { db, updateSpy } = buildBindMockDb('active', { receipt: null });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(
+      bindReceiptToCommit('epc_bind', 'no-such-receipt')
+    ).rejects.toMatchObject({ code: 'RECEIPT_NOT_FOUND', status: 404 });
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a receipt about another entity, and performs no mutation', async () => {
+    const { db, updateSpy } = buildBindMockDb('active', { receipt: { entity_id: 'row-of-somebody-else' } });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(
+      bindReceiptToCommit('epc_bind', 'receipt_of_somebody_else')
+    ).rejects.toMatchObject({ code: 'RECEIPT_ENTITY_MISMATCH', status: 409 });
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('accepts a receipt about the agent that acted under the delegation of the commit', async () => {
+    const { db, updateSpy, chains } = buildBindMockDb('active', {
+      delegationId: 'ep_dlg_1',
+      delegation: { principal_id: 'entity-1', agent_entity_id: 'agent-1' },
+      entities: [{ id: 'row-of-entity-1' }, { id: 'row-of-agent-1' }],
+      receipt: { entity_id: 'row-of-agent-1' },
+    });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(bindReceiptToCommit('epc_bind', 'receipt_about_the_agent')).resolves.toMatchObject({ success: true });
+    expect(chains.delegations.eq).toHaveBeenCalledWith('delegation_id', 'ep_dlg_1');
+    expect(chains.entities.in).toHaveBeenCalledWith('entity_id', ['entity-1', 'agent-1']);
+    expect(updateSpy).toHaveBeenCalledWith({ receipt_id: 'receipt_about_the_agent' });
+  });
+
+  it('does not take the agent from a delegation of another principal', async () => {
+    const { db, updateSpy, chains } = buildBindMockDb('active', {
+      delegationId: 'ep_dlg_1',
+      delegation: { principal_id: 'somebody-else', agent_entity_id: 'agent-1' },
+      receipt: { entity_id: 'row-of-agent-1' },
+    });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(
+      bindReceiptToCommit('epc_bind', 'receipt_about_the_agent')
+    ).rejects.toMatchObject({ code: 'RECEIPT_ENTITY_MISMATCH' });
+    expect(chains.entities.in).toHaveBeenCalledWith('entity_id', ['entity-1']);
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('takes a commit that names its entity by the row ID', async () => {
+    const rowId = '0B8F3C8E-5D1F-4E0A-9F5E-6A1F1C1F2D3E';
+    const { db, chains } = buildBindMockDb('active', { commitEntity: rowId, receipt: { entity_id: rowId.toLowerCase() } });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(bindReceiptToCommit('epc_bind', 'receipt_xyz')).resolves.toMatchObject({ success: true });
+    expect(chains.entities.in).not.toHaveBeenCalled();
+  });
+
+  // A lookup that fails says nothing about the receipt.
+  it.each(['receipts', 'delegations', 'entities'])('binds nothing while the %s cannot be read', async (failing) => {
+    const { db, updateSpy } = buildBindMockDb('active', { failing, delegationId: 'ep_dlg_1' });
+    mockGetServiceClient.mockReturnValue(db);
+
+    const error = await bindReceiptToCommit('epc_bind', 'receipt_xyz').catch((thrown) => thrown);
+    expect(error).toMatchObject({ name: 'ProtocolWriteError', code: 'BIND_RECEIPT_FETCH_FAILED', status: 500 });
+    expect(error.message).not.toContain('secret_table');
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  // The retry of a bind is checked like a first bind: a receipt that an earlier
+  // version stored unchecked cannot be used to complete the commit.
+  it('checks a receipt that is already bound before it reports success', async () => {
+    const { db } = buildBindMockDb('active', { existingReceiptId: 'no-such-receipt', receipt: null });
+    mockGetServiceClient.mockReturnValue(db);
+
+    await expect(
+      bindReceiptToCommit('epc_bind', 'no-such-receipt')
+    ).rejects.toMatchObject({ code: 'RECEIPT_NOT_FOUND', status: 404 });
   });
 
   it('revoked commit cannot accept receipt binding', async () => {

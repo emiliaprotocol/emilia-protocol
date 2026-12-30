@@ -9,6 +9,233 @@ This package follows [Semantic Versioning](https://semver.org/).
   not in the package. Releasing it means adding its `./resolution-bme04` export
   and files back to `package.json`.
 
+### Documentation
+
+- The README says that `in_bounds` means that every prediction held, not that
+  nothing else happened: an observed effect that no prediction names changes
+  nothing. The behavior is unchanged. If you read it as "nothing else happened",
+  name every effect you rule out with the predicate `absent`.
+- The README says how a Merkle branch is hashed, for an anchor and for the log of a
+  Trust Receipt: over the 64 lowercase hex characters of both children, not over
+  their raw bytes. The rule is unchanged.
+
+### Fixed
+
+- `timestamp-proof`: an ECDSA token whose `signatureAlgorithm` and
+  `digestAlgorithm` name different hashes is refused as `bad_signature`, as RFC
+  5753 requires them to match. One signed over the `signatureAlgorithm` hash used
+  to verify.
+- `timestamp-proof`: a `genTime` that is not a real UTC date and time of day,
+  such as 30 February or hour 24, is refused as `unparseable_token`. It used to
+  verify. A leap second is still refused.
+- `timestamp-proof`: a DER element that runs past the end of its parent is
+  refused as `unparseable_token`. It used to verify when it stayed inside the
+  token.
+
+### Security: a compromised or revoked operator key verifies nothing
+
+- `verifyFederatedReceipt` and `verifyFederatedReceiptOffline` now read what the
+  operator's key document says about a key. A current or historical key marked
+  with `compromised_at`, `revoked_at`, or a `status` with that meaning verifies
+  no receipt, whatever `issued_at` the receipt claims, exactly as approver keys
+  are treated in `verifyTrustReceipt`. A marker that cannot be understood counts
+  as compromised, and one marker covers every copy of the key in the document.
+  The result is `verified: false` with an error that begins
+  `operator_key_compromised`. An entry in `keys` that says it is retired is held
+  to the rule for historical keys.
+- `resolveOperatorKeys` keeps such keys in its answer, with their markers and
+  with `unusable` saying why the key verifies nothing.
+- A match against a historical key is reported in `historical_key`, with
+  `time_basis: 'signer_claim'`, because `issued_at` is the signer's own
+  statement. `requireHistoricalKeyTimestamp` and `historicalKeyTimestamp` ask
+  for an RFC 3161 token over the new `federatedReceiptTimestampDigest(receipt)`
+  that is no later than `retired_at`.
+- What to change: an operator marks a stolen key as described in
+  `docs/FEDERATION-REGISTRY.md` sections 1.2 and 5, and uses only the `status`
+  words listed there. Callers of `resolveOperatorKeys` that verify by themselves
+  skip keys with `unusable`. Callers of the two verify functions change nothing.
+
+### Security: a time or single-use proof has to be about the receipt
+
+- `verifyTrustReceipt` computes the digests that a `timestampProof` may cover
+  from the receipt itself: its action hash, its EP-MERKLE-v2 leaf hash, or the
+  root of its verified checkpoint. A token about anything else fails
+  `checks.timestamp_proof`, also where current mode or `requireTimestampProof`
+  makes the proof mandatory. `expectedDigest` is now optional and picks one of
+  the three; another value is refused with `digest_not_derived_from_receipt`.
+  `timestamp_proof.bound_to` says which digest the token covers.
+- The nonce of a `consumptionProof` must be the receipt's `consumption.nonce`
+  (`nonce_not_signed_in_receipt`), and must equal the `authorization_instance`
+  wherever the approvers signed one
+  (`nonce_is_not_the_signed_authorization_instance`).
+  `consumption.nonce_signed_by_approvers` says whether the approvers signed the
+  number or only the log did.
+- What to change: stamp one of the three digests of the receipt, and issue the
+  consumption proof for the number in its `consumption.nonce`. Callers that did
+  so already change nothing. `verifyTimestampProof` and `verifyConsumptionProof`
+  on their own are unchanged: they do not know a receipt, so a caller compares
+  the digest and the nonce. The Python and Go verifiers have no such options on
+  the trust receipt check.
+
+### Security: one human approval is relied on once
+
+- When a profile requires `consumption_proof`, `evaluateReliance` asks
+  `isConsumed` about the receipt (`{ receipt_id, action_hash }`, as before) and
+  then once about every approval it counts:
+  `{ approval_id, action_hash, nonce?, authorization_instance? }`. `approval_id`
+  is the digest of the signed Authorization Context. The question about an
+  approval carries no receipt id, so a relying party that remembers the keys it
+  was given refuses a second receipt built around the same approval. Members of
+  a counted quorum are asked about as well.
+- A `rely` verdict under such a profile returns `consumption_keys`, everything
+  the relying party has to mark as used.
+- What to change: let `isConsumed` look up the whole key it is given (or its
+  `approval_id`), and before acting reserve all `consumption_keys` in one atomic
+  step. A callback that answers `false` for every key keeps working. A callback
+  that throws for a key without `receipt_id` now refuses until it handles
+  approval keys. Stored `{ receipt_id, action_hash }` keys stay valid.
+
+### Security: an incomplete anchor makes a receipt invalid
+
+- `verifyReceipt()` no longer skips an anchor that is present but incomplete. A receipt
+  whose `anchor` lacks `leaf_hash`, `merkle_proof` or `merkle_root`, has one that
+  is empty or of the wrong type, or is not an object, is invalid with
+  `checks.anchor: false` and an error that begins `anchor_incomplete`. The
+  JavaScript, browser, Python and Go verifiers now give one answer.
+- What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
+  to `null`. Both stay valid, and so does every complete anchor.
+
+### Security: the claim and end date of a commitment proof are signed
+
+- `verifyCommitmentProof` (Node and browser) verifies the signature over the
+  canonical JSON of the whole EP-PROOF-v1 document without its `signature`
+  member. The claim, the commitment and `expires_at` are covered, and are read
+  only after the signature verified. A signature over `commitment` alone is
+  refused with `signature_covers_commitment_only`.
+- A valid result carries `signed` and `expires_at` beside `claim`. A result that is
+  not valid carries `claim: null`. An `expires_at` that is not an RFC 3339 instant
+  is refused. `allowUnsigned` results say `signed: false`.
+- The CLI names the signed end date, or says that the proof carries none, and the
+  `/verify` page no longer calls every proof unexpired.
+- What to change: nothing in this repository issues EP-PROOF-v1. An issuer
+  elsewhere signs the whole document; proofs signed over the commitment alone
+  have to be signed again.
+
+### Security: every member of a quorum must be an approval
+
+- `verifyQuorum` reads what each member signed. A context must say exactly
+  `decision: "approved"`, or carry no decision at all (contexts older than typed
+  decisions). Any other value makes the whole document invalid with
+  `checks.decisions_approved: false` and `reason: "quorum_decision_not_approved"`,
+  and that member fills no seat in `threshold_met`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `verifyAuthorizationChain` and of
+  `createAuthorizationChainEvaluator` follows, and names the reason. In the
+  `ep-receipt` leg of the current evaluator, a signed denial that stands beside
+  enough approvals no longer adds a distinct subject.
+- `evaluateReliance` judges the quorum document as presented instead of leaving
+  out members that did not approve, and adds the reason to its refusal.
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` take the human
+  signoff, the approvers a delegation may hang on, and the root's time limit
+  only from contexts that somebody signed and that approve.
+- The command line prints the reason of a refused quorum.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
+### Security: a validity date that cannot be read closes its window
+
+- A date that is present but unreadable now always refuses, also when it is an
+  empty string or another empty value. Only a date that is missing or `null` sets
+  no limit. This covers `valid_from` and `valid_to` of a pinned key and the
+  `issued_at` and `expires_at` of a context in `verifyTrustReceipt`.
+- `verifyTimeAttestation` and `verifyTimeAttestationV2` refuse an attestation when
+  `notBefore` or `notAfter` was given but cannot be read (`within_bounds`). Such a
+  bound used to be ignored. Only `undefined` counts as not given.
+
+What to change: leave a date out, or set it to `null`, when there is no limit.
+
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- `verifyTrustReceipt`, `verifyQuorum`, `verifyProvenanceOffline` (v1 and v2),
+  `verifyTimeAttestation` (v1 and v2), evidence records, authorization evidence
+  chains, `evaluateCurrency`, outcome bindings, `verifyResolutionReceipt`, agent
+  bindings and consent grants read time text by one rule: `YYYY-MM-DDThh:mm:ss`,
+  an optional fraction of any length, and `Z` or `+hh:mm` / `-hh:mm`. The date and
+  time must exist, and what lies below a millisecond is cut off.
+- Quorums, provenance chains, time attestations and evidence records used to take
+  whatever the JavaScript engine could read. They now refuse a date alone, a time
+  without an offset, a space for the `T`, lower case, and dates such as
+  30 February.
+- Evidence chains, currency heads and outcome bindings no longer stop at nine
+  fraction digits, and a fraction longer than nine digits is read exactly.
+  `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
+
+What to change: write times as `Date.prototype.toISOString()` does.
+
+### Security: a signed revocation is honored however precise its clock
+
+- `verifyRevocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
+### Security: a misplaced value is refused, never thrown
+
+- `verifyProvenanceOffline`, `verifyProvenanceOfflineV2` and `verifyTrustReceipt`
+  used to throw when a presenter put an object without a text form where they
+  expect text. They now return a refusal. Values from the document go into
+  messages as they are when they are text and as JSON otherwise, each cut at
+  200 characters.
+- The other verifiers in this package return their refusal for such a value as
+  well, in the browser build too, and `evaluateCurrency` answers `unknown` for a
+  clock beyond every date.
+- In `verifyTrustReceipt`, contexts and signoffs must be objects, and their ids,
+  digests and signatures must be text. There, and wherever else a digest is
+  expected, a list holding one text is no longer read as that text.
+- A `delegation_chain` that is present but is not a list of objects in numeric
+  `sequence` is refused; it used to count as no chain at all, or to throw.
+  Constraints that are not an object of named limits must be repeated unchanged by
+  the next delegation.
+
+### Security: an expectation that you give has to be met
+
+- `verifyTimeAttestation` and `verifyTimeAttestationV2` compare `expectedHash` with
+  the attested hash for SHA-384 and SHA-512 too, algorithm and digest. They read only
+  SHA-256 before, and any other digest was not compared.
+- An expectation of the wrong kind refuses. It used to be ignored, for example the
+  bytes from `digest()` where `digest('hex')` belongs, or an epoch that an environment
+  variable gives as text. This covers `expectedHash`, `protectedHash` of
+  `verifyEvidenceRecord`, `expectRegistryHead` and `expectMinEpoch` of the authority
+  proofs, `expectProfileId` and `expectMinEpoch` of the reliance profile registry, and
+  `expectedKid`, `expectedIss` and `expectedSub` of the COSE and SCITT statements.
+  `undefined` and `null` still mean that nothing is expected.
+- What to change: pass a digest as hex text, with `sha384:` or `sha512:` in front where
+  it is not SHA-256, and an epoch as a number.
+
+### Security: an origin pin of the wrong kind refuses
+
+- `verifyWebAuthnSignoff` (Node and browser), `verifyTrustReceipt` and everything
+  built on them checked the origin only when `allowedOrigins` was a list. One
+  origin as text, `allowedOrigins: 'https://app.example'`, switched the check off
+  without a word. Any value other than a list now refuses the signoff, as in the
+  Python verifier. Leaving the option out, or setting it to `null`, still means
+  that no origin is pinned.
+- What to change: pass a list, `allowedOrigins: ['https://app.example']`.
+
+### Security: a delegation's cap and recipient must be readable
+
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` read `max_value_usd` as
+  a number, or as a plain decimal number written as text (`"1000.50"`). A cap that
+  is there but is anything else, such as an empty string, `"1e3"` or `"0x10"`,
+  makes the delegation exceed its parent, whether or not the parent has a cap.
+- A delegation that names no `delegatee` cannot be continued. The link after it
+  was not checked against anything when the name was `null`.
+
 ## 8.0.1 (2026-12-30)
 
 Version type: patch.

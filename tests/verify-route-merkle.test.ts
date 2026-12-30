@@ -86,6 +86,26 @@ describe('/api/verify/[receiptId] Merkle strictness', () => {
     expect(body.anchor.legacy_refused).toBe(false);
   });
 
+  it('gives an anchor time only once the batch has a transaction', async () => {
+    const tree = buildMerkleTree([state.recomputedHash], { v2: true });
+    state.batch = {
+      batch_id: 'batch-1',
+      merkle_root: tree.root,
+      merkle_alg: MERKLE_V2_ALG,
+      transaction_hash: null,
+      chain_id: 8453,
+      block_number: null,
+      explorer_url: null,
+      created_at: '2026-06-28T00:00:00Z',
+    };
+    const waiting = await (await GET(request(), params())).json();
+    expect(waiting.anchor).toMatchObject({ transaction_hash: null, anchored_at: null });
+
+    state.batch = { ...state.batch, transaction_hash: '0xabc', block_number: 123 };
+    const anchored = await (await GET(request(), params())).json();
+    expect(anchored.anchor).toMatchObject({ transaction_hash: '0xabc', anchored_at: '2026-06-28T00:00:00Z' });
+  });
+
   it('refuses legacy or missing merkle_alg even if a v1-style proof would fold', async () => {
     state.batch = {
       batch_id: 'batch-1',

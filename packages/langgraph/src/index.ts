@@ -12,7 +12,7 @@
  * `reauthorize` until a fresh receipt bound to A-prime is supplied.
  */
 import { makeReceiptGate } from '../../require-receipt/gate.js';
-import { bindToolAction, snapshotToolArguments } from '../../require-receipt/index.js';
+import { bindToolAction, pinnedAudience, requiredAssuranceClass, snapshotToolArguments } from '../../require-receipt/index.js';
 
 type AnyRecord = Record<string, any>;
 
@@ -183,6 +183,10 @@ export function createLangGraphApprovalAdapter(opts: AnyRecord = {}): AnyRecord 
   if (actionFor !== undefined && typeof actionFor !== 'function') {
     throw new TypeError('createLangGraphApprovalAdapter: actionFor must be a function');
   }
+  // A misspelled assurance level, or an audience that names nobody, stops the program
+  // here, before a call can arrive.
+  requiredAssuranceClass(gateOptions, 'createLangGraphApprovalAdapter');
+  pinnedAudience(gateOptions, 'createLangGraphApprovalAdapter');
   const gates = new Map<string, AnyRecord>();
   const gateFor = (action: string): AnyRecord => {
     let gate = gates.get(action);

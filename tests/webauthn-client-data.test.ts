@@ -37,9 +37,17 @@ describe('assertSameOriginWebAuthnResponse', () => {
     expect(() => assertSameOriginWebAuthnResponse(withClientData(clientData))).toThrow(reason);
   });
 
-  it('leaves a missing or non-string clientDataJSON to the library, which refuses it', () => {
-    for (const response of [undefined, null, {}, { response: {} }, { response: { clientDataJSON: 7 } }]) {
+  it('leaves missing client data to the library, which refuses it', () => {
+    for (const response of [undefined, null, {}, { response: {} }]) {
       expect(() => assertSameOriginWebAuthnResponse(response)).not.toThrow();
+    }
+  });
+
+  it.each(['clientDataJSON', 'attestationObject', 'authenticatorData', 'signature'])('refuses a %s that is not text', (name) => {
+    for (const value of [7, 50_000_000, true, null, {}, { length: 50_000_000 }, ['Y2hh']]) {
+      const { response, ...rest } = withClientData(BASE);
+      expect(() => assertSameOriginWebAuthnResponse({ ...rest, response: { ...response, [name]: value } }))
+        .toThrow(`WebAuthn ${name} is not text`);
     }
   });
 });

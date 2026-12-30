@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { revokeHandshake } from '@/lib/handshake';
-import { EP_ERRORS, epProblem, epDbError } from '@/lib/errors';
+import { EP_ERRORS, epProblem, epDbError, protocolWriteProblem } from '@/lib/errors';
 import { validateRevokeBody } from '@/lib/handshake/schema';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
@@ -14,6 +14,7 @@ const MAX_BODY_BYTES = 32 * 1024;
  * POST /api/handshake/[handshakeId]/revoke
  *
  * Revoke an active handshake. Only parties to the handshake may revoke it.
+ * One that is revoked, expired or used is answered with 409.
  */
 export async function POST(
   request: NextRequest,
@@ -21,6 +22,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     const { handshakeId } = await params;
@@ -37,13 +39,17 @@ export async function POST(
     const supabase = getGuardedClient();
     const entityId = authEntityId(auth);
 
-    const { data: party } = await supabase
+    const { data: party, error: partyError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', entityId)
+      .limit(1) // an entity can have more than one role
       .maybeSingle();
 
+    if (partyError?.code === '22P02') {
+      return EP_ERRORS.BAD_REQUEST('The handshake ID must be a UUID');
+    }
     if (!party) {
       return epProblem(403, 'not_party', 'Only parties to the handshake may revoke it');
     }
@@ -62,7 +68,10 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
+    if (err.name === 'HandshakeError' && err.status < 500) {
+      return epProblem(err.status, err.code.toLowerCase(), err.message);
+    }
     logger.error('Handshake revocation error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Handshake revocation');
   }
 }

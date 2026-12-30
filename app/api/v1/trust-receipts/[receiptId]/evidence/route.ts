@@ -17,9 +17,18 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
+import {
+  approvalProgress,
+  describeApproval,
+  evaluateReceiptApprovals,
+  receiptNeedsSeveralPeople,
+} from '@/lib/guard-approvals.js';
+import { approvedValues, describeOutcomeReport } from '@/lib/execution/outcome-report';
 import { signEvidenceReceipt } from '@/lib/guard-evidence-receipt.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
+import { loadReceiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import { canReadReceipt } from '@/lib/tenant-binding';
 
 export async function GET(
@@ -82,11 +91,21 @@ export async function GET(
     const approved = findBoundSignoffDecision(events, created, 'guard.signoff.approved');
     const rejected = findBoundSignoffDecision(events, created, 'guard.signoff.rejected');
     const replays = events.filter((e) => e.event_type === 'guard.trust_receipt.replay_attempt');
-    // A healthy timeline has exactly one terminal decision for a signoff. If a
-    // corrupt/imported timeline carries both outcomes, do not choose one.
-    const terminalDecisions = [approved, rejected].filter(Boolean);
-    const decisionEvidence = terminalDecisions.length === 1
-      ? buildPortableSignoffDecision(terminalDecisions[0])
+    // The same function decides here, at consume and in every status answer
+    // whether the recorded approvals meet what the receipt requires.
+    const approval = await evaluateReceiptApprovals(supabase, { created, events });
+
+    // The receipt's decision, not one person's. When several people must
+    // approve, one approval decides nothing yet, and a rejection by any of them
+    // does. A single signoff has exactly one terminal decision; if a corrupt or
+    // imported timeline carries both outcomes, do not choose one.
+    const severalPeople = receiptNeedsSeveralPeople(base);
+    const decidedBy = severalPeople
+      ? rejected || (approval.satisfied ? approval.counted[0] : null)
+      : approved || rejected;
+    const contradictory = !severalPeople && approved && rejected;
+    const decisionEvidence = decidedBy && !contradictory
+      ? buildPortableSignoffDecision(decidedBy)
       : null;
 
     // ── Signed, offline-verifiable receipt (EP-RECEIPT-v1) ───────────────
@@ -96,11 +115,17 @@ export async function GET(
     // endpoint serves, consumable by @emilia-protocol/verify's verifyReceipt()
     // / examples/executor_approval_gate.py with NO trust in this server. signEvidenceReceipt
     // returns null for any receipt it cannot honestly sign (pending, denied,
-    // rejected, expired, or missing signed material); in that case we keep
+    // rejected, expired, missing signed material, or fewer approvals than the
+    // receipt requires — for a two-person receipt also when the deployment does
+    // not enforce the second person at consume); in that case we keep
     // returning the existing unsigned ep-guard-evidence-v1 packet below and
-    // fabricate nothing.
+    // fabricate nothing. The same goes for a signature under a revoked key, which
+    // nobody may accept. The signed payload also says for whom the receipt is.
+    // That is the account that CREATED it, not the one that reads it here.
+    let audience: string | null = null;
     let signed: ReturnType<typeof signEvidenceReceipt> = null;
     try {
+      audience = await loadReceiptAudience(supabase, created);
       signed = signEvidenceReceipt({
         receiptId,
         base,
@@ -108,7 +133,10 @@ export async function GET(
         rejected: rejected || null,
         consumed: consumed || null,
         issuedAt: created.created_at,
+        approval,
+        audience,
       });
+      if (signed) await assertSigningKeyNotRevoked(signed.document.signature.key_id);
     } catch (e) {
       // Never let signing failure break evidence retrieval — degrade to the
       // unsigned packet. Log so SIEM sees a key/material problem.
@@ -128,6 +156,8 @@ export async function GET(
       verify_with: '@emilia-protocol/verify',
       receipt_id: receiptId,
       organization_id: base.organization_id,
+      // The value a checker of this receipt has to be set to (option `audience`).
+      audience,
       actor: {
         id: created.actor_id,
         type: created.actor_type,
@@ -138,6 +168,7 @@ export async function GET(
         action_hash: base.action_hash,
         before_state_hash: base.before_state_hash,
         after_state_hash: base.after_state_hash,
+        approved_values: approvedValues(base.execution_binding),
       },
       policy: {
         id: base.policy_id,
@@ -148,13 +179,21 @@ export async function GET(
       },
       signoff: {
         required: base.signoff_required,
-        approver_id: (approved || rejected)?.actor_id || null,
-        recorded_decision: approved ? 'approved' : (rejected ? 'denied' : null),
+        // How many different people the receipt requires, how many approvals
+        // count so far, and everyone who gave one. Until the count is met the
+        // receipt has no decision: the members below stay null.
+        ...approvalProgress(approval),
+        approvals: approval.counted.map((event) => ({
+          ...describeApproval(event),
+          decision_evidence: buildPortableSignoffDecision(event),
+        })),
+        approver_id: decidedBy?.actor_id || null,
+        recorded_decision: decidedBy ? (decidedBy === rejected ? 'denied' : 'approved') : null,
         // `decision` is populated only when the terminal outcome is itself
         // present in portable, device-signed evidence. Callers that only need
         // the operator's audit view can inspect recorded_decision explicitly.
         decision: decisionEvidence?.decision || null,
-        approved_at: approved?.created_at || null,
+        approved_at: (decidedBy !== rejected && decidedBy?.created_at) || null,
         rejected_at: rejected?.created_at || null,
         decision_evidence_signed: Boolean(decisionEvidence),
         // Class-A approvals and denials use the same portable EP-SIGNOFF-v1
@@ -172,6 +211,9 @@ export async function GET(
         consumed_by_system: consumed?.after_state?.consumed_by_system || null,
         execution_reference_id: consumed?.after_state?.execution_reference_id || null,
       },
+      // What was reported to have run. Null while nobody has reported, which says
+      // nothing about whether the action ran.
+      execution: describeOutcomeReport(events, base.execution_binding),
       replay_attempts: replays.length,
       timeline: events.map((e) => ({
         timestamp: e.created_at,

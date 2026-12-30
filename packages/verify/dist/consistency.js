@@ -23,6 +23,8 @@
  * DOMAIN SEPARATION: this uses the EP-MERKLE-v2 branch construction
  * (SHA-256(0x01 || left || right), hex) so it composes with the v2 inclusion
  * proofs already verified by verifyMerkleAnchor(..., { v2: true }) in index.js.
+ * `left` and `right` are the two children as 64 lowercase hex characters each,
+ * as UTF-8, and not the 32 raw bytes that RFC 6962 and RFC 9162 hash.
  * It stays standalone (no imports from index.js) so it can also be used alone.
  *
  * HONESTY: a consistency proof shows append-only extension between two
@@ -35,7 +37,7 @@ import crypto from 'crypto';
 export const CONSISTENCY_ALG = 'EP-MERKLE-v2';
 const HASH_PREFIX = /^sha256:/i;
 function hexOf(h) {
-    return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+    return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 // EP-MERKLE-v2 branch hash: SHA-256(0x01 || leftHex || rightHex) -> hex.
 // Byte-identical to hashPairV2() in index.js (kept in sync deliberately; this

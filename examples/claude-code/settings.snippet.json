@@ -1,5 +1,5 @@
 {
-  "_comment": "Merge this into .claude/settings.json. The PreToolUse hook gates Bash commands; safe commands pass untouched, dangerous ones require a named-human authorization receipt. Set EMILIA_TRUSTED_KEYS in your environment (printed by mint-poc-receipt.mjs).",
+  "_comment": "Merge this into .claude/settings.json. The PreToolUse hook gates Bash commands; safe commands pass untouched, dangerous ones require a named-human authorization receipt. Set EMILIA_TRUSTED_KEYS in your environment (printed by mint-poc-receipt.mjs). Keep the CLAUDE_PROJECT_DIR path and onFailure: without them a hook that cannot start does not stop the command.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./examples/claude-code/receipt-hook.mjs"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/examples/claude-code/receipt-hook.mjs\"",
+            "onFailure": "block"
           }
         ]
       }

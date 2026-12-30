@@ -799,6 +799,48 @@ test('AUDIT: an unknown / mis-cased required tier fails CLOSED (no silent downgr
   assert.equal(out.reason, 'unknown_required_tier');
 });
 
+test('REGRESSION: an empty level or a built-in member name is not the software level', async () => {
+  const { pub, privateKey } = makeKey();
+  const g = createGate({ trustedKeys: [pub] });
+  for (const assurance_class of ['', null, 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const out = await g.check({
+      selector: { action_type: 'payment.release', assurance_class },
+      receipt: receipt(privateKey, { action: 'payment.release', outcome: 'allow' }),
+    });
+    assert.equal(out.allow, false, String(assurance_class));
+    assert.equal(out.reason, 'unknown_required_tier');
+  }
+  // Leaving the level out keeps the documented software default.
+  const byDefault = await g.check({
+    selector: { action_type: 'payment.release' },
+    receipt: receipt(privateKey, { action: 'payment.release', outcome: 'allow' }),
+  });
+  assert.equal(byDefault.allow, true, byDefault.reason);
+});
+
+test('REGRESSION: a selector level counts under both spellings, and two that differ are no level', async () => {
+  // The other guards read `assuranceClass` too. Here it was ignored, which left the weakest level.
+  const { pub, privateKey } = makeKey();
+  const g = createGate({ trustedKeys: [pub] });
+  const outcomes = [
+    [{ assuranceClass: 'class_a' }, 'assurance_context_unpinned'],
+    [{ assuranceClass: 'class_a', assurance_class: 'class_a' }, 'assurance_context_unpinned'],
+    [{ assuranceClass: 'Class-A' }, 'unknown_required_tier'],
+    [{ assuranceClass: null }, 'unknown_required_tier'],
+    [{ assuranceClass: 'software', assurance_class: 'class_a' }, 'unknown_required_tier'],
+    [{ assuranceClass: 'class_a', assurance_class: 'software' }, 'unknown_required_tier'],
+  ];
+  for (const [level, reason] of outcomes) {
+    const out = await g.check({
+      selector: { action_type: 'payment.release', ...level },
+      receipt: receipt(privateKey, { action: 'payment.release', outcome: 'allow' }),
+    });
+    assert.equal(out.allow, false, JSON.stringify(level));
+    assert.equal(out.reason, reason, JSON.stringify(level));
+    assert.equal(out.status, 428);
+  }
+});
+
 test('EG-1 signoff helper refuses an unbound action or anonymous approver', () => {
   assert.throws(() => mintDeviceSignoff({ approver: 'ep:approver:test' }), /actionHash/);
   assert.throws(

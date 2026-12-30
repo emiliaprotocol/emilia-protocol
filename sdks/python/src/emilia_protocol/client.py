@@ -9,8 +9,9 @@ import re
 import urllib.error
 import urllib.request
 from copy import deepcopy
-from typing import Any, Callable, Dict, List, Mapping, Optional, Union
-from urllib.parse import quote, urlsplit
+from functools import cache
+from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Union
+from urllib.parse import quote, urljoin, urlsplit
 
 from ._version import __version__
 from .types import (
@@ -40,7 +41,8 @@ from .types import (
 )
 
 
-DEFAULT_BASE_URL = "https://emiliaprotocol.ai"
+# The bare domain redirects to www, and this client refuses redirects.
+DEFAULT_BASE_URL = "https://www.emiliaprotocol.ai"
 _RECEIPT_ID = re.compile(r"^tr_[a-f0-9]{32}$")
 _ACTION_HASH = re.compile(r"^sha256:[a-f0-9]{64}$")
 
@@ -91,6 +93,41 @@ def _normalize_base_url(base_url: str, allow_insecure_http: bool) -> str:
             )
 
     return candidate
+
+
+def _redirect_origin(request_url: str, location: Optional[str]) -> str:
+    """Name a redirect's scheme, host and port; the rest of it can hold secrets."""
+    try:
+        target = urlsplit(urljoin(request_url, location) if location else "")
+    except ValueError:
+        target = urlsplit("")
+    host = target.netloc.rpartition("@")[2]
+    return "{0}://{1}".format(target.scheme, host) if host else "an invalid address"
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Raises instead of following, so only the configured host gets the API key."""
+
+    def http_error_302(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any
+    ) -> NoReturn:
+        fp.close()
+        raise EPError(
+            "EP API redirected to {0}; redirects are refused. Set base_url or "
+            "EP_BASE_URL to the address that serves the API.".format(
+                _redirect_origin(req.full_url, headers.get("Location"))
+            ),
+            status=code,
+            code="redirect_refused",
+        )
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+@cache
+def _opener() -> urllib.request.OpenerDirector:
+    """The opener urlopen uses by default, except that it refuses redirects."""
+    return urllib.request.build_opener(_RefuseRedirects)
 
 
 def _problem_code(payload: Mapping[str, Any]) -> Optional[str]:
@@ -189,10 +226,7 @@ class EPClient:
             try:
                 # The constructor validates the caller-selected URL and refuses
                 # cleartext remote credential transport unless explicitly enabled.
-                with urllib.request.urlopen(  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-                    request,
-                    timeout=self._timeout,
-                ) as response:
+                with _opener().open(request, timeout=self._timeout) as response:
                     raw = response.read().decode("utf-8")
                     if not raw:
                         return {}
@@ -267,7 +301,10 @@ class EPClient:
                 continue
             entity_ref = party.get("entity_ref") or party.get("entityRef")
             role = party.get("role")
-            normalized_parties.append(Party(str(entity_ref or ""), str(role or "")))
+            level = party.get("assurance_level") or party.get("assuranceLevel")
+            normalized_parties.append(
+                Party(str(entity_ref or ""), str(role or ""), str(level) if level else None)
+            )
         params = InitiateHandshakeParams(
             mode=mode,
             policy_id=policy_id,
@@ -327,11 +364,32 @@ class EPClient:
         )
         return Presentation.from_dict(data)
 
-    def verify(self, handshake_id: str) -> VerificationResult:
+    def verify(
+        self,
+        handshake_id: str,
+        nonce: Optional[str] = None,
+        payload: Optional[Mapping[str, Any]] = None,
+        action_hash: Optional[str] = None,
+        policy_hash: Optional[str] = None,
+    ) -> VerificationResult:
+        """Check a handshake against what it was opened for.
+
+        Pass the nonce of its binding, the payload it was opened with (``{}`` if
+        there was none), and the two hashes. The service counts a missing value as a wrong one and then
+        rejects the handshake for good. A handshake is accepted once: asking
+        again does not say ``accepted`` a second time.
+        """
+        given = {
+            "nonce": nonce,
+            "payload": deepcopy(dict(payload)) if payload is not None else None,
+            "action_hash": action_hash,
+            "policy_hash": policy_hash,
+        }
         data = _object_response(
             self._request(
                 "POST",
                 "/api/handshake/{0}/verify".format(quote(handshake_id, safe="")),
+                {name: value for name, value in given.items() if value is not None},
                 auth=True,
             ),
             "verify",
@@ -559,16 +617,24 @@ class EPClient:
 
         signoff: Optional[SignoffRequest] = None
         if receipt.signoff_required or has_quorum_policy:
-            if not has_quorum_policy and not params.approver_id:
+            # The amount decides whether one person or two must approve.
+            two_people = (
+                params.approver_ids
+                if receipt.signoff_tier == "dual" and not has_quorum_policy
+                else None
+            )
+            if not has_quorum_policy and not two_people and not params.approver_id:
                 raise EPError(
-                    "Receipt requires signoff; pass approver_id",
+                    "Receipt requires signoff; pass approver_id "
+                    "(approver_ids when two people must approve)",
                     status=409,
                     code="missing_approver_id",
                 )
             signoff = self.request_signoff(
                 RequestSignoffParams(
                     receipt_id=receipt.receipt_id,
-                    approver_id=params.approver_id,
+                    approver_id=None if two_people else params.approver_id,
+                    approver_ids=two_people,
                     expires_in_minutes=params.signoff_expires_in_minutes,
                     comment=params.signoff_comment,
                 )
@@ -581,7 +647,18 @@ class EPClient:
                     "Signoff request was not confirmed",
                     code="invalid_signoff_response",
                 )
-            if has_quorum_policy:
+            if two_people:
+                asked = {
+                    item.get("approver_id")
+                    for item in signoff.signoffs
+                    if isinstance(item, Mapping) and item.get("signoff_id")
+                }
+                if asked != set(two_people):
+                    raise EPError(
+                        "Signoff requests for both people were not confirmed",
+                        code="invalid_signoff_response",
+                    )
+            elif has_quorum_policy:
                 valid_signoffs = bool(signoff.signoffs) and all(
                     isinstance(item, Mapping) and bool(item.get("signoff_id"))
                     for item in signoff.signoffs

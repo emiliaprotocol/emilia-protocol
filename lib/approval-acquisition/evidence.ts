@@ -7,8 +7,15 @@ import {
   canonicalize,
   getEvidenceSigningKeypair,
 } from '@/lib/guard-evidence-receipt.js';
+import {
+  evaluateReceiptApprovals,
+  receiptNeedsSeveralPeople,
+  type ApprovalVerdict,
+} from '@/lib/guard-approvals.js';
 import { hashCanonicalAction } from '@/lib/guard-policies.js';
+import { receiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import { recomputePaymentReleaseActionIdentity } from './contract.js';
 import type { ApprovalAcquisitionRow } from './store.js';
 
@@ -114,7 +121,7 @@ function signApprovalReceipt(payload: Record<string, any>): SignedApprovalReceip
       algorithm: 'Ed25519',
       signer: payload.issuer,
       key_class: 'C',
-      key_id: 'ep-signing-key-1',
+      key_id: keypair.keyId,
       key_source: 'operator-commit-signing-key',
       value: signatureValue,
     },
@@ -136,7 +143,7 @@ export function deriveApprovalStatus(
   row: ApprovalAcquisitionRow,
   events: Event[],
   now: Date = new Date(),
-  { signer = signApprovalReceipt }: { signer?: Signer } = {},
+  { signer = signApprovalReceipt, approval }: { signer?: Signer; approval?: ApprovalVerdict } = {},
 ): ApprovalPollStatus {
   if (row.status === 'indeterminate') {
     return { status: 'indeterminate', reconciliation: { state: 'required', retry_safe: false } };
@@ -197,6 +204,11 @@ export function deriveApprovalStatus(
   const approvedAt = Date.parse(approved[0].created_at || '');
   if (!Number.isFinite(approvedAt) || approvedAt >= expiresAt) return { status: 'expired' };
 
+  // This flow asks one person, and the receipt it signs names one. A receipt
+  // that needs several people is never approved here, and one person's approval
+  // counts only when the shared verdict (the one consume uses) accepts it.
+  if (receiptNeedsSeveralPeople(base) || (approval && !approval.satisfied)) return { status: 'pending' };
+
   const classA = buildPortableSignoffDecision(approved[0]);
   if (!classA
       || classA.decision !== 'approved'
@@ -207,9 +219,16 @@ export function deriveApprovalStatus(
     return { status: 'not_ready', reason: 'class_a_evidence_unavailable' };
   }
 
+  // For whom the receipt is: the tenant and environment of the key that asked for the
+  // approval. They were stored from the authenticated account and are compared above
+  // with what the receipt itself records.
+  const audience = receiptAudience(row.tenant_id, row.environment);
+  if (!audience) return { status: 'not_ready', reason: 'receipt_audience_unknown' };
+
   const payload = {
     receipt_id: row.receipt_id,
     issuer: 'ep_operator_emilia_primary',
+    audience,
     protocol_version: 'EP-CORE-v1.0',
     profile: 'EP-APPROVAL-v1',
     request_id: row.request_id,
@@ -290,7 +309,19 @@ export async function loadApprovalStatus(
   if (error || !Array.isArray(data) || data.length > MAX_TIMELINE_EVENTS) {
     throw new ApprovalEvidenceError();
   }
-  return deriveApprovalStatus(row, data, now);
+  const created = data.find((event) => event.event_type === 'guard.trust_receipt.created');
+  if (!created) return deriveApprovalStatus(row, data, now);
+  const approval = await evaluateReceiptApprovals(supabase, { created, events: data, now });
+  if (approval.undetermined) throw new ApprovalEvidenceError();
+  const result = deriveApprovalStatus(row, data, now, { approval });
+  if (result.status === 'approved') {
+    try {
+      await assertSigningKeyNotRevoked(result.receipt.signature.key_id);
+    } catch {
+      throw new ApprovalEvidenceError();
+    }
+  }
+  return result;
 }
 
 export const _internals = {

@@ -6,7 +6,17 @@
 // exact action context, optional one-time consumption, and a strict RFC 7807
 // refusal. It never forwards the proof carrier to the protected upstream.
 
-import { approvalActionHash } from './acquisition.js';
+import {
+  approvalActionHash,
+  pinnedAudience,
+  receiptAudienceRefusal,
+  recordedApprovalRefusal,
+} from './acquisition.js';
+import { strictJsonGate } from './strict-json.js';
+
+// The handler applies both to every receipt its `verifyReceipt` accepts. They are
+// exported for verifiers that run without the handler.
+export { receiptAudienceRefusal, recordedApprovalRefusal };
 
 type JsonObject = Record<string, unknown>;
 type HeaderValue = string | string[] | undefined;
@@ -27,6 +37,8 @@ export type EdgeVerificationContext = {
   required_fields: string[];
   caid_selector?: { field: string };
   observed_action?: JsonObject;
+  /** The `audience` option, for a verifier that passes it to verifyEmiliaReceipt. */
+  audience?: string[];
   request: {
     method: string;
     url: string;
@@ -34,8 +46,12 @@ export type EdgeVerificationContext = {
   };
 };
 
+/**
+ * `payload` is for a verifier whose carrier is not the base64 receipt itself: it
+ * returns the signed payload it verified, and the approval rule reads that.
+ */
 export type EdgeVerificationResult =
-  | { ok: true; receipt_id?: string; receiptId?: string; action?: string; bound_action?: string }
+  | { ok: true; receipt_id?: string; receiptId?: string; action?: string; bound_action?: string; payload?: unknown }
   | { ok: false; reason?: string; [key: string]: unknown };
 
 export type EdgeRefusal = {
@@ -85,6 +101,19 @@ export type ReceiptRequiredEdgeOptions = {
   manifestUrl?: string;
   assuranceClass?: 'software' | 'class_a' | 'quorum';
   maxAgeSec?: number;
+  /**
+   * The value, or values, that name you in receipts. An issuer that serves several
+   * relying parties with one key, such as the EMILIA hosted service, says in every
+   * receipt for whom it is, and only a value given here is accepted. Once it is set,
+   * a receipt has to name one.
+   */
+  audience?: string | readonly string[];
+  /**
+   * Accept a receipt that asks for an approval and records none. Set it when
+   * `verifyReceipt` verifies the approval itself (Class A or quorum). It waives no
+   * recorded refusal and no approval that was already used.
+   */
+  allowUnrecordedApproval?: boolean;
   proofHeader?: string;
   maxHeaderBytes?: number;
   maxReceiptBytes?: number;
@@ -111,8 +140,17 @@ const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const FORBIDDEN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const SAFE_VERIFIER_REASONS = new Set([
   'action_mismatch',
+  'approval_already_consumed',
+  'approval_not_granted',
+  'approval_not_recorded',
+  'assurance_decision_not_approved',
+  'assurance_class_unknown',
   'assurance_proof_required',
   'assurance_too_low',
+  'audience_mismatch',
+  'audience_missing',
+  'audience_option_invalid',
+  'audience_unpinned',
   'bad_signature_encoding',
   'malformed_receipt',
   'no_trusted_keys_configured',
@@ -130,6 +168,7 @@ const SAFE_VERIFIER_REASONS = new Set([
   'untrusted_or_invalid_signature',
 ]);
 const UTF8 = new TextEncoder();
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
 
 type NormalizedAuthorization = {
   authorization_endpoint: string;
@@ -370,6 +409,20 @@ function safeVerifierReason(reason: unknown): string {
     : 'receipt_rejected';
 }
 
+/** The payload of the receipt in the proof header, or null when it holds none. */
+function carriedPayload(carrier: string): JsonObject | null {
+  if (!/^(?:[A-Za-z0-9+/]+|[A-Za-z0-9_-]+)={0,2}$/.test(carrier)) return null;
+  try {
+    const binary = atob(carrier.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/'));
+    const text = UTF8_STRICT.decode(Uint8Array.from(binary, (character) => character.charCodeAt(0)));
+    if (!strictJsonGate(text).ok) return null;
+    const document: unknown = JSON.parse(text);
+    return isPlainObject(document) && isPlainObject(document.payload) ? document.payload : null;
+  } catch {
+    return null;
+  }
+}
+
 function requestTarget(request: EdgeRequestLike): { method: string; url: string; instance?: string } {
   const method = typeof request.method === 'string' ? request.method.toUpperCase() : '';
   if (!/^[A-Z][A-Z0-9-]{0,31}$/.test(method)) throw new Error('request_method_invalid');
@@ -386,7 +439,11 @@ function requestTarget(request: EdgeRequestLike): { method: string; url: string;
  * Create a reference edge authorization handler.
  *
  * The injected verifier MUST authenticate the receipt under relying-party pins
- * and bind it to `context.action`. When `consume` is supplied it MUST perform a
+ * and bind it to `context.action`. The handler then applies
+ * `receiptAudienceRefusal` and `recordedApprovalRefusal` to the receipt itself, so a
+ * verifier that checks only the signature cannot let through a receipt that was
+ * issued for somebody else, or an approval that was not given, was refused or
+ * was already used. When `consume` is supplied it MUST perform a
  * durable atomic insert-if-absent and return exactly true only for the winner.
  * Omitting consumption is suitable for verification-only profiles, not for a
  * one-use irreversible consequence boundary.
@@ -421,6 +478,7 @@ export function createReceiptRequiredEdgeHandler(options: ReceiptRequiredEdgeOpt
       && (!Number.isSafeInteger(options.maxAgeSec) || options.maxAgeSec <= 0)) {
     throw new Error('maxAgeSec_invalid');
   }
+  const audience = pinnedAudience(options, 'createReceiptRequiredEdgeHandler');
   if (typeof options.action === 'string' && !ACTION_PATTERN.test(options.action)) {
     throw new Error('action_invalid');
   }
@@ -530,6 +588,7 @@ export function createReceiptRequiredEdgeHandler(options: ReceiptRequiredEdgeOpt
         required_fields: [...requiredFields],
         ...(caidSelector ? { caid_selector: { ...caidSelector } } : {}),
         ...(observedAction ? { observed_action: observedAction } : {}),
+        ...(audience ? { audience: [...audience] } : {}),
         request: {
           method: target.method,
           url: target.url,
@@ -546,6 +605,14 @@ export function createReceiptRequiredEdgeHandler(options: ReceiptRequiredEdgeOpt
       if (!isPlainObject(verified) || verified.ok !== true) {
         return refuse(safeVerifierReason(isPlainObject(verified) ? verified.reason : undefined));
       }
+      const payload = verified.payload === undefined ? carriedPayload(carrier) : verified.payload;
+      if (!isPlainObject(payload)) return refuse('malformed_receipt');
+      const forSomebodyElse = receiptAudienceRefusal(payload, audience);
+      if (forSomebodyElse) return refuse(forSomebodyElse.reason);
+      const approval = recordedApprovalRefusal(payload, {
+        allowUnrecordedApproval: options.allowUnrecordedApproval === true,
+      });
+      if (approval) return refuse(approval.reason);
       const boundAction = typeof verified.action === 'string'
         ? verified.action
         : verified.bound_action;

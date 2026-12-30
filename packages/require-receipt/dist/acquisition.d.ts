@@ -6,6 +6,68 @@ export declare const APPROVAL_REQUEST_ID_PATTERN: RegExp;
 export declare const APPROVAL_POLL_TOKEN_PATTERN: RegExp;
 export declare const APPROVAL_IDEMPOTENCY_KEY_PATTERN: RegExp;
 export declare const APPROVAL_STATUSES: readonly ["pending", "indeterminate", "approved", "denied", "expired", "cancelled"];
+/**
+ * Why this signed payload does not record a given approval, or null.
+ *
+ * Refuses a payload that records its approval as open or refused
+ * (`approval_not_granted`, `assurance_decision_not_approved`) or as already used
+ * (`approval_already_consumed`), and a payload that asks for an approval and
+ * records none (`approval_not_recorded`). The payload is application-defined, so
+ * a status that is not listed here, or an `authorization` block in another
+ * vocabulary, records nothing.
+ *
+ * Null means the issuer signed that the approval was given, or that none was
+ * needed. That is the issuer's statement. Only Class-A or quorum evidence
+ * proves the person's own answer.
+ *
+ * `allowUnrecordedApproval: true` accepts a payload that asks for an approval and
+ * records none. Use it when the approval is verified separately, or when the
+ * issuer is known to sign only after the person has approved. It never waives a
+ * recorded refusal.
+ *
+ * `allowConsumedApproval: true` is for a tool that only reads receipts, such as an
+ * audit. Never set it in front of something that runs the action.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export declare function recordedApprovalRefusal(payload: unknown, { allowUnrecordedApproval, allowConsumedApproval }?: {
+    allowUnrecordedApproval?: boolean;
+    allowConsumedApproval?: boolean;
+}): {
+    reason: string;
+    detail: string;
+} | null;
+/**
+ * Read the `audience` a relying party set: the value that names it in receipts, or
+ * a list of the values it accepts. Leaving it out returns null.
+ *
+ * Anything but a non-empty string, or a non-empty list of them, throws here, when
+ * the guard is built (`audience_option_invalid`). An empty value would otherwise
+ * look like a setting and match nothing. The result is a copy: changing the
+ * caller's list later changes no guard.
+ */
+export declare function pinnedAudience(options: unknown, caller: string): readonly string[] | null;
+/**
+ * Why this signed payload is not for the relying party that set `audience`, or null.
+ *
+ * A signature says who issued a receipt, not for whom. One issuer key can serve
+ * many relying parties, so an issuer that does names the one it means in the signed
+ * member `audience` (docs/trust-receipt-spec.md, section 2). Such a receipt counts
+ * only where exactly that value was set: `audience_mismatch` otherwise, and
+ * `audience_unpinned` where none was set. A payload that names no audience is
+ * refused as `audience_missing` once one was set, and is accepted otherwise.
+ *
+ * Values are compared whole and unchanged. A member that is not a string names
+ * nobody this can recognize, so it never matches.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer signature
+ * has been verified.
+ */
+export declare function receiptAudienceRefusal(payload: unknown, audience?: string | readonly string[] | null): {
+    reason: string;
+    detail: string;
+} | null;
 export declare function approvalActionHash(action: unknown): string;
 export declare function validateApprovalAuthorization(input: unknown): {
     ok: true;

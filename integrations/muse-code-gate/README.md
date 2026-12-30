@@ -120,6 +120,11 @@ server that cannot start aborts the Muse session rather than silently removing
 the Gate tool. Revalidate the configuration against the installed Muse build
 when upgrading.
 
+The generated configuration pins a local demo issuer. With an issuer that signs for others
+too, like the EMILIA hosted service, also set `audience` in `gate-config.json` to your own
+value, `ep:org:<organization id>:<environment>`, or a list of values. Every other receipt
+that names an audience is refused ([where to find your value](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
+
 `authorized-call.json` in the generated directory contains the exact arguments
 and receipt for one local call. The bundled provider is intentionally harmless:
 it appends only an operation digest, CAID, status, and timestamp to

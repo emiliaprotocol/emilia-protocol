@@ -15,6 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import * as nodeV from './index.js';
 import * as webV from './web.js';
 test('browser and Node canonicalizers refuse the same hostile in-memory values', () => {
@@ -54,22 +55,20 @@ function makeReceipt(payload) {
         spki: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     };
 }
-function makeCommitmentProof() {
+// The signature covers the whole proof without its `signature` member.
+function makeCommitmentProof(members = {}) {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-    const commitment = {
-        domain: 'demo',
-        subject: 'vendor:VEND-9821',
-        claim_hash: 'a'.repeat(64),
+    const body = {
+        '@version': 'EP-PROOF-v1',
+        claim: { domain: 'demo' },
+        commitment: { domain: 'demo', subject: 'vendor:VEND-9821', claim_hash: 'a'.repeat(64) },
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        ...members,
     };
-    const sig = crypto.sign(null, Buffer.from(canon(commitment), 'utf8'), privateKey);
+    const sign = (value) => crypto.sign(null, Buffer.from(canon(value), 'utf8'), privateKey).toString('base64url');
     return {
-        proof: {
-            '@version': 'EP-PROOF-v1',
-            claim: { domain: 'demo' },
-            commitment,
-            expires_at: new Date(Date.now() + 60_000).toISOString(),
-            signature: { algorithm: 'Ed25519', value: sig.toString('base64url') },
-        },
+        proof: { ...body, signature: { algorithm: 'Ed25519', value: sign(body) } },
+        commitmentOnly: { ...body, signature: { algorithm: 'Ed25519', value: sign(body.commitment) } },
         spki: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     };
 }
@@ -176,6 +175,81 @@ test('receipt: bad version — both reject with same error path', async () => {
     assert.equal(b.valid, false);
     assert.deepEqual(b.checks, a.checks);
 });
+// ─── receipt anchor shape ───────────────────────────────────────────────────
+// The Python and Go suites run the same table: test_receipt_shapes.py and
+// verify_test.go.
+function makeAnchoredReceipt() {
+    const { doc, spki } = makeReceipt({ receipt_id: 'tr_anchor_shape', issuer: 'demo' });
+    const sha = (...parts) => {
+        const hash = crypto.createHash('sha256');
+        for (const part of parts)
+            hash.update(part);
+        return hash.digest('hex');
+    };
+    const leaf_hash = sha(Buffer.from([0x00]), canon(doc.payload));
+    const sibling = sha('sibling');
+    const anchor = {
+        alg: 'EP-MERKLE-v2',
+        leaf_hash,
+        merkle_proof: [{ hash: sibling, position: 'right' }],
+        merkle_root: sha(Buffer.from([0x01]), leaf_hash, sibling),
+    };
+    return { doc, spki, anchor };
+}
+function without(anchor, member) {
+    const copy = { ...anchor };
+    delete copy[member];
+    return copy;
+}
+// Both verifiers return exactly this result, by default with and without the
+// legacy opt-in.
+async function assertAnchorResult(doc, spki, anchor, error, modes = [{}, { allowLegacyMerkle: true }]) {
+    const expected = {
+        valid: anchor !== false,
+        checks: { version: true, signature: true, anchor },
+        ...(error === undefined ? {} : { error }),
+    };
+    const label = `anchor: ${JSON.stringify(doc.anchor)}`;
+    for (const opts of modes) {
+        assert.deepEqual(nodeV.verifyReceipt(doc, spki, opts), expected, `node, ${label}`);
+        assert.deepEqual(await webV.verifyReceipt(doc, spki, opts), expected, `web, ${label}`);
+    }
+}
+test('receipt anchor: a missing or null member is no anchor', async () => {
+    const { doc, spki } = makeAnchoredReceipt();
+    await assertAnchorResult(doc, spki, null);
+    await assertAnchorResult({ ...doc, anchor: null }, spki, null);
+});
+test('receipt anchor: a complete anchor is checked, including an empty proof', async () => {
+    const { doc, spki, anchor } = makeAnchoredReceipt();
+    await assertAnchorResult({ ...doc, anchor }, spki, true);
+    const oneLeaf = { ...anchor, merkle_proof: [], merkle_root: anchor.leaf_hash };
+    await assertAnchorResult({ ...doc, anchor: oneLeaf }, spki, true);
+});
+test('receipt anchor: a complete legacy anchor verifies only under the opt-in', async () => {
+    const { doc, spki, anchor } = makeAnchoredReceipt();
+    const pair = [anchor.leaf_hash, anchor.merkle_proof[0].hash].sort();
+    const legacy = {
+        ...without(anchor, 'alg'),
+        merkle_root: crypto.createHash('sha256').update(pair.join('')).digest('hex'),
+    };
+    await assertAnchorResult({ ...doc, anchor: legacy }, spki, false, undefined, [{}]);
+    await assertAnchorResult({ ...doc, anchor: legacy }, spki, true, undefined, [{ allowLegacyMerkle: true }]);
+});
+test('receipt anchor: any other value is refused with a reason', async () => {
+    const { doc, spki, anchor } = makeAnchoredReceipt();
+    const refused = [
+        'x', '', [1], [], 1, 0, true, false,
+        {}, { alg: 'EP-MERKLE-v2' },
+        ...['leaf_hash', 'merkle_proof', 'merkle_root'].map((member) => without(anchor, member)),
+        ...[null, '', 5, 0, false, [], {}].map((leaf_hash) => ({ ...anchor, leaf_hash })),
+        ...[null, 'x', '', 5, 0, false, {}].map((merkle_proof) => ({ ...anchor, merkle_proof })),
+        ...[null, '', 5, 0, false, [], {}].map((merkle_root) => ({ ...anchor, merkle_root })),
+    ];
+    for (const value of refused) {
+        await assertAnchorResult({ ...doc, anchor: value }, spki, false, 'anchor_incomplete: an anchor must be an object with a string leaf_hash, an array merkle_proof and a string merkle_root');
+    }
+});
 // ─── Merkle anchor ────────────────────────────────────────────────────────────
 test('merkle anchor: valid inclusion proof — both reconstruct the root', async () => {
     const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
@@ -193,10 +267,51 @@ test('merkle anchor: valid inclusion proof — both reconstruct the root', async
     assert.equal(nodeV.verifyMerkleAnchor(leaf, badProof, root), false);
     assert.equal(await webV.verifyMerkleAnchor(leaf, badProof, root), false);
 });
+test('receipt anchor: present but incomplete — both reject; absent, null or complete — both accept', async () => {
+    const { doc, spki } = makeReceipt({ receipt_id: 'tr_web_anchor', issuer: 'demo' });
+    const leaf = crypto.createHash('sha256').update(Buffer.concat([Buffer.from([0]), Buffer.from(canon(doc.payload), 'utf8')])).digest('hex');
+    const anchor = { alg: 'EP-MERKLE-v2', leaf_hash: leaf, merkle_proof: [], merkle_root: leaf };
+    await assertEquivalentReceipt({ ...doc, anchor }, spki, true);
+    await assertEquivalentReceipt({ ...doc, anchor: null }, spki, true);
+    for (const incomplete of [
+        {}, { ...anchor, leaf_hash: '' }, { ...anchor, merkle_root: '' }, { ...anchor, merkle_proof: null },
+        { ...anchor, merkle_proof: {} }, { alg: anchor.alg, merkle_root: leaf }, 'pending', [], 1, false, '',
+    ]) {
+        await assertEquivalentReceipt({ ...doc, anchor: incomplete }, spki, false);
+        const web = await webV.verifyReceipt({ ...doc, anchor: incomplete }, spki);
+        assert.deepEqual(web, nodeV.verifyReceipt({ ...doc, anchor: incomplete }, spki));
+        assert.equal(web.checks.anchor, false);
+        assert.match(web.error, /^anchor_incomplete: /);
+    }
+});
 // ─── commitment proofs (Ed25519) ───────────────────────────────────────────────
 test('commitment proof: signed proof — both accept', async () => {
     const { proof, spki } = makeCommitmentProof();
     await assertEquivalentProof(proof, spki, undefined, true);
+    const { proof: openEnded, spki: key } = makeCommitmentProof({ expires_at: null });
+    await assertEquivalentProof(openEnded, key, undefined, true);
+});
+test('commitment proof: anything changed after signing, or signed too narrowly — both reject', async () => {
+    const { proof, commitmentOnly, spki } = makeCommitmentProof();
+    for (const changed of [
+        { ...proof, claim: { domain: 'other' } },
+        { ...proof, expires_at: '2099-01-01T00:00:00Z' },
+        { ...proof, commitment: { ...proof.commitment, subject: 'vendor:OTHER' } },
+        { ...proof, signature: { ...proof.signature, algorithm: 'none' } },
+        commitmentOnly,
+        { ...commitmentOnly, claim: { domain: 'other' }, expires_at: '2099-01-01T00:00:00Z' },
+    ])
+        await assertEquivalentProof(changed, spki, undefined, false);
+});
+test('commitment proof: signed end dates — both read them the same way', async () => {
+    const at = (ms) => new Date(Date.now() + ms).toISOString();
+    for (const [expiresAt, valid] of [
+        [at(60_000), true], [at(-60_000), false], ['2099-01-01T00:00:00+02:00', true], ['2099-01-01T00:00:00+24:00', false],
+        ['2099-01-01T00:00:00', false], ['2099-01-01', false], ['2099-02-30T00:00:00Z', false], ['never', false], [0, false], ['', false],
+    ]) {
+        const { proof, spki } = makeCommitmentProof({ expires_at: expiresAt });
+        await assertEquivalentProof(proof, spki, undefined, valid);
+    }
 });
 test('commitment proof: unsigned proof — both reject by default', async () => {
     const proof = {
@@ -378,5 +493,12 @@ test('signoff: run 12 random key pairs — DER→raw conversion never diverges',
     for (let i = 0; i < 12; i++) {
         const { signoff, spki } = makeSignoff();
         await assertEquivalentSignoff(signoff, spki, { rpId: 'emiliaprotocol.ai' }, true);
+    }
+});
+test('receipt: both builds give the published answer to every official EP-RECEIPT-v1 vector', async () => {
+    const { vectors } = JSON.parse(readFileSync(new URL('../../conformance/vectors/receipts.v1.json', import.meta.url), 'utf8'));
+    for (const { id, document, public_key: publicKey, expect } of vectors) {
+        assert.equal(nodeV.verifyReceipt(document, publicKey).valid, expect.valid, `Node: ${id}`);
+        assert.equal((await webV.verifyReceipt(document, publicKey)).valid, expect.valid, `browser: ${id}`);
     }
 });

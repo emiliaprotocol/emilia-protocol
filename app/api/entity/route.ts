@@ -7,6 +7,7 @@ import { isPublicEntityRegistrationEnabled } from '@/lib/env';
 // API key generated inline — no dependency on lib/supabase internals
 import { epProblem } from '@/lib/errors';
 import { readLimitedJson } from '@/lib/http/body-limit';
+import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 
 const MAX_ENTITY_BYTES = 8 * 1024;
 
@@ -116,6 +117,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       name,
       public_key: publicKeyB64,
       api_key: apiKey,
+      // As in POST /api/entities/register: whom the receipts of this key are for.
+      receipt_audience: accountReceiptAudience({ entity: { organization_id: organizationId } }),
     }, { status: 201 });
   } catch (err) {
     logger.error('[entity/route] Unhandled error:', err);

@@ -11,9 +11,24 @@
 // resolver does the live, not-revoked authority check (revocation-at-execution).
 // See docs/gov-readiness/ASSURANCE-TIER-ENFORCEMENT.md.
 
+import { evaluateGuardPolicy, GUARD_ACTION_TYPES } from './guard-policies.js';
+
 /** Required distinct, valid approvals for a value tier. dual -> 2, else 1. */
 export function requiredApprovalsForTier(tier?: string | null): number {
   return tier === 'dual' ? 2 : 1;
+}
+
+/**
+ * How many different people must approve releasing this payment. Asked of the
+ * policy engine itself, so a surface can name them before it creates anything
+ * and cannot disagree with the tier the receipt will carry.
+ */
+export function approvalsForPaymentRelease(amount: number, currency: string): number {
+  return requiredApprovalsForTier(evaluateGuardPolicy({
+    actionType: GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE,
+    amount,
+    currency,
+  }).signoffTier);
 }
 
 /** A single approval record attached to a trust receipt consume request. */

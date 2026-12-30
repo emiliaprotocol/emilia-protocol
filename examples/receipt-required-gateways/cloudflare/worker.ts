@@ -2,7 +2,10 @@
 // Reference / experimental. Not production audited.
 /// <reference path="./cloudflare-reference.d.ts" />
 
-import { createReceiptRequiredEdgeHandler } from '../../../packages/require-receipt/src/edge.js';
+import {
+  createReceiptRequiredEdgeHandler,
+  recordedApprovalRefusal,
+} from '../../../packages/require-receipt/src/edge.js';
 import { strictJsonGate } from '../../../packages/require-receipt/src/strict-json.js';
 import { canonicalize, verifyReceipt as verifyReceiptWeb } from '../../../packages/verify/src/web.js';
 
@@ -16,6 +19,8 @@ type Env = {
   EP_MAX_AGE_SEC?: string;
   EP_MAX_BODY_BYTES?: string;
   EP_TRUSTED_KEYS: string;
+  /** Who you are in receipts, as a JSON array. Needed when a trusted key signs for others too. */
+  EP_RECEIPT_AUDIENCE?: string;
   RECEIPT_CONSUMPTION: DurableObjectNamespace;
 };
 
@@ -145,6 +150,8 @@ export default {
         flow: 'EP-APPROVAL-v1',
       },
       requiredFields,
+      // The handler itself asks for whom a verified receipt is.
+      audience: env.EP_RECEIPT_AUDIENCE ? parseJsonArray(env.EP_RECEIPT_AUDIENCE, 'EP_RECEIPT_AUDIENCE') : undefined,
       ...(env.EP_CAID_SELECTOR_FIELD ? { caidSelector: { field: env.EP_CAID_SELECTOR_FIELD } } : {}),
       maxAgeSec,
       maxBodyBytes: positiveInteger(env.EP_MAX_BODY_BYTES, 1024 * 1024),
@@ -197,6 +204,10 @@ export default {
           if (result.valid) { valid = true; break; }
         }
         if (!valid) return { ok: false, reason: 'untrusted_or_invalid_signature' };
+        // The outcome above is the issuer's decision. When it asks for a signoff, the
+        // signed payload must also record that the approval was given.
+        const refusal = recordedApprovalRefusal(payload);
+        if (refusal) return { ok: false, reason: refusal.reason };
         return { ok: true, receipt_id: payload.receipt_id, action: context.action };
       },
       async consume(receiptId, context) {

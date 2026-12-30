@@ -5,7 +5,8 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { open as openSecret } from '@/lib/crypto/secret-box';
 import { canonicalize } from '@/lib/guard-evidence-receipt';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '@/lib/logger.js';
 
@@ -38,6 +39,7 @@ type ReadEpJsonResult =
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epProblem(401, 'unauthorized', auth.error);
 
     const parsed = (await readEpJson(request, MAX_BODY_BYTES, undefined)) as ReadEpJsonResult;
@@ -83,11 +85,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Build receipt payload (canonical format)
     const receiptId = `ep_r_${crypto.randomBytes(16).toString('hex')}`;
     const now = new Date().toISOString();
+    // For whom: the organization of the account, never a value from the body. An
+    // account without one signs with a key that nobody else uses, so its receipts
+    // name no audience.
+    const audience = accountReceiptAudience(auth);
 
     const payload = {
       receipt_id: receiptId,
       issuer,
       subject,
+      ...(audience ? { audience } : {}),
       claim: {
         action_type: actionType,
         outcome,

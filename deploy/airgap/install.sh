@@ -3,14 +3,23 @@
 #
 # install.sh — install EP on the ISOLATED host from the bundle. No network.
 #
-# Run from inside the unpacked bundle directory. Loads images, applies
-# migrations, brings up the internal-only stack, and runs verify.sh.
+# Run from inside the unpacked bundle directory. Loads images, prepares the
+# database, brings up the internal-only stack, and runs verify.sh. Safe to run
+# again, also from a newer bundle: it applies only what is missing.
 #
 # Usage:  ./install.sh
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
+
+compose() { docker compose --env-file .env.airgap -f docker-compose.airgap.yml "$@"; }
+# Runs SQL from standard input as the database superuser. Secrets go this way
+# too, so that they never appear in a process list.
+db() {
+  compose exec -T -e PGOPTIONS='-c client_min_messages=warning' db \
+    psql -qX -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"
+}
 
 echo "▸ Preflight…"
 command -v docker >/dev/null || { echo "✗ docker not found on this host"; exit 1; }
@@ -20,31 +29,70 @@ docker compose version >/dev/null 2>&1 || { echo "✗ 'docker compose' v2 requir
 if grep -q 'CHANGE_ME' .env.airgap; then
   echo "✗ .env.airgap still contains CHANGE_ME placeholders — fill them in first."; exit 1;
 fi
+# shellcheck disable=SC1091
+set -a; . ./.env.airgap; set +a
+require() {
+  [[ "${!1:-}" =~ $2 ]] || {
+    echo "✗ $1 in .env.airgap is missing or malformed. See 'Generate keys' in README.md."; exit 1;
+  }
+}
+require POSTGRES_USER '^[a-z_][a-z0-9_]*$'
+require POSTGRES_PASSWORD '.'
+require POSTGRES_DB '^[a-z_][a-z0-9_]*$'
+require POSTGREST_DB_PASSWORD '^[0-9a-f]{32,}$'
+require SUPABASE_JWT_SECRET '^.{32,}$'
+require SUPABASE_SERVICE_ROLE_KEY '^[^.]+\.[^.]+\.[^.]+$'
+require SUPABASE_ANON_KEY '^[^.]+\.[^.]+\.[^.]+$'
+require EP_COMMIT_SIGNING_KEY '^[A-Za-z0-9+/]{43}=$'
+require EP_AGENT_RECORD_CREATION_CAPABILITY '^earc1_[0-9a-f]{64}$'
 
 echo "▸ Loading images (offline)…"
 docker load -i images.tar
 
 echo "▸ Starting database…"
-docker compose --env-file .env.airgap -f docker-compose.airgap.yml up -d db
-# Wait for health before migrating.
-for i in $(seq 1 40); do
-  if docker compose --env-file .env.airgap -f docker-compose.airgap.yml exec -T db pg_isready -q; then break; fi
-  sleep 2
-done
+compose up -d --wait db
+
+echo "▸ Preparing roles and extensions…"
+db < sql/platform.sql
+db < sql/roles.sql
 
 echo "▸ Applying migrations…"
-# shellcheck disable=SC1091
-set -a; . ./.env.airgap; set +a
-for f in migrations/*.sql; do
-  echo "    $f"
-  docker compose --env-file .env.airgap -f docker-compose.airgap.yml \
-    exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$f"
+db <<'SQL'
+CREATE SCHEMA IF NOT EXISTS ep_install;
+CREATE TABLE IF NOT EXISTS ep_install.migrations (
+  file TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+SQL
+applied="$(db -At -c 'SELECT file FROM ep_install.migrations' </dev/null)"
+skipped="$(awk '!/^#/ && NF { print $1 }' skip-migrations.txt)"
+count=0
+for path in migrations/*.sql; do
+  file="$(basename "$path")"
+  if grep -qxF -- "$file" <<<"$applied"; then continue; fi
+  if grep -qxF -- "$file" <<<"$skipped"; then
+    echo "    skipped, for the hosted database only: $file"; continue
+  fi
+  # One transaction for the migration and its record. (An older file or two
+  # commit by themselves, just before the record.)
+  { cat "$path"; printf "\n;RESET ROLE;\nINSERT INTO ep_install.migrations (file) VALUES ('%s');\n" "$file"; } \
+    | db --single-transaction -f - || { echo "✗ migration failed: $file"; exit 1; }
+  count=$((count + 1))
 done
+echo "    $count applied"
+
+echo "▸ Setting up the rate limiter, the REST login and the creation capability…"
+db < sql/rate-limit.sql
+db >/dev/null <<SQL
+ALTER ROLE authenticator PASSWORD '$POSTGREST_DB_PASSWORD';
+SELECT public.configure_agent_record_creation_capability('$EP_AGENT_RECORD_CREATION_CAPABILITY');
+NOTIFY pgrst, 'reload schema';
+SQL
 
 echo "▸ Starting REST + app…"
-docker compose --env-file .env.airgap -f docker-compose.airgap.yml up -d rest app
+compose up -d rest app
 
 echo "▸ Verifying…"
 ./verify.sh
 
-echo "✓ EP is running, air-gapped, on http://127.0.0.1:8080"
+echo "✓ EP is running, air-gapped, on http://${EP_AIRGAP_APP_ADDRESS:-172.30.250.10}:3000 (from this host only)"

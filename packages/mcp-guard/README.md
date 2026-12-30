@@ -3,11 +3,11 @@
 **EP-MCP middleware — accountability for irreversible MCP tool calls.**
 Reference implementation, **experimental**.
 
-It wraps the function your MCP server already uses to dispatch a tool call. If a
-tool call is flagged **irreversible** (by policy or annotation), it routes
-through **consent → Class-A signoff → an emitted EP-RECEIPT-v1 → an appended
-provenance entry**, then runs the tool. Everything else **passes straight
-through** with no added overhead.
+It wraps the function your MCP server already uses to dispatch a tool call.
+Every call counts as **irreversible** unless you mark the tool as harmless. An
+irreversible call routes through **consent → Class-A signoff → an emitted
+EP-RECEIPT-v1 → an appended provenance entry**, then runs the tool. A tool you
+marked harmless **passes straight through** with no added overhead.
 
 It also ships the **demand hook**: a helper that enforces *"no irreversible tool
 call without a valid receipt"* and returns a clear legacy MCP refusal object —
@@ -153,18 +153,18 @@ const provenanceLedger = await ProvenanceLedger.open({ store: provenanceStore })
 
 // `handleTool(name, args, extra)` is your server's existing dispatcher.
 const guardedHandleTool = withMcpGuard(handleTool, {
-  // 1) Which tools are irreversible? (annotation > policy > default)
+  // 1) Which tools are irreversible? All of them, except those you mark here.
   annotations: {
     release_payment: { irreversible: true, action: 'payment.release' },
     delete_record:   { irreversible: true, action: 'record.delete' },
-    search_entities: { irreversible: false },          // trusted local policy: pass through
+    search_entities: { irreversible: false },          // harmless: pass through
   },
-  policy: (name) => /^(release|delete|wire|transfer)_/.test(name),
   defaultIrreversible: true, // secure default; explicitly annotate read-only tools
 
   // 2) Demand hook config (offline verify; pin the issuers you trust).
   verifyOpts: {
     trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],   // base64url SPKI
+    audience: process.env.EMILIA_AUDIENCE,             // names you, e.g. 'ep:org:acme:production'
     maxAgeSec: 900,
     allowedOutcomes: ['allow', 'allow_with_signoff'],
     assuranceClass: 'class_a',
@@ -194,6 +194,17 @@ const guardedHandleTool = withMcpGuard(handleTool, {
 // Then dispatch through the guarded function instead of the raw one.
 const result = await guardedHandleTool(name, args, { _meta: request.params._meta });
 ```
+
+`assuranceClass` must be exactly `software`, `class_a` or `quorum`, both in
+`verifyOpts` and on a single annotation, where it replaces the shared level for
+that tool. Any other spelling, such as `Class-A`, throws when the guard is
+built. Without a level `withMcpGuard` requires `class_a`.
+
+`verifyOpts.audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: a tool runs only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 Both presented receipts and receipts minted by Path B are reserved before the
 tool is invoked and committed after any invocation attempt. A replay, concurrent
@@ -258,6 +269,11 @@ If consume fails, `handleTool` is never called. If signoff is required and
 `onSignoffRequired` is omitted, the SDK fails closed and the irreversible tool
 does not run.
 
+To report what ran, give `observedAction` in `receiptParams`: the values that were
+really used, taken from the tool's result. A tool that throws or answers
+`isError: true` is not reported as done. Its approval stays used up, and the evidence
+says that nobody reported.
+
 ## The demand hook on its own
 
 Use it anywhere you can read a tool call. Returns a verified result or a
@@ -271,7 +287,7 @@ const d = demandReceipt({
   action: 'payment.release',
   args,                                  // carries __ep.receipt / __ep.receipt_b64 / emilia_receipt
   meta: request.params._meta,            // or x-emilia-receipt header passthrough
-  verifyOpts: { trustedKeys: [issuerPubKey], maxAgeSec: 900 },
+  verifyOpts: { trustedKeys: [issuerPubKey], audience: 'ep:org:acme:production', maxAgeSec: 900 },
 });
 
 if (!d.ok) return d.refusal;             // FAIL CLOSED — hand this back to the agent
@@ -314,9 +330,13 @@ runs.
    `destructiveHint` may only escalate. MCP `readOnlyHint` is advisory and is
    ignored by default; set `trustReadOnlyHints: true` only after independently
    validating the metadata source.
-3. **Policy fn** — `policy(name, args) → boolean` (a throwing policy is treated
-   as irreversible — fail safe)
-4. **Default** — `defaultIrreversible` (true unless you explicitly lower it)
+3. **Policy fn** — an optional `policy(name, args)` for rules that a list of
+   names cannot express. `true` or `{ irreversible: true }` marks the call
+   irreversible. Only the explicit answer `{ irreversible: false }` marks it
+   harmless. A plain `false` marks nothing: rule 4 decides. A throwing policy is
+   treated as irreversible (fail safe).
+4. **Default** — `defaultIrreversible`: every other tool is irreversible unless
+   you set this to `false`
 
 `getAnnotations()` is treated as untrusted registry metadata: it may contribute
 only `destructiveHint`/`readOnlyHint`, cannot replace a locally pinned action or
@@ -369,7 +389,7 @@ and are intentionally adapter-shaped (no-op defaults **fail closed**):
 | Real consent UX | a user-facing consent surface | `requestConsent` |
 | Class-A signoff | a WebAuthn / hardware authenticator + a named approver | `requestClassASignoff` |
 | Mint EP-RECEIPT-v1 | an EP host **or** `@emilia-protocol/issue` + signing keys | `issueReceipt` |
-| Offline verify | pinned issuer public keys | `verifyOpts.trustedKeys` |
+| Offline verify | pinned issuer public keys, and the audience that names you | `verifyOpts.trustedKeys`, `verifyOpts.audience` |
 
 Without adapters you can still exercise: classification, the **demand hook**
 against a pre-issued receipt, the **402 refusal** path, and the **provenance

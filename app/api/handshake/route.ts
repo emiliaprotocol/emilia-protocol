@@ -2,9 +2,9 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { initiateHandshake, listHandshakes } from '@/lib/handshake';
-import { epProblem } from '@/lib/errors'; // retained for edge-case compat
+import { EP_ERRORS, epProblem } from '@/lib/errors'; // retained for edge-case compat
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
-import { epError } from '@/lib/errors/response';
+import { epError, epHandshakeRefusal } from '@/lib/errors/response';
 import { validateInitiateBody } from '@/lib/handshake/schema';
 import { validateHandshakeCreate } from '@/lib/validation/schemas';
 import { readEpJson } from '@/lib/http/route-body';
@@ -82,6 +82,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const parsed = await readEpJson(request, MAX_BODY_BYTES);
@@ -123,6 +124,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
+    if (err.name === 'HandshakeError' && err.code === 'POLICY_NOT_FOUND') {
+      return epError(EP_ERROR_CODES.POLICY_NOT_FOUND,
+        'policy_id must be the ID of a handshake policy. List them with GET /api/handshake-policies.');
+    }
+    const refusal = epHandshakeRefusal(err);
+    if (refusal) return refusal;
     logger.error('Handshake initiation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }
@@ -138,6 +145,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { searchParams } = new URL(request.url);

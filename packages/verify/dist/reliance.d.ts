@@ -3,6 +3,23 @@ export declare const RELIANCE_KERNEL_VERSION = "EP-RELIANCE-KERNEL-v1";
 export declare const RELIANCE_PROFILE_VERSION = "EP-RELIANCE-PROFILE-v1";
 /** The CLOSED reliance verdict set. `rely` is the only success. */
 export declare const RELIANCE_VERDICTS: readonly string[];
+/**
+ * One question to the relying party's consumption lookup. The first question
+ * names the receipt. Then comes one per counted approval, naming what the human
+ * signed: `approval_id` is the digest of the signed Authorization Context, and
+ * `nonce` and `authorization_instance` are that context's own members, where it
+ * has them. An approval question carries no receipt id, so it is the same
+ * question for every receipt built around that approval.
+ */
+export type RelianceConsumptionKey = {
+    receipt_id: string | null;
+    action_hash: string;
+} | {
+    approval_id: string;
+    action_hash: string;
+    nonce?: unknown;
+    authorization_instance?: unknown;
+};
 declare function strictInstantMs(value: unknown): number;
 declare function toMs(t: unknown): number;
 declare function pubKeyB64u(pub: unknown): string | null;
@@ -39,8 +56,11 @@ declare function signedActionMaterial(receipt: Obj, approvalContexts: Obj[]): Ob
  * @param {object} [input.relying_party_profile] EP-RELIANCE-PROFILE-v1 (the pins)
  * @param {number|string|Date} [input.now]
  * @param {object} [opts]                     { approverKeys, logPublicKey, rpId, revokerKeys,
- *                                              isConsumed({receipt_id, action_hash}): boolean }
- * @returns {{ verdict:string, rely:boolean, reasons:string[], checks:object, profile:object }}
+ *                                              isConsumed(key: RelianceConsumptionKey): boolean }
+ *   `isConsumed` is asked once about the receipt and once about every counted
+ *   approval. `rely` needs `false` to each. A relying party that acts on `rely`
+ *   records every key in the result's `consumption_keys`, in one atomic step.
+ * @returns {{ verdict:string, rely:boolean, reasons:string[], checks:object, profile:object, consumption_keys?:RelianceConsumptionKey[] }}
  */
 export declare function evaluateReliance(input?: Obj, opts?: Obj): Obj;
 /** Structural validation of an EP-RELIANCE-PROFILE-v1. Evaluation gates on this. */

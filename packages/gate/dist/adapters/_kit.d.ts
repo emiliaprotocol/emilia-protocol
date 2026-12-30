@@ -5,6 +5,10 @@
  * gate.run(), and FAIL CLOSED — if the gate refuses, the real client call is
  * never made and we throw EMILIA_RECEIPT_REQUIRED.
  *
+ * The gate's manifest must list the op. An adapter call names a destructive
+ * operation, so it is never treated as an unlisted harmless one: it is refused
+ * with `action_not_in_manifest` even by a gate built with `unlistedActions: 'pass'`.
+ *
  * An op spec is: { selector, observed(params) -> {fields...},
  * actuator?(params, observed) -> {fields...}, perform(client, actuator) -> result }.
  * `observed` must return the same material fields the action pack binds, drawn

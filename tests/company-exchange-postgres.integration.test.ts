@@ -96,7 +96,7 @@ suite('the exchange', () => {
       const instruction = await sign();
       const result: any = await clearAs(acme, instruction);
       expect(result.clearing).toEqual({
-        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, total: DETAILS.total, approvedAt: null, similar: [], expiresAt: expect.any(Number),
+        id: expect.any(String), job: 'PO-1001', action: ACTION, details: DETAILS, total: DETAILS.total, approvedAt: null, passkey: null, similar: [], expiresAt: expect.any(Number),
         from: { company: northwind.domain, account: expect.stringMatching(/^[0-9a-f]{32}$/), since: expect.any(Number), person: { name: 'Dana Reyes', email: dana.login }, agent: 'Buying agent' },
       });
       // Anyone with the exchange's public key can check it later.
@@ -390,10 +390,10 @@ suite('the exchange', () => {
     });
     it('keeps two companies and two kinds of action apart', async () => {
       await go(acme, await sign());
-      const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action: 'order.change' }, northwind.key);
-      await setTerms(acme, 'never', FIELDS, 'order.change');
-      const changer = await addAgent('Changer', 'never', body.authority_id);
-      expect(await outcomeOf(clearAs(acme, await sign({ action: 'order.change' }, changer), { action: 'order.change' }))).toBe('go');
+      const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action: 'order.cancel' }, northwind.key);
+      await setTerms(acme, 'never', FIELDS, 'order.cancel');
+      const canceller = await addAgent('Canceller', 'never', body.authority_id);
+      expect(await outcomeOf(clearAs(acme, await sign({ action: 'order.cancel' }, canceller), { action: 'order.cancel' }))).toBe('go');
     });
     it('points out the same details under another number', async () => {
       await go(acme, await sign());
@@ -546,6 +546,55 @@ suite('the exchange', () => {
       expect(await at({ amount, currency: 'USD' })).toBe('person_must_approve');
       expect(await at(undefined)).toBe('person_must_approve');
     });
+    const FREE = { amount: '0', currency: 'USD' };
+    describe.each([
+      // The details that the company page offers for each, and where a changed order goes.
+      ['supplier.bank_account.change', { bank_account: { type: 'text', label: 'Bank account' }, start_date: { type: 'date', label: 'Start date' } }, { bank_account: 'DE89 3704 0044 0532 0130 00', start_date: '2027-01-15' }],
+      ['order.change', { order: { type: 'text', label: 'Order' }, change: { type: 'text', label: 'Change' }, deliver_to: { type: 'text', label: 'Deliver to' } }, { order: 'PO-7', change: 'Another address', deliver_to: '1 Main Street, Springfield' }],
+    ] as [string, Record<string, { type: string; label: string }>, Record<string, string>][])('for %s', (CHANGE, fields, details) => {
+      const request = async (agentRule: unknown, total: unknown) => {
+        const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action: CHANGE }, northwind.key);
+        return sign({ action: CHANGE, job: 'CHANGE-1', fields, details, total }, await addAgent('Changing agent', agentRule, body.authority_id));
+      };
+      const answer = async (instruction: string) => outcomeOf(clearAs(acme, instruction, { action: CHANGE }));
+
+      it.each([
+        ['never', 'never', FREE], ['never', 'never', undefined], [UNDER_5000, UNDER_5000, FREE], [UNDER_5000, UNDER_5000, undefined], [UNDER_5000, UNDER_5000, { amount: '1', currency: 'USD' }],
+        ['never', UNDER_5000, FREE], [UNDER_5000, 'never', FREE], ['always', 'never', FREE], ['never', 'always', FREE],
+      ])('is needed every time: Acme chose %j, Northwind chose %j, the request costs %j', async (acmeRule, agentRule, total) => {
+        await setTerms(acme, acmeRule, fields, CHANGE);
+        expect(await answer(await request(agentRule, total))).toBe('person_must_approve');
+      });
+      it.each([['yes', 'go'], ['no', 'person_refused']] as const)('takes what Dana answers with her passkey: %s', async (decision, expected) => {
+        await setTerms(acme, 'never', fields, CHANGE);
+        const { passkey } = await setUpPasskey();
+        const instruction = await request('never', FREE);
+        expect(await answer(instruction)).toBe('person_must_approve');
+        const { shown } = await decide(instruction, passkey, decision);
+        expect(shown).toMatchObject({ action: CHANGE, details: Object.entries(details).map(([name, value]) => ({ label: fields[name].label, value })) });
+        const result: any = await clearAs(acme, instruction, { action: CHANGE });
+        expect(await outcomeOf(result)).toBe(expected);
+        if (decision === 'yes') expect(result.clearing).toMatchObject({ details, approvedAt: expect.any(Number) });
+      });
+      it('is what the terms and the company page say, whatever was chosen', async () => {
+        expect((await setTerms(acme, 'never', fields, CHANGE)).body).toEqual({ action: CHANGE, fields, person: 'always' });
+        const { accepts } = await (await web('GET', `/api/v1/exchange/terms?company=${acme.domain}`)).json();
+        const said = Object.fromEntries(accepts.map((t: any) => [t.action, t.person]));
+        expect(said).toEqual({ [CHANGE]: 'always', [ACTION]: 'never' });
+        const mine = await (await web('GET', '/api/v1/exchange/account', undefined, acme.key)).json();
+        expect(mine.always_a_person).toEqual(['order.change', 'supplier.bank_account.change']);
+        expect(Object.fromEntries(mine.terms.map((t: any) => [t.action_type, t.person_rule]))).toEqual(said);
+      });
+    });
+    it.each([['order.place', 'person_must_approve'], ['quote.accept', 'person_must_approve'], ['order.cancel', 'go'], ['return.request', 'go']])('asks what an order or a quote costs, and takes 0 only for what costs nothing: %s', async (action, expected) => {
+      await setTerms(acme, UNDER_5000, FIELDS, action);
+      const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action }, northwind.key);
+      const agent = await addAgent('Agent with a limit', UNDER_5000, body.authority_id);
+      const ask = async (total: unknown, job: string) => outcomeOf(clearAs(acme, await sign({ action, job, total }, agent), { action }));
+      expect(await ask(FREE, 'Z-1')).toBe(expected);
+      expect(await ask({ amount: '0.00', currency: 'USD' }, 'Z-2')).toBe(expected);
+      expect(await ask({ amount: '1200', currency: 'USD' }, 'Z-3')).toBe('go');
+    });
     it('compares every amount with the limit, not only the total', async () => {
       expect(await outcomeOf(clearAs(acme, await sign({ details: BIG, total: { amount: '1', currency: 'USD' } })))).toBe('person_must_approve');
       expect(await outcomeOf(clearAs(acme, await sign({ total: { amount: '1e3', currency: 'USD' } })))).toBe('instruction_not_valid');
@@ -645,8 +694,12 @@ suite('the exchange', () => {
       for (const invite of ['x', first.invite]) expect(refusal(await exchange('/passkeys/show', { invite }))).toEqual([410, 'invite_not_usable']);
       expect(refusal((await setUpPasskey(dana, { challenge: 'AAAA' })).result)).toEqual([409, 'passkey_not_usable']);
       expect(refusal((await setUpPasskey(dana, { origin: 'https://evil.example' })).result)).toEqual([409, 'passkey_not_usable']);
+      // Which passkey has to confirm a new one, and what else can, is in ./company-passkeys-postgres.integration.test.ts.
       const second = await setUpPasskey();
-      expect((await (await web('GET', '/api/v1/exchange/account', undefined, northwind.key)).json()).passkeys).toMatchObject([{ subject_ref: dana.login, ended_at: null }]);
+      expect(refusal(second.result)).toEqual([409, 'passkey_needs_confirmation']);
+      const { challenge, rpId } = second.result.body.confirm;
+      expect((await exchange('/passkeys/register', { invite: second.invite, response: second.response, confirmation: first.passkey.sign({ challenge, rpId }, { origin: BASE }) })).body).toEqual({ registered: true });
+      expect((await (await web('GET', '/api/v1/exchange/account', undefined, northwind.key)).json()).passkeys).toMatchObject([{ credential_id: second.passkey.credential().id, ended_at: null }, { credential_id: first.passkey.credential().id, ended_at: expect.any(String) }]);
       expect(refusal((await decide(await sign({ details: BIG }), first.passkey, 'yes')).result)).toEqual([409, 'passkey_not_usable']);
       expect((await decide(await sign({ details: BIG, job: 'PO-2' }), second.passkey, 'yes')).result.status).toBe(200);
       expect(refusal(await exchange('/passkeys/invite', { email: `nobody@${northwind.domain}` }, northwind.key))).toEqual([409, 'person_not_named']);
@@ -938,7 +991,7 @@ suite('the exchange', () => {
       await decide(instruction, passkey, 'yes');
       await report(acme, (await go(acme, instruction)).id, 'done');
       const events = (await sql(`SELECT event_type FROM public.audit_events WHERE actor_id = ANY ($1) AND (event_type LIKE 'exchange.%' OR event_type LIKE 'company.passkey.%')`, [[northwind.id, acme.id]])).map((r) => r.event_type);
-      expect(new Set(events)).toEqual(new Set(['exchange.terms.set', 'exchange.agent.added', 'company.passkey.invited', 'company.passkey.registered', 'exchange.approval.asked', 'exchange.approval.answered', 'exchange.job.cleared', 'exchange.job.reported']));
+      expect(new Set(events)).toEqual(new Set(['exchange.terms.set', 'exchange.agent.added', 'company.passkey.invited', 'company.passkey.vouched', 'company.passkey.registered', 'exchange.approval.asked', 'exchange.approval.answered', 'exchange.job.cleared', 'exchange.job.reported']));
     });
     it('never returns a private key', () => { expect(everything.join('\n')).not.toMatch(/"d":|epenc:|PRIVATE KEY/); });
   });

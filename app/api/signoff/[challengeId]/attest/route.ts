@@ -17,6 +17,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
     if (!authEntityId(auth).trim()) {
       return epProblem(403, 'not_authorized', 'A named authenticated entity is required');

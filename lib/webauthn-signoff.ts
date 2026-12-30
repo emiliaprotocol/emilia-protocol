@@ -54,6 +54,11 @@ export async function loadSignoffForSigning(supabase, signoffId) {
   if (!created) {
     return { error: epProblem(500, 'corrupted_receipt', 'Receipt missing creation event') };
   }
+  // No request can exist for an observe receipt (POST /api/v1/signoffs/request). One
+  // recorded before that rule is not decided either.
+  if (created.after_state?.enforcement_mode === 'observe') {
+    return { error: epProblem(409, 'observe_receipt_not_authority', 'Observe-mode receipts record policy telemetry and cannot be approved') };
+  }
 
   const alreadyDecided = (events || []).some(
     (e) => e.event_type !== 'guard.trust_receipt.created'

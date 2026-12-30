@@ -3,6 +3,7 @@
 // consequential machine actions at the actuator boundary. Product landing page.
 
 import SiteNav from '@/components/SiteNav';
+import ReceiptAudienceNote from '@/components/ReceiptAudienceNote';
 import SiteFooter from '@/components/SiteFooter';
 import { ProductStoryHero } from '@/components/product-story/ProductStory';
 import { WorkforceEntry } from '@/components/workforce/WorkforceStory';
@@ -66,7 +67,8 @@ const RISK_PLANE = [
 ];
 
 const DEMO = [
-  ['read_status', 'passes through'],
+  ['read_status, listed as harmless', 'runs'],
+  ['a tool the manifest does not list', 'refused'],
   ['release_payment, no receipt', '428 Receipt Required'],
   ['software receipt', 'refused; needs Class A'],
   ['valid receipt, observed drift', 'refused; field binding failed'],
@@ -78,6 +80,7 @@ const DEMO = [
 const RUN = `node packages/gate/demo.mjs
 
 # output:
+# release_paymnt, not in manifest   -> REFUSE 403 (action_not_in_manifest)
 # release_payment, no receipt       -> REFUSE 428 (receipt_required)
 # release_payment, observed drift   -> REFUSE 428 (execution_binding_failed)
 # release_payment, class_a + bound  -> ALLOW
@@ -112,6 +115,10 @@ const CODE = `import { createTrustedActionFirewall } from '@emilia-protocol/gate
 
 const gate = createTrustedActionFirewall({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
+  approverKeys: enrolledApproverKeys, // the people who may approve
+  rpId: 'approvals.example.com',
+  allowedOrigins: ['https://approvals.example.com'],
   store: sharedConsumptionStore,
 });
 
@@ -123,7 +130,7 @@ const out = await gate.run({
   observedAction,
 }, () => paymentSystem.release(observedAction));
 
-if (!out.ok) return out.body; // 428 Receipt Required
+if (!out.ok) return out.body; // e.g. 428 Receipt Required
 return out.packet;            // auditor-ready reliance artifact`;
 
 const RECEIPT_PROGRAM_RUN = `npm run demo:receipt-program
@@ -401,6 +408,7 @@ export default function GatePage() {
               block, not a guarantee that an external effect can be reversed.
             </p>
             <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#04110d', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{CODE}</pre>
+            <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }} />
             <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
               {[
                 ['428 challenge', 'Missing or bad receipt never reaches the mutation.'],

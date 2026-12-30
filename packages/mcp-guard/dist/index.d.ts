@@ -73,8 +73,10 @@ export declare const GUARD_DECISIONS: Readonly<{
  *      trusted server annotations or policy)
  *   2. Trusted tool annotation:  annotations[name].irreversible
  *      (MCP destructiveHint can escalate; readOnlyHint is advisory by default)
- *   3. Policy function:          policy(name, args) → boolean, or
- *                                { irreversible: boolean }
+ *   3. Policy function:          policy(name, args) → `true` or
+ *      `{ irreversible: true }` marks the call irreversible. Only the explicit
+ *      answer `{ irreversible: false }` marks it harmless. A plain `false` means
+ *      "not one of the tools I look for", so the default decides.
  *   4. Default:                  treated as irreversible. New or misspelled
  *      tools cannot silently bypass the guard; explicitly mark trusted read-only
  *      tools with `irreversible: false` or set `defaultIrreversible: false` only
@@ -116,8 +118,9 @@ export declare function withMcpLoopBreaker(handler: (...args: any[]) => any, opt
  * @param {object} p.args              tool arguments (carrier for the receipt)
  * @param {object} [p.meta]            MCP _meta (header-style carrier)
  * @param {object} p.verifyOpts        require-receipt options including pinned
- *   issuer keys and, for Class-A/quorum, rpId, allowedOrigins, quorumPolicy,
- *   and the relying party's approver keys.
+ *   issuer keys, the audience that names you when the issuer serves others too, and,
+ *   for Class-A/quorum, rpId, allowedOrigins, quorumPolicy, and the relying party's
+ *   approver keys.
  * @returns {{ok:true, verified:object} | {ok:false, refusal:object}}
  */
 export declare function demandReceipt({ action, args, meta, verifyOpts }: AnyRecord): AnyRecord;
@@ -184,14 +187,18 @@ export declare class ProvenanceLedger {
 }
 /**
  * @typedef {Object} McpGuardOptions
- * @property {(name:string, args:object)=>boolean} [policy]
+ * @property {(name:string, args:object)=>(boolean|{irreversible:boolean})} [policy]
  *   Returns true if a tool is irreversible. Used when no annotation/override.
+ *   Only `{ irreversible: false }` marks a tool harmless; after a plain `false`
+ *   `defaultIrreversible` decides.
  * @property {Object.<string, {irreversible?:boolean, action?:string|((args,extra)=>string),
  *   readOnlyHint?:boolean, destructiveHint?:boolean, assuranceClass?:string,
  *   assurance_class?:string, agent_claim?:any, liability?:any,
  *   onSignoffRequired?:any}>} [annotations]
  *   Per-tool flags. `action` is the canonical action bound into the receipt.
- *   `assuranceClass`/`assurance_class` set the required receipt tier;
+ *   `assuranceClass`/`assurance_class` set the required receipt tier: exactly
+ *   `software`, `class_a` or `quorum`, or withMcpGuard throws. A tool without
+ *   one uses `verifyOpts.assuranceClass`, and `class_a` when that is missing too;
  *   `agent_claim`/`liability` seed the provenance-ledger entry.
  * @property {boolean} [defaultIrreversible=true]
  *   How to classify a tool with no annotation/policy answer.
@@ -204,7 +211,12 @@ export declare class ProvenanceLedger {
  * @property {object} [verifyOpts]
  *   Offline verifier policy. Class-A requires pinned rpId + allowedOrigins;
  *   quorum requires a relying-party-pinned quorumPolicy and approver keys.
- *   Passed to require-receipt: { trustedKeys, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   Passed to require-receipt: { trustedKeys, audience, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   `audience` is the value, or a list of the values, that name you in receipts. With an
+ *   issuer that serves others too, such as the EMILIA hosted service, no receipt runs a
+ *   tool without it. A value that names nobody throws when the guard is built.
+ *   For a tool below Class A, `allow_with_signoff` also needs an approval that
+ *   the issuer recorded, unless allowUnrecordedApproval is true.
  * @property {(ctx:object)=>Promise<{approved:boolean, reason?:string, by?:string}>} [requestConsent]
  *   ADAPTER. Obtain end-user/operator consent for an irreversible action.
  *   No-op default REFUSES (fail closed) unless requireSignoff is false.
@@ -254,7 +266,8 @@ export declare function withCustomerOwnedProtectionGateway(handler: (...args: an
  * This is the tiny adoption path for tool authors who want the system-of-record
  * guarantee, not just a demand-side 402 proof check: irreversible calls are
  * classified here, but the SDK performs create → signoff → consume → mutate →
- * execution-attest. If consume fails, the handler is never called.
+ * execution-attest. If consume fails, the handler is never called. A handler that
+ * throws or answers `isError: true` is not reported as done.
  *
  * Required option:
  *   client: an object with `requireReceipt(params, mutate)` (EPClient).

@@ -2,7 +2,7 @@
 
 **Status:** Convention (PIP-006 acceptance gate #2)
 **Applies to:** EP-RECEIPT-v1, EP-CORE-v1.0
-**Last updated:** 2026-06-11
+**Last updated:** 2026-12-30
 
 This document defines how EP operators are *discovered* so that a receipt issued
 by one operator can be verified by any other. It is a **published convention**,
@@ -50,14 +50,43 @@ receipt.
 ```
 
 - **`keys`** — currently-valid signing keys, by `entity_id`.
-- **`historical_keys`** — retired keys that still verify pre-rotation receipts
-  (rotation safety). Empty until the operator's first signing-key rotation.
+- **`historical_keys`** — retired keys. A key that was simply rotated still
+  verifies receipts issued up to its `retired_at` (rotation safety). A key that
+  was stolen verifies nothing; see §1.2. Empty until the operator's first
+  signing-key rotation.
+- **`operator_signing_keys`** — where present, the keys the operator itself signs
+  receipts with, by the label that such a receipt carries in `signature.key_id`.
+  Keys that the operator keeps for a rotation are listed next to the current one.
+  §1.2 applies to them as well.
 - **`cache_ttl_seconds`** — how long a relying party MAY cache this document. A
   rotation propagates within this window.
 - **`verify_url_template`** — where to confirm revocation for a given receipt.
 
 The reference server implementation is `app/api/discovery/keys/route.js`, backed
 by `entity_signing_key_history` (migration 094) for the historical set.
+
+### 1.2 What a key entry can say about its key
+
+| Member | Meaning for a verifier |
+|---|---|
+| `retired_at` | The key was rotated. It verifies only receipts whose signed `issued_at` is no later than this date. Required for every historical key that is to stay usable: without it the key verifies nothing. |
+| `compromised_at`, `revoked_at` | The key was stolen, may have been, or was withdrawn. It verifies **nothing**, whatever date a receipt claims. |
+| `status` | `active`, `current` and `valid` say nothing against the key. `retired`, `rotated`, `superseded`, `historical`, `expired` and `inactive` mean the same as a retirement and need `retired_at`. `compromised` and `revoked` have the effect of the two dates above. |
+
+Rules a verifier applies:
+
+- **Compromise is terminal and retroactive.** Whoever holds a stolen key also
+  chooses the `issued_at` that is signed with it. No date in a receipt, and no
+  date in the marker, limits the effect.
+- **A marker that cannot be understood counts as compromised**: a date that is
+  not RFC 3339, a `status` that is not in the table, a value of the wrong type.
+  `null` means that the marker is not set.
+- `compromised: true`, `revoked: true` and a `retire_reason` that names a
+  compromise are read as the same marker. New documents use the table.
+- **A marker is about the key, not about the entry.** It covers every copy of
+  the same public key in the document, in any list and under any entity.
+- An entry in `keys` that carries `retired_at` or a retired `status` is treated
+  as a historical key.
 
 ---
 
@@ -98,7 +127,9 @@ the federation exports. The algorithm:
 3. Resolve candidate keys for `signer`: **current first, then historical**.
 4. Verify the Ed25519 signature over the canonical payload against each
    candidate; the first that validates wins. A tampered payload or an
-   unadvertised key matches none.
+   unadvertised key matches none. A key that §1.2 rules out verifies nothing:
+   the result is `verified: false` with an error that begins
+   `operator_key_compromised`.
 5. Consult the operator's `verify_url_template` for revocation. A receipt the
    operator has revoked is **verified but not accepted**.
 6. Apply **local** trust policy. `accepted = verified && !revoked` is the
@@ -113,6 +144,27 @@ const verdict = await verifyFederatedReceipt(receipt, {
 });
 // { accepted, verified, revoked, signer, keyMatched: 'current'|'historical', checks }
 ```
+
+**A match against a historical key is reported as such.** `keyMatched` is
+`historical`, and `historical_key` carries `retired_at`, the `issued_at` the
+signer claims, and `time_basis: 'signer_claim'`: the date is the signer's own
+statement. It does not show when the receipt was really signed. A relying party
+that needs more asks for an RFC 3161 timestamp over
+`federatedReceiptTimestampDigest(receipt)` (SHA-256 of the signature bytes) from
+a time-stamping authority it pins:
+
+```js
+const verdict = verifyFederatedReceiptOffline(receipt, discoveryDoc, {
+  trustedIssuers,
+  requireHistoricalKeyTimestamp: true,
+  historicalKeyTimestamp: { token, pinnedTsaKeys },
+});
+// verdict.historical_key.time_basis === 'independent_timestamp'
+```
+
+The token must hold and must not be later than `retired_at`; otherwise the
+receipt is refused with `historical_key_time_unproven`. The option concerns
+retired keys only. It never clears a compromised key.
 
 The safety properties of this path are formally modeled in
 `formal/ep_federation.als` (7 assertions, no counterexample under the Alloy
@@ -151,8 +203,34 @@ There is no central registrar. An operator joins the federation by:
 ## 5. Security notes
 
 - **Key rotation** — rotate by moving the old key from `keys` to
-  `historical_keys` and publishing the new key in `keys`. Never delete a
-  historical key while receipts signed under it may still be presented.
+  `historical_keys` with its `retired_at`, and publishing the new key in `keys`.
+  Never delete a historical key while receipts signed under it may still be
+  presented.
+- **When a key was stolen, or may have been** — publish it at once as
+  compromised:
+  1. Put a new key in `keys`.
+  2. Move the old key to `historical_keys` with `status: "compromised"` and
+     `compromised_at` or `revoked_at`. Do not delete the entry: it is what tells
+     relying parties why its receipts no longer verify.
+  3. Leave `retired_at` out of that entry. A verifier that does not know these
+     markers then refuses the key as well, because a historical key without a
+     retirement date verifies nothing.
+  4. Issue new receipts for the past approvals that must stay verifiable. Every
+     receipt under the stolen key stops verifying, the genuine ones included;
+     nobody can tell them apart by their dates.
+
+  ```jsonc
+  "historical_keys": {
+    "<entity_id>": [
+      { "public_key": "<base64url SPKI DER>", "algorithm": "Ed25519",
+        "status": "compromised", "revoked_at": "2026-07-01T00:00:00Z" }
+    ]
+  }
+  ```
+
+  On the reference server, retire the key with `retire_reason = 'compromise'` in
+  `entity_signing_key_history`. The key document then publishes exactly this
+  entry, with `revoked_at` taken from `retired_at`.
 - **Revocation** — operators honor *their own* revocation lists only. A
   revocation that arrives after an action executed is a *dispute*, not a
   verification failure.

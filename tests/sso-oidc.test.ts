@@ -50,11 +50,23 @@ async function signIdToken(claims: any = {}, { key = privateKey, kid = 'fixture-
 
 describe('OIDC ID-token validation', () => {
   it('accepts a valid token and returns claims', async () => {
-    const token = await signIdToken({ nonce: 'n1' });
+    const token = await signIdToken({ nonce: 'n1', email_verified: true });
     const r = await validateIdToken(token, { issuer: ISSUER, clientId: CLIENT_ID, jwks, nonce: 'n1' });
     expect(r.valid).toBe(true);
     expect(r.subject).toBe('user-abc');
     expect(r.email).toBe('approver@example.com');
+  });
+
+  it('hands on an address only when the provider states that it verified it', async () => {
+    for (const claims of [{}, { email_verified: false }, { email_verified: 'true' }, { email_verified: 1 }, { email_verified: true, email: '' }, { email_verified: true, email: ['a@b.example'] }]) {
+      const token = await signIdToken({ nonce: 'n1', ...claims });
+      const r = await validateIdToken(token, { issuer: ISSUER, clientId: CLIENT_ID, jwks, nonce: 'n1' });
+      expect(r.valid).toBe(true);
+      expect(r.subject).toBe('user-abc');
+      expect(r.email).toBeUndefined();
+      // Still there for a caller that wants to show what the provider said.
+      expect(r.claims).toHaveProperty('email');
+    }
   });
 
   it('rejects a token with no sub claim (OIDC requires it; would mint an undefined-subject session)', async () => {

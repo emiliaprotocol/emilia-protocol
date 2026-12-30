@@ -54,12 +54,13 @@
     "instant": {
       "type": "string",
       "format": "date-time",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$"
     },
     "predicateOp": {
       "enum": ["eq", "lte", "gte", "range", "set_eq", "count_lte", "absent"]
     },
     "outcome": {
+      "description": "in_bounds means that every prediction held. It does not say that nothing else happened: an observed effect that no prediction names, by effect_type and target, does not change the outcome.",
       "enum": ["in_bounds", "divergent", "incomparable"]
     },
     "sourceRole": {

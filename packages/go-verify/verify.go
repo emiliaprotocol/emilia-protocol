@@ -2,7 +2,7 @@
 
 // Package emiliaverify provides zero-dependency, offline verification of
 // EMILIA Protocol trust receipts (EP-RECEIPT-v1): recursive canonical JSON +
-// Ed25519 (SPKI-DER public key) + sorted-pair Merkle anchors.
+// Ed25519 (SPKI-DER public key) + EP-MERKLE-v2 anchors.
 //
 // It is a faithful port of @emilia-protocol/verify (JavaScript) and
 // emilia-verify (Python) and is byte-compatible with both — a receipt signed
@@ -42,8 +42,12 @@ const ReceiptV1SignatureAlgorithm = "Ed25519"
 
 const maxSafeInteger = 9007199254740991
 
+const anchorIncomplete = "anchor_incomplete: an anchor must be an object with a string leaf_hash, " +
+	"an array merkle_proof and a string merkle_root"
+
 // Checks reports the outcome of each independent verification step. Anchor is
-// nil when the receipt carries no Merkle anchor.
+// nil when the receipt carries no Merkle anchor, and false when it carries one
+// that is incomplete or does not hold.
 type Checks struct {
 	Version   bool  `json:"version"`
 	Signature bool  `json:"signature"`
@@ -137,25 +141,27 @@ func VerifyReceipt(doc map[string]any, publicKeyBase64URL string, opts ...Option
 	}
 	checks.Signature = ed25519.Verify(pub, []byte(Canonicalize(payload)), sigBytes)
 
-	if anchor, ok := doc["anchor"].(map[string]any); ok {
-		proof, hasProof := anchor["merkle_proof"]
+	// No anchor (absent, or null) is a complete receipt. A receipt that carries
+	// one is valid only if the anchor holds: an unfinished anchor, with a member
+	// missing, empty or of the wrong type, fails like a wrong one.
+	if raw, present := doc["anchor"]; present && raw != nil {
+		held := false
+		checks.Anchor = &held
+		anchor, _ := raw.(map[string]any)
+		proof, isList := anchor["merkle_proof"].([]any)
 		leaf, _ := anchor["leaf_hash"].(string)
 		root, _ := anchor["merkle_root"].(string)
-		if hasProof && proof != nil && leaf != "" && root != "" {
-			var v bool
-			if alg, _ := anchor["alg"].(string); alg == MerkleV2Alg {
-				// v2: bind the leaf to THIS receipt's payload, then verify the
-				// domain-separated proof.
-				expectedLeaf := leafHashV2(Canonicalize(payload))
-				v = leaf == expectedLeaf && verifyMerkleAnchorMode(leaf, proof, root, true)
-			} else if cfg.allowLegacyMerkle {
-				// Dormant legacy path: pre-v2 anchors only on explicit opt-in.
-				v = verifyMerkleAnchorMode(leaf, proof, root, false)
-			} else {
-				// Default (and every production gate): require EP-MERKLE-v2.
-				v = false
-			}
-			checks.Anchor = &v
+		if !isList || leaf == "" || root == "" {
+			return Result{Checks: checks, Error: anchorIncomplete}
+		}
+		if alg, _ := anchor["alg"].(string); alg == MerkleV2Alg {
+			// v2: bind the leaf to THIS receipt's payload, then verify the
+			// domain-separated proof.
+			held = leaf == leafHashV2(Canonicalize(payload)) && verifyMerkleAnchorMode(leaf, proof, root, true)
+		} else if cfg.allowLegacyMerkle {
+			// Dormant legacy path: pre-v2 anchors only on explicit opt-in. Without
+			// it (and at every production gate) a v1 anchor is refused.
+			held = verifyMerkleAnchorMode(leaf, proof, root, false)
 		}
 	}
 

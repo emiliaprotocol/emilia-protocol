@@ -5,6 +5,71 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ## Unreleased
 
+### A tool that failed is not reported as done
+
+- MCP tools usually answer `isError: true` when they fail and do not throw.
+  `withMcpReceiptGuard` took that for a success. With `observedAction` in `receiptParams`
+  it reported the action as carried out as approved. Such an answer is no longer reported.
+  The caller gets it unchanged.
+
+### Breaking: `allow_with_signoff` needs its approval below Class A
+
+This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first, then
+raise the peer dependency (`^0.9.1` does not reach it).
+
+- `demandReceipt`, and a tool that sets its tier to `software`, refuse a receipt
+  that says `allow_with_signoff` and records no approval
+  (`approval_not_recorded`). `verifyOpts.allowUnrecordedApproval: true` keeps the
+  old behavior. `withMcpGuard` requires Class A by default and needs no record: the
+  approval itself is verified there.
+- At every tier a receipt that records its approval as open or refused
+  (`approval_not_granted`) or as already used (`approval_already_consumed`) runs no
+  tool.
+
+### Breaking: a receipt that names an audience counts only for that audience
+
+Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
+change.
+
+- `verifyOpts` of `withMcpGuard` and `demandReceipt` takes the option `audience`: the value, or a list of the values, that name
+  you in receipts. A receipt that says for whom it is, in its signed member `audience`,
+  runs a tool only when the option has exactly that value. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when the option is not set. A receipt that
+  names nobody is accepted as before, until the option is set: then it is `audience_missing`.
+- **What to change if you trust the key of the EMILIA hosted service: set `audience` to
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt
+  of the hosted service is refused as `audience_unpinned`.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- An `audience` that names nobody, such as an empty string, throws before a call can arrive
+  (`audience_option_invalid`).
+
+### Security: a policy function's plain `false` no longer marks a tool harmless
+
+- `policy: (name) => /^(release|delete)_/.test(name)`, the shape the README
+  showed, answers `false` for every tool its author did not think of. That
+  `false` beat `defaultIrreversible: true`, so exactly the unknown tools ran
+  without a receipt. Now only the explicit answer `{ irreversible: false }`, or an
+  annotation, marks a tool harmless. After a plain `false` the default decides.
+- Only the literal `defaultIrreversible: false` lowers the default. `null`, `0`
+  or an empty string keep it.
+- The README example no longer contains a policy function.
+- What to change: if harmless tools are now refused, mark each of them with
+  `annotations: { tool_name: { irreversible: false } }`, or let your policy
+  return `{ irreversible: false }` for them. If your policy function knows every
+  tool your server has, set `defaultIrreversible: false` to keep the old result.
+
+### Security: an assurance level must be spelled exactly
+
+- `withMcpGuard` throws when `verifyOpts` or a tool annotation gives an
+  `assuranceClass` (or `assurance_class`) that is not exactly `software`,
+  `class_a` or `quorum` (`assurance_class_unknown`), or gives both spellings with
+  different levels (`assurance_class_conflict`). Until now any other spelling,
+  such as `Class-A`, was read as `software`, so a receipt that no person approved
+  was accepted. `demandReceipt` refuses the call with the same reasons.
+- What to change: if your server now stops at start-up with one of these
+  reasons, correct the option. Leaving it out still means `class_a` for
+  `withMcpGuard` and `software` for `demandReceipt`.
+
 ## 0.7.1 (2026-12-23)
 
 - Require @emilia-protocol/require-receipt 0.9.1 or a compatible later patch for approval checks.

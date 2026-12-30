@@ -12,6 +12,8 @@
 import crypto from 'crypto';
 import { canonicalizeStrictJson, isStrictCanonicalJson, strictJsonGate, } from './strict-json.js';
 import { verifyAgileSignatureSync, mldsaRawPublicKeyFromSpki, } from './pq-signature-agility.js';
+import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 export { AGENTROA_DRAFT, verifyAgentROA } from './agentroa.js';
@@ -97,6 +99,7 @@ function isReceiptV1Algorithm(value) {
         && value.toLowerCase() === RECEIPT_V1_SIGNATURE_ALGORITHM.toLowerCase();
 }
 const SUPPORTED_PROOF_VERSIONS = ['EP-PROOF-v1'];
+const PROOF_SIGNATURE_TOO_NARROW = 'signature_covers_commitment_only: the signature leaves out the claim and the end date; sign the whole proof without its signature member';
 // =============================================================================
 // PRIMITIVES
 // =============================================================================
@@ -236,13 +239,21 @@ function hashPairV2(left, right) {
 // =============================================================================
 // RECEIPT VERIFICATION
 // =============================================================================
+const ANCHOR_INCOMPLETE = 'anchor_incomplete: an anchor must be an object with a string leaf_hash, '
+    + 'an array merkle_proof and a string merkle_root';
+function isCompleteAnchor(leafHash, proof, root) {
+    return typeof leafHash === 'string' && leafHash !== ''
+        && typeof root === 'string' && root !== ''
+        && Array.isArray(proof);
+}
 /**
  * Verify an EP receipt document.
  *
  * Performs up to three independent checks:
  *   1. Version — document format is EP-RECEIPT-v1
  *   2. Signature — Ed25519 over the canonical payload
- *   3. Anchor (if present) — Merkle proof reconstructs the claimed root
+ *   3. Anchor (if present) — Merkle proof reconstructs the claimed root. An
+ *      anchor that is present but incomplete is invalid, not skipped.
  *
  * @param {object} doc - EP receipt document (EP-RECEIPT-v1)
  * @param {string} publicKeyBase64url - Signer's Ed25519 public key (base64url SPKI DER)
@@ -262,7 +273,7 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
         };
     }
     if (!doc?.['@version'] || !SUPPORTED_VERSIONS.includes(doc['@version'])) {
-        return { valid: false, checks, error: `Unsupported version: ${doc?.['@version']}` };
+        return { valid: false, checks, error: `Unsupported version: ${shown(doc?.['@version'])}` };
     }
     checks.version = true;
     if (!doc.payload || !doc.signature?.value || !doc.signature?.algorithm) {
@@ -277,7 +288,7 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
         return {
             valid: false,
             checks,
-            error: `Unsupported signature algorithm '${doc.signature.algorithm}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
+            error: `Unsupported signature algorithm '${shown(doc.signature.algorithm)}'; EP-RECEIPT-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`,
         };
     }
     if (!isCanonicalizable(doc.payload)) {
@@ -305,27 +316,30 @@ export function verifyReceipt(doc, publicKeyBase64url, opts = {}) {
     catch (e) {
         return { valid: false, checks, error: `Signature verification failed: ${e instanceof Error ? e.message : String(e)}` };
     }
-    if (doc.anchor?.merkle_proof && doc.anchor?.leaf_hash && doc.anchor?.merkle_root) {
-        const isV2 = doc.anchor.alg === MERKLE_V2_ALG;
-        if (isV2) {
+    // No anchor (absent, or null) is a complete receipt. A receipt that carries one
+    // is valid only if the anchor holds: an unfinished anchor, with a member
+    // missing, empty or of the wrong type, fails like a wrong one. Leaving it out
+    // of the verdict would report a claim of inclusion that nobody checked.
+    if (doc.anchor !== undefined && doc.anchor !== null) {
+        const { alg, leaf_hash: leafHash, merkle_proof: proof, merkle_root: root } = doc.anchor;
+        checks.anchor = false;
+        if (!isCompleteAnchor(leafHash, proof, root)) {
+            return { valid: false, checks, error: ANCHOR_INCOMPLETE };
+        }
+        if (alg === MERKLE_V2_ALG) {
             // v2 REQUIRES the anchor leaf to be bound to THIS receipt's payload — the
             // anchor can't be lifted from another receipt or forged via leaf/branch
             // confusion. Self-check first, then verify the domain-separated proof.
-            const expectedLeaf = leafHashV2(canonicalize(doc.payload));
-            checks.anchor = doc.anchor.leaf_hash === expectedLeaf
-                && verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root, { v2: true });
+            checks.anchor = leafHash === leafHashV2(canonicalize(doc.payload))
+                && verifyMerkleAnchor(leafHash, proof, root, { v2: true });
         }
         else if (opts.allowLegacyMerkle === true) {
             // Dormant legacy path: pre-v2 (sorted-pair, unbound) anchors verify ONLY
             // when a caller explicitly opts in — old artifacts and compatibility tests.
             // Never the default, never used by production gates. Preserves the
-            // "receipts verify forever" promise without carrying live v1 risk.
-            checks.anchor = verifyMerkleAnchor(doc.anchor.leaf_hash, doc.anchor.merkle_proof, doc.anchor.merkle_root);
-        }
-        else {
-            // Default (and every production gate): require EP-MERKLE-v2. A legacy v1
-            // anchor is refused unless the caller passes { allowLegacyMerkle: true }.
-            checks.anchor = false;
+            // "receipts verify forever" promise without carrying live v1 risk. Without
+            // the opt-in (and at every production gate) a v1 anchor is refused.
+            checks.anchor = verifyMerkleAnchor(leafHash, proof, root);
         }
     }
     const valid = checks.version && checks.signature && (checks.anchor === null || checks.anchor === true);
@@ -557,8 +571,9 @@ export function verifyWebAuthnSignoff(signoff, approverPublicKeySpkiB64u, opts =
         checks.challenge_binding = clientData.challenge === expectedChallenge;
         // 2. Ceremony type must be an assertion, not a registration.
         checks.client_data_type = clientData.type === 'webauthn.get';
-        if (Array.isArray(opts.allowedOrigins)) {
-            if (opts.allowedOrigins.length === 0
+        // Pins of the wrong kind, such as one origin as text, are pins that nothing meets.
+        if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+            if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
                 || !opts.allowedOrigins.includes(clientData.origin)
                 || clientData.crossOrigin === true) {
                 return { valid: false, checks, authenticator, error: 'WebAuthn origin is not allowed' };
@@ -658,46 +673,69 @@ export function verifyWebAuthnSignoff(signoff, approverPublicKeySpkiB64u, opts =
 // COMMITMENT PROOF VERIFICATION
 // =============================================================================
 /**
- * Verify an EP commitment proof.
+ * Verify an EP commitment proof (EP-PROOF-v1).
+ *
+ * The Ed25519 signature covers the canonical JSON of the whole document without
+ * its `signature` member. The claim, the commitment and the end date are
+ * therefore what the signer signed; changing any of them breaks the signature.
+ * They are read only after the signature verified, and a result that is not
+ * valid carries no claim.
  *
  * @param {object} proof - EP commitment proof document (EP-PROOF-v1)
  * @param {string} publicKeyBase64url - Entity's Ed25519 public key
- * @param {{ allowUnsigned?: boolean }} options - Set allowUnsigned only for structure/expiry checks.
- * @returns {{ valid: boolean, claim: object, error?: string }}
+ * @param {{ allowUnsigned?: boolean }} options - allowUnsigned checks the structure
+ *   and the stated end date of a document without signature and key. Its result
+ *   says `signed: false`: nobody vouches for anything in it.
+ * @returns {{ valid: boolean, claim: object|null, signed?: boolean, expires_at?: string|null, error?: string }}
  */
 export function verifyCommitmentProof(proof, publicKeyBase64url = null, options = {}) {
-    if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
-        return { valid: false, claim: null, error: `Unsupported version: ${proof?.['@version']}` };
+    const refuse = (error) => ({ valid: false, claim: null, error });
+    if (!isCanonicalizable(proof)) {
+        return refuse('Proof is outside the EP canonicalization profile; only plain JSON data is accepted');
     }
-    if (proof.expires_at && new Date(proof.expires_at) < new Date()) {
-        return { valid: false, claim: proof.claim, error: 'Proof has expired' };
+    if (!proof?.['@version'] || !SUPPORTED_PROOF_VERSIONS.includes(proof['@version'])) {
+        return refuse(`Unsupported version: ${shown(proof?.['@version'])}`);
     }
     const hasPublicKey = !!publicKeyBase64url;
     const hasSignature = !!proof.signature?.value;
-    if (!hasPublicKey || !hasSignature) {
-        if (options.allowUnsigned === true && !hasPublicKey && !hasSignature) {
-            return { valid: true, claim: proof.claim };
+    const signed = hasPublicKey && hasSignature;
+    if (signed) {
+        try {
+            if (proof.signature.algorithm !== undefined && !isReceiptV1Algorithm(proof.signature.algorithm)) {
+                return refuse(`Unsupported signature algorithm '${shown(proof.signature.algorithm)}'; EP-PROOF-v1 requires ${RECEIPT_V1_SIGNATURE_ALGORITHM}`);
+            }
+            const keyObject = crypto.createPublicKey({ key: decodeBase64url(publicKeyBase64url), format: 'der', type: 'spki' });
+            if (keyObject.asymmetricKeyType !== 'ed25519')
+                return refuse('EP-PROOF-v1 requires an Ed25519 key');
+            const sigBytes = decodeBase64url(proof.signature.value);
+            const covers = (value) => crypto.verify(null, Buffer.from(canonicalize(value), 'utf8'), keyObject, sigBytes);
+            const { signature: _signature, ...signedPart } = proof;
+            if (!covers(signedPart)) {
+                return refuse(proof.commitment !== undefined && covers(proof.commitment)
+                    ? PROOF_SIGNATURE_TOO_NARROW
+                    : 'Invalid signature');
+            }
         }
-        const error = !hasPublicKey && !hasSignature
+        catch (e) {
+            return refuse(`Signature check failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+    else if (options.allowUnsigned !== true || hasPublicKey || hasSignature) {
+        return refuse(!hasPublicKey && !hasSignature
             ? 'Signature and public key are required'
             : !hasPublicKey
                 ? 'Public key is required to verify signature'
-                : 'Signature is required';
-        return { valid: false, claim: proof.claim, error };
+                : 'Signature is required');
     }
-    try {
-        const commitmentBytes = Buffer.from(canonicalize(proof.commitment), 'utf8');
-        const publicKeyDer = decodeBase64url(publicKeyBase64url);
-        const keyObject = crypto.createPublicKey({ key: publicKeyDer, format: 'der', type: 'spki' });
-        const sigBytes = decodeBase64url(proof.signature.value);
-        if (!crypto.verify(null, commitmentBytes, keyObject, sigBytes)) {
-            return { valid: false, claim: proof.claim, error: 'Invalid signature' };
-        }
+    const expiresAt = proof.expires_at ?? null;
+    if (expiresAt !== null) {
+        const end = parseInstant(expiresAt);
+        if (Number.isNaN(end))
+            return refuse('Proof has an expires_at that is not an RFC 3339 instant');
+        if (end < Date.now())
+            return refuse('Proof has expired');
     }
-    catch (e) {
-        return { valid: false, claim: proof.claim, error: `Signature check failed: ${e instanceof Error ? e.message : String(e)}` };
-    }
-    return { valid: true, claim: proof.claim };
+    return { valid: true, signed, claim: proof.claim ?? null, expires_at: expiresAt };
 }
 // =============================================================================
 // BUNDLE VERIFICATION
@@ -750,7 +788,7 @@ export function verifyReceiptBundle(bundle, publicKeyBase64url) {
 //     WITHOUT log_signature (i.e. {log_key_id, root_hash, tree_size}).
 const HASH_PREFIX = /^sha256:/;
 function hexOf(h) {
-    return String(h || '').replace(HASH_PREFIX, '').toLowerCase();
+    return (typeof h === 'string' ? h : '').replace(HASH_PREFIX, '').toLowerCase();
 }
 function sha256Bytes(input) {
     return crypto.createHash('sha256').update(input, 'utf8').digest();
@@ -846,43 +884,20 @@ export function auditApproverKeyDirectoryTransition(previousApproverKeys, nextAp
     }
     return { valid: errors.length === 0, errors, transitions };
 }
-// Canonical EP timestamp profile: RFC 3339 with an explicit UTC offset ("Z" or
-// ±hh:mm). No-timezone ("2026-07-01T12:00:00") and date-only ("2026-07-01")
-// forms are REJECTED — they are ambiguous (UTC vs local) and must never satisfy
-// a validity window. This is the single profile JS, Python, and Go all parse
-// identically and reject identically (fail-closed). Returns epoch ms or NaN.
-const RFC3339_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
-function parseInstant(value) {
-    if (typeof value !== 'string')
-        return NaN;
-    const match = value.match(RFC3339_OFFSET);
-    if (!match)
-        return NaN;
-    const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] = match;
-    const calendar = new Date(0);
-    calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
-    calendar.setUTCHours(Number(hour), Number(minute), Number(second), 0);
-    if (calendar.toISOString().slice(0, 19) !== `${year}-${month}-${day}T${hour}:${minute}:${second}`)
-        return NaN;
-    if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59))
-        return NaN;
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : NaN;
-}
+/**
+ * Whether `t` lies inside [from, to]. A bound that is missing or null does not
+ * limit the window. A bound that is there but cannot be read closes it: a date
+ * nobody can read must never turn into "no limit". The comparisons are written
+ * so that an unreadable value (NaN) fails them.
+ */
 function withinWindow(t, from, to) {
     const ts = parseInstant(t);
     if (Number.isNaN(ts))
         return false;
-    if (from) {
-        const f = parseInstant(from);
-        if (Number.isNaN(f) || ts < f)
-            return false;
-    }
-    if (to) {
-        const g = parseInstant(to);
-        if (Number.isNaN(g) || ts > g)
-            return false;
-    }
+    if (from !== undefined && from !== null && !(ts >= parseInstant(from)))
+        return false;
+    if (to !== undefined && to !== null && !(ts <= parseInstant(to)))
+        return false;
     return true;
 }
 function parseClassAAssertion(webauthn) {
@@ -921,8 +936,8 @@ function verifyClassAOverDigest(webauthn, digestBytes, publicKeySpkiB64u, opts =
             if (!expectedRpIdHash.equals(authData.subarray(0, 32)))
                 return { valid: false, authenticator };
         }
-        if (Array.isArray(opts.allowedOrigins)) {
-            if (opts.allowedOrigins.length === 0
+        if (opts.allowedOrigins !== undefined && opts.allowedOrigins !== null) {
+            if (!Array.isArray(opts.allowedOrigins) || opts.allowedOrigins.length === 0
                 || !opts.allowedOrigins.includes(clientData.origin)
                 || clientData.crossOrigin === true)
                 return { valid: false, authenticator };
@@ -1204,7 +1219,7 @@ function buildAttestationReport(contexts) {
     // Per-attestation §1 malformations (SHOULD-flag).
     for (const ctx of withAtt) {
         const att = ctx.initiator_attestation;
-        const who = ctx.approver || 'unknown approver';
+        const who = typeof ctx.approver === 'string' && ctx.approver ? ctx.approver : 'unknown approver';
         if (!att || typeof att !== 'object' || Array.isArray(att)) {
             issues.push(`initiator_attestation for ${who} is not an object`);
             continue;
@@ -1215,7 +1230,8 @@ function buildAttestationReport(contexts) {
             }
         }
         if (!ATTESTATION_TRIGGERS.has(att.escalation_trigger)) {
-            issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${att.escalation_trigger}"`);
+            const trigger = typeof att.escalation_trigger === 'string' ? att.escalation_trigger : typeof att.escalation_trigger;
+            issues.push(`initiator_attestation for ${who} has an invalid escalation_trigger "${trigger}"`);
         }
         if (att.escalation_trigger === 'policy_rule' && !att.policy_basis) {
             issues.push(`initiator_attestation for ${who} uses escalation_trigger "policy_rule" without policy_basis (PIP-007 §1)`);
@@ -1225,6 +1241,22 @@ function buildAttestationReport(contexts) {
         }
     }
     return { present: true, consistent, issues };
+}
+/**
+ * Whether every context and signoff is an object, and every member that
+ * verifyTrustReceipt looks up, compares or puts into a message is text or absent.
+ * A presenter may send an object there instead, whose conversion to text throws,
+ * or a list that converts to the text of its only entry.
+ */
+function identifiersAreText(receipt, contexts, signoffs) {
+    if (![...contexts, ...signoffs].every((entry) => entry && typeof entry === 'object'))
+        return false;
+    const { leaf_hash, checkpoint } = receipt.log_proof ?? {};
+    return [
+        receipt.action_hash, leaf_hash, checkpoint?.root_hash, checkpoint?.log_signature,
+        ...contexts.flatMap((context) => [context.action_hash, context.policy_hash, context.approver]),
+        ...signoffs.flatMap((signoff) => [signoff.context_hash, signoff.approver_key_id]),
+    ].every((value) => value === undefined || value === null || typeof value === 'string');
 }
 function trustReceiptCanonicalProfileError(receipt) {
     try {
@@ -1249,6 +1281,55 @@ function trustReceiptCanonicalProfileError(receipt) {
     catch {
         return 'Trust Receipt body';
     }
+}
+/** Canonical receipt body: what the log's leaf commits to (no proof members). */
+function canonicalReceiptLeaf(receipt) {
+    const { log_proof: _lp, approver_key_proofs: _akp, ...leafContent } = receipt;
+    return canonicalize(leafContent);
+}
+/**
+ * Verify a timestamp token about one receipt. `derived` holds the digests the
+ * verifier computed from that receipt. A caller's expectedDigest can pick one of
+ * them and never adds one: a token about other bytes says nothing about when
+ * this receipt existed, however well it verifies.
+ */
+function verifyReceiptTimestamp(proof, derived) {
+    const wanted = Buffer.isBuffer(proof.expectedDigest)
+        ? proof.expectedDigest.toString('hex')
+        : hexOf(proof.expectedDigest);
+    const candidates = Object.entries(derived)
+        .filter(([, digest]) => proof.expectedDigest === undefined || digest === wanted);
+    let result = {
+        verified: false, tsa_key_id: null, gen_time: null, reason: 'digest_not_derived_from_receipt',
+    };
+    for (const [name, digest] of candidates) {
+        result = verifyTimestampProof(proof.token, digest, proof.pinnedTsaKeys);
+        if (result.verified)
+            return { ...result, bound_to: name };
+    }
+    return result;
+}
+/**
+ * Tie a verified consumption proof to one receipt. `consumption.nonce` is the
+ * number this receipt says it used up; the log signed it with the receipt. Where
+ * the approvers signed an authorization_instance, that is the number of the
+ * approval (I-D Section 7.1), so the proof must be about it as well.
+ */
+function bindConsumptionToReceipt(result, nonce, receipt, contexts) {
+    if (!result.valid)
+        return result;
+    if (receipt.consumption?.nonce !== nonce) {
+        return { ...result, valid: false, reason: 'nonce_not_signed_in_receipt' };
+    }
+    const instances = contexts.map((ctx) => ctx.authorization_instance);
+    const signedInstance = instances.every((instance) => instance === nonce);
+    if (!signedInstance && instances.some((instance) => instance !== undefined && instance !== null)) {
+        return { ...result, valid: false, reason: 'nonce_is_not_the_signed_authorization_instance' };
+    }
+    return {
+        ...result,
+        nonce_signed_by_approvers: signedInstance || (contexts.length === 1 && contexts[0].nonce === nonce),
+    };
 }
 /**
  * Verify a Trust Receipt (I-D Section 6.2) fully offline — the Section 6.3
@@ -1305,14 +1386,17 @@ function trustReceiptCanonicalProfileError(receipt) {
  *   elsewhere (that cross-view gossip is the deployment's responsibility).
  *   Fail-closed: missing receipt checkpoint, bad k, or < k distinct valid
  *   cosignatures each refuse.
- * @param {{token:(string|Buffer), expectedDigest:(string|Buffer), pinnedTsaKeys:(string|string[]|object)}} [opts.timestampProof]
- *   OPT-IN (RFC 3161): verify a TSA timestamp token over a caller-chosen
- *   `expectedDigest` (e.g. the checkpoint root or action digest) against a
- *   PINNED TSA key. Adds fail-closed `checks.timestamp_proof` and surfaces
- *   result.timestamp_proof (tsa_key_id, gen_time, reason). HONESTY: proves a
- *   TSA asserted the digest existed at gen_time; it does NOT prove the action
- *   was correct/authorized and is authentic-as-of-token only (says nothing
- *   about current TSA-cert validity).
+ * @param {{token:(string|Buffer), pinnedTsaKeys:(string|string[]|object), expectedDigest?:(string|Buffer)}} [opts.timestampProof]
+ *   OPT-IN (RFC 3161): verify a TSA timestamp token about THIS receipt against a
+ *   PINNED TSA key. The verifier derives the digests such a token may cover from
+ *   the receipt itself: its action hash, its EP-MERKLE-v2 leaf hash, or the root
+ *   of its signed checkpoint. `expectedDigest` is optional and can only pick one
+ *   of the three; any other value is refused (`digest_not_derived_from_receipt`).
+ *   Adds fail-closed `checks.timestamp_proof` and surfaces result.timestamp_proof
+ *   (tsa_key_id, gen_time, bound_to, reason). HONESTY: proves a TSA asserted the
+ *   digest existed at gen_time; it does NOT prove the action was correct or
+ *   authorized and is authentic-as-of-token only (says nothing about current
+ *   TSA-cert validity).
  * @param {boolean} [opts.requireTimestampProof=false]
  *   Require trusted-time evidence regardless of action type. Current-mode
  *   financial actions at or above USD 100,000 require it automatically.
@@ -1337,10 +1421,13 @@ function trustReceiptCanonicalProfileError(receipt) {
  * @param {object} [opts.consumptionProof]
  *   OPT-IN (EP-SMT-CONSUME-v1): a third-party bundle proving a one-time nonce
  *   went absent -> present exactly once across two append-only-linked heads.
- *   Adds fail-closed `checks.consumption` and surfaces result.consumption.
- *   HONESTY: proves the tree-shaped consumption facts only; checkpoint
- *   SIGNATURES are the caller's responsibility and it does NOT establish
- *   currency of the later head.
+ *   The nonce must be this receipt's `consumption.nonce`, and must equal the
+ *   `authorization_instance` wherever the approvers signed one. Adds fail-closed
+ *   `checks.consumption` and surfaces result.consumption, whose
+ *   `nonce_signed_by_approvers` says whether the approvers signed that number or
+ *   only the log did. HONESTY: proves the tree-shaped consumption facts only;
+ *   checkpoint SIGNATURES are the caller's responsibility and it does NOT
+ *   establish currency of the later head.
  * @param {boolean} [opts.requireInitiatorAttestation]
  *   OPT-IN (EP-INITIATOR-ATTESTATION-v1): when true, structurally validate the
  *   self-asserted initiating-software attestation at
@@ -1445,6 +1532,9 @@ export function verifyTrustReceipt(receipt, opts = {}) {
         return fail('Missing action or action_hash');
     if (contexts.length === 0 || signoffs.length === 0)
         return fail('Missing contexts or signoffs');
+    if (!identifiersAreText(receipt, contexts, signoffs)) {
+        return fail('contexts and signoffs must be objects, and their ids, digests and signatures must be text');
+    }
     // I-JSON canonicalization gate (fail-closed) — identical guard to verifyReceipt.
     // Every field folded into a signed digest below (action, contexts, leaf content)
     // is re-canonicalized; a value outside the profile (e.g. 1e-7, 1e20, unsafe int)
@@ -1669,10 +1759,7 @@ export function verifyTrustReceipt(receipt, opts = {}) {
     // ── Step 5: inclusion proof + checkpoint signature ────────────────────────
     const lp = receipt.log_proof;
     if (lp?.checkpoint && Array.isArray(lp.inclusion_path)) {
-        const leafContent = { ...receipt };
-        delete leafContent.log_proof;
-        delete leafContent.approver_key_proofs;
-        const canonicalLeaf = canonicalize(leafContent);
+        const canonicalLeaf = canonicalReceiptLeaf(receipt);
         const merkleAlg = lp.alg || lp.checkpoint?.merkle_alg || null;
         // Degenerate empty-path rule (fail-closed): with an empty inclusion_path the
         // Merkle fold collapses to leafHash === root_hash, which is only a true
@@ -1830,12 +1917,14 @@ export function verifyTrustReceipt(receipt, opts = {}) {
         }
     }
     // ── Step 5e (OPT-IN): RFC 3161 trusted-time proof (TIMESTAMP_PROOF_ALG) ────
-    // Verify a TSA timestamp token over a caller-chosen digest against a PINNED
-    // TSA key. HONESTY: proves a TSA asserted the digest existed at gen_time; it
-    // does NOT prove the action was correct/authorized and is authentic-as-of-
-    // token only. Fail closed: the module refuses (verified:false + reason) on
-    // missing token, missing/malformed digest, an unpinned TSA, or a bad
-    // signature; a refusal fails checks.timestamp_proof.
+    // Verify a TSA timestamp token about THIS receipt against a PINNED TSA key.
+    // The token must cover a digest derived here: the recomputed action hash, the
+    // receipt's leaf hash, or the checkpoint root, which counts only once the
+    // receipt was shown to be under it and the log signature verified. HONESTY:
+    // proves a TSA asserted the digest existed at gen_time; it does NOT prove the
+    // action was correct/authorized and is authentic-as-of-token only. Fail
+    // closed: a token about anything else, a missing token, an unpinned TSA or a
+    // bad signature fails checks.timestamp_proof with a reason.
     const timestampRequiredByPolicy = opts.requireTimestampProof === true;
     const timestampRequiredByFinancialProfile = verificationMode === 'current' && isHighValueFinancialAction(receipt.action);
     const timestampRequired = timestampRequiredByPolicy || timestampRequiredByFinancialProfile;
@@ -1858,12 +1947,17 @@ export function verifyTrustReceipt(receipt, opts = {}) {
         if (!tp || typeof tp !== 'object') {
             optionalResults.timestamp_proof = {
                 verified: false, tsa_key_id: null, gen_time: null,
-                reason: 'timestampProof must be an object { token, expectedDigest, pinnedTsaKeys }',
+                reason: 'timestampProof must be an object { token, pinnedTsaKeys, expectedDigest? }',
             };
-            errors.push('timestampProof must be an object with token, expectedDigest, and pinnedTsaKeys');
+            errors.push('timestampProof must be an object with token and pinnedTsaKeys');
         }
         else {
-            const res = verifyTimestampProof(tp.token, tp.expectedDigest, tp.pinnedTsaKeys);
+            const res = verifyReceiptTimestamp(tp, {
+                action_hash: actionHashHex,
+                receipt_leaf: leafHashV2(canonicalReceiptLeaf(receipt)),
+                ...(checks.inclusion && checks.checkpoint_signature
+                    ? { checkpoint_root: hexOf(lp.checkpoint.root_hash) } : {}),
+            });
             optionalResults.timestamp_proof = res;
             checks.timestamp_proof = res.verified === true;
             if (!checks.timestamp_proof) {
@@ -1965,15 +2059,16 @@ export function verifyTrustReceipt(receipt, opts = {}) {
         }
     }
     // ── Step 5g (OPT-IN): third-party consumption proof (EP-SMT-CONSUME-v1) ────
-    // Prove a one-time nonce transitioned absent -> present exactly once between
-    // two append-only-linked heads. HONESTY: proves the tree-shaped consumption
-    // facts only; checkpoint SIGNATURES are the caller's responsibility and it
-    // does NOT establish currency of the later head. Fail closed: the module
-    // refuses with a distinct reason on any missing/malformed/invalid sub-proof;
-    // a refusal fails checks.consumption.
+    // Prove that THIS receipt's one-time nonce transitioned absent -> present
+    // exactly once between two append-only-linked heads. A proof about any other
+    // number is refused, however well it verifies. HONESTY: proves the tree-shaped
+    // consumption facts only; checkpoint SIGNATURES are the caller's
+    // responsibility and it does NOT establish currency of the later head. Fail
+    // closed: a missing/malformed/invalid sub-proof or a foreign nonce refuses
+    // with a distinct reason and fails checks.consumption.
     if (opts.consumptionProof !== undefined) {
         checks.consumption = false;
-        const res = verifyConsumptionProof(opts.consumptionProof);
+        const res = bindConsumptionToReceipt(verifyConsumptionProof(opts.consumptionProof), opts.consumptionProof?.nonce, receipt, contexts);
         optionalResults.consumption = res;
         checks.consumption = res.valid === true;
         if (!checks.consumption) {
@@ -2167,7 +2262,7 @@ export function evaluateAgentBinding(context, opts = {}) {
 // Operator-B cross-operator verification. Re-exported from the main entry so a
 // relying party can `import { verifyFederatedReceipt } from '@emilia-protocol/verify'`
 // alongside the single-operator primitives above. See ./federation.js.
-export { resolveOperatorKeys, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
+export { resolveOperatorKeys, federatedReceiptTimestampDigest, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
 // EP-QUORUM-v1 — multi-party (M-of-N / ordered) approval, additive over EP-SIGNOFF-v1.
 export { verifyQuorum } from './quorum.js';
 // EP-AEB-CROSSING-RECORD-v1 — carrier-neutral evidence that one exact action

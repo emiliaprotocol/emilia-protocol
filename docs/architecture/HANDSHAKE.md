@@ -41,7 +41,7 @@ initiated --> pending_verification --> verified --> consumed
 
 ### State Transition Events
 
-Every state transition emits a mandatory `handshake_events` record via `requireHandshakeEvent()` **before** the state change is materialized. If the event write fails, the state change does not proceed.
+Every state transition writes a mandatory `handshake_events` record in the same transaction as the state change. Either both exist or neither does.
 
 ## Parties
 
@@ -51,9 +51,11 @@ Parties are declared at initiation time and stored in `handshake_parties`. Each 
 |---|---|---|
 | `party_role` | enum | One of: `initiator`, `responder`, `verifier`, `delegate` |
 | `entity_ref` | string | Reference to the authenticated entity |
-| `assurance_level` | enum | Required level: `low`, `medium`, `substantial`, `high` |
+| `assurance_level` | enum | Level that the initiator states for this party: `low`, `medium`, `substantial`, `high` |
 | `verified_status` | string | Starts `pending`, becomes `verified`, `rejected`, or `expired` |
 | `delegation_chain` | JSON | For delegates: scope, expiry, and chain of authority |
+
+The initiator states the assurance level of both parties when it opens the handshake. Nothing proves it yet. The check compares this statement with the `minimum_assurance` of the policy, and a party without a level counts as `low`.
 
 ### Party Role Semantics
 
@@ -115,6 +117,10 @@ and an exact-presentation proof:
 3. The write transaction rechecks the same authority UUID and `key_id`, status,
    algorithm, revocation state, and validity window under lock before persisting
    `verified = true`.
+4. The check asks the registry again. If the issuer was revoked or its dates
+   have passed since the presentation, the presentation counts as unverified. A
+   revoked issuer also adds `issuer_revoked_{role}`, and the handshake is
+   rejected.
 
 This is fail-closed: a key reference or application boolean is never sufficient.
 
@@ -124,18 +130,19 @@ Verification is triggered via `verifyHandshake()` -> `protocolWrite(VERIFY_HANDS
 
 ### Verification Pipeline
 
-1. **Consumption gate**: Reject if binding already consumed (`consumed_at IS NOT NULL`).
-2. **State gate**: Reject if handshake is not `initiated` or `pending_verification`.
-3. **Action hash check**: If handshake has `action_hash`, provided hash must match.
-4. **Policy hash check**: If handshake has `policy_hash`, provided hash must match.
-5. **Binding checks** (`checkBinding()`): expiry, consumption, nonce presence, nonce match, payload hash match, payload hash required.
-6. **Party presentation checks**: All required party roles must have presentations.
-7. **Assurance level checks**: Each party's presentations must be verified.
-8. **Issuer trust checks**: Revoked or unverified presentations are flagged.
-9. **Delegation scope checks** (delegated mode): Delegation expiry and scope validation.
-10. **Policy resolution**: Load policy by `policy_id`, re-hash rules, compare with stored `policy_hash`. Fail-closed if policy cannot be loaded.
-11. **Policy claims checks**: Required claims per role must be present in normalized claims.
-12. **Policy assurance checks**: Party assurance levels must meet policy minimums.
+1. **Consumption gate**: Reject if binding already consumed (`consumed_at IS NOT NULL`). So a handshake that was accepted is answered with `rejected` and `binding_already_consumed` from then on, also after it was revoked.
+2. **State gate**: Refuse with 409 if handshake is not `initiated` or `pending_verification`: it was rejected, expired or revoked without being accepted.
+3. **Issuer lookup**: Ask the registry again whether the issuer of each presentation is still valid. If the registry cannot be read, the check fails and can be repeated.
+4. **Action hash check**: If handshake has `action_hash`, provided hash must match.
+5. **Policy hash check**: If handshake has `policy_hash`, provided hash must match.
+6. **Binding checks** (`checkBinding()`): expiry, consumption, nonce presence, nonce match, payload hash match, payload hash required.
+7. **Party presentation checks**: All required party roles must have presentations.
+8. **Assurance level checks**: Each party's presentations must be verified.
+9. **Issuer trust checks**: Revoked or unverified presentations are flagged.
+10. **Delegation scope checks** (delegated mode): Delegation expiry and scope validation.
+11. **Policy resolution**: Load policy by `policy_id`, re-hash rules, compare with stored `policy_hash`. Fail-closed if policy cannot be loaded.
+12. **Policy claims checks**: Required claims per role must be true, or have a value that is not empty, in normalized claims.
+13. **Policy assurance checks**: Party assurance levels must meet policy minimums. A party that states none counts as `low`.
 
 ### Outcome Determination
 
@@ -151,14 +158,14 @@ Verification is triggered via `verifyHandshake()` -> `protocolWrite(VERIFY_HANDS
 On `accepted` outcome:
 - Binding is consumed: `consumed_at` set, `consumed_by` set to actor, `consumed_for` set to `handshake_verified:{handshake_id}`.
 - Update filter `consumed_at IS NULL` ensures exactly-once consumption.
+- This records the verdict. The handshake can then be used once, for example at the trust gate, and that use is its one row in `handshake_consumptions`.
 
 ## Revocation
 
 Any party to a handshake (or system) may revoke it. Revocation:
 1. Verifies the actor is a party to the handshake.
 2. Rejects if handshake is already `revoked` or `expired`.
-3. Writes a mandatory event via `requireHandshakeEvent()`.
-4. Updates status to `revoked` with `decision_ref` (reason) and `revoked_by`.
+3. Writes the event and the status `revoked` in one transaction (`revoke_handshake_atomic`).
 
 ## Binding Material Specification
 

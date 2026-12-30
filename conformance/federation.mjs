@@ -112,13 +112,19 @@ check('B rejects a tampered payload', verifyFederatedReceiptOffline(r2, discover
 const imposter = makeOperator('ep_operator_a');
 const r3 = issueReceipt(A, { receipt_id: 'fed_003', '@version': 'EP-RECEIPT-v1', amount: 5 });
 check('B rejects a receipt against the wrong key', verifyFederatedReceiptOffline(r3, discoveryDoc(imposter)).accepted === false);
-// 4. Key rotation: historical key still verifies a pre-rotation receipt.
+// 4. Key rotation: historical key still verifies a pre-rotation receipt. The
+// signed issued_at must be no later than the published retired_at.
 const oldPair = crypto.generateKeyPairSync('ed25519');
 const oldOp = { operatorId: 'ep_operator_a', privateKey: oldPair.privateKey, publicKeyB64u: oldPair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') };
 const Anew = makeOperator('ep_operator_a');
-const r4 = issueReceipt(oldOp, { receipt_id: 'fed_004', '@version': 'EP-RECEIPT-v1', amount: 7 }, oldPair.privateKey);
+const r4 = issueReceipt(oldOp, { receipt_id: 'fed_004', '@version': 'EP-RECEIPT-v1', amount: 7, issued_at: '2025-12-31T00:00:00Z' }, oldPair.privateKey);
 const v4 = verifyFederatedReceiptOffline(r4, discoveryDoc(Anew, [oldOp]), { trustedIssuers: ['ep_operator_a'] });
 check('B verifies a pre-rotation receipt against an advertised historical key', v4.accepted === true && v4.keyMatched === 'historical');
+// 4b. The same key, published as compromised, verifies nothing.
+const stolenDoc = discoveryDoc(Anew, [oldOp]);
+stolenDoc.historical_keys.ep_operator_a[0].status = 'compromised';
+const v4b = verifyFederatedReceiptOffline(r4, stolenDoc, { trustedIssuers: ['ep_operator_a'] });
+check('B refuses every receipt under a key the operator marks compromised', v4b.verified === false && v4b.accepted === false);
 // 5. Revocation: valid signature, but not accepted.
 const r5 = issueReceipt(A, { receipt_id: 'fed_005', '@version': 'EP-RECEIPT-v1', amount: 9 });
 const v5 = verifyFederatedReceiptOffline(r5, discoveryDoc(A), { revokedReceiptIds: new Set(['fed_005']), trustedIssuers: ['ep_operator_a'] });

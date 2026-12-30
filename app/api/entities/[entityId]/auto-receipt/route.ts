@@ -9,6 +9,8 @@
 //   → Updates the auto-receipt config for the entity.
 //   → Body: { enabled: boolean, redact_fields?: string[], privacy_mode?: 'standard'|'anonymous' }
 //   → Requires a valid API key that belongs to the requested entity.
+//   → Refuses enabled: true. Automatic receipts are not available, and nothing
+//     reads this config.
 //
 // Auth model:
 //   Every request must carry a Bearer API key. The key is resolved to an
@@ -19,7 +21,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getAutoReceiptConfig, setAutoReceiptConfig } from '@/lib/auto-receipt-config';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { checkRateLimit, getClientIP } from '@/lib/rate-limit';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
@@ -53,6 +55,7 @@ export async function GET(
 
     // Authenticate
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return EP_ERRORS.UNAUTHORIZED();
     }
@@ -86,14 +89,15 @@ export async function GET(
  * Request body:
  * ```json
  * {
- *   "enabled": true,
+ *   "enabled": false,
  *   "redact_fields": ["my_internal_id", "billing_ref"],
  *   "privacy_mode": "anonymous"
  * }
  * ```
  *
- * `enabled` is required. `redact_fields` and `privacy_mode` are optional
- * and default to `[]` and `"standard"` respectively.
+ * `enabled` is required, and `true` is refused: automatic receipts are not
+ * available. `redact_fields` and `privacy_mode` are optional and default to `[]`
+ * and `"standard"` respectively.
  */
 export async function POST(
   request: NextRequest,
@@ -111,6 +115,7 @@ export async function POST(
 
     // Authenticate
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return EP_ERRORS.UNAUTHORIZED();
     }
@@ -145,6 +150,12 @@ export async function POST(
 
     if (privacy_mode !== undefined && privacy_mode !== 'standard' && privacy_mode !== 'anonymous') {
       return EP_ERRORS.BAD_REQUEST('"privacy_mode" must be "standard" or "anonymous".');
+    }
+
+    if (enabled) {
+      return epProblem(403, 'automatic_receipts_unavailable',
+        'Automatic receipts are not available, so they cannot be turned on. Each one would be your own report '
+        + 'about your own entity, and EMILIA does not accept those. Nothing was changed.');
     }
 
     const updated = await setAutoReceiptConfig(entityId, {

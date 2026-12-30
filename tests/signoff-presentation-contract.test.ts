@@ -38,4 +38,15 @@ describe('web Class-A presentation contract', () => {
     expect(signer).toContain('Confirm & use passkey');
     expect(signer).toContain('Review the signed challenge');
   });
+
+  it('has the buttons that the real-browser tools press, because CI never runs those tools', () => {
+    const signer = source('app/signoff/[signoffId]/signer.tsx');
+
+    for (const tool of ['e2e/helpers/approval-page.ts', 'scripts/realdevice-setup.mts']) {
+      for (const button of ['Prepare approval', 'Confirm & use passkey']) {
+        expect(signer).toContain(button);
+        expect(source(tool)).toContain(button);
+      }
+    }
+  });
 });

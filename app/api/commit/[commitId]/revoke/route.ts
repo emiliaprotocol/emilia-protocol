@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { authEntityActor } from '@/lib/auth-projections.js';
 import { getCommitStatus, CommitError } from '@/lib/commit';
 import { authorizeCommitAccess } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -19,6 +20,7 @@ const MAX_BODY_BYTES = 5 * 1024;
 export async function POST(request: NextRequest, { params }: { params: Promise<{ commitId: string }> }) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -46,7 +48,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const result = await protocolWrite({
       type: COMMAND_TYPES.REVOKE_COMMIT,
-      actor: auth,
+      actor: authEntityActor(auth),
       input: { commit_id: commitId, reason: body.reason },
     });
 

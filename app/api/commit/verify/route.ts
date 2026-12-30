@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isCommitId } from '@/lib/commit';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
 import { epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
@@ -14,7 +15,8 @@ const MAX_BODY_BYTES = 32 * 1024;
  *
  * Accepts { commit_id }. Verification is by commit_id against the
  * authoritative DB record (signature, status, expiry, nonce replay).
- * Token-level verification (offline) is planned for v2.
+ * Token-level verification (offline) is planned for v2. A value that cannot
+ * be a commit id is refused without asking the database.
  *
  * Returns a verdict (valid/invalid + status), NOT the full commit payload.
  * The verifier gets a decision, not a window into the commit details.
@@ -25,8 +27,11 @@ export async function POST(request: NextRequest) {
     if (!parsed.ok) return parsed.response;
     const body = parsed.value;
 
-    if (!body.commit_id) {
+    if (!body?.commit_id) {
       return epProblem(400, 'missing_commit_id', 'Provide commit_id');
+    }
+    if (!isCommitId(body.commit_id)) {
+      return epProblem(400, 'invalid_commit_id', 'commit_id must be a string: epc_ and 32 hexadecimal digits');
     }
 
     const result = await protocolWrite({

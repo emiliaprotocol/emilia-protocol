@@ -17,8 +17,12 @@ VERSION="${1:-$(node -p "require('./package.json').version" 2>/dev/null || echo 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+# The tarball unpacks into one directory of this name.
+NAME="ep-airgap-${VERSION}"
+STAGE="$WORK/$NAME"
+mkdir "$STAGE"
 OUT="dist"
 mkdir -p "$OUT"
 
@@ -26,7 +30,7 @@ APP_IMAGE="emilia-protocol:airgap"
 # Images that make up the air-gapped data plane. Pinned by digest in production;
 # tags here for readability.
 DEP_IMAGES=(
-  "postgres:16-alpine"
+  "pgvector/pgvector:0.8.7-pg17"
   "postgrest/postgrest:v12.2.3"
 )
 
@@ -34,7 +38,10 @@ echo "▸ Building the EP application image ($APP_IMAGE)…"
 docker build -t "$APP_IMAGE" -f Dockerfile .
 
 echo "▸ Pulling dependency images (this is the ONLY networked step)…"
-for img in "${DEP_IMAGES[@]}"; do docker pull "$img"; done
+# These tags name one release each, so an image that is already here is the same.
+for img in "${DEP_IMAGES[@]}"; do
+  docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img"
+done
 
 echo "▸ Saving images to the bundle…"
 docker save "$APP_IMAGE" "${DEP_IMAGES[@]}" -o "$STAGE/images.tar"
@@ -44,8 +51,10 @@ cp deploy/airgap/docker-compose.airgap.yml "$STAGE/"
 cp deploy/airgap/install.sh deploy/airgap/verify.sh deploy/airgap/verify-offline.sh "$STAGE/"
 cp deploy/airgap/.env.airgap.example "$STAGE/"
 cp deploy/airgap/README.md "$STAGE/"
-mkdir -p "$STAGE/migrations"
+mkdir -p "$STAGE/migrations" "$STAGE/sql"
 cp supabase/migrations/*.sql "$STAGE/migrations/"
+cp deploy/airgap/skip-migrations.txt "$STAGE/"
+cp deploy/airgap/sql/*.sql supabase/roles.sql "$STAGE/sql/"
 # Offline verification fixtures (the core EP property works with no network).
 mkdir -p "$STAGE/conformance"
 cp -r conformance/vectors conformance/runners "$STAGE/conformance/" 2>/dev/null || true
@@ -58,8 +67,8 @@ cp -r packages/verify "$STAGE/verify-lib"
   printf 'dep_images:\n'; for i in "${DEP_IMAGES[@]}"; do echo "  - $i"; done
 } > "$STAGE/MANIFEST.txt"
 
-TARBALL="$OUT/ep-airgap-${VERSION}.tar.gz"
-tar -C "$STAGE" -czf "$TARBALL" .
+TARBALL="$OUT/$NAME.tar.gz"
+tar -C "$WORK" -czf "$TARBALL" "$NAME"
 ( cd "$OUT" && shasum -a 256 "$(basename "$TARBALL")" > "$(basename "$TARBALL").sha256" )
 
 echo "✓ Bundle: $TARBALL"

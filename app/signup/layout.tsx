@@ -1,14 +1,14 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Start Free — Get a Sandbox API Key',
+  title: 'Start Free — Get a Test Key',
   description:
-    'Register an entity and get a real EMILIA Protocol API key in 30 seconds — no credit card, '
-    + 'no sales call. Free sandbox tier to issue authorization receipts (formerly Trust Receipts), run handshakes, and guard agent actions.',
+    'Get an EMILIA Protocol test key in 30 seconds — no credit card, no sales call. Send one risky '
+    + 'action and see whether it would have passed, needed a person’s approval, or been refused.',
   alternates: { canonical: '/signup' },
   openGraph: {
-    title: 'Start free with EMILIA Protocol — instant sandbox API key',
-    description: 'Get a real API key in 30 seconds. Free sandbox tier. Issue receipts, run handshakes, guard agents.',
+    title: 'Start free with EMILIA Protocol — a test key in 30 seconds',
+    description: 'Send one risky action and see whether it would have needed a person’s approval. The key only watches.',
     url: 'https://www.emiliaprotocol.ai/signup',
     type: 'website',
   },

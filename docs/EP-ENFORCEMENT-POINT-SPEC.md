@@ -11,7 +11,7 @@ EP-EP composes over, rather than reinvents, existing standards:
 | Layer | EP-EP reuses | EP-EP adds |
 |---|---|---|
 | Decision interface (PEP ↔ PDP) | AuthZEN Authorization API 1.0 request/response shape | the four-state decision vocabulary below and the receipt binding |
-| Policy engine (PDP) | OPA/Cedar-class engines; here, the formally-modeled `evaluateGuardPolicy()` | nothing — the engine is consumed, not redefined |
+| Policy engine (PDP) | OPA/Cedar-class engines; here, `evaluateGuardPolicy()` | nothing — the engine is consumed, not redefined |
 | Event/transport envelope | SET (RFC 8417), SSF + CAEP 1.0 for signal delivery | verifiable scope-bound advisory semantics; the "never the sole gate" invariant |
 | Transparency anchor | SCITT Signed Statement + Merkle-log inclusion Receipt | nothing — Commit seals register as Signed Statements |
 | Attestation evidence | RATS (RFC 9334) / EAT (RFC 9711) as optional input | nothing — attestation is consumed as context |
@@ -54,7 +54,7 @@ When `decision` is `allow_with_signoff`, the PDP MAY set `signoff_tier`:
 | `single` | One accountable senior human MUST approve. |
 | `dual` | A second, independent senior human (distinct from the first and from the initiator) MUST also approve. |
 
-The tier is computed by the formally-modeled engine. Enforcement that the second approver is a *different* person is performed at approval time in `lib/guard-signoff.js`, not in the PDP. See conformance items C-08 and C-09.
+The tier is computed by the policy engine. That two *different* people approved is decided in `lib/guard-approvals.ts`, not in the PDP: before consume, before a receipt is signed (Section 4), and for every status answer. Both people are asked in one call, `POST /api/v1/signoffs/request` with `approver_ids`. See conformance items C-08 and C-09.
 
 ---
 
@@ -88,11 +88,13 @@ The canonical request body for the receipt-producing surface:
 Field rules:
 
 - `organization_id` (string) is **REQUIRED**.
-- `action_type` (string) is **REQUIRED** and MUST be a value from `GUARD_ACTION_TYPES` in `lib/guard-policies.js` (e.g. `large_payment_release`, `vendor_bank_account_change`, `ai_agent_payment_action`, `caseworker_override`, `benefit_bank_account_change`).
+- `action_type` (string) is **REQUIRED** and MUST be a value from `GUARD_ACTION_TYPES` in `lib/guard-policies.js` (e.g. `large_payment_release`, `vendor_bank_account_change`, `ai_agent_payment_action`, `caseworker_override`, `benefit_bank_account_change`). `POST /api/v1/trust-receipts` refuses any other value with `400 invalid_action_type`. `evaluateGuardPolicy()`, called in process, answers `allow_with_signoff` for one: an action the policy has no rule for needs a person.
 - `before_state` and `after_state` (objects) are **REQUIRED** — they are the pre- and post-action state hashed into the receipt.
 - `actor_role`, `target_changed_fields` (string[]), `amount` (number), `currency` (string), `risk_flags` (string[]) are OPTIONAL.
+- `target_changed_fields` can add a signoff, never remove one. Every action type except `benefit_address_change` returns `allow_with_signoff` whatever the list says, including when it is missing or empty. `benefit_address_change` returns `allow` only when the list is not empty, names only cosmetic fields (`display_name`), and neither `before_state`/`after_state` nor a routing field in the same request shows another change. The older name `changed_fields` is still read; both together MUST be identical (`400 ambiguous_changed_fields`).
 - `enforcement_mode` is OPTIONAL; default `enforce`. One of `observe` / `warn` / `enforce`.
 - AML context is OPTIONAL: `counterparty_name` (aliases `beneficiary_name`, `payee_name`), `counterparty_country` (alias `beneficiary_country`), `recent_amounts` (number[]). When supplied, the PDP delegates to `screenAml()` in `lib/aml/screening.js`.
+- `amount` is a whole number of at most 2^53 - 1, or has at most 15 digits and 6 decimals. Any other amount is refused with 400 `invalid_amount`. The canonical action carries an amount that is not whole as a decimal string: 129.99 becomes `"129.99"`.
 
 The in-process form `evaluateGuardPolicy(input)` takes the same data in camelCase (`organizationId`, `actorId`, `actionType`, `riskFlags`, `authStrength` ∈ `password|mfa|phishing_resistant_mfa|service_account`, optional `actorRole`, `targetChangedFields`, `amount`, `currency`, `initiatorId`, `approverId`, `aml`). It performs no I/O.
 
@@ -173,9 +175,10 @@ The decision binds to the action through the authorization receipt (`EP-RECEIPT-
 1. At receipt creation, the EP-EP MUST preserve the **canonical action object** exactly as evaluated, and MUST compute `action_hash = sha256(canonicalize(canonical_action))`.
 2. The signed payload MUST include, at minimum: `receipt_id`, `claim.action_type`, `claim.outcome` (the decision), `claim.canonical_action` (the exact object hashed at creation), `claim.action_hash`, `claim.enforcement_mode`, `claim.policy_id`, and `claim.policy_hash`.
 3. The signature is **Ed25519 over the recursive-canonical-JSON of the payload**. A verifier re-derives `canonicalize(payload)` and re-derives the exact bytes the signature covers — without trusting the server.
-4. The signer is the EP operator's commit signing key (`ep-signing-key-1`, key class `C`, published at `/.well-known/ep-keys.json`). An offline verifier MUST pin the signer to a server-independent trust root and MUST NOT trust an inline key alone.
+4. The signer is the EP operator's commit signing key (key class `C`, published at `/.well-known/ep-keys.json` under the label in `signature.key_id`, by default `ep-signing-key-1`). An offline verifier MUST pin the signer to a server-independent trust root and MUST NOT trust an inline key alone.
+5. One signer serves every customer, so the signed payload also names the customer: `audience`, `ep:org:<organization id>:<environment>` ([receipt format, section 2.1](trust-receipt-spec.md#21-for-whom-a-receipt-is)). It comes from the authenticated account, never from the request. An enforcement point MUST compare it with its own value and MUST refuse a receipt that names somebody else, or that names anybody while no value is set.
 
-**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`) **and** carries the `canonical_action`. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts. A signature asserts a fact that was actually true.
+**Honesty gate.** `signEvidenceReceipt()` MUST return `null` (and the route MUST serve the unsigned `ep-guard-evidence-v1` packet) unless the receipt is in a positive terminal state (`approved_pending_consume` or `consumed`), everyone who must approve has (one person, two for `signoff_tier: "dual"`, or the whole `quorum_policy`), **and** it carries the `canonical_action`. One approval of a receipt that needs two is `pending`, also in a deployment whose consume step accepts it. It MUST NOT sign `pending`, `denied`, `rejected`, `expired`, or canonical-action-less receipts, or one whose audience is not known. A signature asserts a fact that was actually true.
 
 Signed-document structure (abbreviated):
 
@@ -185,6 +188,7 @@ Signed-document structure (abbreviated):
   "payload": {
     "receipt_id": "tr_01J...",
     "issuer": "ep_operator_emilia_primary",
+    "audience": "ep:org:acme:production",
     "protocol_version": "EP-CORE-v1.0",
     "claim": {
       "action_type": "large_payment_release",
@@ -203,6 +207,14 @@ Signed-document structure (abbreviated):
       "approver_id": "ep:approver:jchen-controller",
       "approved_at": "2026-06-13T17:24:40Z",
       "approver_key_class": "A",
+      "approvals_required": 1,
+      "approvals": [
+        {
+          "approver_id": "ep:approver:jchen-controller",
+          "approved_at": "2026-06-13T17:24:40Z",
+          "approver_key_class": "A"
+        }
+      ],
       "consumed_at": null,
       "consumed_by_system": null,
       "execution_reference_id": null
@@ -221,6 +233,8 @@ Signed-document structure (abbreviated):
   "metadata": { "operator": "...", "issued_at": "2026-06-13T17:25:02Z" }
 }
 ```
+
+**Who approved.** `approvals_required` is the number of different people the receipt required (0 when none), and `approvals` lists every approval that counted, oldest first. `quorum_policy` is present when a quorum decided. `approver_id`, `approved_at` and `approver_key_class` describe the first entry; a verifier that needs two people MUST read `approvals`. Receipts signed before these members existed do not have them: their absence says nothing about how many people were required.
 
 **Binding consequence.** Because the signature covers the exact `canonical_action`, a tampered action cannot produce a valid signature. Replay of a receipt issued for `$1` cannot authorize `$82,000` — the `action_hash` will not match. Offline verifiers (`@emilia-protocol/verify`, the `emilia-verify` Python package; see `examples/executor_approval_gate.py`) re-canonicalize and verify the Ed25519 signature with no server round-trip.
 
@@ -253,7 +267,7 @@ An enforcement point self-certifies by asserting each item below. Each row is on
 | C-11 | The EP-EP MUST compute `action_hash = sha256(canonicalize(canonical_action))` and MUST bind the decision to that exact canonical action object (WYSIWYS). |
 | C-12 | The EP-EP MUST recompute the action hash from the presented canonical action and MUST reject any request whose recomputed hash does not match the bound `action_hash`. |
 | C-13 | The EP-EP MUST enforce one-time consumption: a receipt's `nonce`/`receipt_id` MUST transition to a terminal state at most once, and any replay MUST be rejected. |
-| C-14 | The EP-EP MUST NOT execute an action whose receipt `receipt_status` is `consumed`, `denied`, `rejected`, `pending_signoff`, or expired (`expires_at` in the past). |
+| C-14 | The EP-EP MUST NOT execute an action whose receipt `receipt_status` is `consumed`, `denied`, `rejected`, `pending_signoff`, or expired (`expires_at` in the past). The same holds for these states in the signed `authorization.status`. A tool that only reads a receipt MAY accept `consumed`. |
 | C-15 | For a signed receipt, the EP-EP (or its verifier) MUST verify the Ed25519 signature over `canonicalize(payload)` and MUST pin the signer key to a server-independent trust root, never trusting an inline key alone. |
 | C-16 | The EP-EP MUST treat a receipt that fails signature verification, signer pinning, or claim binding as non-authorizing and MUST refuse the action. |
 | C-17 | The EP-EP MUST treat transport failures (DNS/TLS/connection) as errors, never as a policy decision; HTTP 4xx/5xx policy outcomes are returned as data, not exceptions. |
@@ -263,7 +277,7 @@ An enforcement point self-certifies by asserting each item below. Each row is on
 | C-21 | The EP-EP MUST declare its enforcement class (STRONG / STANDARD / BASIC) and MUST NOT claim a stronger class than deployed. |
 | C-22 | For receipt-producing flows, the EP-EP MUST use `POST /api/v1/trust-receipts` (or the in-process `evaluateGuardPolicy()` plus `signEvidenceReceipt()`); it MUST NOT rely on `POST /api/trust/gate` where a verifiable artifact is required. |
 | C-23 | The EP-EP MUST persist trust records only through the guarded client (`getGuardedClient()` in `lib/write-guard.js`); it MUST NOT write `TRUST_TABLES` directly. |
-| C-24 | The EP-EP MUST record which engine decided each action — the formally-modeled `guard-policies` engine or a clearly-labeled non-formal `agent-gate` rule (`scripts/emilia-gate.mjs`) — and MUST NOT represent a non-formal rule as covered by the formal proofs. |
+| C-24 | The EP-EP MUST record which engine decided each action — the `guard-policies` engine or a clearly-labeled `agent-gate` rule (`scripts/emilia-gate.mjs`) — and MUST NOT represent either as covered by the formal proofs. |
 
 ### 6.1 Enforcement classes (declared in C-21)
 
@@ -277,20 +291,18 @@ An enforcement point self-certifies by asserting each item below. Each row is on
 
 ## 7. Formal-Verification Scope (honest boundary)
 
-The PDP's pure decision function `evaluateGuardPolicy()` is covered only by the
-model properties that actually describe that decision path. The wider formal
-portfolio currently contains **26 TLA+ invariants** and **32 Alloy assertions
+The PDP's pure decision function `evaluateGuardPolicy()` has no formal model. Its
+rules (money-destination escalation, payment tiers, AML results, hard-deny flags,
+action types it has no rule for) are covered by tests, `tests/guard-policies.test.ts`
+first of all. The formal portfolio describes the protocol around it. It currently
+contains **26 TLA+ invariants** and **32 Alloy assertions
 across four models**, all run in CI; the machine-generated counts in
 `lib/proof-stats.json` and the per-model scopes in `formal/PROOF_STATUS.md` are
-authoritative. The relevant policy-engine model covers the mapping
-`(organizationId, actorId, actionType, amount, riskFlags, aml)` →
-`(decision, signoffRequired, reasons)`, including no-self-approval at decision
-time, no-replay binding to the issued `action_hash`, money-destination
-escalation, large-payment tiering, AML fail-closed, and non-overridable
-hard-deny flags. The separate quorum, federation, and capability-delegation
-models must not be used to widen that PDP claim.
+authoritative. Those models cover, among other things, that an authorization is bound
+to its policy hash, that a sign-off is bound to its action and used once, and that a
+quorum counts different people. They must not be used to widen a claim about the PDP.
 
-The proofs do **not** cover: cryptographic verification, signer pinning, replay detection via store, web endpoint routing, audit logging, database I/O, the signoff approval process itself, or the `agent-gate` non-formal rules (`rm -rf`, `git push --force`, `DROP TABLE`, destructive Supabase ops in `scripts/emilia-gate.mjs`). An EP-EP MUST NOT represent the proofs as covering deployment topologies or steps they do not model (C-24).
+The proofs do **not** cover: which decision the policy engine takes, cryptographic verification, signer pinning, replay detection via store, web endpoint routing, audit logging, database I/O, the signoff approval process itself, or the `agent-gate` rules (`rm -rf`, `git push --force`, `DROP TABLE`, destructive Supabase ops in `scripts/emilia-gate.mjs`). An EP-EP MUST NOT represent the proofs as covering deployment topologies or steps they do not model (C-24).
 
 ---
 
@@ -300,10 +312,11 @@ Policy engine and binding:
 - `lib/guard-policies.js` — `GUARD_DECISIONS`, `GUARD_ACTION_TYPES`, `ENFORCEMENT_MODES`, `evaluateGuardPolicy()`
 - `lib/guard-adapter.js` — precheck/HTTP adapter
 - `lib/guard-evidence-receipt.js` — `signEvidenceReceipt()`, `EP-RECEIPT-v1`, honesty gate
-- `lib/guard-signoff.js` — approval-time self-approval and dual-tier enforcement
+- `lib/guard-signoff.js` — approval-time self-approval enforcement
+- `lib/guard-approvals.ts` — whether a receipt has its approvals (one person, two people, quorum); used by consume, evidence and status
 - `lib/write-guard.js` — `getGuardedClient()`, `TRUST_TABLES`
 - `lib/aml/screening.js` — `screenAml()`
-- `scripts/emilia-gate.mjs` — agent-gate non-formal rules
+- `scripts/emilia-gate.mjs` — agent-gate rules
 - `app/api/trust/gate/route.js` — lightweight gate surface
 - `docs/AGENT-GATE.md` — agent-gate behavior
 

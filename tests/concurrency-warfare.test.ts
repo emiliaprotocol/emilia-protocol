@@ -643,11 +643,8 @@ describe('Concurrency Warfare 1: Duplicate Create Storms', () => {
     const handshakeIds = new Set(fulfilled.map((r) => r.value.handshake_id));
     expect(handshakeIds.size).toBe(1);
 
-    // Verify no duplicate rows in the handshakes table with this idempotency_key
-    const handshakeRows = sim.getTable('handshakes').filter(
-      (h) => h.idempotency_key === idempotencyKey,
-    );
-    expect(handshakeRows.length).toBe(1);
+    // Verify no duplicate rows in the handshakes table
+    expect(sim.getTable('handshakes')).toHaveLength(1);
   });
 
   it('all successful callers receive identical handshake_id', async () => {
@@ -690,10 +687,8 @@ describe('Concurrency Warfare 1: Duplicate Create Storms', () => {
       }),
     );
 
-    // Count all rows per idempotency_key
-    const all = sim.getTable('handshakes').filter(
-      (h) => h.idempotency_key === idempotencyKey,
-    );
+    // Count all rows
+    const all = sim.getTable('handshakes');
     expect(all.length).toBe(1);
 
     // Also verify parties and bindings are for exactly one handshake
@@ -1310,10 +1305,7 @@ describe('Concurrency Warfare 7: Same Actor Abuse Patterns', () => {
     );
 
     // Only one handshake row should exist
-    const handshakes = sim.getTable('handshakes').filter(
-      (h) => h.idempotency_key === idempotencyKey,
-    );
-    expect(handshakes.length).toBe(1);
+    expect(sim.getTable('handshakes')).toHaveLength(1);
   });
 
   it('same actor rapid-fire revoke on same handshake — sequential second revoke fails', async () => {
@@ -1520,10 +1512,7 @@ describe('Concurrency Warfare 8: Multi-Actor Contention', () => {
     expect(ids.size).toBe(1);
 
     // Only one row in DB
-    const rows = sim.getTable('handshakes').filter(
-      (h) => h.idempotency_key === idempotencyKey,
-    );
-    expect(rows.length).toBe(1);
+    expect(sim.getTable('handshakes')).toHaveLength(1);
   });
 
   it('concurrent operations by different actors on different handshakes do not interfere', async () => {

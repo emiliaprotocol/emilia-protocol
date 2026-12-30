@@ -3,7 +3,7 @@ import { authenticateCloudRequest } from "@/lib/cloud/auth";
 import { requirePermission } from "@/lib/cloud/authorize";
 import { loadTenantGuardReceipts } from "@/lib/cloud/guard-receipts";
 import { getGuardedClient } from "@/lib/write-guard";
-import { epProblem, EP_ERRORS } from "@/lib/errors";
+import { AuthUnavailableError, EP_ERRORS, epProblem } from "@/lib/errors";
 import { logger } from "@/lib/logger.js";
 
 export const runtime = "nodejs";
@@ -18,6 +18,10 @@ function boundedText(value: unknown, max = 512): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
   return normalized ? normalized.slice(0, max) : null;
+}
+
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function parseLimit(value: string | null): number | null {
@@ -53,6 +57,8 @@ function normalizeRun(receipt: Record<string, unknown>) {
       : null,
     currency: boundedText(receipt.currency, 16),
     signoff_required: receipt.signoff_required === true,
+    approvals_required: count(receipt.approvals_required),
+    approvals_counted: count(receipt.approvals_counted),
   };
 }
 
@@ -131,6 +137,7 @@ export async function GET(request: Request) {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err: unknown) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err instanceof Error && err.name === "CloudAuthorizationError") {
       return epProblem(403, "forbidden", err.message);
     }

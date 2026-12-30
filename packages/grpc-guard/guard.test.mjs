@@ -372,3 +372,30 @@ test('a validly signed receipt that binds no canonical action is refused', async
   assert.equal(decision.reason, 'signed_action_required');
   assert.equal(decision.code, GRPC_STATUS.PERMISSION_DENIED);
 });
+
+test('REGRESSION: a misspelled assurance level is refused at construction', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(() => newGuard({ [name]: level }), /assurance_class_unknown/u);
+    }
+  }
+});
+
+test('HOSTILE: a receipt that the same issuer signed for somebody else is refused', async () => {
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'authorized'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    const { guard, store } = newGuard(options);
+    const binding = guard.bindingFor({ methodPath: METHOD, requestBytes: APPROVED_BODY });
+    const decision = await guard.authorize(call(mintReceipt(binding.boundAction, binding.canonicalAction, { audience })));
+    assert.equal(decision.ok ? 'authorized' : decision.reason, expected);
+    assert.equal(decision.code, expected === 'authorized' ? GRPC_STATUS.OK : GRPC_STATUS.PERMISSION_DENIED);
+    assert.equal(store.calls.length, expected === 'authorized' ? 1 : 0);
+  }
+  assert.throws(() => newGuard({ audience: '' }), { code: 'audience_option_invalid' });
+});

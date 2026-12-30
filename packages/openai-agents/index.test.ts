@@ -34,16 +34,18 @@ function canonicalize(v) {
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const TRUSTED_KEY = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 
-function mintReceipt({ action, subject = 'alice@futureenterprises.example', approver = 'alice@futureenterprises.example', createdAt } = {}) {
+function mintReceipt({ action, subject = 'alice@futureenterprises.example', approver = 'alice@futureenterprises.example', createdAt, ...members } = {}) {
   const payload = {
     receipt_id: 'rcpt_' + crypto.randomUUID(),
     subject,
     created_at: createdAt || new Date().toISOString(),
+    ...members,
     claim: {
       action_type: action,
       outcome: 'allow_with_signoff',
       approver,
     },
+    authorization: { status: 'approved', signoff_required: true, approver_id: approver },
   };
   const sig = crypto.sign(null, Buffer.from(canonicalize(payload), 'utf8'), privateKey);
   return {
@@ -459,4 +461,56 @@ test('E-read-3: opts.action cannot override the derived argument-bound action', 
   const bound = await gate.decide(wire, receiptFor(wire));
   assert.equal(bound.decision, 'approve');
   assert.equal(bound.action, exactAction(wire));
+});
+
+// An operator who writes `Class-A` asks for a person's approval. The level once
+// became `software`, and a receipt signed by a machine alone was approved.
+test('REGRESSION: a misspelled assurance level cannot build an approval gate', () => {
+  for (const name of ['assuranceClass', 'assurance_class']) {
+    for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+      assert.throws(
+        () => requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, [name]: level }),
+        /assurance_class_unknown/,
+      );
+    }
+  }
+});
+
+test('REGRESSION: a required human approval is enforced under both spellings of the option', async () => {
+  _resetConsumed();
+  for (const options of [{ assuranceClass: 'class_a' }, { assurance_class: 'class_a' }]) {
+    const gate = requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, ...options });
+    const wire = makeInterruption({ name: 'wire', args: { amount: 5 } });
+    const decision = await gate.decide(wire, receiptFor(wire));
+    assert.equal(decision.decision, 'reject');
+    assert.equal(decision.reason, 'assurance_proof_required');
+  }
+});
+
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool call is approved only on a receipt that is for its own audience', async () => {
+  _resetConsumed();
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'approve'],
+    [{ audience: [ours, theirs] }, theirs, 'approve'],
+    [{}, undefined, 'approve'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    const gate = requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, ...options });
+    const wire = makeInterruption({ name: 'wire', args: { amount: 5 } });
+    const decision = await gate.decide(wire, receiptFor(wire, audience === undefined ? {} : { audience }));
+    assert.equal(decision.decision, expected === 'approve' ? 'approve' : 'reject');
+    if (expected !== 'approve') assert.equal(decision.reason, expected);
+  }
+});
+
+test('an audience that names nobody cannot build an approval gate', () => {
+  for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+    assert.throws(() => requireReceiptForOpenAIAgent({ trustedKeys: [TRUSTED_KEY], actionFor, audience }), /audience_option_invalid/);
+  }
 });

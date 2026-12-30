@@ -584,7 +584,8 @@ export function validateChangeOrderInput(input, {
   }
   const nowMs = typeof now === 'function' ? now() : now;
   if (!Number.isFinite(nowMs)) throw new Error('Release Lock clock is invalid');
-  if (maxExpiresAt !== null && input.lock_expires_at !== maxExpiresAt) {
+  // PostgreSQL returns the same instant in another notation.
+  if (maxExpiresAt !== null && Date.parse(input.lock_expires_at) !== Date.parse(maxExpiresAt)) {
     throw releaseLockRefusal(
       400,
       'lock_expiry_immutable',

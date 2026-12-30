@@ -73,6 +73,7 @@ import crypto from 'node:crypto';
 // lib/provenance/chain.js and lib/execution/integrity.js, so the signed bytes
 // are identical to the published @emilia-protocol/issue by construction.
 import { canonicalize } from '../../packages/issue/index.js';
+import { parseInstant } from '../../packages/verify/instant.js';
 
 export const REVOCATION_VERSION = 'EP-REVOCATION-v1';
 
@@ -126,7 +127,6 @@ export interface VerifyRevocationResult {
 
 // The set of target_type values this profile recognizes.
 const TARGET_TYPES: readonly string[] = Object.freeze(['receipt', 'commit', 'delegation']);
-const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const STATEMENT_KEYS = new Set<string>([
   '@version', 'target_type', 'target_id', 'action_hash', 'revoker_id',
   'revoked_at', 'reason', 'proof',
@@ -145,25 +145,11 @@ const hexOf = (h: unknown): string => {
   return /^[0-9a-f]{64}$/.test(value) ? value : '';
 };
 
-/** Strict RFC 3339 instant => epoch ms, else NaN (never throws). */
-function instantMs(value: unknown): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_INSTANT);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
-}
-
 function decisionTimeMs(value: number | string | Date | undefined): number {
   if (value === undefined) return Date.now();
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
-  return instantMs(value);
+  return parseInstant(value);
 }
 
 /**
@@ -293,7 +279,7 @@ export function buildRevocation({
     throw new Error('buildRevocation: target must bind target_type, target_id, and action_hash (fail-closed honesty gate)');
   }
   if (typeof revokerId !== 'string' || revokerId.length === 0) throw new Error('buildRevocation requires revoker_id');
-  if (!Number.isFinite(instantMs(revokedAt))) throw new Error('buildRevocation requires a strict RFC 3339 revoked_at anchor');
+  if (!Number.isFinite(parseInstant(revokedAt))) throw new Error('buildRevocation requires a strict RFC 3339 revoked_at anchor');
   if (reason !== undefined && reason !== null && typeof reason !== 'string') {
     throw new Error('buildRevocation reason must be a string or null');
   }
@@ -476,7 +462,7 @@ export function verifyRevocation(
   }
 
   // ── 4. revoked_at present + well-formed (the effective-time anchor) ────────
-  const revokedAtMs = instantMs(statement.revoked_at);
+  const revokedAtMs = parseInstant(statement.revoked_at);
   if (!Number.isFinite(revokedAtMs)) {
     fail('revoked_at_present', 'revoked_at is absent or not a well-formed RFC 3339 instant');
   }
@@ -673,7 +659,7 @@ export async function buildRevocationV2({
     throw new Error('buildRevocationV2: target must bind target_type, target_id, and action_hash (fail-closed honesty gate)');
   }
   if (typeof revokerId !== 'string' || revokerId.length === 0) throw new Error('buildRevocationV2 requires revoker_id');
-  if (!Number.isFinite(instantMs(revokedAt))) throw new Error('buildRevocationV2 requires a strict RFC 3339 revoked_at anchor');
+  if (!Number.isFinite(parseInstant(revokedAt))) throw new Error('buildRevocationV2 requires a strict RFC 3339 revoked_at anchor');
   if (reason !== undefined && reason !== null && typeof reason !== 'string') {
     throw new Error('buildRevocationV2 reason must be a string or null');
   }

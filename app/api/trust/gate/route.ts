@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { verifyDelegation } from '@/lib/delegation';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, TrustEvaluationError } from '@/lib/errors';
 import { buildTrustDecision } from '@/lib/trust-decision';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityActor } from '@/lib/auth-projections.js';
@@ -15,7 +15,7 @@ import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { canonicalize } from '@/lib/canonical-json';
 import { sha256 } from '@/lib/handshake/invariants';
 import { authorizeHandshakeVerify } from '@/lib/handshake-auth';
-import { consumeHandshake } from '@/lib/handshake/consume';
+import { consumeHandshake, isHandshakeConsumed } from '@/lib/handshake/consume';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import {
   buildGateCommitBindingFromGateRequest,
@@ -33,6 +33,24 @@ const GATE_POLICIES = {
   permissive: { min_ee: 5,   max_dispute_rate: 0.15, require_established: false },
 };
 
+/** Whether the handshake checked this entity as its other side. */
+async function isHandshakeResponder(
+  client: ReturnType<typeof getGuardedClient>,
+  handshakeId: string,
+  entityId: string,
+): Promise<boolean> {
+  const { data, error } = await client
+    .from('handshake_parties')
+    .select('id')
+    .eq('handshake_id', handshakeId)
+    .eq('party_role', 'responder')
+    .eq('entity_ref', entityId)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to read the handshake parties: ${error.message}`);
+  return data !== null;
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     // Authentication does not depend on the request body. Reject anonymous
@@ -40,6 +58,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // input. Routes whose auth policy depends on a body field are a separate
     // case; this route has no such dependency.
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     // readLimitedJson's parameter/return types aren't native TS annotations
@@ -52,7 +71,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!parsed.ok) {
       return NextResponse.json({ error: parsed.detail || 'Request body too large', code: parsed.code }, { status: parsed.status });
     }
-    const body = parsed.value;
+    const body = parsed.value ?? {};
 
     const actor = authEntityActor(auth);
     const callerEntityId = authEntityId(auth);
@@ -196,10 +215,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           }
 
           if (handshakeVerified !== false) {
-            // Check binding not consumed
+            // Verification sets consumed_at on every binding it accepts. That
+            // says the handshake was accepted, not that it was used. Its use is
+            // the one row it can have in handshake_consumptions.
             const { data: binding, error: bindingError } = await hsReadClient
               .from('handshake_bindings')
-              .select('binding_hash, consumed_at, expires_at')
+              .select('binding_hash, expires_at, initiator_entity_ref')
               .eq('handshake_id', body.handshake_id)
               .maybeSingle();
 
@@ -210,7 +231,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             } else if (!binding?.binding_hash) {
               reasons.push('Handshake binding not found');
               handshakeVerified = false;
-            } else if (binding.consumed_at) {
+            } else if (binding.initiator_entity_ref !== entity_id) {
+              // The handshake covers its initiator's action. The other side is
+              // a party to it too, but must not spend it on an action of its own.
+              reasons.push('Handshake was initiated by another entity');
+              handshakeVerified = false;
+            } else if (body.counterparty_entity_id
+                && !(await isHandshakeResponder(hsReadClient, body.handshake_id, body.counterparty_entity_id))) {
+              reasons.push('Handshake does not include the counterparty');
+              handshakeVerified = false;
+            } else if (await isHandshakeConsumed(body.handshake_id)) {
               reasons.push('Handshake binding already consumed');
               handshakeVerified = false;
             } else if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) {
@@ -278,7 +308,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         } else {
           commit_ref = commitResult.commit_id;
         }
-      } catch {
+      } catch (err) {
+        logger.error('[trust/gate] pre-authorization could not be issued:', err);
         reasons.push('Pre-authorization could not be issued');
         decision = 'deny';
       }
@@ -330,6 +361,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }));
   } catch (err) {
     logger.error('[trust/gate] error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

@@ -47,9 +47,14 @@ export declare function _resetConsumed(): void;
  * @param {(input:any)=>string} [opts.actionFor] derive the base action_type from
  *   the call input. Exact input binding remains automatic and cannot be disabled.
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer keys you trust.
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Needed when the issuer serves others with the same key, as the EMILIA
+ *   hosted service does; only a receipt for you runs the tool. An empty value throws.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only.
  * @param {number} [opts.maxAgeSec=900]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass='software'] level a
+ *   receipt must prove. Any other spelling throws here, before a call can arrive.
  * @param {(input:any, config:any)=>(object|null|undefined)} [opts.getReceipt]
  * @param {{reserve:(id:string)=>Promise<boolean>|boolean,
  *   commit:(id:string)=>Promise<boolean>|boolean,

@@ -380,6 +380,13 @@ test('caller pins on iss and sub are enforced', () => {
     assert.equal(verifyEpScittSignedStatement(built.statement, { ...PINS, expectedIss: 'ep:issuer:other' }).reason, 'iss_mismatch');
     assert.equal(verifyEpScittSignedStatement(built.statement, { ...PINS, expectedSub: 'canactid:1:a.b.1:jcs-sha256:AA' }).reason, 'sub_mismatch');
     assert.equal(verifyEpScittSignedStatement(built.statement, { ...PINS, expectedIss: ISS, expectedSub: built.sub }).valid, true);
+    // Given, an expectation has to be met, whatever its kind.
+    for (const [pin, reason] of [['expectedKid', 'kid_mismatch'], ['expectedIss', 'iss_mismatch'], ['expectedSub', 'sub_mismatch']]) {
+        for (const wrong of [{}, [ISS], 0, '']) {
+            assert.equal(verifyEpScittSignedStatement(built.statement, { ...PINS, [pin]: wrong }).reason, reason, `${pin} ${JSON.stringify(wrong)}`);
+        }
+        assert.equal(verifyEpScittSignedStatement(built.statement, { ...PINS, [pin]: null }).valid, true, `${pin} not given`);
+    }
 });
 test('a tampered payload breaks the statement signature first', () => {
     const built = build();

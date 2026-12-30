@@ -81,6 +81,14 @@
       "predicted_effects": [ { "effect_type": "account_close", "target": "acct:vendor-9", "predicate": { "op": "absent" } } ],
       "observed_effects": [ { "effect_type": "payment", "target": "acct:vendor-9", "value": "1.00" } ] },
 
+    { "id": "effects_that_no_prediction_names_do_not_change_the_outcome", "kind": "predicate", "expect": { "outcome": "in_bounds" },
+      "predicted_effects": [ { "effect_type": "payment", "target": "acct:vendor-9", "predicate": { "op": "lte", "value": "25000.00" } } ],
+      "observed_effects": [
+        { "effect_type": "payment", "target": "acct:vendor-9", "value": "100.00" },
+        { "effect_type": "payment", "target": "acct:vendor-10", "value": "999999.00" },
+        { "effect_type": "account_close", "target": "acct:vendor-9", "value": "acct:vendor-9" }
+      ] },
+
     { "id": "absent_fail_unpredicted_destructive_effect", "kind": "predicate", "expect": { "outcome": "divergent", "reason_contains": "predicted absent" },
       "predicted_effects": [
         { "effect_type": "payment", "target": "acct:vendor-9", "predicate": { "op": "lte", "value": "25000.00" } },

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared extraction + validation for Guard/GovGuard action inputs.
 
+import { canonicalAmount, isCanonicalizable } from './canonical-json.js';
 import {
   GUARD_ACTION_TYPES,
+  GUARD_POLICY_CONTENT,
   ENFORCEMENT_MODES,
   hashCanonicalAction,
 } from './guard-policies.js';
+import { canonicalizeFinite } from './canonical-json.js';
 import { hostileRenderedFieldRefusal } from './wysiwys/neutralize.js';
 
 type GuardActionType = (typeof GUARD_ACTION_TYPES)[keyof typeof GUARD_ACTION_TYPES];
@@ -134,6 +137,65 @@ export function resolveGuardChangedFields(body: GuardActionBody = {}, defaults: 
   return defaults;
 }
 
+/** Fields that say where money, notices, or identity evidence go next. */
+const ROUTING_FIELDS: readonly string[] = Object.freeze([
+  ...GUARD_POLICY_CONTENT.money_destination_fields,
+  ...GUARD_POLICY_CONTENT.benefit_identity_routing_fields,
+]);
+
+/** The members of a policy rollout request that hold JSON of the caller's own. */
+const ROLLOUT_STRUCTURES = Object.freeze(['rollout_policy_rules', 'rollout_metadata', 'before_state', 'after_state']);
+
+/** A number that the signed action can carry: as it is, or as a decimal string. */
+const signable = (value: number) => isCanonicalizable(canonicalAmount(value));
+/** A number that can be hashed: any but a whole one that JSON no longer holds exactly. */
+const hashable = (value: number) => !Number.isInteger(value) || Number.isSafeInteger(value);
+const SIGNABLE = `must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`;
+
+/**
+ * Where a value holds a number that `fits` refuses, such as ".limits[0]"; ""
+ * for the value itself, and null when it holds none.
+ */
+function misfitNumber(value: unknown, fits: (value: number) => boolean): string | null {
+  if (typeof value === 'number') return fits(value) ? null : '';
+  if (value === null || typeof value !== 'object') return null;
+  for (const [name, member] of Object.entries(value)) {
+    const place = misfitNumber(member, fits);
+    if (place !== null) return `${Array.isArray(value) ? `[${name}]` : `.${name}`}${place}`;
+  }
+  return null;
+}
+
+/** Top-level members that differ between the two states of one request. */
+function changedStateMembers(before: unknown, after: unknown): string[] {
+  const left = before ?? {};
+  const right = after ?? {};
+  if (!isPlainObject(left) || !isPlainObject(right)) {
+    // A state without named members cannot show which field changes.
+    return canonicalizeFinite(left) === canonicalizeFinite(right) ? [] : ['after_state'];
+  }
+  const member = (state: object, name: string) => (
+    Object.prototype.hasOwnProperty.call(state, name) ? canonicalizeFinite(state[name]) : undefined
+  );
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .filter((name) => member(left, name) !== member(right, name));
+}
+
+/**
+ * Fields a request shows to be changing although its own list does not name
+ * them: members that differ between before_state and after_state, and routing
+ * or destination fields the request carries itself (those are bound into the
+ * signed action). The list is only the caller's description of the change, so
+ * the policy must not read less out of it than the rest of the request says.
+ */
+export function undeclaredGuardChangedFields(body: GuardActionBody = {}, changedFields: unknown = []): string[] {
+  const declared = new Set(Array.isArray(changedFields) ? changedFields : []);
+  return [...new Set([
+    ...changedStateMembers(body.before_state, body.after_state),
+    ...ROUTING_FIELDS.filter((field) => body[field] !== undefined && body[field] !== null),
+  ])].filter((field) => !declared.has(field));
+}
+
 // Returns whatever the caller supplied (unvalidated) or `fallback` verbatim —
 // callers are expected to check the result against ENFORCEMENT_MODES themselves.
 export function resolveGuardEnforcementMode(body: GuardActionBody = {}, fallback: string = ENFORCEMENT_MODES.ENFORCE): string {
@@ -158,13 +220,35 @@ export function validateGuardActionInput(
     };
   }
 
+  if (body.risk_flags !== undefined && body.risk_flags !== null && !isStringArray(body.risk_flags)) {
+    return { status: 400, code: 'invalid_risk_flags', detail: 'risk_flags must be an array of strings' };
+  }
+
+  // changed_fields is the older name of target_changed_fields. When a request
+  // carries both, only one can be read; two different lists are a contradiction
+  // about what changes, so neither is believed.
+  if (body.target_changed_fields !== undefined && body.changed_fields !== undefined
+      && JSON.stringify(body.target_changed_fields) !== JSON.stringify(body.changed_fields)) {
+    return {
+      status: 400,
+      code: 'ambiguous_changed_fields',
+      detail: 'target_changed_fields and changed_fields must be identical when both are supplied',
+    };
+  }
+
   // Presentation-attack refusal, before anything is minted. A bidi override or
   // zero-width character inside a field the WYSIWYS profile renders can make the
   // approver read one action and sign another, and both hashes would cover the
   // hostile bytes, so verification would pass on a display the human never saw.
   // Refusing here keeps the frozen render profile byte-identical; see
   // lib/wysiwys/neutralize.ts for why refusal rather than neutralization.
-  const hostileRefusal = hostileRenderedFieldRefusal(body);
+  // A policy rollout also renders its two states, under names the request does
+  // not use.
+  const hostileRefusal = hostileRenderedFieldRefusal(
+    actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT
+      ? { ...body, rollout_before_state: body.before_state, rollout_after_state: body.after_state }
+      : body,
+  );
   if (hostileRefusal) return hostileRefusal;
 
   if (body.amount !== undefined && !isFiniteNumber(body.amount)) {
@@ -177,6 +261,26 @@ export function validateGuardActionInput(
 
   if (body.benefit_amount !== undefined && !isFiniteNumber(body.benefit_amount)) {
     return { status: 400, code: 'invalid_benefit_amount', detail: 'benefit_amount must be a finite JSON number' };
+  }
+
+  // The receipt binds the exact amount. A JSON number beyond these limits may
+  // already differ from the one the caller wrote.
+  for (const field of ['amount', 'benefit_amount'] as const) {
+    if (body[field] !== undefined && !signable(body[field])) {
+      return { status: 400, code: `invalid_${field}`, detail: `${field} ${SIGNABLE}` };
+    }
+  }
+  // The two states are bound by their hashes, so they may hold any decimal. A
+  // policy rollout also states them in the signed action; its own check is below.
+  for (const field of actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT ? [] : ['before_state', 'after_state'] as const) {
+    const place = misfitNumber(body[field], hashable);
+    if (place !== null) {
+      return {
+        status: 400,
+        code: `invalid_${field}`,
+        detail: `${field}${place} must not be a whole number above ${Number.MAX_SAFE_INTEGER}`,
+      };
+    }
   }
 
   if (body.recent_amounts !== undefined
@@ -264,6 +368,11 @@ export function validateGuardActionInput(
         code: 'invalid_rollout_state',
         detail: 'policy rules, metadata, before_state.active_rollouts, and after_state must be structured JSON objects',
       };
+    }
+    // The signed action states all four, so their numbers have to be exact.
+    for (const field of ROLLOUT_STRUCTURES) {
+      const place = misfitNumber(body[field], signable);
+      if (place !== null) return { status: 400, code: `invalid_${field}`, detail: `${field}${place} ${SIGNABLE}` };
     }
     // `!` is safe: the requiredStrings loop above already returned early
     // unless body.rollout_strategy is a non-empty string (TS can't carry
@@ -424,6 +533,7 @@ export function extractGuardActionDetails(body: GuardActionBody = {}, changedFie
 
 const guardActionInputs = {
   resolveGuardChangedFields,
+  undeclaredGuardChangedFields,
   resolveGuardEnforcementMode,
   validateGuardActionInput,
   extractGuardActionDetails,

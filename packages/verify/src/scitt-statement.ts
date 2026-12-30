@@ -561,8 +561,9 @@ export function verifyEpScittSignedStatement(
   // neither, so kid is mandatory.
   const headerKid = headers.get(COSE_HEADER_KID);
   if (!(headerKid instanceof Uint8Array) || headerKid.length === 0) return fail('kid_missing');
-  if (typeof opts?.expectedKid === 'string') {
-    if (compareBytes(headerKid, UTF8.encode(opts.expectedKid)) !== 0) return fail('kid_mismatch');
+  // An expectation that was given has to be met; only undefined and null ask for nothing.
+  if (opts?.expectedKid !== undefined && opts.expectedKid !== null) {
+    if (typeof opts.expectedKid !== 'string' || compareBytes(headerKid, UTF8.encode(opts.expectedKid)) !== 0) return fail('kid_mismatch');
   }
   let kidText: string;
   try {
@@ -588,8 +589,8 @@ export function verifyEpScittSignedStatement(
   const sub = cwt.get(CWT_CLAIM_SUB);
   if (!isAcceptableIss(iss)) return fail('iss_malformed');
   if (!isCaidString(sub)) return fail('sub_malformed');
-  if (typeof opts?.expectedIss === 'string' && opts.expectedIss !== iss) return fail('iss_mismatch');
-  if (typeof opts?.expectedSub === 'string' && opts.expectedSub !== sub) return fail('sub_mismatch');
+  if (opts?.expectedIss !== undefined && opts.expectedIss !== null && opts.expectedIss !== iss) return fail('iss_mismatch');
+  if (opts?.expectedSub !== undefined && opts.expectedSub !== null && opts.expectedSub !== sub) return fail('sub_mismatch');
   checks.cwt_claims = true;
 
   // ---- Signature leg 1 of 2: the SCITT Issuer's statement signature. --------
@@ -1083,7 +1084,7 @@ export async function verifyEpScittSignedStatementHybrid(
   checks.payload_identical = true;
 
   if (classical.value.iss !== opts.expectedIss) return fail('iss_mismatch');
-  if (typeof opts.expectedSub === 'string' && opts.expectedSub !== classical.value.sub) {
+  if (opts.expectedSub !== undefined && opts.expectedSub !== null && opts.expectedSub !== classical.value.sub) {
     return fail('sub_mismatch');
   }
   checks.cwt_claims = true;

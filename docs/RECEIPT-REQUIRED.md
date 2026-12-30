@@ -100,7 +100,7 @@ Each action entry has:
 | `action_type` | Canonical EP action bound into the receipt. |
 | `risk` | `low`, `medium`, `high`, or `critical`. |
 | `receipt_required` | Boolean gate. |
-| `assurance_class` | `software`, `class_a`, or `quorum`. |
+| `assurance_class` | `software`, `class_a`, or `quorum`. At `software`, a receipt that says `allow_with_signoff` must record that the approval was given; above it, the approval itself is verified. |
 | `max_age_sec` | Maximum accepted receipt age. |
 | `quorum` | Optional quorum requirement for high-stakes actions. |
 | `control.authorization` | Optional closed `{ authorization_endpoint, flow }` acquisition descriptor. |
@@ -184,11 +184,14 @@ The challenge says what proof is required and, optionally, how to acquire it.
 Acceptance still depends on the relying party's authorization receipt verifier:
 
 1. The receipt signature verifies against a trusted issuer key.
-2. The signed canonical action, action digest, required fields, and CAID match
+2. The receipt is for this relying party. When it names an `audience`, the relying
+   party has set exactly that value
+   ([receipt format, section 2.1](trust-receipt-spec.md#21-for-whom-a-receipt-is)).
+3. The signed canonical action, action digest, required fields, and CAID match
    the executor-observed action.
-3. The receipt is fresh enough for the manifest's `max_age_sec`.
-4. Required assurance class and quorum predicates hold.
-5. Production enforcement consumes the receipt before mutation and rejects replay.
+4. The receipt is fresh enough for the manifest's `max_age_sec`.
+5. Required assurance class and quorum predicates hold.
+6. Production enforcement consumes the receipt before mutation and rejects replay.
 
 Neither the manifest, a CAID, nor the acquisition endpoint is a permission
 grant. They describe refusal and evidence acquisition. Authority still comes

@@ -103,6 +103,11 @@ console.log(out.executionStatus);            // "attested" or "unobserved"
 console.log(out.execution?.binding_status);  // "match" or "drift"
 ```
 
+Payments of 1,000,000 and above need two different people. Name both in
+`approverIds`; the SDK uses them when the receipt says `signoff_tier: 'dual'`, and
+`approverId` otherwise. `signoff.signoffs` then has one entry for each of them,
+and the mutation runs only after both approved.
+
 For existing functions:
 
 ```typescript
@@ -130,7 +135,7 @@ await guardedRelease({ id: 'payment_123', amount: 82000, currency: 'USD' });
 | Variable | Description | Default |
 |---|---|---|
 | `EP_API_KEY` | Your EP API key (`ep_live_...`). Required for protected reads and write operations. | — |
-| `EP_BASE_URL` | Override the API base URL (useful for local dev). | `https://emiliaprotocol.ai` |
+| `EP_BASE_URL` | Override the API base URL (useful for local dev). | `https://www.emiliaprotocol.ai` |
 
 You can also pass these directly to the constructor:
 
@@ -697,11 +702,21 @@ console.log(`${stats.mcp_tools} MCP tools`);
 
 #### `ep.health()`
 
-Health check.
+Readiness check. It resolves only when the API is ready. When the API is not ready it answers `503`, and `ep.health()` throws an `EPError` like any other failed request (see [Error Handling](#error-handling)). The error does not carry the response body, `{"status":"not_ready"}`, so check `err.status`.
 
 ```typescript
-const health = await ep.health();
-console.log(health.status); // "ok"
+import { EPError } from '@emilia-protocol/sdk';
+
+try {
+  const health = await ep.health();
+  console.log(health.status); // "ready"
+} catch (err) {
+  if (err instanceof EPError && err.status === 503) {
+    console.error('The API is not ready');
+  } else {
+    throw err;
+  }
+}
 ```
 
 ---
@@ -725,6 +740,7 @@ try {
     // err.status === 429 → rate limited
     // err.code === 'timeout' → request timed out
     // err.code === 'network_error' → network failure
+    // err.code === 'redirect_refused' → set baseUrl to the address that serves the API
   } else {
     throw err; // unexpected error — re-throw
   }

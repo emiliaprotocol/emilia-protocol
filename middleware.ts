@@ -113,6 +113,7 @@ const ROUTE_POLICIES = {
   'POST /api/v1/exchange/agents':              { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/jobs/release':        { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/passkeys/invite':     { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/passkeys/end':        { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/clear':               { rateCategory: 'protocol_write', useAuth: true },
   'POST /api/v1/exchange/outcome':             { rateCategory: 'protocol_write', useAuth: true },
   'POST /api/v1/exchange/record':              { rateCategory: 'protocol_write', useAuth: true },
@@ -327,7 +328,7 @@ const ROUTE_POLICIES = {
   'POST /api/commit/*/dispute':       { rateCategory: 'dispute_write', useAuth: true },
 
   // Signoff (EP Signoff — accountable human sign-off ceremony)
-  // Write routes use protocol_write (60/min per key), same as handshake.
+  // Write routes use protocol_write (60/min per client IP), same as handshake.
   // GET challenge uses read; all mutations require auth-scoped rate limiting.
   'POST /api/signoff/challenge':              { rateCategory: 'protocol_write', useAuth: true },
   'GET /api/signoff/*':                       { rateCategory: 'read', useAuth: true },
@@ -337,7 +338,7 @@ const ROUTE_POLICIES = {
   'POST /api/signoff/*/revoke':               { rateCategory: 'protocol_write', useAuth: true },
 
   // Handshake (EP Handshake — structured identity exchange)
-  // Write routes use protocol_write (60/min per key) — previously null which created a DoS vector.
+  // Write routes use protocol_write (60/min per client IP) — previously null which created a DoS vector.
   // DB-level idempotency on present/verify is not a substitute for rate limiting on creation.
   'POST /api/handshake':              { rateCategory: 'protocol_write', useAuth: true },
   'GET /api/handshake':               { rateCategory: 'read', useAuth: true },
@@ -382,6 +383,7 @@ const ROUTE_POLICIES = {
   'GET /api/cron/expire':             { rateCategory: null, useAuth: false },
   'POST /api/cron/collusion-scan':    { rateCategory: null, useAuth: false },   // operator-token gated in-route
   'GET /api/cron/collusion-scan':     { rateCategory: null, useAuth: false },
+  'GET /api/cron/webhook-retry':      { rateCategory: null, useAuth: false },
 
   // Public forms (no auth — open submission endpoints)
   'POST /api/operators/apply':        { rateCategory: 'submit', useAuth: false },

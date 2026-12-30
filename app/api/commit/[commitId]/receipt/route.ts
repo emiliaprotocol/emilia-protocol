@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { bindReceiptToCommit, fulfillCommit, getCommitStatus, CommitError } from '@/lib/commit';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -18,6 +18,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 export async function POST(request: NextRequest, { params }: { params: Promise<{ commitId: string }> }) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -53,7 +54,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       receipt_id: bindResult.receipt_id,
     });
   } catch (err) {
-    if (err instanceof CommitError) {
+    // The message of a server error can come from the database.
+    if (err instanceof CommitError && err.status < 500) {
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
     logger.error('Commit receipt error:', err);

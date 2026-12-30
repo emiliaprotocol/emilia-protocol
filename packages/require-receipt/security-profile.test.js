@@ -17,7 +17,8 @@ const SCOPE = {
 };
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest();
 const spki = (key) => key.export({ type: 'spki', format: 'der' }).toString('base64url');
-function mint(payloadExtra = {}, issuer = crypto.generateKeyPairSync('ed25519')) {
+/** By default the receipt records its approval; `payloadExtra` replaces that record. */
+function mint(payloadExtra = { authorization: { status: 'approved', signoff_required: true } }, issuer = crypto.generateKeyPairSync('ed25519')) {
     const payload = {
         receipt_id: `rcpt_${crypto.randomUUID()}`,
         subject: 'agent:example',
@@ -91,7 +92,8 @@ test('embedded Class-A approved decision admits one provider call and refuses re
 });
 test('a genuinely signed embedded denial cannot admit a provider call', async () => {
     const { doc, pub, options } = embeddedDecision('denied');
-    assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, true);
+    assert.equal(verifyReceipt(doc, pub).valid, true, 'the denial is authentic evidence');
+    assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, false, 'it is not an approval');
     let effects = 0;
     const gate = makeReceiptGate({ action: ACTION, trustedKeys: [pub], assuranceClass: 'class_a', ...options });
     const result = await gate.run(doc, {}, () => { effects += 1; });
@@ -102,7 +104,8 @@ test('a genuinely signed embedded denial cannot admit a provider call', async ()
 for (const decision of ['declined', 'amended', 'rejected', undefined, null, true, 'allow', 'APPROVED', 'unknown']) {
     test(`embedded Class-A refuses signed non-approval decision ${String(decision)}`, async () => {
         const { doc, pub, options } = embeddedDecision(decision);
-        assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).ok, true, 'the trusted outer issuer signature is valid; it does not establish human approval');
+        assert.equal(verifyReceipt(doc, pub).valid, true, 'the trusted outer issuer signature is valid; it does not establish human approval');
+        assert.equal(verifyEmiliaReceipt(doc, { trustedKeys: [pub] }).reason, decision === undefined ? 'approval_not_recorded' : 'assurance_decision_not_approved');
         let effects = 0;
         const gate = makeReceiptGate({ action: ACTION, trustedKeys: [pub], assuranceClass: 'class_a', ...options });
         const result = await gate.run(doc, {}, () => { effects += 1; });
@@ -150,7 +153,7 @@ for (const keyType of ['ec', 'rsa']) {
         const issuer = keyType === 'ec'
             ? crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
             : crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-        const { doc, pub } = mint({}, issuer);
+        const { doc, pub } = mint(undefined, issuer);
         const validUnderActualKey = crypto.verify(null, Buffer.from(canonicalizeStrictJson(doc.payload)), issuer.publicKey, Buffer.from(doc.signature.value, 'base64url'));
         assert.equal(validUnderActualKey, true, 'the signature must be genuine under the wrong key type');
         assert.equal(verifyReceipt(doc, pub).valid, false);

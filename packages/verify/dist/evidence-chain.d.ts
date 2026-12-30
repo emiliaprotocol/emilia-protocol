@@ -1,3 +1,4 @@
+import { parseInstant } from './instant.js';
 import { verifyAuthorizationBundle } from './authorization-bundle.js';
 type Obj = Record<string, any>;
 export declare const AEC_VERSION = "EP-AEC-v1";
@@ -9,7 +10,6 @@ declare function sha256hex(s: string): string;
 export declare function actionDigest(action: any): string;
 /** Normalize a digest claim to bare lowercase hex (strip any "sha256:" prefix). */
 declare function normDigest(d: any): string | null;
-declare function strictInstantMs(value: any): number;
 declare function freshAt(context: any, verificationTime: any, maxAgeSec: any): boolean;
 declare function freshRegistrySnapshot(profile: any, verificationTime: any): boolean;
 declare function activeDirectoryEntry(entry: any, verificationTime: any): boolean;
@@ -362,7 +362,7 @@ export declare const __aecSecurityInternals: Readonly<{
     own: typeof own;
     sha256hex: typeof sha256hex;
     normDigest: typeof normDigest;
-    strictInstantMs: typeof strictInstantMs;
+    strictInstantMs: typeof parseInstant;
     freshAt: typeof freshAt;
     freshRegistrySnapshot: typeof freshRegistrySnapshot;
     activeDirectoryEntry: typeof activeDirectoryEntry;

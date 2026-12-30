@@ -40,7 +40,7 @@ Corpus SHA-256:
 The executable security-case command was attempted but its selected-scenario
 runner stopped because this isolated environment has no `TLA2TOOLS_JAR`.
 The existing formal experiment was not rerun or regenerated. The new profile
-is outside the governed 21-suite/340-vector headline counts; these counts and
+is outside the governed 21-suite/397-vector headline counts; these counts and
 security evidence were not enlarged by this patch. Full repository tests,
 application build, hosted CI, package publication and deployment were not run.
 

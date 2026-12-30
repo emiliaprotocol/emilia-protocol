@@ -153,7 +153,7 @@ This means an entity's trust is not locked to any single operator. If Operator A
 
 ## Security Considerations
 
-1. **Key compromise:** If an operator's signing key is compromised, only receipts signed after the compromise are affected. Receipts anchored before the compromise are still verifiable via on-chain proofs.
+1. **Key compromise:** If an operator's signing key is compromised, the operator marks it as such in its key document, and from then on it verifies no receipt, whatever date the receipt claims: the holder of a stolen key chooses that date. Receipts from before the compromise need a new signature, or independent evidence of their own (for example an anchor or a trusted timestamp) that a relying party evaluates separately. What to publish: `docs/FEDERATION-REGISTRY.md` §1.2 and §5.
 2. **Rogue operator:** An operator could issue fraudulent receipts. Cross-operator trust weights (0.8x default) and the ability for verifiers to exclude untrusted operators mitigate this.
 3. **Federation registry takeover:** Phase 1 (GitHub) is vulnerable to maintainer compromise. Phase 2 (on-chain) eliminates this by making registration permissionless with anti-spam stake.
 4. **Split-brain:** Two operators could issue conflicting receipts about the same interaction. EP handles this via bilateral confirmation — only confirmed receipts receive full weight.

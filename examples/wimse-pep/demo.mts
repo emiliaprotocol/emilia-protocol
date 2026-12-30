@@ -38,6 +38,7 @@ function mintReceipt({ issuerKey, action, subject, createdAtMs, receiptId }) {
     issuer: 'ep:org:wimse-pep-demo',
     created_at: new Date(createdAtMs).toISOString(),
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'ep:approver:duty-officer' },
+    authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:duty-officer' },
   };
   const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), issuerKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };

@@ -95,9 +95,11 @@ def test_malformed_uncanonicalizable_revoker_id_fails_closed_without_exception()
     [
         "2026-06-20T12:00:00.1Z",
         "2026-06-20T12:00:00.123456789Z",
+        "2026-06-20T12:00:00.1234567890Z",
+        "2026-06-20T12:00:00." + "0" * 60 + "1Z",
     ],
 )
-def test_accepts_one_through_nine_fractional_second_digits(revoked_at):
+def test_honors_a_revocation_whatever_the_length_of_its_fraction(revoked_at):
     target, statement, revoker_keys = _signed_statement(revoked_at)
 
     result = verify_revocation(

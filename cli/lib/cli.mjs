@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { EPClient } from './client.mjs';
+// The bare domain redirects to www, and the client refuses redirects.
+const DEFAULT_BASE_URL = 'https://www.emiliaprotocol.ai';
 /**
  * @param {OutputStream} stream
  * @param {string} [value]
@@ -25,7 +27,7 @@ function flag(args, name) {
     return args[index + 1];
 }
 function usage(stream, env) {
-    const baseUrl = env.EP_BASE_URL || 'https://emiliaprotocol.ai';
+    const baseUrl = env.EP_BASE_URL || DEFAULT_BASE_URL;
     line(stream, `
 EMILIA Protocol CLI
 
@@ -115,7 +117,7 @@ export async function runCli(args, { env = process.env, stdout = process.stdout,
         }
         return runOfflineVerifier(args.slice(1), { stdout, stderr });
     }
-    const baseUrl = env.EP_BASE_URL || 'https://emiliaprotocol.ai';
+    const baseUrl = env.EP_BASE_URL || DEFAULT_BASE_URL;
     const apiKey = env.EP_API_KEY || '';
     let client;
     try {

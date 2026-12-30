@@ -31,9 +31,10 @@ Validate them without writing any artifact:
 python3 ml/train/prepare.py --train /tmp/ep-risk-labeled.jsonl
 ```
 
-The sample produces five complete rows and three `label: null` rows held for
-human review. `prepare.py` omits pending rows from SFT output and reports them;
-it never guesses their tier.
+The sample produces eight complete rows, because the engine also decides about action
+types it does not know: they need a person. A row that the engine lets pass although
+its text looks suspicious is held for human review as `label: null`. `prepare.py` omits
+such pending rows from SFT output and reports them; it never guesses their tier.
 
 After a reviewer has completed every pending row, enforce training readiness and
 emit SFT JSONL plus a digest-bearing manifest:

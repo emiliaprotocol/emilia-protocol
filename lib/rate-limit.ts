@@ -2,6 +2,8 @@
  * EMILIA Protocol — Rate Limiting
  *
  * Production-grade: Uses Upstash Redis when UPSTASH_REDIS_REST_URL is set.
+ * Without egress: Uses the deployment's own Postgres when
+ * EP_RATE_LIMIT_BACKEND=postgres (see deploy/airgap).
  * Development fallback: In-memory sliding window per serverless instance.
  *
  * Upstash Redis is globally distributed, durable, and works across all
@@ -24,24 +26,26 @@ export interface RateLimitResult {
 }
 
 /**
- * Rate limit configuration per endpoint category.
+ * Rate limit configuration per endpoint category. The middleware counts each
+ * category per client IP address, also for requests that carry an API key. A
+ * route can count again by something else after it has checked the credential.
  */
 export const RATE_LIMITS: Record<string, { window: number; max: number }> = {
   register:      { window: 3600, max: 10 },    // 10 registrations per hour per IP
-  submit:        { window: 60, max: 30 },       // 30 receipt submissions per minute per key
+  submit:        { window: 60, max: 30 },       // 30 receipt submissions per minute per IP
   trust_desk_triage: { window: 3600, max: 10 }, // 10 unauthenticated questionnaire scans per hour per IP
-  protocol_write: { window: 60, max: 60 },      // 60 handshake/signoff writes per minute per key
+  protocol_write: { window: 60, max: 60 },      // 60 handshake/signoff writes per minute per IP
   protocol_read:  { window: 60, max: 120 },     // 120 protocol reads per minute per IP
   read:          { window: 60, max: 120 },      // 120 reads per minute per IP
   anchor:        { window: 21600, max: 1 },     // 1 anchor per 6 hours (cron only)
   waitlist:      { window: 3600, max: 5 },      // 5 waitlist signups per hour per IP
   pilot_request: { window: 3600, max: 5 },      // 5 public pilot requests per hour per IP
   pilot_sandbox_provision: { window: 3600, max: 5 }, // 5 durable sandbox identities per hour per IP
-  dispute_write: { window: 3600, max: 5 },      // 5 dispute actions per hour per key — sensitive write
+  dispute_write: { window: 3600, max: 5 },      // 5 dispute actions per hour per IP — sensitive write
   report_write:  { window: 3600, max: 3 },      // 3 human reports per hour per IP — abuse prevention
-  cloud_read:    { window: 60, max: 100 },      // 100 cloud dashboard reads per minute per key
-  cloud_write:   { window: 60, max: 30 },       // 30 cloud writes per minute per key
-  cloud_admin:   { window: 60, max: 10 },       // 10 cloud admin actions per minute per key
+  cloud_read:    { window: 60, max: 100 },      // 100 cloud dashboard reads per minute per IP
+  cloud_write:   { window: 60, max: 30 },       // 30 cloud writes per minute per IP; POST /api/v1/approvals also per key
+  cloud_admin:   { window: 60, max: 10 },       // 10 cloud admin actions per minute per IP
   mobile_pairing: { window: 60, max: 10 },      // 10 native pairing attempts per minute per IP
   mobile_runtime_ip: { window: 60, max: 120 },  // Bound unauthenticated work before token lookup
   mobile_write: { window: 60, max: 60 },        // Bound ceremonies/attestation per paired session
@@ -117,9 +121,12 @@ const UPSTASH_TOKEN = _upstash?.token;
 const useRedis = !!_upstash;
 const rateLimitConfig = getRateLimitConfig();
 const durableRequired = rateLimitConfig.durableRequired;
+// An explicit choice, so it wins over Upstash settings that may also be present.
+const postgresLimiter = rateLimitConfig.postgres ?? null;
 const trustedClientIpHeader = rateLimitConfig.trustedClientIpHeader || null;
 
 const REDIS_TIMEOUT_MS = 3000; // 3s hard timeout — never block API responses waiting for Redis
+const POSTGRES_TIMEOUT_MS = 3000;
 const FAIL_CLOSED_CATEGORIES = new Set([
   'submit',
   'trust_desk_triage',
@@ -200,13 +207,20 @@ async function checkRateLimitRedis(
     };
   } catch (err: any) {
     logger.error('Upstash rate limit error:', err.message);
-    // Sensitive write/admin categories fail-closed on Redis error to prevent abuse
-    // during infrastructure outages. Read endpoints fail-open for availability.
-    if (requireDurable || FAIL_CLOSED_CATEGORIES.has(category)) {
-      return { allowed: false, remaining: 0, reset: 60, error: 'rate_limit_unavailable' };
-    }
-    return { allowed: true, remaining: -1, reset: config.window };
+    return limiterUnavailable(category, requireDurable);
   }
+}
+
+/**
+ * Sensitive write/admin categories fail-closed on a limiter error to prevent
+ * abuse during infrastructure outages. Read endpoints fail-open for
+ * availability.
+ */
+function limiterUnavailable(category: string, requireDurable: boolean): RateLimitResult {
+  if (requireDurable || FAIL_CLOSED_CATEGORIES.has(category)) {
+    return { allowed: false, remaining: 0, reset: 60, error: 'rate_limit_unavailable' };
+  }
+  return { allowed: true, remaining: -1, reset: (RATE_LIMITS[category] || RATE_LIMITS.read).window };
 }
 
 const RATE_LIMIT_LUA = `
@@ -230,7 +244,47 @@ return {1, max - count - 1, window}
 `;
 
 // =============================================================================
-// IN-MEMORY FALLBACK (development / when Upstash not configured)
+// POSTGRES (deployments without egress)
+// =============================================================================
+
+async function checkRateLimitPostgres(
+  { endpoint, serviceRoleKey }: { endpoint: string; serviceRoleKey: string },
+  key: string,
+  category: string,
+  requireDurable: boolean,
+): Promise<RateLimitResult> {
+  const config = RATE_LIMITS[category] || RATE_LIMITS.read;
+  try {
+    // The function takes turns per bucket under a row lock, so concurrent
+    // requests cannot overrun the limit.
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        p_bucket: `${category}:${key}`,
+        p_window_seconds: config.window,
+        p_max: config.max,
+      }),
+      signal: AbortSignal.timeout(POSTGRES_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`take_rate_limit answered HTTP ${res.status}`);
+    const { allowed, remaining, reset } = await res.json();
+    if (typeof allowed !== 'boolean' || !Number.isInteger(remaining) || !Number.isInteger(reset)) {
+      throw new Error('take_rate_limit returned an unexpected result');
+    }
+    return { allowed, remaining, reset };
+  } catch (err: any) {
+    logger.error('Postgres rate limit error:', err.message);
+    return limiterUnavailable(category, requireDurable);
+  }
+}
+
+// =============================================================================
+// IN-MEMORY FALLBACK (development / when no durable backend is configured)
 // =============================================================================
 
 const windows = new Map<string, number[]>();
@@ -274,11 +328,12 @@ if (typeof setInterval !== 'undefined') {
 }
 
 // =============================================================================
-// PUBLIC API — auto-selects Redis or memory
+// PUBLIC API — selects Postgres, Redis or memory
 // =============================================================================
 
 /**
- * Check rate limit. Uses Upstash Redis in production, in-memory in dev.
+ * Check rate limit. Uses Upstash Redis in production, Postgres where the
+ * deployment selects it, in-memory in dev.
  *
  * @param {string} key - Identifier (IP address or API key prefix)
  * @param {string} category - One of: register, submit, read, anchor, waitlist
@@ -290,6 +345,9 @@ export async function checkRateLimit(
   category: string,
   { requireDurable = false }: { requireDurable?: boolean } = {},
 ): Promise<RateLimitResult> {
+  if (postgresLimiter) {
+    return checkRateLimitPostgres(postgresLimiter, key, category, requireDurable);
+  }
   if (useRedis) {
     return checkRateLimitRedis(key, category, requireDurable);
   }
@@ -325,6 +383,7 @@ export function addRateLimitHeaders<T extends { headers: Headers }>(response: T,
 /**
  * Report which backend is active (for diagnostics).
  */
-export function rateLimitBackend(): 'upstash-redis' | 'in-memory' {
+export function rateLimitBackend(): 'postgres' | 'upstash-redis' | 'in-memory' {
+  if (postgresLimiter) return 'postgres';
   return useRedis ? 'upstash-redis' : 'in-memory';
 }

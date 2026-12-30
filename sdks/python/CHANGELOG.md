@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+- `Party` takes `assurance_level` (`low`, `medium`, `substantial` or `high`), and
+  `initiate_handshake` sends it. State the level that the handshake policy asks
+  for each role: the check compares the two.
+- `verify` takes `nonce`, `payload`, `action_hash` and `policy_hash` and sends them. The
+  service compares them with what the handshake was opened for and rejects a handshake
+  for good when one is missing. `Handshake` carries `action_hash` and `policy_hash`.
+- Added `approver_ids` to `RequestSignoffParams` and `RequireReceiptParams`: both
+  people to ask when a receipt needs two (`signoff_tier == "dual"`, payments of
+  1,000,000 and above). The service refuses a request that names only one of
+  them. `require_receipt` uses `approver_ids` for such a receipt and
+  `approver_id` otherwise, so one call can carry both.
+- Added `signoff_tier` to `TrustReceipt`, `approvals_required`,
+  `approvals_counted` and `approval_refusal` to `TrustReceiptState`, and
+  `approvals_required` to `SignoffRequest`. `receipt_status` is
+  `approved_pending_consume` only when everyone who must approve has.
+- Added `audience` to `TrustReceipt`: for whom the receipt is,
+  `ep:org:<organization id>:<environment>`. Set the same value as `audience` in the
+  verifier or gate that accepts your receipts.
+
+## 0.11.2
+
+- Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
+  and `urllib` refuses a redirected `POST`, so every write failed with
+  `EP API error: 308`. If you set `base_url` or `EP_BASE_URL` to
+  `https://emiliaprotocol.ai`, change it to the `www` address.
+- Refuse every redirect, as the CLI and MCP server do. The call raises
+  `EPError` with code `redirect_refused` and names the host the redirect
+  points to. With `https://emiliaprotocol.ai` as the base URL, every request
+  now fails, so the change above is required.
+- Ignore an opener set with `urllib.request.install_opener`. Proxy
+  environment variables still apply.
+
 ## 0.11.1 (2026-09-13)
 
 - Use Twine 7 in the release pipeline to validate Hatchling's standard 2.5

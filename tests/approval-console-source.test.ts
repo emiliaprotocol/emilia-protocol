@@ -35,6 +35,7 @@ describe('/cloud/signoffs connected-console source contract', () => {
   it('binds the payment fields and exposes the complete approval lifecycle', () => {
     for (const field of [
       'name="approver_id"',
+      'name="second_approver_id"',
       'name="amount"',
       'name="currency"',
       'name="counterparty_name"',
@@ -51,6 +52,11 @@ describe('/cloud/signoffs connected-console source contract', () => {
     expect(page).toContain('`/signoff/${encodeURIComponent(approval.signoff_id)}`');
     expect(page).toContain('Copy link');
     expect(page).toContain('Export JSON evidence');
+  });
+
+  it('offers every approver their own review link and counts approvals against the requirement', () => {
+    expect(page).toContain('reviews.map(({ review_path: reviewPath }) => reviewPath && (');
+    expect(page).toContain('{approval.approvals_counted ?? 0} of {approval.approvals_required ?? 1}');
   });
 
   it('labels the prototype and limits consumption to approved requests', () => {

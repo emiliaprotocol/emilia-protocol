@@ -22,6 +22,7 @@ import {
   CLEARING_SECONDS, CLEARING_TYPE, claimedAgent, detailsHash, EXCHANGE_ACTIONS, misfit, needsPerson, readInstruction, RECORD_TYPE, termsHash,
   type Fields, type Instruction, type PersonRule,
 } from './instruction.js';
+import { answerOn, type ApprovedWith } from './passkeys.js';
 
 export const exchangeAddress = () => `${getPublicBaseUrl()}/api/v1/exchange`;
 export const agentAction = (value: unknown): string => {
@@ -109,10 +110,6 @@ export async function confirmedNow(agent: Agent, action: string): Promise<{ at: 
 const seconds = (value: string | null): number | null => (value ? Math.floor(Date.parse(value) / 1000) : null);
 export const notKnown = () => epProblem(503, 'temporarily_unavailable', 'We could not find out just now. Nothing was cleared. Do not act. Ask again.');
 
-/** What the person who was asked said about this exact instruction. */
-export const decisionOn = async (hash: string): Promise<'yes' | 'no' | null> =>
-  (await read(getGuardedClient().from('exchange_approvals').select('decision').eq('instruction_hash', hash).maybeSingle()))?.decision ?? null;
-
 /** The one call the receiving company makes. */
 export async function clear(receiver: string, body: Record<string, any>): Promise<Response> {
   const from = normalizeDomain(body.from);
@@ -141,12 +138,12 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
   }
 
   const person = needsPerson(rule, instruction) || needsPerson(agent.person_rule, instruction);
-  if (person) {
-    const said = await decisionOn(instruction.hash);
-    if (said === 'no') throw new Refusal('person_refused');
-    if (said !== 'yes') {
-      return epProblem(409, 'person_must_approve', 'A person at the sending company has to approve this exact instruction first. Its agent can ask them.', { ask: `${exchangeAddress()}/approvals` });
-    }
+  const said = await answerOn(instruction.hash);
+  if (said?.decision === 'no') throw new Refusal('person_refused');
+  // Also where nobody had to be asked: a clearing never speaks of a yes that no longer counts.
+  if (said?.counts === false) throw new Refusal('approval_ended');
+  if (person && !said) {
+    return epProblem(409, 'person_must_approve', 'A person at the sending company has to approve this exact instruction first. Its agent can ask them.', { ask: `${exchangeAddress()}/approvals` });
   }
   // Before the count, so that an account that lost its domain cannot use up what the real owner needs.
   if (!(await ownDomain(receiver)).proved) return lostDomain(domain);
@@ -171,7 +168,7 @@ export async function clear(receiver: string, body: Record<string, any>): Promis
     action: instruction.action, job: instruction.job, details: instruction.details, ...(instruction.total ? { total: instruction.total } : {}),
     from: { company: from, account, since: seconds(sender.verified_at), person: cleared.person, agent: cleared.agent },
     instruction: instruction.hash, confirmed_at: confirmed.at,
-    ...(cleared.approved_at ? { approved_at: seconds(cleared.approved_at) } : {}),
+    ...(cleared.approved_at ? { approved_at: seconds(cleared.approved_at), ...(said ? { passkey: said.passkey } : {}) } : {}),
     similar: cleared.similar.map((s: { job: string; at: string }) => ({ job: s.job, at: seconds(s.at) })),
   }).setProtectedHeader({ typ: CLEARING_TYPE, alg: signer.alg, kid: signer.kid })
     .setIssuer(exchangeAddress()).setAudience(domain).setJti(cleared.clearing_id).setIssuedAt(iat).setExpirationTime(iat + CLEARING_SECONDS)
@@ -201,6 +198,8 @@ async function sealedRecord(subject: string, claims: Record<string, unknown>): P
 export const keySeenRecord = ({ from, key, lines, fingerprint, seenAt }: { from: string; key: string; lines: string[]; fingerprint: string; seenAt: string }): Promise<string> =>
   sealedRecord(fingerprint, { from: { company: from }, company_key: key, key_lines: lines, key_seen_at: seconds(seenAt), commitment_hash: fingerprint });
 
+/** A link can be passed on, so what it opens names a person and no more. */
+export const withoutAddress = ({ confirmed_by: by, ...passkey }: ApprovedWith) => ({ ...passkey, ...(by ? { confirmed_by: { name: by.name } } : {}) });
 export async function signedRecord(job: any): Promise<string> {
   const sealed = (claims: Record<string, unknown>) => sealedRecord(job.clearing_id, claims);
   // The company signed the request itself, so what we add is only what we saw.
@@ -210,14 +209,14 @@ export async function signedRecord(job: any): Promise<string> {
       // Whoever had the request typed this. Nobody checked who that was, or for which company.
       typed_name: job.accepted_by, reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at) });
   }
+  const said = job.approved_at ? await answerOn(job.instruction_hash) : null;
   return sealed({
     action: job.action_type, job: job.job, fields: job.fields, details: job.details, total: job.total,
     from: { company: job.sender_domain, account: accountName(job.organization_id),
-      // A link can be passed on, so what it opens names the person and no more.
       person: { name: job.person_name, ...(job.accepted_by ? {} : { email: job.person_email }) }, agent: job.agent }, to: job.receiver_domain,
     // The agent's own signature, so nobody has to take our word for what it asked.
     signed_instruction: job.instruction, agent_key: (await read(getGuardedClient().from('exchange_agents').select('public_jwk').eq('authority_id', job.authority_id).maybeSingle())).public_jwk,
-    confirmed_at: seconds(job.confirmed_at), approved_at: seconds(job.approved_at), cleared_at: seconds(job.cleared_at),
+    confirmed_at: seconds(job.confirmed_at), approved_at: seconds(job.approved_at), ...(said ? { passkey: job.accepted_by ? withoutAddress(said.passkey) : said.passkey } : {}), cleared_at: seconds(job.cleared_at),
     outcome: job.state, ...(job.accepted_by ? { accepted_through_link_by: job.accepted_by } : {}), reference: job.reference, reported_at: seconds(job.reported_at), released_at: seconds(job.released_at),
   });
 }

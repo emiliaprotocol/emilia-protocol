@@ -253,6 +253,13 @@ describe('loadPolicyById', () => {
     await expect(loadPolicyById({ from: supabaseFrom }, 'pol-1'))
       .rejects.toThrow('Failed to load policy by ID');
   });
+
+  it('finds no policy when the ID is not a UUID', async () => {
+    const { from: supabaseFrom } = makeSupabaseMock({
+      error: { code: '22P02', message: 'invalid input syntax for type uuid: "standard"' },
+    });
+    expect(await loadPolicyById({ from: supabaseFrom }, 'standard')).toBeNull();
+  });
 });
 
 // ── resolvePolicy tests ───────────────────────────────────────────────────────

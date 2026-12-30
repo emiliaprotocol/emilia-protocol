@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
+import { EPClient } from '../sdks/typescript/src/client.js';
 import { readFileSync } from 'node:fs';
 import {
   classifyToolCall,
@@ -36,7 +37,7 @@ const canon = (v) => (v === null || v === undefined ? JSON.stringify(v)
     : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
       : JSON.stringify(v));
 
-function mint(action, { outcome = 'allow_with_signoff', quorum = null } = {}) {
+function mint(action, { outcome = 'allow_with_signoff', quorum = null, members = {} } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const payload = {
@@ -49,6 +50,7 @@ function mint(action, { outcome = 'allow_with_signoff', quorum = null } = {}) {
       approver: 'ep:approver:mcp-guard',
       ...(quorum ? { quorum } : {}),
     },
+    ...members,
   };
   const value = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value }, public_key: pub };
@@ -354,9 +356,9 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(classifyToolCall('delete_repo', {}, { policy: () => ({ irreversible: true }) }))
       .toEqual({ irreversible: true, reason: 'policy_fn' });
 
-    // Bare booleans are unchanged.
-    expect(classifyToolCall('list_tables', {}, { policy: () => false }))
-      .toEqual({ irreversible: false, reason: 'policy_fn' });
+    // A bare `true` escalates. A bare `false` is not a verdict (see below).
+    expect(classifyToolCall('delete_repo', {}, { policy: () => true, defaultIrreversible: false }))
+      .toEqual({ irreversible: true, reason: 'policy_fn' });
 
     // Everything that is not an explicit boolean decision still fails closed.
     for (const policy of [
@@ -378,6 +380,51 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(classifyToolCall('delete_repo', { __ep: { irreversible: true } }, {
       policy: () => ({ irreversible: false }),
     })).toEqual({ irreversible: true, reason: 'per_call_override' });
+  });
+
+  // The shape the README showed: it recognises some dangerous names and answers
+  // `false` for all others. That `false` once beat `defaultIrreversible: true`.
+  it('REGRESSION: a policy that answers a plain false does not mark a tool harmless', async () => {
+    const policy = (name: string) => /^(release|delete|wire|transfer)_/.test(name);
+    const forgotten = ['send_payment', 'Wire_funds', 'refund_customer', 'drop_table', 'grant_admin', 'execute_sql'];
+    for (const defaults of [{}, { defaultIrreversible: true }]) {
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; }, { policy, ...defaults });
+      for (const name of forgotten) {
+        expect(classifyToolCall(name, {}, { policy, ...defaults })).toEqual({ irreversible: true, reason: 'default' });
+        expect((await guarded(name, { amount: 1 })).ep_refused).toBe(true);
+      }
+      expect(runs).toBe(0);
+    }
+    // The same classifier decides for the SDK-driven wrapper.
+    let mutated = false;
+    const viaSdk = withMcpReceiptGuard(async () => { mutated = true; }, {
+      client: { requireReceipt: async () => ({ result: 'held' }) },
+      policy,
+      annotations: { send_payment: { targetResourceId: 'pi_1' } },
+    });
+    expect(await viaSdk('send_payment', { amount: 1 })).toBe('held');
+    expect(mutated).toBe(false);
+  });
+
+  it('explicit answers still mark a tool harmless: an object, an annotation, or a lowered default', async () => {
+    const options = [
+      { policy: () => ({ irreversible: false }) },
+      { annotations: { list_tables: { irreversible: false } }, policy: () => true },
+      { policy: () => false, defaultIrreversible: false },
+    ];
+    for (const option of options) {
+      let ran = false;
+      await withMcpGuard(async () => { ran = true; }, option)('list_tables', {});
+      expect(ran).toBe(true);
+    }
+  });
+
+  it('only the literal false lowers the default', () => {
+    for (const defaultIrreversible of [null, 0, '', 'false', undefined]) {
+      expect(classifyToolCall('new_tool', {}, { defaultIrreversible })).toEqual({ irreversible: true, reason: 'default' });
+    }
+    expect(classifyToolCall('new_tool', {}, { defaultIrreversible: false })).toEqual({ irreversible: false, reason: 'default' });
   });
 
   it('retains no attacker-keyed per-action gate cache', () => {
@@ -503,6 +550,131 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
       verifyOpts: { allowInlineKey: true, assuranceClass: 'class_a', verifyAssurance: fixtureAssurance },
     });
     expect(classA.ok).toBe(true);
+  });
+
+  it('below Class A, demandReceipt needs a recorded approval unless told otherwise', () => {
+    const action = 'github.repo.delete';
+    const demand = (members, verifyOpts = {}) => demandReceipt({
+      action,
+      args: { __ep: { receipt: mint(action, { members }) } },
+      verifyOpts: { allowInlineKey: true, ...verifyOpts },
+    });
+    expect(demand({}).refusal.rejected.reason).toBe('approval_not_recorded');
+    expect(demand({ authorization: { status: 'denied' } }).refusal.rejected.reason).toBe('approval_not_granted');
+    expect(demand({ authorization: { status: 'approved', signoff_required: true } }).ok).toBe(true);
+    expect(demand({}, { allowUnrecordedApproval: true }).ok).toBe(true);
+    expect(demand({ authorization: { signoff_required: true } }).refusal.rejected.reason).toBe('approval_not_recorded');
+    // A used approval never runs a tool, not even with the option made for readers.
+    for (const options of [{}, { allowConsumedApproval: true }]) {
+      expect(demand({ authorization: { status: 'consumed' } }, options).refusal.rejected.reason).toBe('approval_already_consumed');
+    }
+    // At Class A the approval is verified instead, and its own reason is reported.
+    expect(demand({}, { assuranceClass: 'class_a' }).refusal.rejected.reason).toBe('assurance_proof_required');
+  });
+
+  // An operator who writes `Class-A` asks for a person's approval. The level once
+  // became `software`, and a receipt signed by a machine alone ran the tool.
+  it('REGRESSION: a misspelled assurance level cannot build a guard, wherever it is set', () => {
+    const annotation = { irreversible: true, action: 'payment.release' };
+    for (const name of ['assuranceClass', 'assurance_class']) {
+      for (const level of ['Class-A', 'class-a', 'CLASS_A', 'Quorum', '', null]) {
+        const build = (options) => () => withMcpGuard(async () => 'sent', options);
+        expect(build({ verifyOpts: { [name]: level } })).toThrow(/verifyOpts: assurance_class_unknown/);
+        expect(build({ annotations: { wire: { ...annotation, [name]: level } } }))
+          .toThrow(/annotations\["wire"\]: assurance_class_unknown/);
+        const demanded = demandReceipt({
+          action: 'payment.release',
+          args: { __ep: { receipt: mint('payment.release') } },
+          verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance, [name]: level },
+        });
+        expect(demanded.ok).toBe(false);
+        expect(demanded.refusal.rejected.reason).toBe('assurance_class_unknown');
+      }
+    }
+  });
+
+  // One issuer key can sign for many relying parties, and says in the signed receipt
+  // for whom it is. The receipt of another customer of that issuer runs no tool here,
+  // whether the agent brings it or the guard asks its own issuer for one.
+  it('a tool runs only on a receipt that is for its own audience', async () => {
+    const ours = 'ep:org:acme:production';
+    const theirs = 'ep:org:mallory:production';
+    for (const [options, audience, expected] of [
+      [{ audience: ours }, ours, 'ran'],
+      [{ audience: [ours, theirs] }, theirs, 'ran'],
+      [{}, undefined, 'ran'],
+      [{ audience: ours }, theirs, 'audience_mismatch'],
+      [{}, ours, 'audience_unpinned'],
+      [{ audience: ours }, undefined, 'audience_missing'],
+    ] as const) {
+      const action = bound('wire', { amount: 5 }, 'payment.release');
+      const receipt = () => mint(action, { members: audience === undefined ? {} : { audience } });
+      const verifyOpts = { allowInlineKey: true, verifyAssurance: fixtureAssurance, ...options };
+      const demanded = demandReceipt({ action, args: { __ep: { receipt: receipt() } }, verifyOpts: { ...verifyOpts, allowUnrecordedApproval: true } });
+      expect(demanded.ok ? 'ran' : demanded.refusal.rejected.reason).toBe(expected);
+
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; return 'ran'; }, {
+        annotations: { wire: { irreversible: true, action: 'payment.release' } },
+        verifyOpts,
+        requestConsent: async () => ({ approved: true }),
+        requestClassASignoff: async () => ({ approved: true }),
+        issueReceipt: async () => ({ receipt: receipt() }),
+      });
+      for (const args of [{ amount: 5, __ep: { receipt: receipt() } }, { amount: 5 }]) {
+        const result = await guarded('wire', args);
+        expect(result.ep_refused ? result.rejected.reason : result).toBe(expected);
+      }
+      expect(runs).toBe(expected === 'ran' ? 2 : 0);
+    }
+  });
+
+  it('an audience that names nobody cannot build a guard', () => {
+    for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+      expect(() => withMcpGuard(async () => 'sent', { verifyOpts: { audience } })).toThrow(/verifyOpts: audience_option_invalid/);
+      const demanded = demandReceipt({
+        action: 'payment.release',
+        args: { __ep: { receipt: mint('payment.release', { outcome: 'allow' }) } },
+        verifyOpts: { allowInlineKey: true, audience },
+      });
+      expect(demanded.refusal.rejected.reason).toBe('audience_option_invalid');
+    }
+  });
+
+  it('a level that is changed to nonsense after the guard was built refuses the call', async () => {
+    let ran = false;
+    const annotations: any = { wire: { irreversible: true, action: 'payment.release', assuranceClass: 'class_a' } };
+    const guarded = withMcpGuard(async () => { ran = true; }, {
+      annotations, verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance },
+    });
+    annotations.wire.assuranceClass = 'Class-A';
+    const res = await guarded('wire', { __ep: { receipt: mint(bound('wire', {}, 'payment.release')) } });
+    expect(res.ep_refused).toBe(true);
+    expect(res.rejected.reason).toBe('assurance_class_unknown');
+    expect(ran).toBe(false);
+  });
+
+  it('a tool\'s own level replaces the shared one, under either spelling, and class_a is the default', async () => {
+    const levels = [
+      [{ assuranceClass: 'class_a' }, { assurance_class: 'software' }, 'class_a'],
+      [{ assurance_class: 'class_a' }, { assuranceClass: 'software' }, 'class_a'],
+      [{ assuranceClass: 'software' }, { assurance_class: 'class_a' }, 'software'],
+      [{}, { assurance_class: 'class_a' }, 'class_a'],
+      [{}, {}, 'class_a'],
+    ];
+    for (const [own, shared, expected] of levels as any[]) {
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; }, {
+        annotations: { wire: { irreversible: true, action: 'payment.release', ...own } },
+        verifyOpts: { allowInlineKey: true, verifyAssurance: fixtureAssurance, ...shared },
+      });
+      const machine = mint(bound('wire', {}, 'payment.release'), { outcome: 'allow' });
+      await guarded('wire', { __ep: { receipt: machine } });
+      expect(runs, JSON.stringify([own, shared])).toBe(expected === 'software' ? 1 : 0);
+      const human = mint(bound('wire', {}, 'payment.release'));
+      await guarded('wire', { __ep: { receipt: human } });
+      expect(runs, JSON.stringify([own, shared])).toBe(expected === 'software' ? 2 : 1);
+    }
   });
 
   it('refuses duplicate-key receipt JSON carried as base64', () => {
@@ -708,6 +880,42 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     await guarded('wire', original);
     expect(callbackDestinations).toEqual(['acct:A', 'acct:A', 'acct:A']);
     expect(observed).toEqual(original);
+  });
+
+  describe('withMcpReceiptGuard with the SDK, after the approval is used', () => {
+    /** A payment tool. `reported` is what the service is told about it. */
+    async function pay(tool: () => Promise<any>, options: object = {}) {
+      const reported: unknown[] = [];
+      const fetchImpl = async (url: string, init: RequestInit) => {
+        if (new URL(url).pathname.endsWith('/execution')) reported.push(JSON.parse(init.body as string).observed_action);
+        return Response.json({ receipt_id: 'tr_1', decision: 'allow', signoff_required: false, status: 'consumed', canonical_action: { amount: 10 } });
+      };
+      const guarded = withMcpReceiptGuard(tool, {
+        client: new EPClient({ apiKey: 'ep_live_test', fetchImpl: fetchImpl as unknown as typeof fetch }),
+        annotations: { wire: { irreversible: true, actionType: 'large_payment_release', targetResourceId: 'acct:A' } },
+        receiptParams: ({ args }) => ({ observedAction: { amount: args.amount } }),
+        ...options,
+      });
+      return { answer: await guarded('wire', { amount: 10 }), reported };
+    }
+    const FAILED = { isError: true, content: [{ type: 'text', text: 'the bank did not answer' }] };
+
+    it('reports a tool that worked', async () => {
+      const done = { content: [{ type: 'text', text: 'paid' }] };
+      expect(await pay(async () => done)).toEqual({ answer: done, reported: [{ amount: 10 }] });
+    });
+
+    it('does not report a tool that answers isError as done, and passes that answer on', async () => {
+      expect(await pay(async () => FAILED)).toEqual({ answer: FAILED, reported: [] });
+      const { answer, reported } = await pay(async () => FAILED, { returnEnvelope: true });
+      expect(answer).toMatchObject({ result: FAILED, receipt: { receipt_id: 'tr_1' }, consume: { status: 'consumed' }, executionStatus: 'unobserved' });
+      expect(reported).toEqual([]);
+    });
+
+    it('passes the error of a tool that throws on', async () => {
+      const error = new Error('boom');
+      await expect(pay(async () => { throw error; })).rejects.toBe(error);
+    });
   });
 
   it('receipt parameter callbacks and clients cannot rewrite the arguments that execute', async () => {

@@ -7,10 +7,12 @@
  *
  *   canAccept()  — incremental, server-side enforcement: when a new approver
  *                  attests, decide whether to ACCEPT it into the trail. Rejects
- *                  a wrong action, an ineligible role, a duplicate human, an
- *                  out-of-order signer (ordered mode), a stale signature
- *                  (outside the window), or a bad signature — *at attest time*,
- *                  so a bad signer never enters the trail.
+ *                  a wrong action, a signed decision that is not an approval,
+ *                  another ceremony or audience than the trail names, an
+ *                  ineligible role, a duplicate human, an out-of-order signer
+ *                  (ordered mode), a stale signature (outside the window), or a
+ *                  bad signature — *at attest time*, so a bad signer never
+ *                  enters the trail.
  *   quorumGate() — is the accumulated trail a SATISFIED quorum? Composes the
  *                  frozen, cross-language-verified verifyQuorum (the same
  *                  fail-closed predicate JS/Python/Go agree on). An action may
@@ -22,7 +24,8 @@
  * next increment; this module is what it enforces with.
  */
 import { canonicalize, verifyQuorum, verifyWebAuthnSignoff } from '../../packages/verify/index.js';
-import { completedSignoffHash, SIGNOFF_CHAIN_PROFILE } from '../../packages/verify/quorum.js';
+import { parseInstant } from '../../packages/verify/instant.js';
+import { completedSignoffHash, isApprovalContext, SIGNOFF_CHAIN_PROFILE } from '../../packages/verify/quorum.js';
 
 const ctxOf = (m) => m?.signoff?.context ?? {};
 const slotKey = (role, approver) => `${role} ${approver}`;
@@ -57,6 +60,13 @@ export function canAccept(policy, actionHash, existing, incoming, opts: Record<s
   // 1. Action binding — must be signing the exact action this quorum authorizes.
   if (cx.action_hash !== actionHash) return { ok: false, reason: 'action_mismatch' };
 
+  // 1b. Approval — one member that did not approve makes verifyQuorum refuse the
+  //     whole trail, and so does a second ceremony or a second audience.
+  if (!isApprovalContext(cx)) return { ok: false, reason: 'decision_not_approved' };
+  for (const field of ['authorization_instance', 'audience']) {
+    if (existing.some((m) => ctxOf(m)[field] !== cx[field])) return { ok: false, reason: `${field}_mismatch` };
+  }
+
   // 2. Role eligibility — (role, approver) must be a slot on the roster.
   const eligibleSet = new Set(eligible.map((e) => slotKey(e.role, e.approver)));
   if (!eligibleSet.has(slotKey(incoming?.role, cx.approver))) return { ok: false, reason: 'ineligible_role' };
@@ -76,12 +86,12 @@ export function canAccept(policy, actionHash, existing, incoming, opts: Record<s
 
   // 5. Window — within window_sec of the first accepted signature.
   if (existing.length > 0) {
-    const t0 = Date.parse(ctxOf(existing[0]).issued_at ?? '');
-    const ti = Date.parse(cx.issued_at ?? '');
+    const t0 = parseInstant(ctxOf(existing[0]).issued_at);
+    const ti = parseInstant(cx.issued_at);
     if (Number.isNaN(t0) || Number.isNaN(ti) || Math.abs(ti - t0) > windowSec * 1000) {
       return { ok: false, reason: 'window_exceeded' };
     }
-    if (ordered && !(ti > Date.parse(ctxOf(existing[existing.length - 1]).issued_at ?? ''))) {
+    if (ordered && !(ti > parseInstant(ctxOf(existing[existing.length - 1]).issued_at))) {
       return { ok: false, reason: 'non_increasing_time' };
     }
   }

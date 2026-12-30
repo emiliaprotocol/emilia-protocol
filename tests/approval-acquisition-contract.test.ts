@@ -116,6 +116,22 @@ describe('EP-APPROVAL-v1 fixed payment profile', () => {
     });
   });
 
+  it('refuses cents before a person is asked, because the receipt could not be signed', async () => {
+    const { approvalActionHash } = await import('@emilia-protocol/require-receipt');
+    const { action: { action_caid: _, ...material }, ...request } = fixture().provisional;
+    const cents = { ...material, amount_usd: 129.99 };
+    const identity = buildPaymentReleaseActionIdentity(cents);
+    if (!identity.ok) throw new Error(identity.detail);
+    const action = { ...cents, action_caid: identity.actionCaid };
+
+    expect(parseApprovalCreateRequest({ ...request, action, challenge: { ...request.challenge, action_hash: approvalActionHash(action) } })).toEqual({
+      ok: false,
+      status: 400,
+      code: 'invalid_action_material',
+      detail: 'amount_usd must be a whole number: an EP-APPROVAL-v1 receipt cannot carry cents',
+    });
+  });
+
   it('fails closed on schema extension, weakened fields, hash drift, or CAID substitution', async () => {
     const { provisional } = fixture();
     const { approvalActionHash } = await import('@emilia-protocol/require-receipt');
@@ -132,6 +148,24 @@ describe('EP-APPROVAL-v1 fixed payment profile', () => {
       { ...valid, action: { ...valid.action, constructor: 'polluted' } },
     ];
     for (const candidate of cases) expect(parseApprovalCreateRequest(candidate).ok).toBe(false);
+  });
+
+  it('refuses a payee name with hidden or direction-changing characters, however well it is bound', async () => {
+    const { provisional } = fixture();
+    const { approvalActionHash } = await import('@emilia-protocol/require-receipt');
+    const named = (counterparty_name: string) => {
+      const { action_caid: _caid, ...material } = { ...provisional.action, counterparty_name };
+      const identity = buildPaymentReleaseActionIdentity(material);
+      if (!identity.ok) throw new Error(identity.detail);
+      const action = { ...material, action_caid: identity.actionCaid };
+      return parseApprovalCreateRequest({
+        ...provisional, action, challenge: { ...provisional.challenge, action_hash: approvalActionHash(action) },
+      });
+    };
+    expect(named('Bicycle Shop \u0634\u0631\u0643\u0629').ok).toBe(true);
+    for (const character of ['\u202e', '\u2066', '\u200b', '\ufeff', '\u0085']) {
+      expect(named(`Bicycle ${character}pohS`)).toMatchObject({ ok: false, code: 'invalid_action_material' });
+    }
   });
 
   it('rejects hidden, symbolic, and accessor state before normalizing the request', async () => {

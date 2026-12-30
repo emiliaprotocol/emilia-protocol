@@ -43,6 +43,7 @@ const action = bindLangGraphAction(interrupt.value.action_request, occurrence);
 
 const adapter = createLangGraphApprovalAdapter({
   trustedKeys: [ISSUER_SPKI_B64URL],
+  audience: MY_AUDIENCE, // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS,
   rpId: 'approvals.example.com',
@@ -60,11 +61,32 @@ const decision = await adapter.resolve(
 if (decision.decision === 'resume') {
   // Resume only with the adapter's sanitized response. On accept this carries
   // the frozen interrupt action, never client-supplied replacement arguments.
-  await client.runs.wait(threadId, assistantId, {
-    input: { resume: [decision.response] },
+  await client.runs.wait(langGraphThread.thread_id, assistantId, {
+    command: { resume: [decision.response] },
   });
 }
 ```
+
+Resume through `command`. LangGraph takes `input` as a new start: it asks again, and
+the receipt is already used up. Only a resume that goes through this code is guarded.
+Agent Inbox can also resume a thread directly, so do not give it that access where an
+action needs authority.
+
+`assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
+Any other spelling, such as `Class-A`, throws when the adapter is built. `assurance_class`
+is an accepted alias.
+
+`audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: the graph resumes only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
+
+A receipt whose outcome is `allow_with_signoff` counts only with its approval: recorded
+by the issuer in `authorization.status`, or carried as a Class-A signoff that verifies
+against `approverKeys`. See the
+[`@emilia-protocol/require-receipt` README](https://github.com/emiliaprotocol/emilia-protocol/tree/main/packages/require-receipt#readme)
+for the states that count and for `allowUnrecordedApproval`.
 
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteNav from '@/components/SiteNav';
+import ReceiptAudienceNote from '@/components/ReceiptAudienceNote';
 import SiteFooter from '@/components/SiteFooter';
 import { cta, color, font, radius } from '@/lib/tokens';
 
@@ -59,6 +60,7 @@ const GUARD_SNIPPET = `import { requireReceiptForLangChainTool } from '@emilia-p
 const guarded = requireReceiptForLangChainTool(wireMoney, {
   action: 'payment.release',
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
   store: durableAtomicReceiptStore,
 });
 
@@ -77,6 +79,7 @@ const REQUIRE_SNIPPET = `import { requireEmiliaReceipt } from '@emilia-protocol/
 // from a trusted issuer rides with the request.
 app.post('/release-payment', requireEmiliaReceipt({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience:    process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
   action:      'payment.release',
   statusCode:  428,
   manifestUrl: '/.well-known/agent-action-control.json',
@@ -114,7 +117,7 @@ const FRAMEWORKS = [
   { name: 'AutoGPT', note: 'Guard the action execution step' },
   { name: 'LlamaIndex', note: 'Approve tool-calling agents' },
   { name: 'Vercel AI SDK', note: 'Guard inside tool() handlers' },
-  { name: 'Model Context Protocol', note: 'Native MCP server · 36 tools' },
+  { name: 'Model Context Protocol', note: 'Native MCP server · 38 tools' },
 ];
 
 const SCENARIOS = [
@@ -192,6 +195,7 @@ export default function AgentGuardPage() {
                 EMILIA answers <strong style={{ color: color.t1 }}>allow</strong>, <strong style={{ color: color.t1 }}>require&nbsp;signoff</strong>, or <strong style={{ color: color.t1 }}>deny</strong> &mdash; under the
                 policy and trust inputs configured for that mediated path.
               </p>
+              <ReceiptAudienceNote style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: '0 0 14px' }} />
               <p style={{ fontSize: 14, color: color.t3, lineHeight: 1.7, margin: 0 }}>
                 The HTTP call below is live with your API key (signup is free). The wrapper below it ships today on npm and PyPI.
                 Exact signatures in the <Link href="/docs" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>docs</Link>.

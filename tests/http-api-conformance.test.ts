@@ -26,11 +26,14 @@ const canon = (v) => (v === null || v === undefined ? JSON.stringify(v)
     : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
       : JSON.stringify(v));
 
-function mint(action, { outcome = 'allow_with_signoff', quorum = null, extra = {} } = {}) {
+const DEMO = 'ep:org:demo_org:demo';
+
+function mint(action, { outcome = 'allow_with_signoff', quorum = null, extra = {}, audience = DEMO as string | null } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const payload = {
     receipt_id: 'rcpt_http_' + crypto.randomBytes(6).toString('hex'),
+    ...(audience === null ? {} : { audience }),
     subject: 'agent:http-redteam',
     created_at: new Date().toISOString(),
     claim: {
@@ -89,6 +92,7 @@ describe('HTTP/API Receipt Required conformance', () => {
       const signedBody = await signed.json();
       expect(signedBody.signed.action).toBe(action.action);
       const receipt = signedBody.receipt;
+      expect(receipt.payload.audience).toBe(action.audience);
 
       const valid = await POST(request({ demo: action.id, emilia_receipt: receipt }));
       expect(valid.status).toBe(200);
@@ -129,6 +133,21 @@ describe('HTTP/API Receipt Required conformance', () => {
         request({ demo: action.id }, { 'x-emilia-receipt': b64(doc) }),
       ]) {
         const res = await POST(presented);
+        expect(res.status).toBe(428);
+        expect((await res.json()).rejected.reason).toBe(reason);
+      }
+    }
+  });
+
+  it('refuses a receipt that is for somebody else, or for nobody', async () => {
+    for (const action of await catalog()) {
+      expect(action.audience).toBe(DEMO);
+      for (const [audience, reason] of [
+        ['ep:org:acme:production', 'audience_mismatch'],
+        ['ep:org:demo_org:production', 'audience_mismatch'],
+        [null, 'audience_missing'],
+      ]) {
+        const res = await POST(request({ demo: action.id, emilia_receipt: mint(action.action, { audience }) }));
         expect(res.status).toBe(428);
         expect((await res.json()).rejected.reason).toBe(reason);
       }

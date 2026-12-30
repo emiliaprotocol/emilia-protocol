@@ -357,7 +357,8 @@ describe('ADVERSARIAL BENCHMARK 4: False Dispute Resilience', () => {
 
   it('disputed receipts are dampened at 0.3x weight', () => {
     const receipts = Array(10).fill(null).map((_, i) => makeReceipt({
-      id: `receipt-${i}`,
+      id: `internal-${i}`,
+      receipt_id: `receipt-${i}`,
       submitted_by: `sub-${i % 5}`,
       submitter_established: true,
       submitter_score: 90,
@@ -380,7 +381,8 @@ describe('ADVERSARIAL BENCHMARK 4: False Dispute Resilience', () => {
 
   it('entity score does not collapse from dispute spam against good receipts', () => {
     const receipts = Array(10).fill(null).map((_, i) => makeReceipt({
-      id: `receipt-${i}`,
+      id: `internal-${i}`,
+      receipt_id: `receipt-${i}`,
       submitted_by: `sub-${i % 5}`,
       submitter_established: true,
       submitter_score: 90,
@@ -403,7 +405,8 @@ describe('ADVERSARIAL BENCHMARK 4: False Dispute Resilience', () => {
 
   it('disputing ALL receipts dampens but does not annihilate score to 0', () => {
     const receipts = Array(10).fill(null).map((_, i) => makeReceipt({
-      id: `receipt-${i}`,
+      id: `internal-${i}`,
+      receipt_id: `receipt-${i}`,
       submitted_by: `sub-${i % 5}`,
       submitter_established: true,
       submitter_score: 90,
@@ -412,7 +415,7 @@ describe('ADVERSARIAL BENCHMARK 4: False Dispute Resilience', () => {
       bilateral_status: 'confirmed',
     }));
 
-    const allDisputed = new Set(receipts.map(r => r.id));
+    const allDisputed = new Set(receipts.map(r => r.receipt_id));
     const profile = computeTrustProfile(receipts, {}, allDisputed);
 
     // All dampened at 0.3x — score gravitates toward 50 baseline
@@ -448,6 +451,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
+                in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
               }),
             }),
             update: vi.fn((data) => {
@@ -528,6 +532,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
+                in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
               }),
             }),
             update: vi.fn(() => ({
@@ -775,6 +780,7 @@ describe('ADVERSARIAL BENCHMARK 7: Commit Replay Protection', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -882,6 +888,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -909,6 +916,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };

@@ -675,6 +675,11 @@ for (const file of files) {
     if (ok && !suppliedKey && ['receipt', 'bundle', 'commitment proof', 'Class-A device signoff'].includes(kind)) {
         console.log('  note: artifact-embedded key; cryptographic integrity only, not issuer identity or acceptance');
     }
+    if (ok && kind === 'commitment proof') {
+        console.log(result.expires_at
+            ? `  note: the signed end date is ${result.expires_at}`
+            : '  note: this proof carries no end date');
+    }
     if (ok && kind === 'multi-party quorum (EP-QUORUM-v1)') {
         console.log('  note: internal quorum consistency only; organizational acceptance requires an out-of-band policy and approver-key directory');
     }
@@ -685,8 +690,8 @@ for (const file of files) {
             console.log(`  ${m.valid ? '✓' : '✕'} signer${m.role ? ` [${m.role}]` : ''} ${m.approver || ''}`.trimEnd());
         }
     }
-    if (!ok && result.error)
-        console.log(`  reason: ${result.error}`);
+    if (!ok && (result.error || result.reason))
+        console.log(`  reason: ${result.error || result.reason}`);
     if (kind === 'bundle' && typeof result.verified === 'number') {
         console.log(`  ${result.verified}/${result.total} documents verified`);
     }

@@ -38,10 +38,6 @@ vi.mock('../lib/protocol-write.js', () => ({
 }));
 
 // Mock the events module (dynamically imported inside _handleRevokeHandshake)
-vi.mock('../lib/handshake/events.js', () => ({
-  requireHandshakeEvent: vi.fn().mockResolvedValue(undefined),
-}));
-
 // Import after mocks
 import { revokeHandshake, _handleRevokeHandshake } from '../lib/handshake/finalize.js';
 import { HandshakeError } from '../lib/handshake/errors.js';
@@ -244,8 +240,6 @@ describe('_handleRevokeHandshake — UNAUTHORIZED_REVOCATION', () => {
   });
 
   it('allows non-system actor who is a party member', async () => {
-    const { requireHandshakeEvent } = await import('../lib/handshake/events.js');
-
     const updateChain = {
       eq: vi.fn().mockReturnThis(),
       then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),

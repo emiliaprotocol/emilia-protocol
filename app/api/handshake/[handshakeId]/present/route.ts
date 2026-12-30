@@ -4,7 +4,7 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { addPresentation } from '@/lib/handshake';
 import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
-import { epError } from '@/lib/errors/response';
+import { epError, epHandshakeRefusal } from '@/lib/errors/response';
 import { validatePresentBody } from '@/lib/handshake/schema';
 import { validatePresent } from '@/lib/validation/schemas';
 import { authorizeHandshakePresent } from '@/lib/handshake-auth';
@@ -20,7 +20,9 @@ const MAX_BODY_BYTES = 100 * 1024;
  * POST /api/handshake/[handshakeId]/present
  *
  * Add an identity presentation (proof) to a handshake.
- * Each party presents their identity claims for evaluation.
+ * Each party presents their identity claims for evaluation. A second
+ * presentation of the same type by the same party is answered with 409, and so
+ * is one for a handshake that was already checked, revoked or has expired.
  */
 export async function POST(
   request: NextRequest,
@@ -28,6 +30,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;
@@ -88,9 +91,8 @@ export async function POST(
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
-    if (err.name === 'HandshakeError' && err.status === 403) {
-      return epError(EP_ERROR_CODES.FORBIDDEN, err.message);
-    }
+    const refusal = epHandshakeRefusal(err);
+    if (refusal) return refusal;
     logger.error('Handshake presentation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }

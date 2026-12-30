@@ -146,6 +146,8 @@ Signals: active_disputes, reversed_receipts, human_reports, appeal_outcomes
 
 ## 6. Policy Templates
 
+`max_active_disputes` counts the open disputes that lower what a receipt counts: a party to the receipt filed the dispute, and the submitter of the receipt was established. See [Dispute Dampening](SCORING_RATIONALE.md#9-dispute-dampening).
+
 ### GitHub Private Repo Safe
 ```json
 {
@@ -289,8 +291,8 @@ Extended for EP-SX:
 {
   "ep_extension": "software_trust_v1",
   "supported_hosts": ["github", "npm", "chrome", "mcp", "shopify"],
-  "install_preflight_url": "https://emiliaprotocol.ai/api/trust/evaluate",
-  "software_report_url": "https://emiliaprotocol.ai/api/disputes/report"
+  "install_preflight_url": "https://www.emiliaprotocol.ai/api/trust/evaluate",
+  "software_report_url": "https://www.emiliaprotocol.ai/api/disputes/report"
 }
 ```
 

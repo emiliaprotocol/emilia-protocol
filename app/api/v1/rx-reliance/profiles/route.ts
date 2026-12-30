@@ -25,6 +25,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     const parsed = await readEpJson(request, MAX_BODY_BYTES, undefined);

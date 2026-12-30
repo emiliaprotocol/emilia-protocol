@@ -273,8 +273,10 @@ authority to an unowned identity.
 server context. Bind every object and transition to its tenant and owner; enforce
 explicit capabilities in addition to membership; use server-owned organization
 namespaces; pin SAML destination, recipient, issuer, audience, and canonical
-service origin; bind SCIM tokens to one live organization; and serialize
-identity-continuity transitions with durable ownership proofs.
+service origin; match a login to a directory user by the provider's subject, and
+by an e-mail address only where the provider states that it verified the address;
+bind SCIM tokens to one live organization; and serialize identity-continuity
+transitions with durable ownership proofs.
 
 **Residual risk.** A compromised tenant administrator can misuse legitimate
 tenant powers. Cross-tenant isolation also depends on deployed database policy,
@@ -322,8 +324,10 @@ long-held resources. A denial of service prevents authorization or auditing.
 **Required controls.** Apply strict formats, size and ratio limits, bounded
 parsers, aggregate request and model-call budgets, deadlines, durable rate
 limits, and fail-closed behavior when a security budget or throttle is
-unavailable. Keep security decisions independent from attacker-controlled free
-text.
+unavailable. A container check alone does not bound a document parser, which can
+multiply a small file without any compression: run it in a separate process with
+a time and memory ceiling. Keep security decisions independent from
+attacker-controlled free text.
 
 **Residual risk.** Availability controls reduce amplification; they do not
 guarantee service under infrastructure-scale denial of service.

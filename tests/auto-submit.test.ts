@@ -2,9 +2,9 @@
  * Tests for POST /api/receipts/auto-submit route
  *
  * Covers:
- *  1.  Auth required: rejects requests without Bearer token or valid x-ep-auto-key
+ *  1.  Auth required: rejects requests without a valid Bearer token
  *  2.  Auth works: accepts requests with valid Bearer token
- *  3.  Auth works: accepts requests with valid machine secret (x-ep-auto-key)
+ *  3.  The machine secret (x-ep-auto-key) is refused, and its holder is told why
  *  4.  Invalid entity claim rejected
  *  5.  Schema-complete receipt creation (all required fields present)
  *  6.  Deduplication via idempotency keys
@@ -18,9 +18,13 @@
  * 14.  DB error behavior (fails closed, not silent)
  * 15.  Idempotency key is returned in response
  * 16.  Duplicate idempotency key returns existing receipt_id
+ * 17.  Every answer above is described in openapi.yaml
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import YAML from 'yaml';
 
 // ---------------------------------------------------------------------------
 // Mocks — set up BEFORE importing the route
@@ -61,19 +65,40 @@ vi.mock('@/lib/env', () => ({
 }));
 
 // Import after mocks
-import { POST } from '@/app/api/receipts/auto-submit/route';
+import { POST as route } from '@/app/api/receipts/auto-submit/route';
 import { _internals as _pwInternals } from '@/lib/protocol-write';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
+// The receipts below are about acme-corp. The writer refuses an entity's own.
 const VALID_ENTITY = {
   id: 'entity-uuid-1',
-  entity_id: 'acme-corp',
+  entity_id: 'buyer-co',
   status: 'active',
   emilia_score: 72,
 };
+
+const BEARER = { Authorization: 'Bearer ep_live_valid_key' };
+
+const openapi = YAML.parse(readFileSync(resolve(import.meta.dirname, '../openapi.yaml'), 'utf8'));
+const described = openapi.paths['/api/receipts/auto-submit'].post;
+
+/** Call the route, and check that openapi.yaml describes the answer. */
+async function POST(request) {
+  const response = await route(request);
+  expect(Object.keys(described.responses)).toContain(String(response.status));
+  if (described.responses[response.status].content) {
+    const { properties } = openapi.components.schemas.AutoSubmitResponse;
+    for (const [field, value] of Object.entries(await response.clone().json())) {
+      expect(Object.keys(properties)).toContain(field);
+      const known = Object.keys(properties[field].items?.properties ?? {});
+      for (const item of known.length ? value : []) expect(known).toEqual(expect.arrayContaining(Object.keys(item)));
+    }
+  }
+  return response;
+}
 
 function makeRequest({ headers = {}, body = null } = {}) {
   const hdrs = new Headers(headers);
@@ -103,7 +128,7 @@ async function parseResponse(response) {
 
 describe('POST /api/receipts/auto-submit', () => {
   beforeEach(() => {
-    _mockAuthResult = { entity: null, error: 'unauthorized' };
+    _mockAuthResult = { entity: VALID_ENTITY, error: null };
     _canonicalResults = [];
     _canonicalCallIndex = 0;
     _mockSecret = 'test-machine-secret-abc123';
@@ -143,11 +168,10 @@ describe('POST /api/receipts/auto-submit', () => {
 
     // ── 2. Auth works: Bearer token ──────────────────────────────────────
     it('accepts requests with valid Bearer token', async () => {
-      _mockAuthResult = { entity: VALID_ENTITY, error: null };
       _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_aaa' } }];
 
       const req = makeRequest({
-        headers: { Authorization: 'Bearer ep_live_valid_key' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -156,18 +180,22 @@ describe('POST /api/receipts/auto-submit', () => {
       expect(data.accepted).toBe(1);
     });
 
-    // ── 3. Auth works: machine secret ────────────────────────────────────
-    it('accepts requests with valid x-ep-auto-key matching EP_AUTO_SUBMIT_SECRET', async () => {
-      _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_bbb' } }];
+    // ── 3. The machine secret is refused ─────────────────────────────────
+    // It is not a registered entity, and receipts.submitted_by has to be one.
+    it('refuses x-ep-auto-key matching EP_AUTO_SUBMIT_SECRET and says why', async () => {
+      const { canonicalSubmitAutoReceipt } = await import('@/lib/canonical-writer');
+      canonicalSubmitAutoReceipt.mockClear();
 
       const req = makeRequest({
         headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
-      expect([201, 207]).toContain(res.status);
+      expect(res.status).toBe(403);
       const data = await parseResponse(res);
-      expect(data.accepted).toBe(1);
+      expect(data.type).toMatch(/\/automatic_receipts_unavailable$/);
+      expect(data.detail).toMatch(/not a registered entity/);
+      expect(canonicalSubmitAutoReceipt).not.toHaveBeenCalled();
     });
 
     it('rejects x-ep-auto-key when EP_AUTO_SUBMIT_SECRET is not configured', async () => {
@@ -188,7 +216,7 @@ describe('POST /api/receipts/auto-submit', () => {
     it('rejects receipt with missing entity_id', async () => {
       _canonicalResults = [];
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [{ transaction_ref: 'txn_001' }] },
       });
       const res = await POST(req);
@@ -199,7 +227,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects receipt with entity_id exceeding 200 characters', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt({ entity_id: 'x'.repeat(201) })] },
       });
       const res = await POST(req);
@@ -224,7 +252,7 @@ describe('POST /api/receipts/auto-submit', () => {
       });
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [receipt] },
       });
       const res = await POST(req);
@@ -255,7 +283,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
       const receipt = validReceipt();
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [receipt, { ...receipt }] },
       });
       const res = await POST(req);
@@ -274,7 +302,7 @@ describe('POST /api/receipts/auto-submit', () => {
       ];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -294,7 +322,7 @@ describe('POST /api/receipts/auto-submit', () => {
       );
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts },
       });
       const res = await POST(req);
@@ -313,7 +341,7 @@ describe('POST /api/receipts/auto-submit', () => {
       );
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts },
       });
       const res = await POST(req);
@@ -327,7 +355,7 @@ describe('POST /api/receipts/auto-submit', () => {
   describe('empty batch', () => {
     it('rejects empty receipts array', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [] },
       });
       const res = await POST(req);
@@ -338,7 +366,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects body without receipts key', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { data: [] },
       });
       const res = await POST(req);
@@ -350,7 +378,7 @@ describe('POST /api/receipts/auto-submit', () => {
   describe('invalid receipt shapes', () => {
     it('rejects non-object receipt (string)', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: ['not-an-object'] },
       });
       const res = await POST(req);
@@ -361,7 +389,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects non-object receipt (array)', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [[1, 2, 3]] },
       });
       const res = await POST(req);
@@ -372,7 +400,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects null receipt', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [null] },
       });
       const res = await POST(req);
@@ -382,7 +410,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects receipt missing transaction_ref', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [{ entity_id: 'acme-corp' }] },
       });
       const res = await POST(req);
@@ -393,7 +421,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('rejects receipt with transaction_ref exceeding 500 characters', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt({ transaction_ref: 'x'.repeat(501) })] },
       });
       const res = await POST(req);
@@ -409,7 +437,7 @@ describe('POST /api/receipts/auto-submit', () => {
       _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_partial' } }];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: {
           receipts: [
             validReceipt(),                        // valid — index 0
@@ -437,7 +465,7 @@ describe('POST /api/receipts/auto-submit', () => {
       ];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt(), validReceipt({ transaction_ref: 'txn_002' })] },
       });
       const res = await POST(req);
@@ -455,7 +483,7 @@ describe('POST /api/receipts/auto-submit', () => {
       ];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: {
           receipts: [
             validReceipt(),
@@ -478,7 +506,7 @@ describe('POST /api/receipts/auto-submit', () => {
       ];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: {
           receipts: [
             validReceipt(),
@@ -495,7 +523,7 @@ describe('POST /api/receipts/auto-submit', () => {
 
     it('returns 422 when all receipts fail input validation', async () => {
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [null, 'bad', { entity_id: 'x' }] },
       });
       const res = await POST(req);
@@ -514,7 +542,7 @@ describe('POST /api/receipts/auto-submit', () => {
       });
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -534,7 +562,7 @@ describe('POST /api/receipts/auto-submit', () => {
       });
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -549,7 +577,7 @@ describe('POST /api/receipts/auto-submit', () => {
       _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_idem' } }];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -565,7 +593,7 @@ describe('POST /api/receipts/auto-submit', () => {
       _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_hex' } }];
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: { receipts: [validReceipt()] },
       });
       const res = await POST(req);
@@ -576,12 +604,18 @@ describe('POST /api/receipts/auto-submit', () => {
     });
   });
 
+  // ── 17. openapi.yaml ───────────────────────────────────────────────────
+  it('is described as taking an API key, and not the machine header', () => {
+    expect(described.security).toEqual([{ BearerAuth: [] }]);
+    expect(described.parameters).toMatchObject([{ name: 'X-EP-Auto-Key', required: false, deprecated: true }]);
+  });
+
   // ── Edge cases ─────────────────────────────────────────────────────────
   describe('edge cases', () => {
     it('handles invalid JSON body gracefully', async () => {
       const req = new Request('http://localhost/api/receipts/auto-submit', {
         method: 'POST',
-        headers: new Headers({ 'x-ep-auto-key': 'test-machine-secret-abc123' }),
+        headers: new Headers(BEARER),
         body: 'not json {{{',
       });
       const res = await POST(req);
@@ -590,12 +624,17 @@ describe('POST /api/receipts/auto-submit', () => {
       expect(data.detail).toMatch(/[Ii]nvalid JSON/);
     });
 
+    it('rejects a body larger than 1 MiB', async () => {
+      const req = makeRequest({ headers: BEARER, body: { receipts: [], padding: 'x'.repeat(1024 * 1024) } });
+      expect((await POST(req)).status).toBe(413);
+    });
+
     it('sanitizes context and outcome to plain objects', async () => {
       _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_sanitized' } }];
       const { canonicalSubmitAutoReceipt } = await import('@/lib/canonical-writer');
 
       const req = makeRequest({
-        headers: { 'x-ep-auto-key': 'test-machine-secret-abc123' },
+        headers: BEARER,
         body: {
           receipts: [
             validReceipt({
@@ -613,5 +652,21 @@ describe('POST /api/receipts/auto-submit', () => {
       expect(passedReceipt.context).toEqual({ tool: 'test' });
       expect(passedReceipt.outcome).toBeNull(); // string sanitized away
     });
+  });
+
+  it('names the field of a receipt that cannot be recorded exactly, and accepts the others', async () => {
+    _canonicalResults = [{ receipt: { receipt_id: 'ep_rcpt_exact' } }];
+    const receipt = (transaction_ref: string, order: number) => ({
+      entity_id: 'acme-corp', transaction_ref, transaction_type: 'purchase', evidence: { order, share: 0.5 },
+    });
+
+    const res = await POST(makeRequest({
+      headers: BEARER,
+      body: { receipts: [receipt('txn_1', 2 ** 53), receipt('txn_2', 7)] },
+    }));
+    const data = await parseResponse(res);
+
+    expect(data).toMatchObject({ accepted: 1, rejected: 1, receipt_ids: ['ep_rcpt_exact'] });
+    expect(data.db_errors[0]).toMatchObject({ index: 0, reason: expect.stringContaining('$.input.evidence.order') });
   });
 });

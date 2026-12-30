@@ -167,6 +167,7 @@ export const STANDALONE_RUNTIME_SOURCES = [
   'scripts/lib/scratch-directory.mts',
   'scripts/lib/sql-text.mts',
   'scripts/lib/standards-text.mts',
+  'scripts/lib/test-organization.mts',
   'scripts/migrate-to-logger.ts',
   'scripts/migration-reconcile.mts',
   'scripts/mobile-live-demo.mts',

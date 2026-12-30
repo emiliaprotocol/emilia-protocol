@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getAgentRecordCreationCapability } from '@/lib/env.js';
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import { getServiceClient } from '@/lib/supabase';
 import {
   AGENT_RECORD_RETENTION_MS,
@@ -265,6 +266,11 @@ export async function createAgentRecord({
   const preflightVerification = verifyAgentRecordObservation(publicProjection, now);
   if (!preflightVerification.verified || !preflightVerification.within_retention) {
     fail(503, 'agent_record_operator_signature_invalid', 'The operator signature is invalid.');
+  }
+  try {
+    await assertSigningKeyNotRevoked(publicProjection.signature.key_id);
+  } catch (cause) {
+    fail(503, 'agent_record_operator_key_unavailable', 'The operator signing key is not available for Agent Record creation.', cause);
   }
   const stored = await callRpc(client, 'create_agent_record_with_capability', {
     p_record_id: recordId,

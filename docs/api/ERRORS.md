@@ -66,7 +66,7 @@ Additional fields may be present in the `extras` object (e.g., `details` for con
 | Code | Detail | Cause |
 |---|---|---|
 | `rate_limited` | Rate limit exceeded. Try again later. | The entity or IP has exceeded the rate limit for this endpoint category |
-| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `brigading`, `ip_report_flooding`, `retaliatory_filing`, `dispute_flooding` |
+| `ABUSE_DETECTED` | Action blocked by abuse detection: {pattern} | The abuse detection layer in `protocolWrite()` blocked the action. Patterns: `repeated_identical_reports`, `ip_report_flooding`, `dispute_flooding`. Each limits what the filer itself sent within a day |
 
 Rate limit responses include headers:
 ```
@@ -93,8 +93,10 @@ Retry-After: {seconds until window resets}
 
 | Code | Detail | Cause |
 |---|---|---|
-| `auth_service_unavailable` | Authentication service unavailable | Database error during API key lookup or entity lookup. Returned instead of masquerading as "invalid key" |
-| `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | Upstash Redis is unreachable and this endpoint's rate limit category is fail-closed (`submit`, `protocol_write`, `dispute_write`, `report_write`, `register`, `anchor`, `cloud_write`, `cloud_admin`) |
+| `auth_service_unavailable` | Authentication service unavailable | Database error during API key lookup or entity lookup. Returned by every endpoint that checks an API key, Cloud keys included, instead of masquerading as "invalid key" |
+| `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | The store that counts requests (Upstash Redis, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`) is unreachable, and this endpoint's rate limit category in `middleware.ts` is fail-closed (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`; this covers almost every write route). The response body is `{"error":"Service temporarily unavailable — rate limiting backend offline","retry_after":60}` and does not contain this code. If production has no such store, the response is `429` instead |
+| `trust_evaluation_unavailable` | Trust evaluation is temporarily unavailable. Try again later. | Database error while reading an entity, its receipts, disputes or history. Returned by the trust, commit issuance, needs claim and badge (JSON) endpoints instead of masquerading as "entity not found" |
+| `need_lookup_failed`, `need_claim_failed` | The request could not be completed due to a server-side error. | Database error while reading or claiming a need. Returned instead of masquerading as "need not found" or "already claimed" |
 | `not_ready` | `{"status":"not_ready"}` | `/api/health` could not prove every production readiness dependency. The response intentionally omits dependency details. |
 
 ## Protocol Write Errors
@@ -105,12 +107,12 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 
 | Code | Status | Cause |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation |
+| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation, or contains a value that cannot be recorded exactly, such as a whole number above 2^53. The message names the field |
 | `INVARIANT_VIOLATION` | 400 | Protocol-level structural invariant violated |
 | `UNKNOWN_COMMAND_TYPE` | 400 | Command type is not in COMMAND_TYPES |
 | `ABUSE_DETECTED` | 429 | Abuse detection blocked the action |
 | `NO_HANDLER` | 500 | No handler registered for this command type (should never occur if invariant check passes) |
-| `EVENT_PERSISTENCE_FAILED` | 500 | Failed to write to `protocol_events` table. The state transition is REJECTED. This is a hard failure -- an unlogged trust-changing transition is never acceptable |
+| `EVENT_PERSISTENCE_FAILED` | 500 | The event could not be written to `protocol_events`. The command fails. The change may have been made all the same (see [Event Persistence Failures](#event-persistence-failures)) |
 
 ### ProtocolWriteError (from `lib/errors.js`)
 
@@ -123,6 +125,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 | Code | Status | Cause |
 |---|---|---|
 | `TRUST_EVALUATION_FAILED` | 500 | Trust evaluation failed in a context where it must not be skipped (commit issuance, policy gating) |
+| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
 
 ## Write Discipline Violations
 
@@ -189,15 +192,18 @@ These errors occur during EP-IX identity continuity claim operations.
 
 ## Event Persistence Failures
 
-When `appendProtocolEvent()` fails, the error message follows this pattern:
+No command succeeds without its event. When `appendProtocolEvent()` fails, the error message follows this pattern:
 
 ```
-EVENT_WRITE_REQUIRED: Failed to persist protocol event for {command_type}
-on {aggregate_type}/{aggregate_id}: {db_error_message}.
-State transition REJECTED -- every transition must be logged.
+EVENT_WRITE_REQUIRED: The event of {command_type} for {aggregate_type}/{aggregate_id}
+could not be recorded. {what that means}
 ```
 
-This is a hard failure. The entire `protocolWrite()` operation is rejected. The trust-changing state transition does not proceed. This is intentional: an unlogged trust-changing transition is never acceptable.
+The last sentence says what became of the change:
+
+- `The check was not answered.` Ask again.
+- `Nothing was changed.` Send the request again.
+- `The change may have been made. Look it up before you try again: GET /api/commit/{id}` (or the path of the receipt, dispute or handshake). Most commands store the change before its event, so the change may stand although the request failed.
 
 ## Dispute State Machine Errors
 

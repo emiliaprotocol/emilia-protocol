@@ -236,6 +236,52 @@ test('quorum adapter injects the pinned policy and enrolled keys into real-verif
   assert.equal(suppliedPolicy.reason, 'quorum_evidence_schema_invalid');
 });
 
+test('quorum adapter reports only people who approved, whichever verifier it was given', async () => {
+  const keys = Object.fromEntries(['alice', 'bob'].map((approver) => [
+    approver,
+    generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+  ]));
+  const judge = async (decisions: unknown[], verdict: Record<string, unknown> = { valid: true }) => {
+    let asked = 0;
+    const adapter = createQuorumTrustProgramAdapter({
+      policy: {
+        mode: 'threshold', required: 2,
+        approvers: [{ role: 'controller', approver: 'alice' }, { role: 'cfo', approver: 'bob' }],
+      },
+      policyDigest: POLICY_DIGEST,
+      approverKeys: keys,
+      revocationCheckedAt: NOW,
+      // A verifier that never looks at the decision.
+      verifyQuorum: () => { asked += 1; return verdict; },
+    });
+    const members = [['controller', 'alice'], ['cfo', 'bob']].map(([role, approver], index) => ({
+      role,
+      signoff: {
+        context: {
+          approver, issued_at: '2026-07-21T17:58:00.000Z', expires_at: '2026-07-21T18:05:00.000Z',
+          ...(decisions[index] === undefined ? {} : { decision: decisions[index] }),
+        },
+      },
+    }));
+    const result = await adapter({
+      artifact: { evidence_id: 'ev_decisions', binding: binding(), evidence: { members } },
+      requirement: requirement(), program: program(),
+    });
+    return [result.valid, result.valid ? result.subjects : result.reason, asked];
+  };
+
+  assert.deepEqual(await judge(['approved', 'approved']), [true, ['alice', 'bob'], 1]);
+  assert.deepEqual(await judge([undefined, undefined]), [true, ['alice', 'bob'], 1]);
+  for (const decision of ['denied', 'rejected', 'unsure', null]) {
+    assert.deepEqual(await judge(['approved', decision]), [false, 'quorum_decision_not_approved', 0], String(decision));
+  }
+  // A refusal the verifier names keeps its name; anything else stays generic.
+  assert.deepEqual(await judge(['approved', 'approved'], { valid: false, reason: 'quorum_audience_mismatch' }),
+    [false, 'quorum_audience_mismatch', 1]);
+  assert.deepEqual(await judge(['approved', 'approved'], { valid: false, reason: 'quorum said: <b>no</b>' }),
+    [false, 'quorum_verification_failed', 1]);
+});
+
 test('quorum adapter admits corrected ordered M-of-N and refuses thresholds above the roster', async () => {
   const keys = Object.fromEntries(['alice', 'bob', 'carol'].map((approver) => [
     approver,

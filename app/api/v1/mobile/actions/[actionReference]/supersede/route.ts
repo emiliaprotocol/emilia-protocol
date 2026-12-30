@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { NextRequest, NextResponse } from 'next/server';
+import { formatCodepoints, scanHostileDeep } from '@emilia-protocol/verify';
 import { authenticateRequest, authEntityId } from '@/lib/supabase.js';
 import { getGuardedClient } from '@/lib/write-guard.js';
 import { supersedeMobileAction } from '@/lib/mobile/store.js';
@@ -52,6 +53,18 @@ export async function POST(
         || typeof body.policy_id !== 'string'
         || typeof body.expires_at !== 'string' || Date.parse(body.expires_at) <= Date.now()) {
       return mobileProblem(400, 'invalid_supersession', 'Action supersession request is malformed');
+    }
+    // A phone prints this text for the approver, so it follows the rule of the
+    // approval page (lib/wysiwys/neutralize.ts). The values of the action itself
+    // are covered: a challenge is issued only when material_fields repeats them.
+    const hostile = scanHostileDeep(body.presentation);
+    if (hostile.length > 0) {
+      return mobileProblem(
+        400,
+        'hostile_display_codepoints',
+        'presentation must not contain bidirectional overrides, zero-width characters, or control '
+        + `characters, which can make the phone misrepresent the action: ${formatCodepoints(hostile)}`,
+      );
     }
     const result = await supersedeMobileAction(getGuardedClient(), {
       entityRef: authEntityId(auth as any),

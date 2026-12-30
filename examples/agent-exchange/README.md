@@ -36,6 +36,12 @@ runs this example against the real service.
 
 - The seller names the buyer from its own customer records, never from the
   message.
+- An agent never changes an order, or the bank account a company is paid into, on
+  its own. Its person approves every `order.change` and every
+  `supplier.bank_account.change` with a passkey, whatever the terms of either
+  company say.
+- Say what an order or a quote costs. Where there is a limit, a person approves
+  one without a `total`, or with a total of 0.
 - Anything other than a clear yes means do not write the order. When EMILIA
   cannot find out, it says so, and nothing is taken.
 - A clearing is for one job, once, within five minutes. If the answer gets lost,
@@ -51,6 +57,15 @@ runs this example against the real service.
   you are asked to settle that one before you can take the job again.
 - Never charge more than `total`. The buyer's limit and the approval were about
   that sum.
+- When a person approved, `passkey` says since when they have the passkey they
+  used, and what stood behind it when it was made: `own_passkey` (the one they had
+  before), `colleague` (with the name in `confirmedBy`), `domain`, or only
+  `company_key`. Before you pay into another bank account because of a passkey
+  that is new, or that only the company key stands behind, call the company on a
+  number you already have. `not_recorded` means that it is older than this rule.
+- `approval_ended` means that the company ended the passkey after the person had
+  approved with it, for example because it was stolen. Do not act. Its agent has
+  to sign a new instruction.
 - Keep the details together in your own records. A form can have a field called
   `customer`, and it must not replace the customer you identified.
 - `sender_account_changed` means the buyer's domain is now proved by another
@@ -110,5 +125,12 @@ website that looks like EMILIA, so suppliers should type the address themselves.
   none of this.
 - It does not check that the seller told the truth about the outcome. The record
   says who reported what, and when.
-- Whoever holds a company key can add agents and make passkey links for that
-  company. Keep it like the password to your directory.
+- Whoever holds a company key can add agents. Keep it like the password to your
+  directory. It cannot approve in anybody's name: a person's new passkey is
+  confirmed with the one they have, or by a colleague if they never had one, or by
+  a record in the company's web domain. Only the very first passkey of a company
+  needs none of that, and only on the day it opened its account.
+- That protects a company against a stolen key, not against its own administrator.
+  Somebody with the key and a passkey of their own can name a colleague and
+  confirm a passkey for them. So every clearing, every record and the company's own
+  page say who confirmed a passkey, and when. Ask when you do not expect it.

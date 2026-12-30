@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from cryptography.exceptions import InvalidSignature
@@ -19,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from . import _b64url_decode, canonicalize
+from ._instant import instant_ms
 
 AUTHORITY_DOCUMENT_VERSION = "EP-AUTHORITY-DOC-v1"
 AUTHORITY_PROOF_VERSION = "EP-AUTHORITY-PROOF-v1"
@@ -29,10 +29,6 @@ _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _PROOF_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
 _ISSUER_KID_RE = re.compile(r"^ep:authority-issuer-key:sha256:[0-9a-f]{64}$")
 _PROOF_KEY_ID_RE = re.compile(r"^ep:authority-registry-key:sha256:[0-9a-f]{64}$")
-_RFC3339_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})"
-    r"(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$"
-)
 
 _CHECK_NAMES = (
     "document_chain",
@@ -59,34 +55,6 @@ def _safe_integer(value: Any) -> Optional[int]:
         integer = int(value)
         return integer if -_MAX_SAFE_INTEGER <= integer <= _MAX_SAFE_INTEGER else None
     return None
-
-
-def _instant_ns(value: Any) -> Optional[int]:
-    """Parse the strict RFC 3339 instant grammar used by the JS authority code."""
-    if not isinstance(value, str):
-        return None
-    match = _RFC3339_RE.fullmatch(value)
-    if not match:
-        return None
-    year, month, day, hour, minute, second = (int(x) for x in match.groups()[:6])
-    fraction, sign, offset_hour, offset_minute = match.groups()[6:]
-    if offset_hour is not None and (int(offset_hour) > 23 or int(offset_minute) > 59):
-        return None
-    try:
-        local = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
-    except ValueError:
-        return None
-    offset = timedelta()
-    if sign is not None:
-        offset = timedelta(hours=int(offset_hour), minutes=int(offset_minute))
-        if sign == "-":
-            offset = -offset
-    utc = local - offset
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    delta = utc - epoch
-    whole_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000
-    fractional_ns = int((fraction or "").ljust(9, "0") or "0")
-    return whole_ns + fractional_ns
 
 
 def _stable_identifier(value: Any) -> bool:
@@ -152,7 +120,7 @@ def _terminal_revocation_ns(documents: List[Dict[str, Any]], kid: str) -> Option
         for entry in entries:
             if not isinstance(entry, dict) or entry.get("kid") != kid or "revoked_at" not in entry:
                 continue
-            candidate = _instant_ns(entry.get("revoked_at"))
+            candidate = instant_ms(entry.get("revoked_at"))
             if candidate is not None and (terminal is None or candidate < terminal):
                 terminal = candidate
     return terminal
@@ -188,7 +156,7 @@ def _verify_authority_chain(documents: Any) -> Dict[str, Any]:
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: unstable organization"]}
         if index > 0 and (org.get("domain") != first_org.get("domain") or org.get("id") != first_org.get("id")):
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: organization changed"]}
-        if _instant_ns(document.get("issued_at")) is None:
+        if instant_ms(document.get("issued_at")) is None:
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: invalid issued_at"]}
         if _ed25519_key(document.get("root_key")) is None:
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: invalid root key"]}
@@ -204,9 +172,9 @@ def _verify_authority_chain(documents: Any) -> Dict[str, Any]:
             if not isinstance(kid, str) or not kid or kid in kids:
                 return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: invalid issuer key id"]}
             kids.add(kid)
-            valid_from = _instant_ns(entry.get("valid_from"))
-            valid_to = _instant_ns(entry.get("valid_to"))
-            revoked_at = _instant_ns(entry.get("revoked_at")) if "revoked_at" in entry else None
+            valid_from = instant_ms(entry.get("valid_from"))
+            valid_to = instant_ms(entry.get("valid_to"))
+            revoked_at = instant_ms(entry.get("revoked_at")) if "revoked_at" in entry else None
             if valid_from is None or valid_to is None or valid_from > valid_to \
                     or ("revoked_at" in entry and revoked_at is None):
                 return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: invalid issuer key window"]}
@@ -244,16 +212,16 @@ def _verify_authority_chain(documents: Any) -> Dict[str, Any]:
         previous = docs[index - 1]
         if document.get("prev_doc_digest") != authority_document_core_digest(previous):
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: prev digest mismatch"]}
-        issued_at = _instant_ns(document.get("issued_at"))
-        previous_issued_at = _instant_ns(previous.get("issued_at"))
+        issued_at = instant_ms(document.get("issued_at"))
+        previous_issued_at = instant_ms(previous.get("issued_at"))
         if issued_at is None or previous_issued_at is None or issued_at <= previous_issued_at:
             return {"verified": False, "head": None, "breaks": breaks, "reasons": reasons + [f"doc {index}: non-monotonic issued_at"]}
 
         continuity_keys = [previous.get("root_key")]
         for entry in previous.get("issuer_keys", []):
             usages = entry.get("usages")
-            valid_from = _instant_ns(entry.get("valid_from"))
-            valid_to = _instant_ns(entry.get("valid_to"))
+            valid_from = instant_ms(entry.get("valid_from"))
+            valid_to = instant_ms(entry.get("valid_to"))
             revoked_at = _terminal_revocation_ns(docs, entry.get("kid"))
             if isinstance(usages, list) and "authority_doc_rotation" in usages \
                     and valid_from is not None and valid_to is not None \
@@ -273,7 +241,7 @@ def _verify_authority_chain(documents: Any) -> Dict[str, Any]:
 
 
 def _resolve_issuer_key_at(documents: Any, kid: str, at_iso: Any) -> Optional[Dict[str, Any]]:
-    at = _instant_ns(at_iso)
+    at = instant_ms(at_iso)
     if not isinstance(documents, list) or at is None:
         return None
     docs = [document for document in documents if isinstance(document, dict)]
@@ -285,7 +253,7 @@ def _resolve_issuer_key_at(documents: Any, kid: str, at_iso: Any) -> Optional[Di
 
     effective_document = None
     for document in reversed(docs):
-        issued_at = _instant_ns(document.get("issued_at"))
+        issued_at = instant_ms(document.get("issued_at"))
         if issued_at is not None and issued_at <= at:
             effective_document = document
             break
@@ -301,8 +269,8 @@ def _resolve_issuer_key_at(documents: Any, kid: str, at_iso: Any) -> Optional[Di
     )
     if entry is None:
         return None
-    valid_from = _instant_ns(entry.get("valid_from"))
-    valid_to = _instant_ns(entry.get("valid_to"))
+    valid_from = instant_ms(entry.get("valid_from"))
+    valid_to = instant_ms(entry.get("valid_to"))
     if valid_from is None or valid_to is None or at < valid_from or at > valid_to:
         return None
     return {
@@ -455,7 +423,7 @@ def verify_authority_proof_via_document(
     expected_proof_time = opts.get("expectedProofIssuedAt")
     if not isinstance(expected_proof_time, str):
         return fail("authority_proof_time_anchor_required", **context)
-    if _instant_ns(expected_proof_time) is None or _instant_ns(proof.get("issued_at")) is None:
+    if instant_ms(expected_proof_time) is None or instant_ms(proof.get("issued_at")) is None:
         return fail("authority_proof_time_anchor_invalid", **context)
     if not isinstance(proof.get("issued_at"), str) or proof["issued_at"] != expected_proof_time:
         return fail("authority_proof_time_anchor_mismatch", **context)

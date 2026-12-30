@@ -10,7 +10,8 @@ import crypto from 'node:crypto';
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT, type JWK } from 'jose';
 import { canonicalizeFinite } from '../canonical-json.js';
 import { normalizeDomain } from '../standing/domain.js';
-import { cleanText, isFields, isJob, isMoney, misfit, only, plain, within, type Details, type Fields, type FieldType, type Money } from './details.js';
+import { COSTS_MONEY, PEOPLE_ONLY } from './commitment.js';
+import { cleanText, isFields, isJob, isMoney, isZero, misfit, only, plain, within, type Details, type Fields, type FieldType, type Money } from './details.js';
 
 export { cleanText, isFields, isJob, isMoney, misfit, within, type Details, type Fields, type FieldType, type Money };
 
@@ -50,13 +51,27 @@ export const isPersonRule = (value: unknown): value is PersonRule => value === '
   || (plain(value) && only(value, ['over']) && isMoney(value.over));
 
 /**
+ * A person approves every one of these, whatever the two companies chose: what a
+ * request costs says nothing about where a changed order goes, or where later
+ * payments do. In a request that a company signs itself, an agent cannot say them
+ * at all. That is where the list comes from: see ./commitment.
+ */
+export const ALWAYS_A_PERSON: readonly string[] = Object.freeze(PEOPLE_ONLY.filter((action) => Object.hasOwn(EXCHANGE_ACTIONS, action)));
+
+/** The rule that counts for this action, of the one a company chose and our own. The stricter one does. */
+export const countingRule = (action: string, chosen: PersonRule): PersonRule => (ALWAYS_A_PERSON.includes(action) ? 'always' : chosen);
+
+/**
  * A limit is compared with the total the agent signed, and with every other
  * amount in the details. What the receiving company calls a field, or which type
- * it gives it, makes no difference. No total means the person is needed.
+ * it gives it, makes no difference. No total means the person is needed. So does
+ * a total of 0 for something that costs money: it does not say how much.
  */
-export function needsPerson(rule: PersonRule, { total, details }: { total: Money | null; details: Record<string, unknown> }): boolean {
+export function needsPerson(chosen: PersonRule, { action, total, details }: { action: string; total: Money | null; details: Record<string, unknown> }): boolean {
+  const rule = countingRule(action, chosen);
   if (typeof rule === 'string') return rule !== 'never';
-  return !total || ![total, ...Object.values(details).filter(isMoney)].every((sum) => within(sum, rule.over));
+  if (!total || (COSTS_MONEY.includes(action) && isZero(total))) return true;
+  return ![total, ...Object.values(details).filter(isMoney)].every((sum) => within(sum, rule.over));
 }
 
 const sha256 = (text: string) => `sha256:${crypto.createHash('sha256').update(text, 'utf8').digest('hex')}`;
@@ -79,7 +94,8 @@ const algorithm = (jwk: JWK): string => (jwk.kty === 'EC' ? 'ES256' : 'EdDSA');
  * The agent's side. `job` is your own number for the work, such as the purchase
  * order. One job is done once. `fields` are the ones you read from the other
  * company's terms and filled in. `total` is the most this can cost your company,
- * 0 when it costs nothing. `link` is for an order that goes out as a link.
+ * 0 when it costs nothing, such as a return. Where there is a limit, an order or
+ * a quote for 0 needs the person. `link` is for an order that goes out as a link.
  */
 export async function signInstruction({ key, agentId, from, to, action, job, fields, details, total, link = false, lifetimeSeconds = 24 * 60 * 60, now = Date.now }: {
   key: JWK; agentId: string; from: string; to: string; action: string; job: string; fields: Fields; details: Details; total?: Money; link?: boolean; lifetimeSeconds?: number; now?: () => number;
@@ -115,6 +131,13 @@ export async function readInstruction(signed: string, publicJwk: JWK, { from, to
   } catch { return null; }
 }
 
+/** What stood behind a person's passkey when it was made. */
+export type VouchedBy =
+  /** The one they had before, a colleague's passkey, or a record in the company's own web domain. */
+  | 'own_passkey' | 'colleague' | 'domain'
+  /** Only the key of the company's account: the very first passkey of a company. Or it is from before this was written down. */
+  | 'company_key' | 'not_recorded';
+
 export interface Clearing {
   id: string; job: string; action: string; details: Details;
   /** The most the sending company agreed to pay. Never charge more. Null when its agent did not say. */
@@ -125,6 +148,12 @@ export interface Clearing {
   expiresAt: number;
   /** When the person approved this exact instruction, if they did. */
   approvedAt: number | null;
+  /**
+   * The passkey they approved it with: since when they have it, what stood behind
+   * it at that moment, and the colleague who confirmed it, if one did. Null when
+   * nobody approved, or when the exchange could not find out.
+   */
+  passkey: { since: number; vouchedBy: VouchedBy; confirmedBy: { name: string; email: string } | null } | null;
   /** Other jobs from this company with the same details. Worth a look before you act. */
   similar: { job: string; at: number }[];
 }
@@ -168,7 +197,7 @@ export async function clearInstruction({ exchange, key, authorization, me, from:
       });
       const said = payload as Record<string, any>;
       if (said.iat < askedAt - CLOCK_SKEW_SECONDS || said.action !== action || said.from.company !== from || said.instruction !== instructionHash(instruction)) return { outcome: 'unknown' };
-      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, total: said.total ?? null, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, similar: said.similar } };
+      return { outcome: 'go', evidence: body.clearing, clearing: { id: said.jti, job: said.job, action, details: said.details, total: said.total ?? null, from: said.from, expiresAt: said.exp * 1000, approvedAt: said.approved_at ?? null, passkey: said.passkey ? { since: said.passkey.since, vouchedBy: said.passkey.vouched_by, confirmedBy: said.passkey.confirmed_by ?? null } : null, similar: said.similar } };
     }
     if (response.status >= 400 && response.status < 500 && response.status !== 429 && typeof body.type === 'string') {
       return { outcome: 'stop', code: body.type.split('/').at(-1)!, detail: String(body.detail ?? ''), ...(typeof body.clearing_id === 'string' ? { earlier: { id: body.clearing_id, clearedAt: Date.parse(body.cleared_at), sameInstruction: body.same_instruction === true } } : {}),

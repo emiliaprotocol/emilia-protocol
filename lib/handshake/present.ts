@@ -30,6 +30,7 @@ import {
   handshakeIssuerProofDigest,
   handshakeIssuerProofStatement,
   handshakePresentationHash,
+  issuerProblem,
   verifyHandshakeIssuerProof,
 } from './issuer-proof.js';
 
@@ -73,7 +74,15 @@ export async function addPresentation(
     );
   }
 
-  const presentation_hash = handshakePresentationHash(presentation.data);
+  // An issuer signs this hash, so a presentation has whole numbers only: every
+  // language has to compute the same bytes.
+  let presentation_hash: string;
+  try {
+    presentation_hash = handshakePresentationHash(presentation.data);
+  } catch (error: any) {
+    throw new HandshakeError(
+      `presentation data cannot be signed: ${error.cause?.message ?? error.message}`, 400, 'INVALID_PRESENTATION');
+  }
 
   const result = await protocolWrite({
     type: COMMAND_TYPES.ADD_PRESENTATION,
@@ -245,16 +254,10 @@ export async function _handleAddPresentation(command: AddPresentationCommand): P
       issuerTrustReason = 'authority_not_found';
     } else {
       resolvedAuthorityId = authority.authority_id;
-      const now = new Date();
-      if (authority.status !== 'active' || authority.revoked_at) {
+      const problem = issuerProblem(authority);
+      if (problem) {
         issuerTrusted = false;
-        issuerTrustReason = 'authority_revoked';
-      } else if (authority.valid_to && new Date(authority.valid_to) < now) {
-        issuerTrusted = false;
-        issuerTrustReason = 'authority_expired';
-      } else if (authority.valid_from && new Date(authority.valid_from) > now) {
-        issuerTrusted = false;
-        issuerTrustReason = 'authority_not_yet_valid';
+        issuerTrustReason = problem;
       } else if (!command.input.issuer_proof) {
         issuerTrusted = false;
         issuerTrustReason = 'issuer_proof_missing';
@@ -333,6 +336,13 @@ export async function _handleAddPresentation(command: AddPresentationCommand): P
   });
 
   if (rpcError) {
+    // One presentation of each type per party: idx_unique_active_presentation.
+    if (rpcError.code === '23505') {
+      throw new HandshakeError(
+        `The ${party_role} has already presented a ${presentation_type} for this handshake`,
+        409, 'ALREADY_PRESENTED',
+      );
+    }
     throw new HandshakeError(`Failed to write presentation: ${rpcError.message}`, 500, 'DB_ERROR');
   }
   if (rpcResult?.error === 'invalid_state') {

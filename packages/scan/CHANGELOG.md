@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- The generated guard reads `EP_RECEIPT_AUDIENCE`, or the `audience` you pass to
+  `guardDispatch`: the value that names you in receipts, `ep:org:<organization id>:<environment>`
+  for the EMILIA hosted service. An issuer key can sign for many customers, so a receipt that
+  names somebody else runs no tool. A receipt that names an audience runs nothing until the
+  setting is there. Needs the `@emilia-protocol/mcp-guard` release that carries the same rule.
+- What to change: if you trust the key of the EMILIA hosted service, generate the guard again
+  and set the variable. If your issuer names no audience, change nothing.
+
 ## 0.6.1 (2026-12-23)
 
 - Generated setup instructions and local checks now require MCP Guard 0.7.1.

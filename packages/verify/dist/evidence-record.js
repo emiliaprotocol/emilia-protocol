@@ -31,13 +31,15 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
+import { shown } from './presented-text.js';
 import { verifyTimeAttestation, timeAttestationSignedBytes } from './time-attestation.js';
 import { AGILE_SIGNATURE_ALGORITHMS, signAgile, verifyAgileSignature, verifyAgileSignatureSet, } from './pq-signature-agility.js';
 export const EVIDENCE_RECORD_VERSION = 'EP-EVIDENCE-RECORD-v1';
 const SUPPORTED_HASH = new Set(['sha256', 'sha384', 'sha512']);
 // Parse "sha384:<hex>" (or bare hex, defaulting to sha256) -> { alg, hex }.
 function algOf(hashed) {
-    const s = String(hashed ?? '');
+    const s = typeof hashed === 'string' ? hashed : '';
     const i = s.indexOf(':');
     if (i < 0)
         return { alg: 'sha256', hex: s.toLowerCase() };
@@ -80,7 +82,7 @@ function walkEvidenceRecord(record, opts, attestationValid) {
     const fail = (k, m) => { checks[k] = false; errors.push(m); };
     try {
         if (record?.['@version'] !== EVIDENCE_RECORD_VERSION) {
-            errors.push(`unsupported version: ${record?.['@version']}`);
+            errors.push(`unsupported version: ${shown(record?.['@version'])}`);
             return { valid: false, checks, errors };
         }
         checks.version = true;
@@ -90,8 +92,10 @@ function walkEvidenceRecord(record, opts, attestationValid) {
             errors.push('no archive timestamps');
             return { valid: false, checks, errors };
         }
-        if (typeof opts.protectedHash === 'string') {
-            if (algOf(record.protected_hash).hex !== algOf(opts.protectedHash).hex) {
+        // Given, it has to be met: an artifact hash that is not text matches no record.
+        if (opts.protectedHash !== undefined && opts.protectedHash !== null) {
+            const { hex: expected } = algOf(opts.protectedHash);
+            if (expected === '' || algOf(record.protected_hash).hex !== expected) {
                 fail('protected_bound', 'record protected_hash does not match the supplied artifact hash');
             }
         }
@@ -115,8 +119,8 @@ function walkEvidenceRecord(record, opts, attestationValid) {
                 if (cur.hex !== expected)
                     fail('chain_linked', `renewal ${i} does not cover the previous attestation`);
             }
-            const time = typeof ta?.time === 'string' ? ta.time : '';
-            const t = Date.parse(time);
+            const time = ta?.time;
+            const t = parseInstant(time);
             if (Number.isNaN(t)) {
                 fail('monotonic_time', `archive timestamp ${i} has no parseable time`);
             }
@@ -124,7 +128,7 @@ function walkEvidenceRecord(record, opts, attestationValid) {
                 if (prevTime !== null && !(t > prevTime))
                     fail('monotonic_time', `renewal ${i} time is not after the previous`);
                 if (firstTime === null)
-                    firstTime = time;
+                    firstTime = time; // parseInstant reads nothing but strings
                 prevTime = t;
             }
         }
@@ -189,7 +193,7 @@ async function agileAttestationValid(att, opts) {
         return false;
     if (!pin || typeof pin !== 'object')
         return false;
-    if (typeof att.time !== 'string' || Number.isNaN(Date.parse(att.time)))
+    if (Number.isNaN(parseInstant(att.time)))
         return false;
     let messageBytes;
     try {
@@ -447,9 +451,7 @@ export async function verifyReattestationChain(recordBytes, entries, keys, opts 
     // Monotonic time across the chain (oldest to newest strictly increasing).
     let prevMs = null;
     for (let i = 0; i < entries.length; i++) {
-        const t = typeof entries[i]?.reattested_at === 'string'
-            ? Date.parse(entries[i].reattested_at)
-            : NaN;
+        const t = parseInstant(entries[i]?.reattested_at);
         const link = links.find((l) => l.index === i);
         if (Number.isNaN(t)) {
             fail(i, link, 'reattested_at is absent or not a well-formed instant');

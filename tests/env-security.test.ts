@@ -8,6 +8,7 @@ import {
   getPinnedApproverKeys,
   getPinnedQuorumPolicies,
   getRateLimitConfig,
+  parseCommitVerificationKeys,
 } from '../lib/env.js';
 
 const ORIGINAL = { ...process.env };
@@ -26,6 +27,23 @@ describe('security-sensitive environment JSON', () => {
     expect(getCommitSigningConfig().trustedKeys).toBeNull();
     expect(getPinnedQuorumPolicies()).toEqual({});
     expect(getPinnedApproverKeys()).toEqual({});
+  });
+
+  it('leaves out and names the commit verification keys that cannot verify anything', () => {
+    const key = Buffer.alloc(32, 9).toString('base64');
+    const { keys, unusable } = parseCommitVerificationKeys(JSON.stringify({
+      good: key,
+      'arn:aws:kms:eu-central-1:111122223333:key/abcd': key.replace(/=$/, ''),
+      spki: `MCowBQYDK2VwAyEA${key}`,
+      short: Buffer.alloc(31).toString('base64'),
+      number: 5,
+      empty: '',
+      constructor: key,
+      prototype: key,
+    }));
+    expect({ ...keys }).toEqual({ good: key, 'arn:aws:kms:eu-central-1:111122223333:key/abcd': key });
+    expect(unusable).toEqual(['spki', 'short', 'number', 'empty', 'constructor', 'prototype']);
+    for (const raw of ['{not json', '[]', 'null', '"text"']) expect(() => parseCommitVerificationKeys(raw), raw).toThrow();
   });
 
   it('requires operator HMAC secrets to be valid and at least 32 bytes', () => {

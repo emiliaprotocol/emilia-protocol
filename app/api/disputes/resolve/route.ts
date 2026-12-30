@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { validateTransition, DISPUTE_STATES, recordOperatorAction, hasPermission } from '@/lib/procedural-justice';
 import { getGuardedClient } from '@/lib/write-guard';
 import { authenticateOperator } from '@/lib/operator-auth';
@@ -98,6 +98,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     logger.error('Dispute resolution error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Dispute resolution');
   }
 }

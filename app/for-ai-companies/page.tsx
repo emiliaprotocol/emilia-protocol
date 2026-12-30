@@ -151,7 +151,7 @@ export default async function ForAiCompaniesPage() {
             <div style={{ background: color.card, border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px' }}>
               <div style={{ fontFamily: font.mono, fontSize: 11, color: color.t3, marginBottom: 12 }}>Deterministic gate</div>
               <div style={{ fontFamily: font.sans, fontWeight: 700, fontSize: 34, color: color.t1, letterSpacing: -1, lineHeight: 1.1 }}>Receiptless high-risk = refused</div>
-              <p style={{ fontSize: 13, color: color.t3, lineHeight: 1.6, margin: '14px 0 0' }}>The verified engine gates every &ge;$50k release and bank-destination change unless a valid, action-bound receipt is present.</p>
+              <p style={{ fontSize: 13, color: color.t3, lineHeight: 1.6, margin: '14px 0 0' }}>The policy engine gates every &ge;$50k release and bank-destination change unless a valid, action-bound receipt is present.</p>
             </div>
             <div style={{ background: color.card, border: `1px solid ${color.border}`, borderRadius: radius.base, padding: '22px 24px' }}>
               <div style={{ fontFamily: font.mono, fontSize: 11, color: color.t3, marginBottom: 12 }}>Auditable output</div>

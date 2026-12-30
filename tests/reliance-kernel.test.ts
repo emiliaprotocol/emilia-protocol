@@ -19,13 +19,14 @@ import {
   RELIANCE_VERDICTS,
   validateRelianceProfile,
 } from '../packages/verify/reliance.js';
+import { createRelianceKernel } from '../packages/gate/reliance-kernel.js';
 import { authorityProofDigest, signAuthorityProof } from '../lib/authority/proof.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUITE = JSON.parse(readFileSync(resolve(HERE, '../conformance/vectors/reliance.v1.json'), 'utf8'));
 const CONSUMPTION_SUITE = JSON.parse(readFileSync(resolve(HERE, '../conformance/vectors/consumption-proof.v1.json'), 'utf8'));
 const COMPLETE_RESULT_DIGESTS = Object.freeze({
-  rely_full_packet_composes: 'a4c6d44742247dd1228da471ef0f1a02217a6a5ae6c9ee93f9a060133b9a88f3',
+  rely_full_packet_composes: 'aca3421dd4fa589e6a9425b21181947314ccc9e931b5ac6fcdc13f570ef1c6e1',
   reject_no_profile: '2c7acaa1fbf071aba461959dea04e7d4f3d19924d6d23fba06a6f18697cea144',
   reject_unsigned_receipt: '5080d5a7c78cbbc50fba629f9c234f16617608eef8ecbd00aa68c38826bce4ba',
   reject_untrusted_issuer: '9daf22097be3329ba38354b52a022e9b62dfe18264a0e762bd738ab4f69df0a9',
@@ -91,7 +92,7 @@ function signA(digestHex, options) {
   return webauthnForDigest(approverA.privateKey, digestHex, options);
 }
 
-function buildQuorum(actionHash, { decisions = [] } = {}) {
+function buildQuorum(actionHash, { decisions = [], extraDecision } = {}) {
   const first = p256();
   const second = p256();
   const contexts = [
@@ -116,7 +117,7 @@ function buildQuorum(actionHash, { decisions = [] } = {}) {
       webauthn: webauthnForDigest(key.privateKey, sha256hex(canonicalize(context))),
     },
   });
-  return {
+  const quorum = {
     '@type': 'ep.quorum', action_hash: actionHash,
     policy: {
       mode: 'threshold', required: 2, distinct_humans: true, window_sec: 300,
@@ -127,6 +128,12 @@ function buildQuorum(actionHash, { decisions = [] } = {}) {
     },
     members: [member('controller', contexts[0], first), member('treasurer', contexts[1], second)],
   };
+  if (extraDecision !== undefined) {
+    const third = { ...contexts[1], nonce: 'q-3', approver: 'ep:approver:quorum-three', decision: extraDecision };
+    quorum.policy.approvers.push({ role: 'auditor', approver: third.approver });
+    quorum.members.push(member('auditor', third, p256()));
+  }
+  return quorum;
 }
 
 function pinQuorum(input, opts, options) {
@@ -171,6 +178,9 @@ function buildReceipt({
   requiredApprovals = 2,
   controllerDecision,
   cfoDecision,
+  receiptId = 'ep:receipt:01JTEST',
+  nonces = ['n-1', 'n-2'],
+  contextOverrides = {},
 } = {}) {
   const baseAction = {
     ep_version: '1.0', action_type: 'wire.release',
@@ -187,19 +197,20 @@ function buildReceipt({
     policy_id: 'ep:policy:wires-over-100k@v12', policy_hash: policyHash,
     initiator: action.initiator, required_approvals: requiredApprovals,
     issued_at: '2026-06-09T17:21:05Z', expires_at: '2026-06-09T17:36:05Z',
+    ...contextOverrides,
   };
   const ctx1 = {
     ...baseCtx,
     approver: 'ep:approver:jchen-controller',
     approver_index: 1,
-    nonce: 'n-1',
+    nonce: nonces[0],
     ...(controllerDecision === undefined ? {} : { decision: controllerDecision }),
   };
   const ctx2 = {
     ...baseCtx,
     approver: 'ep:approver:mrios-cfo',
     approver_index: 2,
-    nonce: 'n-2',
+    nonce: nonces[1],
     ...(cfoDecision === undefined ? {} : { decision: cfoDecision }),
   };
   const d1 = sha256hex(canonicalize(ctx1));
@@ -213,7 +224,7 @@ function buildReceipt({
       { context_hash: `sha256:${d1}`, signature: signBWith(approverB.privateKey, d1), key_class: 'B', approver_key_id: 'ep:key:controller#1', signed_at: '2026-06-09T17:24:40Z' },
       { context_hash: `sha256:${d2}`, signature: signBWith(approverB2.privateKey, d2), key_class: 'B', approver_key_id: 'ep:key:controller#2', signed_at: '2026-06-09T17:25:01Z' },
     ];
-  const receipt = { receipt_id: 'ep:receipt:01JTEST', action, action_hash, contexts: [ctx1, ctx2], signoffs, consumption: { nonce: 'n-consume', state: 'COMMITTED', committed_at: '2026-06-09T17:25:02Z' } };
+  const receipt = { receipt_id: receiptId, action, action_hash, contexts: [ctx1, ctx2], signoffs, consumption: { nonce: `n-consume-${receiptId}`, state: 'COMMITTED', committed_at: '2026-06-09T17:25:02Z' } };
   const leaf = leafHashV2(canonicalize(receipt));
   const sibling1 = sha256hex('other-leaf-1');
   const sibling2 = sha256hex('other-subtree');
@@ -953,6 +964,26 @@ describe('EP-RELIANCE-KERNEL-v1 unit invariants', () => {
     });
   });
 
+  it.each([
+    ['approved', 'rely'],
+    ['denied', 'do_not_rely_quorum_unsatisfied'],
+    ['rejected', 'do_not_rely_quorum_unsatisfied'],
+    ['not sure', 'do_not_rely_quorum_unsatisfied'],
+  ])('judges a quorum as presented: a third member who answered %j beside two approvals gives %s', (extraDecision, verdict) => {
+    const { input, opts } = assemble('none');
+    input.quorum = pinQuorum(input, opts, { decisions: ['approved', 'approved'], extraDecision });
+    input.relying_party_profile.required_assurance = 'quorum';
+    input.authority_proof = signAuthorityProof({
+      ...baseAuthorityProofArgs(input.receipt), subject: 'ep:approver:quorum-one',
+    }, registryKey);
+
+    const r = evaluateReliance(input, opts);
+    expect(r.verdict).toBe(verdict);
+    if (verdict !== 'rely') {
+      expect(r.reasons.at(-1)).toBe('a satisfied EP-QUORUM-v1 bound to this action is required: quorum_decision_not_approved');
+    }
+  });
+
   it('uses a valid quorum as the class_a_or_quorum fallback for a Class-B receipt', () => {
     const { input, opts } = assemble('none');
     const receipt = buildReceipt({ classAForCfo: false });
@@ -1112,14 +1143,143 @@ describe('EP-RELIANCE-KERNEL-v1 unit invariants', () => {
     }
   });
 
-  it('passes the exact stable receipt/action identity to the local consumption lookup', () => {
+  it('asks the local consumption lookup about the receipt, then about each signed approval', () => {
     const { input, opts } = assemble('none');
-    let key;
-    opts.isConsumed = (presented) => { key = presented; return false; };
+    const asked = [];
+    opts.isConsumed = (key) => { asked.push(key); return false; };
     input.consumption = undefined;
     const r = evaluateReliance(input, opts);
     expect(r.verdict).toBe('rely');
-    expect(key).toEqual({ receipt_id: input.receipt.receipt_id, action_hash: input.receipt.action_hash.slice('sha256:'.length) });
+    const actionHash = input.receipt.action_hash.slice('sha256:'.length);
+    expect(asked).toEqual([
+      { receipt_id: input.receipt.receipt_id, action_hash: actionHash },
+      ...input.receipt.contexts.map((context) => ({
+        approval_id: `sha256:${sha256hex(canonicalize(context))}`, action_hash: actionHash, nonce: context.nonce,
+      })),
+    ]);
+    expect(r.consumption_keys).toEqual(asked);
+
+    // The approval's own instance is named as well, where the approver signed one.
+    const receipt = buildReceipt({ contextOverrides: { authorization_instance: 'round-1' } });
+    const withInstance = evaluateReliance({ ...input, receipt }, opts);
+    expect(withInstance.consumption_keys.slice(1)).toMatchObject([
+      { nonce: 'n-1', authorization_instance: 'round-1' }, { nonce: 'n-2', authorization_instance: 'round-1' },
+    ]);
+
+    input.relying_party_profile.required_evidence = input.relying_party_profile.required_evidence
+      .filter((type) => type !== 'consumption_proof');
+    expect(evaluateReliance(input, opts)).not.toHaveProperty('consumption_keys');
+  });
+
+  // The relying party remembers exactly what the kernel handed it, and nothing
+  // about receipts or approvals beyond that.
+  function rememberingRelyingParty({ fromCallback }) {
+    const used = new Set();
+    return (receipt, change = (sample) => sample) => {
+      const { input, opts } = change(assemble('none'));
+      input.receipt = receipt;
+      const handed = [];
+      opts.isConsumed = (key) => { handed.push(JSON.stringify(key)); return used.has(JSON.stringify(key)); };
+      const r = evaluateReliance(input, opts);
+      if (r.rely) for (const key of fromCallback ? handed : r.consumption_keys.map((k) => JSON.stringify(k))) used.add(key);
+      return r;
+    };
+  }
+
+  it('relies on one human approval once, whatever receipt it is wrapped in', () => {
+    for (const fromCallback of [true, false]) {
+      const present = rememberingRelyingParty({ fromCallback });
+      const wrapped = [1, 2, 3].map((n) => buildReceipt({ receiptId: `ep:receipt:${n}` }));
+      expect(new Set(wrapped.map((receipt) => receipt.receipt_id)).size).toBe(3);
+
+      expect(present(wrapped[0]).verdict).toBe('rely');
+      for (const receipt of wrapped.slice(1)) {
+        const again = present(receipt);
+        expect(again.verdict).toBe('do_not_rely_already_consumed');
+        expect(again.reasons.at(-1)).toMatch(/consumed or indeterminate for approval sha256:[0-9a-f]{64}$/);
+      }
+      // One reused approval beside a fresh one is still a reused approval.
+      expect(present(buildReceipt({ receiptId: 'ep:receipt:4', nonces: ['n-1', 'n-fresh'] })).rely).toBe(false);
+      // The same action, approved again by the same people, is a new approval.
+      expect(present(buildReceipt({ receiptId: 'ep:receipt:5', nonces: ['n-3', 'n-4'] })).verdict).toBe('rely');
+      // And a receipt that was relied on stays used under its own id.
+      expect(present(wrapped[0]).verdict).toBe('do_not_rely_already_consumed');
+    }
+  });
+
+  it('counts the members of a quorum as approvals that are used up', () => {
+    const present = rememberingRelyingParty({ fromCallback: true });
+    const first = buildReceipt({ receiptId: 'ep:receipt:q1' });
+    let quorum;
+    const underQuorum = (sample) => {
+      sample.input.receipt = first;
+      const pinned = pinQuorum(sample.input, sample.opts);
+      quorum ??= pinned;
+      quorum.members.forEach((member, index) => {
+        sample.opts.approverKeys[`ep:key:quorum#${index + 1}`].public_key = member.approver_public_key;
+      });
+      sample.input.quorum = quorum;
+      sample.input.relying_party_profile.required_assurance = 'quorum';
+      sample.input.authority_proof = signAuthorityProof({
+        ...baseAuthorityProofArgs(first), subject: 'ep:approver:quorum-one',
+      }, registryKey);
+      return sample;
+    };
+    const relied = present(first, underQuorum);
+    expect(relied.verdict).toBe('rely');
+    expect(relied.consumption_keys.map((key) => key.nonce)).toEqual([undefined, 'n-1', 'n-2', 'q-1', 'q-2']);
+    // Fresh signoffs in the receipt, the same quorum document beside it.
+    const again = present(buildReceipt({ receiptId: 'ep:receipt:q2', nonces: ['n-3', 'n-4'] }), underQuorum);
+    expect(again.verdict).toBe('do_not_rely_already_consumed');
+  });
+
+  it('asks about approvals only, never about a signed denial', () => {
+    const { input, opts } = assemble('none');
+    const receipt = buildReceipt({ requiredApprovals: 1, controllerDecision: 'approved', cfoDecision: 'denied' });
+    input.receipt = receipt;
+    input.action.action_hash = receipt.action_hash;
+    input.authority_proof = signAuthorityProof({
+      ...baseAuthorityProofArgs(receipt), subject: 'ep:approver:jchen-controller',
+    }, registryKey);
+    input.relying_party_profile.required_assurance = 'signed';
+    input.relying_party_profile.required_evidence = input.relying_party_profile.required_evidence
+      .filter((type) => type !== 'class_a_or_quorum');
+    const r = evaluateReliance(input, opts);
+    expect(r.verdict).toBe('rely');
+    expect(r.consumption_keys.map((key) => key.nonce)).toEqual([undefined, 'n-1']);
+  });
+
+  it('fails closed when the lookup cannot say that an approval is unused', () => {
+    for (const answer of [() => true, () => undefined, () => { throw new Error('unknown key shape'); }, async () => false]) {
+      const { input, opts } = assemble('none');
+      opts.isConsumed = (key) => ('approval_id' in key ? answer() : false);
+      const r = evaluateReliance(input, opts);
+      expect(r.verdict).toBe('do_not_rely_already_consumed');
+      expect(r.rely).toBe(false);
+      expect(r.reasons.at(-1)).toMatch(/for approval sha256:[0-9a-f]{64}$/);
+      expect(r).not.toHaveProperty('consumption_keys');
+    }
+  });
+
+  it('the Gate wrapper hands on, and logs, what the caller has to mark as used', async () => {
+    const { input, opts } = assemble('none');
+    const { relying_party_profile: profile, ...packet } = input;
+    const kernel = createRelianceKernel({ profile });
+    const used = new Set();
+    opts.isConsumed = (key) => used.has(JSON.stringify(key));
+
+    const first = await kernel.check(packet, opts);
+    expect(first.allow).toBe(true);
+    expect(first.consumption_keys).toHaveLength(3);
+    first.consumption_keys.forEach((key) => used.add(JSON.stringify(key)));
+    const second = await kernel.check({ ...packet, receipt: buildReceipt({ receiptId: 'ep:receipt:other' }) }, opts);
+    expect(second.allow).toBe(false);
+    expect(second.verdict).toBe('do_not_rely_already_consumed');
+    expect(second).not.toHaveProperty('consumption_keys');
+
+    const [allowed, refused] = await kernel.evidence.all();
+    expect(allowed.consumption_keys).toEqual(first.consumption_keys);
+    expect(refused).not.toHaveProperty('consumption_keys');
   });
 
   it('refuses malformed or positive presenter consumption evidence', () => {

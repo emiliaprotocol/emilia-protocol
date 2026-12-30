@@ -81,6 +81,8 @@ function makeSupabaseMock({
           is: vi.fn().mockReturnThis(),
           order: vi.fn().mockReturnThis(),
           limit: vi.fn().mockResolvedValue({ data: unanchored, error: fetchErr }),
+          // counting the receipts a batch holds, before it is published
+          eq: vi.fn().mockResolvedValue({ count: unanchored.length, error: null }),
           update: vi.fn().mockReturnValue({
             eq: vi.fn().mockResolvedValue({ data: null, error: null }),
           }),
@@ -88,6 +90,13 @@ function makeSupabaseMock({
       }
       if (table === 'anchor_batches') {
         return {
+          // looking for a batch that an earlier run left unconfirmed: none
+          select: vi.fn().mockReturnThis(),
+          is: vi.fn().mockReturnThis(),
+          not: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockResolvedValue({ data: [], error: null }),
           // pre-insert (pending) happens BEFORE the on-chain tx
           insert: vi.fn().mockResolvedValue({ data: null, error: batchInsertErr }),
           // confirm-update (tx details) happens AFTER the on-chain tx
@@ -184,7 +193,7 @@ describe('anchorToBase — happy path with viem mocked', () => {
     mockIsProduction.mockReturnValue(false);
     mockPrivateKeyToAccount.mockReturnValue({ address: FAKE_ADDRESS });
     mockSendTransaction.mockResolvedValue(FAKE_HASH);
-    mockWaitForTransactionReceipt.mockResolvedValue({ blockNumber: BigInt(12345) });
+    mockWaitForTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: FAKE_HASH, blockNumber: BigInt(12345) });
   });
 
   it('returns transactionHash from viem', async () => {
@@ -385,7 +394,8 @@ describe('runAnchorBatch — happy path (skipped anchor)', () => {
 
   it('confirm-update error throws as reconcilable (row exists, tx on chain)', async () => {
     // If the post-tx confirm UPDATE fails, the batch row and receipt claims
-    // still exist and the tx is on chain — reconcilable without republishing.
+    // still exist and the tx is on chain. A later run publishes the same root
+    // again (tests/anchor-batch-retry.test.ts).
     const supabase = makeSupabaseMock({
       unanchored: makeReceipts(2),
       batchConfirmErr: { message: 'confirm failed' },
@@ -406,7 +416,7 @@ describe('runAnchorBatch — happy path (skipped anchor)', () => {
     });
     mockPrivateKeyToAccount.mockReturnValue({ address: '0xabc123' });
     mockSendTransaction.mockResolvedValue('0xanchor');
-    mockWaitForTransactionReceipt.mockResolvedValue({ blockNumber: 12345n });
+    mockWaitForTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: '0xanchor', blockNumber: 12345n });
 
     const supabase = makeSupabaseMock({ unanchored: makeReceipts(2) });
     await runAnchorBatch(supabase);

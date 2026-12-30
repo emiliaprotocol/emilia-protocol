@@ -23,7 +23,7 @@ process.env.WEBAUTHN_ORIGIN = BASE;
 process.env.WEBAUTHN_RP_ID = new URL(BASE).hostname;
 
 const exchange = (path: string, body: unknown, key?: string) => post(path, body, key, 'exchange');
-let northwind: Company; let dana: PretendPerson; let danaCan: string;
+let northwind: Company; let dana: PretendPerson; let danaCan: string; let connected: any;
 let arden: string; let birch: string;
 interface Agent { id: string; key: any; of: Company }
 let agent: Agent;
@@ -64,12 +64,19 @@ const later = async <T>(ms: number, work: () => Promise<T>): Promise<T> => {
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + ms);
   try { return await work(); } finally { clock.mockRestore(); }
 };
-async function passkeyFor(company: Company, who: PretendPerson) {
+/** `by`: the passkey that has to confirm this one, when the company has some already. */
+async function passkeyFor(company: Company, who: PretendPerson, by?: any) {
   const { body: { url } } = await exchange('/passkeys/invite', { email: who.login }, company.key);
   const invite = url.split('#')[1];
   const { body: { options } } = await exchange('/passkeys/show', { invite });
   const passkey = enrollingPasskey();
-  expect((await exchange('/passkeys/register', { invite, response: passkey.create({ challenge: options.challenge, rpId: options.rp.id, origin: BASE }) })).status).toBe(200);
+  const response = passkey.create({ challenge: options.challenge, rpId: options.rp.id, origin: BASE });
+  const answer = await exchange('/passkeys/register', { invite, response });
+  if (!by) expect(answer.status).toBe(200);
+  else {
+    const { challenge, rpId } = answer.body.confirm;
+    expect((await exchange('/passkeys/register', { invite, response, confirmation: by.sign({ challenge, rpId }, { origin: BASE }) })).status).toBe(200);
+  }
   return passkey;
 }
 async function decide(page: string, passkey: any, decision: 'yes' | 'no') {
@@ -96,7 +103,7 @@ suite('an order for a company with no account', () => {
   beforeEach(async () => {
     fresh();
     const made = await buyer('Northwind');
-    ({ company: northwind, who: dana, authority: danaCan, agent } = made);
+    ({ company: northwind, who: dana, authority: danaCan, agent, connected } = made);
     [arden, birch] = ['arden', 'birch'].map((name) => `${name}${crypto.randomBytes(4).toString('hex')}.example`);
   });
 
@@ -106,7 +113,7 @@ suite('an order for a company with no account', () => {
       const { status, body } = await show(link);
       expect(status).toBe(200);
       expect(body).toEqual({
-        state: 'waiting', from: northwind.domain, since: expect.any(String), to: arden, agent: 'Buying agent', person: 'Dana Reyes', approved_at: null, job: 'PO-7', total: usd('1200'),
+        state: 'waiting', from: northwind.domain, since: expect.any(String), to: arden, agent: 'Buying agent', person: 'Dana Reyes', approved_at: null, passkey: null, job: 'PO-7', total: usd('1200'),
         expires_at: expect.any(String), details: [{ label: 'Items', value: DETAILS.items }, { label: 'Deliver by', value: DETAILS.deliver_by }],
       });
       expect(await jobs()).toEqual([]); // Looking takes nothing.
@@ -458,8 +465,44 @@ suite('an order for a company with no account', () => {
       const seen = await decide(first.approve, passkey, 'yes');
       expect(seen).toMatchObject({ to: arden, total: usd('5000.01'), names_by: 'agent', details: [{ label: 'Items' }, { label: 'Deliver by' }] });
       const link = (await ask(instruction)).body.page.split('#')[1];
-      expect((await show(link)).body.approved_at).toEqual(expect.any(String));
+      expect((await show(link)).body).toMatchObject({ approved_at: expect.any(String), passkey: { since: expect.any(Number), vouched_by: 'company_key' } });
       expect(decodeJwt((await accept(link)).body.accepted.record).approved_at).toEqual(expect.any(Number));
+    });
+    /** Approved with this passkey. Returns the link. */
+    const approvedWith = async (passkey: any, over: Record<string, any> = {}) => {
+      const instruction = await sign({ total: usd('6000'), ...over });
+      await decide((await ask(instruction)).body.approve, passkey, 'yes');
+      return { instruction, link: (await ask(instruction)).body.page.split('#')[1] as string };
+    };
+    it('names the colleague who confirmed the passkey, and nobody\'s address', async () => {
+      const kim = person(northwind, 'kim', 'Kim Osei');
+      connected.people.push(kim);
+      expect((await post('/people', { directory_id: connected.id, email: kim.login, action: 'order.place' }, northwind.key)).status).toBe(201);
+      const { link } = await approvedWith(await passkeyFor(northwind, dana, await passkeyFor(northwind, kim)));
+      const seen = await show(link);
+      const { body } = await accept(link);
+      const passkey = { since: expect.any(Number), vouched_by: 'colleague', confirmed_by: { name: 'Kim Osei' } };
+      expect([seen.body.passkey, (decodeJwt(body.accepted.record) as any).passkey]).toEqual([passkey, passkey]);
+      expect(JSON.stringify([seen, body, decodeJwt(body.accepted.record)])).not.toContain(kim.login);
+    });
+    it('is over once the passkey that approved it was ended, for the supplier and for the agent', async () => {
+      const passkey = await passkeyFor(northwind, dana);
+      const [open, taken] = [await approvedWith(passkey), await approvedWith(passkey, { job: 'PO-8' })];
+      expect((await accept(taken.link)).body.state).toBe('accepted');
+      expect((await exchange('/passkeys/end', { credential_id: passkey.credential().id }, northwind.key)).status).toBe(200);
+      expect((await show(open.link)).body.state).toBe('given_back');
+      expect(refusal(await accept(open.link))).toEqual([410, 'order_not_open']);
+      expect(refusal(await ask(open.instruction))).toEqual([409, 'approval_ended']);
+      // What was accepted stays accepted, and its page says what happened since.
+      expect((await show(taken.link)).body).toMatchObject({ state: 'accepted', approved_at: expect.any(String), passkey: { ended_at: expect.any(Number) } });
+      expect((await ask(taken.instruction)).body.state).toBe('accepted');
+      // The agent signs a new one with the same number.
+      expect((await ask(await sign({ total: usd('6000') }))).body.state).toBe('person_must_approve');
+    });
+    it('asks for an order that says it costs 0, as for one above the limit', async () => {
+      for (const amount of ['0', '0.00']) {
+        expect((await ask(await sign({ job: `PO-${amount}`, total: usd(amount) }))).body).toMatchObject({ state: 'person_must_approve', approve: expect.stringContaining('/company/approve#') });
+      }
     });
     it('ends the order when that person says no', async () => {
       const passkey = await passkeyFor(northwind, dana);

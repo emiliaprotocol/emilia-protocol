@@ -28,7 +28,12 @@ import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { verifyDelegation } from '@/lib/delegation';
-import { getCommitSigningConfig, getKeyCustodyConfig } from '@/lib/env';
+import {
+  DEFAULT_SIGNING_KEY_ID,
+  getCommitSigningConfig,
+  getKeyCustodyConfig,
+  signingKeyIdConflict,
+} from '@/lib/env';
 import { resolveIssuerSigner, isHybridCustodySigner } from '@/lib/key-custody';
 import type { CustodySigner as KeyCustodySigner, HybridCustodySigner } from '@/lib/key-custody';
 import { createCommitHybridProof, verifyCommitHybridProof } from '@/lib/commit-hybrid';
@@ -114,7 +119,8 @@ const ED25519_SPKI_DER_PREFIX = Buffer.from(
 // ── Trusted Key Registry ────────────────────────────────────────────────────
 //
 // Maps kid → base64 public key. Populated from:
-// 1. The server's own signing key (derived from EP_COMMIT_SIGNING_KEY)
+// 1. The server's own signing key (derived from EP_COMMIT_SIGNING_KEY), under
+//    its label EP_COMMIT_SIGNING_KEY_ID
 // 2. Additional trusted keys from EP_COMMIT_SIGNING_KEYS env var (for rotation)
 //
 // Verification looks up the commit's `kid` in this registry. If the kid is
@@ -153,9 +159,13 @@ function getAllTrustedKeys(): Array<{ kid: string; publicKeyBase64: string }> {
 }
 
 export interface CommitSigningKeypair {
+  /** Label of this key; every commit it signs carries it as `kid`. */
+  kid: string;
   privateKey: crypto.KeyObject;
   publicKey: crypto.KeyObject;
   publicKeyBase64: string;
+  /** Why this key must not sign, or null. Verification goes on either way. */
+  refusal: string | null;
 }
 
 /**
@@ -172,9 +182,13 @@ export interface CommitSigningKeypair {
  * In dev/test, an ephemeral keypair is generated if EP_COMMIT_SIGNING_KEY
  * is absent, with a console warning.
  *
+ * When EP_COMMIT_SIGNING_KEYS lists another key under this key's label, the
+ * listed key stays registered, so commits it signed still verify, and this key
+ * signs nothing: a commit it signed could never be verified.
  */
 function getSigningKeypair(): CommitSigningKeypair {
   const config = getCommitSigningConfig();
+  const kid = config.signingKeyId;
 
   if (config.signingKey) {
     const seed = Buffer.from(config.signingKey, 'base64');
@@ -188,16 +202,16 @@ function getSigningKeypair(): CommitSigningKeypair {
     const publicKeyBase64 = pubRaw.toString('base64');
 
     // Register the primary signing key in the trusted registry
-    registerTrustedKey('ep-signing-key-1', publicKeyBase64);
+    registerTrustedKey(kid, publicKeyBase64);
 
     // Register any additional rotated keys from EP_COMMIT_SIGNING_KEYS
     if (config.trustedKeys) {
-      for (const [kid, pubKey] of Object.entries(config.trustedKeys)) {
-        registerTrustedKey(kid, pubKey);
+      for (const [trustedKid, pubKey] of Object.entries(config.trustedKeys)) {
+        registerTrustedKey(trustedKid, pubKey);
       }
     }
 
-    return { privateKey, publicKey, publicKeyBase64 };
+    return { kid, privateKey, publicKey, publicKeyBase64, refusal: signingKeyIdConflict(config, publicKeyBase64) };
   }
 
   // ── No signing key configured ──
@@ -221,16 +235,16 @@ function getSigningKeypair(): CommitSigningKeypair {
   const publicKeyBase64 = pubRaw.toString('base64');
 
   // Register ephemeral key in registry so verification works in dev/test
-  registerTrustedKey('ep-signing-key-1', publicKeyBase64);
+  registerTrustedKey(kid, publicKeyBase64);
 
   // Register any additional rotated keys from EP_COMMIT_SIGNING_KEYS
   if (config.trustedKeys) {
-    for (const [kid, pubKey] of Object.entries(config.trustedKeys)) {
-      registerTrustedKey(kid, pubKey);
+    for (const [trustedKid, pubKey] of Object.entries(config.trustedKeys)) {
+      registerTrustedKey(trustedKid, pubKey);
     }
   }
 
-  return { privateKey, publicKey, publicKeyBase64 };
+  return { kid, privateKey, publicKey, publicKeyBase64, refusal: signingKeyIdConflict(config, publicKeyBase64) };
 }
 
 // Cache the keypair for the process lifetime
@@ -242,10 +256,22 @@ function ensureKeypair(): CommitSigningKeypair {
   return _cachedKeypair;
 }
 
+/** The keypair, for signing. Throws when its label already names another key. */
+function requireSigner(): CommitSigningKeypair {
+  const keypair = ensureKeypair();
+  if (keypair.refusal) throw new Error(`Commit signing refused: ${keypair.refusal}`);
+  return keypair;
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 function newCommitId(): string {
   return `${COMMIT_PREFIX}${crypto.randomUUID().replace(/-/g, '')}`;
+}
+
+/** Whether a value has the form of the ids that newCommitId() makes. */
+export function isCommitId(value: unknown): value is string {
+  return typeof value === 'string' && /^epc_[0-9a-f]{32}$/.test(value);
 }
 
 function newNonce(): string {
@@ -286,7 +312,7 @@ function buildCanonicalPayload(fields: unknown): string {
  * Sign a payload with Ed25519.
  */
 function signPayload(payload: string): { signature: string; publicKeyBase64: string } {
-  const { privateKey, publicKeyBase64 } = ensureKeypair();
+  const { privateKey, publicKeyBase64 } = requireSigner();
   const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey);
   return { signature: sig.toString('base64'), publicKeyBase64 };
 }
@@ -370,6 +396,25 @@ function requireServiceClient(): ReturnType<typeof getServiceClient> {
   }
 }
 
+/**
+ * Whether a signing key label was revoked (T6). A lookup failure is
+ * indistinguishable from a hidden compromised key, so it fails closed.
+ */
+async function isKidRevoked(supabase: ReturnType<typeof getServiceClient>, kid: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('revoked_commit_keys')
+    .select('kid')
+    .eq('kid', kid)
+    .maybeSingle();
+  if (error) {
+    throw new ProtocolWriteError(
+      `Commit signing-key revocation check failed: ${error.message}`,
+      { status: 503, code: 'COMMIT_KEY_REVOCATION_CHECK_FAILED', cause: error as any }
+    );
+  }
+  return Boolean(data);
+}
+
 // ── Lightweight error class ─────────────────────────────────────────────────
 
 export class CommitError extends Error {
@@ -450,6 +495,9 @@ interface CustodySigner {
 /**
  * Issue a new EP Commit: evaluate policy, sign, and store.
  *
+ * @param recordEvent - Records the issue. Called before the commit is stored, so
+ *   that no commit exists without its event (docs/architecture/EVENT_MODEL.md).
+ *   If it fails, no commit is stored.
  * @returns The signed commit object
  */
 export async function issueCommit({
@@ -463,7 +511,7 @@ export async function issueCommit({
   context = null,
   policy = null,
   expiry_ms = DEFAULT_EXPIRY_MS,
-}: IssueCommitParams): Promise<CommitRecord> {
+}: IssueCommitParams, recordEvent?: (commit_id: string) => Promise<void>): Promise<CommitRecord> {
   // ── Validate inputs ──
   if (!entity_id) {
     throw new CommitError('entity_id is required', 400, 'VALIDATION_ERROR');
@@ -551,7 +599,16 @@ export async function issueCommit({
     }
     custodySigner = null;
   }
-  const kid = custodySigner ? custodySigner.keyId : 'ep-signing-key-1';
+  const kid = custodySigner ? custodySigner.keyId : requireSigner().kid;
+
+  // verifyCommit refuses every commit under a revoked label, so issuing one
+  // would hand out an authorization from a key that was withdrawn.
+  if (await isKidRevoked(requireServiceClient(), kid)) {
+    throw new ProtocolWriteError(
+      `Commit signing refused: the key label "${kid}" is revoked. A new key needs a new label.`,
+      { status: 503, code: 'COMMIT_SIGNING_KEY_REVOKED' }
+    );
+  }
 
   const canonicalFields = {
     commit_id,
@@ -653,6 +710,7 @@ export async function issueCommit({
   // ── Store in DB — trust-bearing, MUST fail closed ──
   // A commit that exists only in memory cannot be verified, revoked, or audited.
   const supabase = requireServiceClient();
+  await recordEvent?.(commit_id);
   const { error } = await supabase
     .from('commits')
     .insert(commitRecord);
@@ -806,7 +864,9 @@ export async function verifyCommit(
   // Look up the public key by kid from the trusted registry, NOT from the
   // commit record. The commit.public_key is metadata only and must not be
   // used as the verification authority.
-  const kid = commit.kid || 'ep-signing-key-1';
+  // A row without a kid predates the column and was signed by the first key,
+  // whatever the current label is.
+  const kid = commit.kid || DEFAULT_SIGNING_KEY_ID;
 
   // Ensure the key registry is populated (triggers keypair init if needed)
   ensureKeypair();
@@ -827,20 +887,8 @@ export async function verifyCommit(
   // A revoked signing kid is treated as compromised: EVERY commit bearing it is
   // rejected, regardless of an otherwise-valid signature, so a leaked key cannot
   // continue to sustain authorizations. Legitimate commits are re-issued under a
-  // fresh kid. A revocation lookup failure is indistinguishable from a hidden
-  // compromised key, so verification must fail closed.
-  const { data: revokedKey, error: revokedKeyError } = await supabase
-    .from('revoked_commit_keys')
-    .select('kid')
-    .eq('kid', kid)
-    .maybeSingle();
-  if (revokedKeyError) {
-    throw new ProtocolWriteError(
-      `Commit signing-key revocation check failed: ${revokedKeyError.message}`,
-      { status: 503, code: 'COMMIT_KEY_REVOCATION_CHECK_FAILED', cause: revokedKeyError as any }
-    );
-  }
-  if (revokedKey) {
+  // fresh kid.
+  if (await isKidRevoked(supabase, kid)) {
     reasons.push('kid_revoked');
     return {
       valid: false,
@@ -963,7 +1011,7 @@ export async function revokeCommit(
   // Fetch current state
   const { data: commit, error: fetchError } = await supabase
     .from('commits')
-    .select('status')
+    .select('status, entity_id, scope')
     .eq('commit_id', commit_id)
     .maybeSingle();
 
@@ -985,15 +1033,42 @@ export async function revokeCommit(
     );
   }
 
+  // A gate decision is used up by the commit that was made from it. That commit
+  // would stay valid, so it is the one to revoke.
+  if (commit.scope?.gate_binding_hash) {
+    const { data: made, error: madeError } = await supabase
+      .from('commits')
+      .select('commit_id')
+      .eq('entity_id', commit.entity_id)
+      .contains('context', { gate_ref: commit_id })
+      .limit(1);
+    if (madeError) {
+      throw new CommitError(`Failed to look up the use of the gate decision: ${madeError.message}`, 500, 'DB_ERROR');
+    }
+    if (made?.length) {
+      throw new CommitError(
+        `This gate decision was already used to issue commit ${made[0].commit_id}. Revoke that commit instead.`,
+        409, 'GATE_ALREADY_CONSUMED'
+      );
+    }
+  }
+
   const now = new Date().toISOString();
-  const { error: updateError } = await supabase
+  const { data: revoked, error: updateError } = await supabase
     .from('commits')
     .update({ status: 'revoked', revoked_reason: reason, revoked_at: now })
     .eq('commit_id', commit_id)
-    .eq('status', 'active'); // Optimistic concurrency: only update if still active
+    .eq('status', 'active') // Postgres checks this again under the row lock
+    .select('commit_id');
 
   if (updateError) {
     throw new CommitError(`Failed to revoke commit: ${updateError.message}`, 500, 'DB_ERROR');
+  }
+  if (!revoked?.length) {
+    throw new CommitError(
+      'Cannot revoke commit: it was used, revoked or expired in the meantime',
+      409, 'INVALID_STATE_TRANSITION'
+    );
   }
 
   return { success: true, commit_id };
@@ -1108,9 +1183,64 @@ export async function getCommitStatus(commit_id: string): Promise<CommitRecord |
   return commit;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Refuses a receipt that does not exist, or that is about somebody else: it has
+ * to be about the entity of the commit, or about the agent that acted for that
+ * entity under the commit's delegation. A lookup that fails is not an answer, so
+ * nothing is bound then.
+ */
+async function assertReceiptBelongsToCommit(
+  supabase: ReturnType<typeof getServiceClient>,
+  commit: { entity_id: string; delegation_id: string | null },
+  receipt_id: string,
+): Promise<void> {
+  const lookupFailed = (what: string, cause: unknown) => new ProtocolWriteError(
+    `Failed to fetch the ${what} for receipt binding`,
+    { status: 500, code: 'BIND_RECEIPT_FETCH_FAILED', cause: cause as any },
+  );
+
+  const { data: receipt, error: receiptError } = await supabase
+    .from('receipts')
+    .select('entity_id')
+    .eq('receipt_id', receipt_id)
+    .maybeSingle();
+  if (receiptError) throw lookupFailed('receipt', receiptError);
+  if (!receipt) throw new CommitError('Receipt not found', 404, 'RECEIPT_NOT_FOUND');
+
+  const about = [commit.entity_id];
+  if (commit.delegation_id) {
+    const { data: delegation, error: delegationError } = await supabase
+      .from('delegations')
+      .select('principal_id, agent_entity_id')
+      .eq('delegation_id', commit.delegation_id)
+      .maybeSingle();
+    if (delegationError) throw lookupFailed('delegation', delegationError);
+    if (delegation?.principal_id === commit.entity_id) about.push(delegation.agent_entity_id);
+  }
+
+  // A receipt names its entity by the row ID, a commit by the entity ID.
+  const rowIds = new Set(about.filter((value) => UUID.test(value)).map((value) => value.toLowerCase()));
+  const entityIds = about.filter((value) => !UUID.test(value));
+  if (entityIds.length > 0) {
+    const { data: entities, error: entityError } = await supabase
+      .from('entities')
+      .select('id')
+      .in('entity_id', entityIds);
+    if (entityError) throw lookupFailed('entity', entityError);
+    for (const entity of entities ?? []) rowIds.add(entity.id);
+  }
+  if (!rowIds.has(receipt.entity_id)) {
+    throw new CommitError('The receipt is about another entity than this commit', 409, 'RECEIPT_ENTITY_MISMATCH');
+  }
+}
+
 /**
  * Bind a receipt to an ACTIVE commit for post-action accountability.
  * This links the pre-action authorization (commit) to the post-action record (receipt).
+ * The receipt has to exist and to be about the commit's entity, or about the
+ * agent that acted for it under the commit's delegation.
  *
  * The link is append-only: once a commit reaches a terminal state
  * (fulfilled/revoked/expired) its receipt is immutable and cannot be rebound.
@@ -1133,7 +1263,7 @@ export async function bindReceiptToCommit(
   // and 409'd instead of returning success. (Bug surfaced by lib/ type-checking.)
   const { data: commit, error: fetchError } = await supabase
     .from('commits')
-    .select('status, receipt_id')
+    .select('status, receipt_id, entity_id, delegation_id')
     .eq('commit_id', commit_id)
     .maybeSingle();
 
@@ -1159,17 +1289,22 @@ export async function bindReceiptToCommit(
   }
 
   // First-write-wins: the link is append-only even WHILE the commit is
-  // active. Re-binding the SAME receipt is an idempotent retry (the
-  // bind->fulfill flow may legitimately be re-run when fulfillment fails);
-  // binding a DIFFERENT receipt over one already recorded is refused.
-  if (commit.receipt_id) {
-    if (commit.receipt_id === receipt_id) {
-      return { success: true, commit_id, receipt_id };
-    }
+  // active. Binding a DIFFERENT receipt over one already recorded is refused.
+  if (commit.receipt_id && commit.receipt_id !== receipt_id) {
     throw new CommitError(
       'Cannot bind receipt: a different receipt is already bound to this commit',
       409, 'RECEIPT_ALREADY_BOUND'
     );
+  }
+
+  await assertReceiptBelongsToCommit(supabase, commit, receipt_id);
+
+  // Re-binding the SAME receipt is an idempotent retry (the bind->fulfill flow
+  // may legitimately be re-run when fulfillment fails). It is checked like a
+  // first bind, so a commit cannot be completed with a receipt that an earlier
+  // version stored unchecked.
+  if (commit.receipt_id === receipt_id) {
+    return { success: true, commit_id, receipt_id };
   }
 
   // Guard the MUTATION, not just the response: the UPDATE is atomic on

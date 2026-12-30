@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { authEntityActor } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { CommitError } from '@/lib/commit';
 import { authorizeCommitIssuance } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import {
   buildGateCommitBindingFromIssueRequest,
@@ -31,6 +32,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -51,6 +53,13 @@ export async function POST(request: NextRequest) {
 
     if (!body.entity_id) {
       return epProblem(400, 'missing_entity_id', 'entity_id is required');
+    }
+
+    // The amount is signed with the commit and stored as a number. Anything else
+    // is refused here, before the issue is recorded.
+    if (body.max_value_usd != null
+      && !(typeof body.max_value_usd === 'number' && Number.isFinite(body.max_value_usd) && body.max_value_usd >= 0)) {
+      return epProblem(400, 'invalid_max_value_usd', 'max_value_usd must be a number that is not negative');
     }
 
     // === GATE ENFORCEMENT: high-stakes actions must go through /api/trust/gate ===
@@ -77,7 +86,7 @@ export async function POST(request: NextRequest) {
       try {
         gateVerification = await protocolWrite({
           type: COMMAND_TYPES.VERIFY_COMMIT,
-          actor: auth,
+          actor: authEntityActor(auth),
           input: { commit_id: body.gate_ref },
         });
       } catch (error) {
@@ -170,6 +179,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // `context.gate_ref` names the gate decision that was used up for this
+    // commit, and revoking a gate decision looks for it. So it is written here
+    // only, after the decision was claimed above, and never taken from the caller.
+    const callerContext: Record<string, unknown> = { ...body.context };
+    delete callerContext.gate_ref;
+    const usedGateRef = GATE_REQUIRED_ACTIONS.has(body.action_type) && body.gate_ref ? body.gate_ref : null;
+
     // === ISSUE COMMIT (via protocolWrite) ===
     const issueInput = Object.fromEntries(Object.entries({
       action_type: body.action_type,
@@ -180,15 +196,15 @@ export async function POST(request: NextRequest) {
       scope: body.scope,
       max_value_usd: body.max_value_usd,
       context: {
-        ...body.context,
-        ...(body.gate_ref ? { gate_ref: body.gate_ref } : {}),
+        ...callerContext,
+        ...(usedGateRef ? { gate_ref: usedGateRef } : {}),
       },
       policy: body.policy,
     }).filter(([, value]) => value !== undefined));
 
     const commit = await protocolWrite({
       type: COMMAND_TYPES.ISSUE_COMMIT,
-      actor: auth,
+      actor: authEntityActor(auth),
       input: issueInput,
     });
 
@@ -205,6 +221,7 @@ export async function POST(request: NextRequest) {
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
     logger.error('Commit issue error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return epProblem(500, 'internal_error', 'Internal server error');
   }
 }

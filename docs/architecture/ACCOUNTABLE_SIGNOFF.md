@@ -131,8 +131,9 @@ approved --> consumed
 4. `consumed` is absolutely terminal. No transitions out.
 5. `denied` is absolutely terminal. A denied action requires a new handshake and new challenge.
 6. `escalated` creates a new challenge at a higher authority class. The original challenge enters terminal state.
+7. A handshake has one challenge at a time. While it is open or approved, another request is refused. Once it has expired or was revoked, a new one can be issued.
 
-Every state transition emits a mandatory `signoff_events` record before the state change is materialized, following the event-first ordering principle established in the Event Model.
+Every state transition writes a mandatory `signoff_events` record in the same transaction as the state change. Either both exist or neither does (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
 
 ## Object Models
 
@@ -352,7 +353,7 @@ Implementations MUST display the full action context. Implementations MUST NOT a
 
 ## Event Model Integration
 
-Signoff lifecycle events follow the event-first ordering principle: every state transition emits a mandatory event record before the state change is materialized.
+Sign-offs write a change and its event in one database function. Either both exist or neither does.
 
 ### Signoff Event Types
 

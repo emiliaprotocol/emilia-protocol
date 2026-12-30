@@ -55,7 +55,7 @@ function supabaseRecording(url: string, deliveryUpdates: Record<string, unknown>
   };
   const delivery = {
     delivery_id: 'del-1', endpoint_id: 'ep-1', event_type: 'receipt.created',
-    payload: { id: 'evt-1' }, attempts: 0, status: 'pending',
+    payload: { id: 'evt-1' }, attempts: 1, status: 'pending',
   };
   let endpointReads = 0;
   let deliveryReads = 0;

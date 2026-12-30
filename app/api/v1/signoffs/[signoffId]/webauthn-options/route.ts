@@ -21,6 +21,7 @@ import {
   CHALLENGE_TTL_MS,
 } from '@/lib/webauthn';
 import { loadSignoffForSigning, loadApproverCredentials } from '@/lib/webauthn-signoff';
+import { approvalsRequiredBy, approverAmountRefusal } from '@/lib/guard-approvals.js';
 import { renderAction } from '@/lib/wysiwys/render.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import {
@@ -91,6 +92,19 @@ export async function POST(
     if (credLoad.error) return credLoad.error;
     if (credLoad.credentials.length === 0) {
       return epProblem(404, 'approver_not_enrolled', 'No active passkey enrolled for this approver — enroll at /approvers/enroll');
+    }
+
+    // An approval that their own limit does not cover would not count when the
+    // receipt is consumed, so they learn it before they sign. They can still reject.
+    if (signedDecision === 'approved') {
+      const refusal = await approverAmountRefusal(supabase, loaded.createdState, body.approver_id);
+      if (refusal) {
+        return epProblem(
+          403,
+          'authority_invalid',
+          `Your authority does not cover the amount or currency of this action (${refusal}). You can still reject it.`,
+        );
+      }
     }
 
     // Build the Authorization Context (EP draft §4). The context window is
@@ -182,6 +196,8 @@ export async function POST(
       decision: signedDecision as any,
       displayHash: displayHash as any,
       ceremony,
+      approverIndex: loaded.requestEvent.after_state.approver_index ?? 1,
+      requiredApprovals: Math.max(1, approvalsRequiredBy(loaded.createdState)),
     });
     const challenge = contextHashBytes(context).toString('base64url');
 

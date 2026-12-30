@@ -14,9 +14,27 @@
 //     assurance tier, verified offline (Ed25519/WebAuthn over canonical bytes).
 //   • Off by default: you decide which actions require a receipt.
 //
+//   NEW DEFAULT, not in release 0.9.2 (read this before you replace an older copy):
+//   a receipt that says `allow_with_signoff` must record that the approval was given, or
+//   carry evidence of it that verifies. Otherwise it is refused as
+//   approval_not_recorded. An approval recorded as refused or as already used
+//   (`consumed`) is refused too. `allowUnrecordedApproval: true` accepts a receipt
+//   that records no approval, on the issuer's word.
+//
+//   ALSO NEW: a receipt can say for whom it is, in its signed member `audience`. Every
+//   receipt of the EMILIA hosted service does, because one key signs for all of its
+//   customers. Such a receipt is accepted only when you set `audience` to exactly that
+//   value: your own, 'ep:org:<organization id>:<environment>'. Otherwise it is refused as
+//   audience_unpinned or audience_mismatch, and once `audience` is set a receipt that
+//   names nobody is refused as audience_missing.
+//
 //   Quick use:
 //     import { makeReceiptGate } from './emilia-gate.mjs';
-//     const gate = makeReceiptGate({ action: 'db.records.delete', trustedKeys: [ISSUER_SPKI_B64URL] });
+//     const gate = makeReceiptGate({
+//       action: 'db.records.delete',
+//       trustedKeys: [ISSUER_SPKI_B64URL],
+//       audience: MY_AUDIENCE, // needed when the issuer serves others too, like the EMILIA hosted service
+//     });
 //     const r = await gate.run(receipt, { target: 'customers' }, async () => doDelete());
 //     if (!r.ok) return reply(r.status, r.body);   // 428 Receipt-Required challenge
 //
@@ -34,7 +52,7 @@
 //
 //   GENERATED — do not edit by hand. Regenerate with:
 //     npx @emilia-protocol/require-receipt   (or: node build-drop-in.mjs)
-//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:aee4ed5437ac3ca2
+//   source: @emilia-protocol/require-receipt@0.9.2  ·  content-sha256:bd0996d5f45f1cd8
 //   docs: https://www.emiliaprotocol.ai/gate   spec: draft-schrock-ep-authorization-receipts
 
 // SPDX-License-Identifier: Apache-2.0
@@ -364,6 +382,22 @@ export const APPROVAL_STATUSES = Object.freeze([
     'expired',
     'cancelled',
 ]);
+// How an issuer records the state of the human approval in the signed
+// `payload.authorization` block (docs/EP-ENFORCEMENT-POINT-SPEC.md, section 4).
+// `signoff_required` stays true after the approval is given, and one granted
+// state is spelled `approved_pending_consume`, so neither the flag nor the word
+// "pending" means anything on its own.
+const APPROVAL_GRANTED_STATES = new Set([
+    'approved', 'approved_pending_consume',
+]);
+// The approval was given and then used, once. That is evidence of one use and
+// never a permission for another one (docs/EP-ENFORCEMENT-POINT-SPEC.md, C-14).
+const APPROVAL_CONSUMED_STATE = 'consumed';
+const APPROVAL_NOT_GRANTED_STATES = new Set([
+    'pending', 'pending_signoff', 'challenge_issued', 'challenge_viewed',
+    'denied', 'rejected', 'refused', 'declined', 'amended', 'expired', 'revoked',
+    'cancelled', 'canceled', 'withdrawn', 'superseded', 'indeterminate', 'observed',
+]);
 const MAX_APPROVAL_RESPONSE_BYTES = 1024 * 1024;
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0-9]*:[a-z0-9]+(?:-[a-z0-9]+)*:[A-Za-z0-9_-]{43}$/;
@@ -445,6 +479,131 @@ function canonicalizeApprovalAction(value, path = '$', depth = 0, ancestors = ne
     finally {
         ancestors.delete(value);
     }
+}
+/**
+ * Why this signed payload does not record a given approval, or null.
+ *
+ * Refuses a payload that records its approval as open or refused
+ * (`approval_not_granted`, `assurance_decision_not_approved`) or as already used
+ * (`approval_already_consumed`), and a payload that asks for an approval and
+ * records none (`approval_not_recorded`). The payload is application-defined, so
+ * a status that is not listed here, or an `authorization` block in another
+ * vocabulary, records nothing.
+ *
+ * Null means the issuer signed that the approval was given, or that none was
+ * needed. That is the issuer's statement. Only Class-A or quorum evidence
+ * proves the person's own answer.
+ *
+ * `allowUnrecordedApproval: true` accepts a payload that asks for an approval and
+ * records none. Use it when the approval is verified separately, or when the
+ * issuer is known to sign only after the person has approved. It never waives a
+ * recorded refusal.
+ *
+ * `allowConsumedApproval: true` is for a tool that only reads receipts, such as an
+ * audit. Never set it in front of something that runs the action.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer
+ * signature has been verified.
+ */
+export function recordedApprovalRefusal(payload, { allowUnrecordedApproval = false, allowConsumedApproval = false } = {}) {
+    // Read any object, plain or not: one skipped here could hide a refusal.
+    const isRecord = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value));
+    if (!isRecord(payload))
+        return { reason: 'approval_not_recorded', detail: 'the payload is not an object' };
+    const claim = isRecord(payload.claim) ? payload.claim : {};
+    const record = payload.authorization;
+    let granted = false;
+    let missing = '';
+    if (isRecord(record)) {
+        const status = typeof record.status === 'string' ? record.status.toLowerCase() : record.status ?? null;
+        if (APPROVAL_NOT_GRANTED_STATES.has(status)) {
+            return { reason: 'approval_not_granted', detail: `authorization.status is "${status}"` };
+        }
+        if (status === APPROVAL_CONSUMED_STATE && allowConsumedApproval !== true) {
+            return { reason: 'approval_already_consumed', detail: 'authorization.status is "consumed": the approval has already been used' };
+        }
+        const required = ![undefined, null, false].includes(record.signoff_required);
+        granted = APPROVAL_GRANTED_STATES.has(status) || status === APPROVAL_CONSUMED_STATE
+            || (status === null && [record.approver_id, record.approved_at]
+                .every((member) => typeof member === 'string' && member.length > 0));
+        if (required && !granted)
+            missing = 'authorization.signoff_required is set and no approval is recorded';
+    }
+    // An embedded human signoff states its own decision. One that states none
+    // predates the member and records nothing.
+    for (const signoff of [payload.signoff, claim.signoff]) {
+        const context = isRecord(signoff) ? signoff.context : null;
+        if (!isRecord(context) || !Object.hasOwn(context, 'decision'))
+            continue;
+        if (context.decision !== 'approved') {
+            return { reason: 'assurance_decision_not_approved', detail: 'the embedded signoff records a decision other than "approved"' };
+        }
+        granted = true;
+    }
+    if (!missing && claim.outcome === 'allow_with_signoff' && !granted) {
+        missing = 'the outcome is "allow_with_signoff" and the payload records no approval';
+    }
+    return missing && allowUnrecordedApproval !== true ? { reason: 'approval_not_recorded', detail: missing } : null;
+}
+/**
+ * Read the `audience` a relying party set: the value that names it in receipts, or
+ * a list of the values it accepts. Leaving it out returns null.
+ *
+ * Anything but a non-empty string, or a non-empty list of them, throws here, when
+ * the guard is built (`audience_option_invalid`). An empty value would otherwise
+ * look like a setting and match nothing. The result is a copy: changing the
+ * caller's list later changes no guard.
+ */
+export function pinnedAudience(options, caller) {
+    const value = options !== null && typeof options === 'object'
+        ? options.audience
+        : undefined;
+    if (value === undefined || value === null)
+        return null;
+    const values = Array.isArray(value) ? [...value] : [value];
+    if (values.length === 0 || values.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+        throw Object.assign(new TypeError(`${caller}: audience_option_invalid: audience must be a non-empty string or a non-empty list of them`), { code: 'audience_option_invalid' });
+    }
+    return Object.freeze(values);
+}
+/**
+ * Why this signed payload is not for the relying party that set `audience`, or null.
+ *
+ * A signature says who issued a receipt, not for whom. One issuer key can serve
+ * many relying parties, so an issuer that does names the one it means in the signed
+ * member `audience` (docs/trust-receipt-spec.md, section 2). Such a receipt counts
+ * only where exactly that value was set: `audience_mismatch` otherwise, and
+ * `audience_unpinned` where none was set. A payload that names no audience is
+ * refused as `audience_missing` once one was set, and is accepted otherwise.
+ *
+ * Values are compared whole and unchanged. A member that is not a string names
+ * nobody this can recognize, so it never matches.
+ *
+ * Exported for custom verifiers. Call it only on a payload whose issuer signature
+ * has been verified.
+ */
+export function receiptAudienceRefusal(payload, audience) {
+    let accepted;
+    try {
+        accepted = pinnedAudience({ audience }, 'receiptAudienceRefusal');
+    }
+    catch {
+        return { reason: 'audience_option_invalid', detail: 'the audience option names nobody' };
+    }
+    const named = payload !== null && typeof payload === 'object'
+        ? payload.audience
+        : undefined;
+    if (named === undefined) {
+        return accepted
+            ? { reason: 'audience_missing', detail: 'the receipt does not say for whom it is' }
+            : null;
+    }
+    if (!accepted) {
+        return { reason: 'audience_unpinned', detail: 'the receipt says for whom it is, and no audience is set here to compare it with' };
+    }
+    return typeof named === 'string' && accepted.includes(named)
+        ? null
+        : { reason: 'audience_mismatch', detail: `the receipt is for ${typeof named === 'string' ? `"${named}"` : JSON.stringify(named)}` };
 }
 export function approvalActionHash(action) {
     return `sha256:${crypto.createHash('sha256').update(canonicalizeApprovalAction(action), 'utf8').digest('hex')}`;
@@ -848,8 +1007,38 @@ function definedEntries(obj) {
 function isObject(v) {
     return Boolean(v && typeof v === 'object' && !Array.isArray(v));
 }
-function normalizeAssuranceClass(value) {
-    return typeof value === 'string' && ASSURANCE_TIERS.includes(value) ? value : 'software';
+function isAssuranceClass(value) {
+    return typeof value === 'string' && ASSURANCE_TIERS.includes(value);
+}
+/**
+ * The level a verifier CREDITED. An unrecognized answer earns the lowest level,
+ * so it can never satisfy a stronger requirement. A level somebody REQUIRES
+ * goes through `requiredAssuranceClass` instead: there the lowest level is the
+ * weakest check, so guessing it would fail open.
+ */
+function creditedAssuranceClass(value) {
+    return isAssuranceClass(value) ? value : 'software';
+}
+/**
+ * Read the assurance level an operator requires, from `assuranceClass` or its
+ * alias `assurance_class`. Leaving both out returns undefined, so each caller
+ * keeps its own documented default. A level that is given must be exactly
+ * `software`, `class_a` or `quorum`: `Class-A` or `Quorum` throws here, when the
+ * guard is built, instead of quietly becoming the weakest level. The error's
+ * `code` names the reason.
+ */
+export function requiredAssuranceClass(options, caller) {
+    const source = isObject(options) ? options : {};
+    const given = [source.assuranceClass, source.assurance_class].filter((value) => value !== undefined);
+    for (const value of given) {
+        if (!isAssuranceClass(value)) {
+            throw Object.assign(new TypeError(`${caller}: assurance_class_unknown: assuranceClass must be exactly "software", "class_a" or "quorum", not ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`), { code: 'assurance_class_unknown' });
+        }
+    }
+    if (given.length === 2 && given[0] !== given[1]) {
+        throw Object.assign(new TypeError(`${caller}: assurance_class_conflict: assuranceClass and assurance_class name different levels`), { code: 'assurance_class_conflict' });
+    }
+    return given[0];
 }
 function b64urlDecode(value) {
     return Buffer.from(String(value || ''), 'base64url');
@@ -986,6 +1175,18 @@ function normalizeApproverKeys(input) {
     if (!input || typeof input !== 'object')
         return {};
     return input;
+}
+/**
+ * Find the pinned approver key that a receipt names. The name is presenter
+ * input, so an empty name identifies nobody, and only entries the relying party
+ * itself put into the directory count: a member the directory object merely
+ * inherits was never pinned.
+ */
+function pinnedApproverEntry(directory, keyId) {
+    if (typeof keyId !== 'string' || keyId.trim() === '' || !Object.hasOwn(directory, keyId))
+        return null;
+    const entry = directory[keyId];
+    return isObject(entry) ? entry : null;
 }
 // Claim members that describe the approval or the issuer's envelope rather than
 // the action itself. Everything else in a claim that carries no
@@ -1140,8 +1341,8 @@ function verifyEmbeddedClassASignoff(doc, opts = {}) {
     const signoff = payload?.signoff || payload?.claim?.signoff;
     const keyId = payload?.approver_key_id || payload?.claim?.approver_key_id;
     const keys = normalizeApproverKeys(opts.approverKeys || opts.approver_keys);
-    const entry = typeof keyId === 'string' ? keys[keyId] : null;
-    if (!isObject(signoff) || !isObject(entry) || entry.key_class !== 'A'
+    const entry = pinnedApproverEntry(keys, keyId);
+    if (!isObject(signoff) || !entry || entry.key_class !== 'A'
         || typeof entry.public_key !== 'string') {
         return { ok: false, tier: 'software', reason: 'assurance_proof_required' };
     }
@@ -1227,7 +1428,7 @@ function verifyPinnedAssuranceProof(doc, opts = {}) {
     const valid = [];
     for (const s of signoffs) {
         const keyId = s?.approver_key_id;
-        const entry = typeof keyId === 'string' ? approverKeys[keyId] : null;
+        const entry = pinnedApproverEntry(approverKeys, keyId);
         if (!entry?.public_key)
             continue;
         // The pinned directory entry is authoritative. A presenter-controlled
@@ -1299,7 +1500,7 @@ function normalizeVerifierResult(result) {
             // Elevated assurance is a positive security decision. Missing `ok` is
             // malformed, never implicit success.
             ok: result.ok === true,
-            tier: normalizeAssuranceClass(result.tier || result.have || result.assuranceClass),
+            tier: creditedAssuranceClass(result.tier || result.have || result.assuranceClass),
             reason: result.reason || 'custom_assurance_verifier',
         };
     }
@@ -1325,7 +1526,12 @@ export function receiptAssuranceTier(doc, opts = {}) {
     return verifyEmbeddedClassASignoff(doc, opts).tier;
 }
 export function evaluateReceiptAssurance(doc, required, opts = {}) {
-    const need = normalizeAssuranceClass(required);
+    const need = required === undefined ? 'software' : required;
+    // A required level nobody recognizes is not the weakest level. Refuse it by
+    // name; nothing the receipt carries can satisfy it.
+    if (!isAssuranceClass(need)) {
+        return { ok: false, have: 'software', need, reason: 'assurance_class_unknown', approvers: [] };
+    }
     if (need === 'software')
         return { ok: true, have: 'software', need, reason: 'software_receipt' };
     const custom = typeof opts.verifyAssurance === 'function'
@@ -1335,7 +1541,7 @@ export function evaluateReceiptAssurance(doc, required, opts = {}) {
         const policy = validatePinnedQuorumPolicy(opts.quorumPolicy || opts.quorum_policy);
         if (!policy.ok) {
             const lower = verifyPinnedAssuranceProof(doc, { ...opts, quorumPolicy: null, quorum_policy: null });
-            return { ok: false, have: normalizeAssuranceClass(lower.tier), need, reason: policy.reason };
+            return { ok: false, have: creditedAssuranceClass(lower.tier), need, reason: policy.reason };
         }
     }
     const pinned = custom || verifyPinnedAssuranceProof(doc, opts);
@@ -1343,7 +1549,7 @@ export function evaluateReceiptAssurance(doc, required, opts = {}) {
     const proof = pinned.ok || !hasEmbeddedSignoff
         ? pinned
         : verifyEmbeddedClassASignoff(doc, opts);
-    const have = normalizeAssuranceClass(proof.tier);
+    const have = creditedAssuranceClass(proof.tier);
     const rankOk = (ASSURANCE_RANK[have] ?? 0) >= (ASSURANCE_RANK[need] ?? 0);
     return {
         ok: proof.ok === true && rankOk,
@@ -1395,19 +1601,64 @@ export function receiptRequiredHeader(opts = {}) {
         .join(', ');
 }
 /**
+ * Does the receipt carry Class-A or quorum evidence that verifies against the
+ * approver keys the relying party pinned? Evidence that cannot be evaluated
+ * proves nothing.
+ */
+function carriesVerifiedApproval(doc, opts) {
+    try {
+        return receiptAssuranceTier(doc, opts) !== 'software';
+    }
+    catch {
+        return false;
+    }
+}
+/** At Class A and quorum the approval itself is verified, so no record is needed. */
+const verifiesApproval = (tier) => tier === 'class_a' || tier === 'quorum';
+/**
  * Verify an EP-RECEIPT-v1 document.
+ *
+ * `claim.outcome` is the issuer's policy decision, not a human's answer. A
+ * receipt that says `allow_with_signoff` is accepted only with the approval it
+ * asks for. Either the signed payload records that it was given
+ * (`authorization.status`, or an embedded signoff whose decision is `approved`),
+ * or the receipt carries Class-A or quorum evidence that verifies against the
+ * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
+ * when no approval is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open or refused
+ * one. An approval that the payload records as used (`consumed`) is refused as
+ * `approval_already_consumed`, whatever evidence comes with it.
+ *
+ * A recorded approval is the issuer's statement. To require the person's own
+ * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
+ * (`makeReceiptGate`, `requireEmiliaReceipt`, `evaluateReceiptAssurance`).
+ *
+ * An issuer that serves several relying parties with one key says in the signed
+ * payload for whom a receipt is (`audience`). Such a receipt is accepted only when
+ * `opts.audience` names exactly that value: see `receiptAudienceRefusal`.
+ *
  * @param {object} doc the receipt document
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Required for an issuer that names an audience, such as the EMILIA
+ *   hosted service. Once it is set, a receipt that names none is refused too.
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
- * @param {number} [opts.maxAgeSec=900] reject receipts older than this
+ * @param {number} [opts.maxAgeSec=900] reject receipts older than this many seconds; 0 switches the limit off
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
- * @param {string[]} [opts.allowedOutcomes] acceptable claim.outcome values
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
+ *   claim.outcome values
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   without a recorded or verified approval, on the issuer's word. It never waives
+ *   a recorded refusal.
+ * @param {boolean} [opts.allowConsumedApproval=false] read a receipt whose approval
+ *   has already been used. For audits and other tools that run nothing; never set
+ *   it in front of an action.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc, opts = {}) {
-    const { trustedKeys = [], allowInlineKey = false, action = null, maxAgeSec = 900, now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'], actionHash = null, requiredFields = null, required_fields = null, caidSelector = null, caid_selector = null, maxFutureSkewSec = 60 } = opts;
+    const { trustedKeys = [], allowInlineKey = false, action = null, maxAgeSec = 900, now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'], actionHash = null, requiredFields = null, required_fields = null, caidSelector = null, caid_selector = null, maxFutureSkewSec = 60, allowUnrecordedApproval = false, allowConsumedApproval = false, audience = null } = opts;
     if (!doc || doc['@version'] !== 'EP-RECEIPT-v1' || !doc.payload || !doc.signature?.value) {
         return { ok: false, reason: 'malformed_receipt' };
     }
@@ -1457,15 +1708,25 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     }
     if (!signer)
         return { ok: false, reason: 'untrusted_or_invalid_signature' };
+    // The key says who issued the receipt. Only the audience says for whom.
+    const forSomebodyElse = receiptAudienceRefusal(payload, audience);
+    if (forSomebodyElse)
+        return { ok: false, reason: forSomebodyElse.reason, detail: forSomebodyElse.detail };
     // Freshness fail-closed: when a max age is enforced, a receipt MUST carry a
     // parseable created_at. A missing or unparseable created_at is treated as
     // EXPIRED (not skipped) so an undated receipt can never slip past the age
     // gate — matching what /api/v1/guarded enforces on the demand side.
     const nowMs = typeof now === 'function' ? now() : Number.NaN;
-    if (maxAgeSec) {
+    // 0, null and false switch the age limit off. Every other value is a limit, and
+    // one that cannot be compared, such as NaN from an unset variable, admits nothing.
+    const ageLimit = maxAgeSec;
+    if (ageLimit !== 0 && ageLimit !== null && ageLimit !== false) {
         const ageSec = (nowMs - parseInstant(payload.created_at)) / 1000;
-        if (!Number.isFinite(ageSec) || ageSec > maxAgeSec)
+        if (!Number.isFinite(ageSec) || !(ageSec <= ageLimit)) {
+            if (Number.isNaN(Number(ageLimit)))
+                return { ok: false, reason: 'receipt_expired', detail: 'maxAgeSec is not a number of seconds' };
             return { ok: false, reason: 'receipt_expired' };
+        }
         if (!Number.isFinite(maxFutureSkewSec) || maxFutureSkewSec < 0 || ageSec < -maxFutureSkewSec) {
             return { ok: false, reason: 'receipt_not_yet_valid' };
         }
@@ -1528,6 +1789,15 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     const outcome = payload.claim?.outcome;
     if (allowedOutcomes && !allowedOutcomes.includes(outcome)) {
         return { ok: false, reason: 'outcome_not_accepted', detail: `outcome ${quoteClaimMember(outcome)} not in [${allowedOutcomes.join(', ')}]` };
+    }
+    // `deny` and `observe` never authorize: a caller that accepts one is reading a
+    // record, not relying on an approval. Anything else must carry the approval its
+    // outcome asks for, and must not contradict it.
+    const refusal = outcome === 'deny' || outcome === 'observe'
+        ? null
+        : recordedApprovalRefusal(payload, { allowUnrecordedApproval, allowConsumedApproval });
+    if (refusal && !(refusal.reason === 'approval_not_recorded' && carriesVerifiedApproval(doc, opts))) {
+        return { ok: false, ...refusal };
     }
     return { ok: true, outcome, subject: payload.subject, receipt_id: payload.receipt_id, signer: `${signer.slice(0, 16)}…` };
 }
@@ -1770,13 +2040,20 @@ export function findActionRequirement(manifest, selector = {}) {
 }
 /**
  * Express/Connect middleware: demand a valid EMILIA receipt for the route.
+ * Throws when it is built with an assurance level that is not exactly
+ * `software`, `class_a` or `quorum`, or with an `audience` that names nobody. Give
+ * every route an `action`: without one it accepts a receipt for any action. An
+ * `action` function that returns no name refuses the request (`action_not_named`).
  * @param {object} opts verify options + { action?: string | (req)=>string, statusCode?: 402|428 }
  */
 export function requireEmiliaReceipt(opts = {}) {
+    requiredAssuranceClass(opts, 'requireEmiliaReceipt'); // a misspelled level stops the program here
+    const audience = pinnedAudience(opts, 'requireEmiliaReceipt');
     return function emiliaReceiptGate(req, res, next) {
+        const requiredTier = requiredAssuranceClass(opts, 'requireEmiliaReceipt');
         const action = typeof opts.action === 'function' ? opts.action(req) : opts.action;
         const status = opts.statusCode || opts.status || LEGACY_RECEIPT_REQUIRED_STATUS;
-        const challengeOpts = { ...opts, action, status };
+        const challengeOpts = { ...opts, action, status, assuranceClass: requiredTier };
         let doc = null;
         const hdr = req.headers?.['x-emilia-receipt'];
         if (hdr)
@@ -1790,7 +2067,18 @@ export function requireEmiliaReceipt(opts = {}) {
             }
             return res.status(status).json(receiptChallenge(action, 'No EMILIA receipt presented.', challengeOpts));
         }
-        const v = verifyEmiliaReceipt(doc, { ...opts, action });
+        // An `action` function that finds no name leaves nothing to compare the receipt
+        // with. A receipt for any other action would then open this route.
+        const unnamed = typeof opts.action === 'function' && (typeof action !== 'string' || action.trim() === '');
+        const v = unnamed
+            ? { ok: false, reason: 'action_not_named' }
+            : verifyEmiliaReceipt(doc, {
+                ...opts,
+                action,
+                audience,
+                allowUnrecordedApproval: verifiesApproval(requiredTier) || opts.allowUnrecordedApproval,
+                allowConsumedApproval: false, // a route runs something: a used approval never opens it
+            });
         if (!v.ok) {
             res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
             if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {
@@ -1798,8 +2086,8 @@ export function requireEmiliaReceipt(opts = {}) {
             }
             return res.status(status).json({ ...receiptChallenge(action, `Receipt rejected: ${v.reason}.`, challengeOpts), rejected: v });
         }
-        if (opts.assuranceClass || opts.assurance_class) {
-            const tier = evaluateReceiptAssurance(doc, opts.assuranceClass || opts.assurance_class, opts);
+        if (requiredTier !== undefined) {
+            const tier = evaluateReceiptAssurance(doc, requiredTier, opts);
             if (!tier.ok) {
                 res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
                 if (status === LEGACY_RECEIPT_REQUIRED_STATUS) {
@@ -1941,9 +2229,6 @@ function normalizeTarget(target) {
     return String(target);
 }
 const TIER_RANK = { software: 0, class_a: 1, quorum: 2 };
-function normalizeGateAssuranceClass(value) {
-    return Object.prototype.hasOwnProperty.call(TIER_RANK, value) ? value : 'software';
-}
 /**
  * Build a hardened Receipt-Required gate for one action type.
  *
@@ -1951,14 +2236,27 @@ function normalizeGateAssuranceClass(value) {
  * @param {string|((target:any)=>string)} [opts.action]  base action_type, or a fn
  *   that derives the fully-bound action from the target. Required at runtime
  *   (throws when absent); optional in the type so a `{}` default is well-formed.
+ *   A function that returns no name refuses the call (`action_not_named`).
  * @param {string[]} [opts.trustedKeys]      issuer SPKI keys you trust (recommended).
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. An issuer that serves several relying parties with one key, such as the
+ *   EMILIA hosted service, says in every receipt for whom it is. Such a receipt opens
+ *   this gate only when it names a value given here (`audience_mismatch`,
+ *   `audience_unpinned`), and once this is set a receipt has to name one
+ *   (`audience_missing`). An empty value throws here (`audience_option_invalid`).
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own key
  *   (proves integrity, NOT issuer trust) — demo only; leave off in production.
  * @param {number} [opts.maxAgeSec=900]
- * @param {string[]} [opts.allowedOutcomes]
+ * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']]
+ * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
+ *   on the issuer's word. By default the receipt must record the approval or
+ *   carry evidence of it that verifies; see verifyEmiliaReceipt. Has no effect at
+ *   Class A and quorum, where the approval itself is verified.
  * @param {number} [opts.statusCode=428]
  * @param {string} [opts.manifestUrl]
- * @param {string} [opts.assuranceClass]
+ * @param {'software'|'class_a'|'quorum'} [opts.assuranceClass] level a receipt must
+ *   prove; `software` when left out. `assurance_class` is an accepted alias. Any
+ *   other spelling throws here instead of becoming the weakest level.
  * @param {object} [opts.quorum]
  * @param {{authorization_endpoint:string,flow:'EP-APPROVAL-v1'}} [opts.authorization]
  *   relying-party-pinned acquisition descriptor exposed in challenges.
@@ -1981,7 +2279,7 @@ function normalizeGateAssuranceClass(value) {
  *   uncertain reservation closed until operator reconciliation.
  */
 export function makeReceiptGate(opts = {}) {
-    const { action, trustedKeys = [], allowInlineKey = false, maxAgeSec = 900, allowedOutcomes, statusCode = RECEIPT_REQUIRED_STATUS, manifestUrl, assuranceClass, quorum, authorization, requiredFields, required_fields, caidSelector, caid_selector, quorumPolicy, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, store = inMemoryStore(), } = opts;
+    const { action, trustedKeys = [], allowInlineKey = false, maxAgeSec = 900, allowedOutcomes, allowUnrecordedApproval = false, statusCode = RECEIPT_REQUIRED_STATUS, manifestUrl, quorum, authorization, requiredFields, required_fields, caidSelector, caid_selector, quorumPolicy, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, store = inMemoryStore(), } = opts;
     if (!action)
         throw new Error('makeReceiptGate: `action` is required');
     for (const method of ['reserve', 'commit', 'release']) {
@@ -1996,7 +2294,8 @@ export function makeReceiptGate(opts = {}) {
         const t = normalizeTarget(target);
         return t === null ? base : `${base}:${t}`;
     };
-    const requiredTier = normalizeGateAssuranceClass(assuranceClass);
+    const requiredTier = requiredAssuranceClass(opts, 'makeReceiptGate') ?? 'software';
+    const audience = pinnedAudience(opts, 'makeReceiptGate');
     // receiptId -> the approval reserved with it. Losing this map (a restart, or
     // commit() from another process) leaves the approval reserved, never spendable.
     const reservedApprovals = new Map();
@@ -2033,6 +2332,11 @@ export function makeReceiptGate(opts = {}) {
      */
     async function check(receipt, { target, observedAction, } = {}) {
         const boundAction = boundActionFor(target);
+        // An `action` function that finds no name leaves nothing to compare a receipt
+        // with. A receipt for any other action would then open this call.
+        if (typeof boundAction !== 'string' || boundAction.trim() === '') {
+            return refuse('', 'action_not_named');
+        }
         let observedHash;
         if (observedAction !== undefined) {
             try {
@@ -2055,12 +2359,16 @@ export function makeReceiptGate(opts = {}) {
         const v = verifyEmiliaReceipt(receipt, {
             trustedKeys,
             allowInlineKey,
+            audience,
             action: boundAction,
             maxAgeSec,
             allowedOutcomes,
             actionHash: observedHash,
             requiredFields: pinnedRequiredFields,
             caidSelector: pinnedCaidSelector,
+            // Above the software tier, the approval itself is verified below.
+            allowUnrecordedApproval: requiredTier !== 'software' || allowUnrecordedApproval,
+            approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy,
         });
         if (!v.ok)
             return refuse(boundAction, v.reason || 'receipt_invalid', observedHash); // sanitized: reason code only

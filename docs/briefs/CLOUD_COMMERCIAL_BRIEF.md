@@ -1,7 +1,7 @@
 # EMILIA Gate Cloud / Enterprise / Vertical Packs: Commercial Brief
 
 ## What's new (June 2026)
-- **21 suites / 340 vectors:** JavaScript, Python, and Go same-team ports agree on the public suite; a separately authored Rust verifier rebuilt from pinned public source passes the pinned 16-suite/164-vector clean-room bundle plus 359 hostile cases. Strict independently attested construction acceptance remains pending.
+- **21 suites / 397 vectors:** JavaScript, Python, and Go same-team ports agree on the public suite; a separately authored Rust verifier rebuilt from pinned public source passes the pinned 16-suite/164-vector clean-room bundle plus 359 hostile cases. Strict independently attested construction acceptance remains pending.
 - **Composition (EP-AEC):** EP composes delegation, policy-permit, and human-authorization receipts into one offline SATISFIED/UNSATISFIED evidence verdict. The executor separately authorizes the action. This gives vertical packs one evidence join for a machine-policy gate and a named-human gate.
 - **Regulated-domain reach:** EU AI Act Article 14 alignment plus a healthcare profile (mandated double-check, PHI-free) extend the same primitive across verticals.
 
@@ -28,7 +28,7 @@ Managed infrastructure for organizations that adopt the open protocol.
 | Event Explorer | Search, filter, and inspect every action decision in real time |
 | Audit Exports | Structured export of evidence records for compliance review |
 | Tenant Controls | Multi-tenant isolation, per-tenant policy, per-tenant retention |
-| Webhooks | Real-time notifications on policy violations, signoff events, blocked actions |
+| Webhooks | Signoff reminders, signed and sent to the customer's own HTTPS endpoint |
 
 ## EMILIA Gate Enterprise
 

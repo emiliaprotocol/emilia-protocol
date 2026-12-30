@@ -33,7 +33,7 @@ Filter application logs by `_ep_telemetry` to isolate protocol write events from
 **Alert threshold**:
 - Error rate > 5% on any command type over a 5-minute window: **S3**
 - Error rate > 20% or all commands failing: **S1**
-- `EVENT_PERSISTENCE_FAILED` errors (step 8 failure): **S1** -- this means events cannot be logged, and all writes are being rejected
+- `EVENT_PERSISTENCE_FAILED` errors (step 8 failure): **S1** -- this means events cannot be logged. All commands fail, and changes that were stored before their event stay without one (see [Incident Response](INCIDENT_RESPONSE.md) for how to find them)
 
 ### 2. Event Emission Latency
 
@@ -114,35 +114,42 @@ Filter application logs by `_ep_telemetry` to isolate protocol write events from
 
 **Metric**: Count of `429` responses, grouped by `rateCategory`.
 
-**Rate limit categories and their limits** (from `lib/rate-limit.js`):
+**Main rate limit categories and their limits.** `lib/rate-limit.ts` has the full list, in `RATE_LIMITS` and `FAIL_CLOSED_CATEGORIES`. The middleware counts by client IP address; some routes add a second limit per key, tenant or session.
 
 | Category | Window | Max | Fail behavior |
 |---|---|---|---|
 | `register` | 3600s | 10/hr per IP | Fail-closed |
-| `submit` | 60s | 30/min per key | Fail-closed |
-| `protocol_write` | 60s | 60/min per key | Fail-closed |
+| `submit` | 60s | 30/min per IP | Fail-closed |
+| `protocol_write` | 60s | 60/min per IP | Fail-closed |
 | `read` | 60s | 120/min per IP | Fail-open |
-| `anchor` | 21600s | 1/6hr | Fail-closed |
 | `waitlist` | 3600s | 5/hr per IP | Fail-open |
-| `dispute_write` | 3600s | 5/hr per key | Fail-closed |
+| `dispute_write` | 3600s | 5/hr per IP | Fail-closed |
 | `report_write` | 3600s | 3/hr per IP | Fail-closed |
-| `cloud_read` | 60s | 100/min per key | Fail-open |
-| `cloud_write` | 60s | 30/min per key | Fail-closed |
-| `cloud_admin` | 60s | 10/min per key | Fail-closed |
+| `cloud_read` | 60s | 100/min per IP | Fail-open |
+| `cloud_write` | 60s | 30/min per IP | Fail-closed |
+| `cloud_admin` | 60s | 10/min per IP | Fail-closed |
 
 **Alert threshold**:
-- Rate limiter backend unavailable (503 responses with `rate_limit_unavailable`): **S2**
+- Rate limiter backend unavailable (503 responses with `Service temporarily unavailable — rate limiting backend offline`): **S2**
 - Sustained spike in 429s on `submit` or `dispute_write`: **S3** (may indicate attack or legitimate load increase)
 
 ### 8. Abuse Detection
 
 **Why**: The procedural justice layer (`lib/procedural-justice.js`) detects abuse patterns.
 
+A report or a dispute is refused (`rate_limit`, `429`) only for what its filer
+did. What others did refuses nothing: the request is accepted, and a warning
+`Accepted, for operator review` with the pattern is logged (`flag_for_review`).
+Otherwise an entity could silence reports about itself and disputes against it.
+When the address of a reporter is unknown, no daily limit per address applies.
+Self-hosted: set `EP_TRUSTED_CLIENT_IP_HEADER`. Without it all callers share the
+hourly limits above.
+
 **Patterns to monitor** (from `ABUSE_PATTERNS`):
 
 | Pattern | Threshold | Action |
 |---|---|---|
-| `repeated_identical_reports` | 5 identical reports in 24h | `rate_limit` |
+| `repeated_identical_reports` | 5 reports of one type about one entity from same IP in 24h | `rate_limit` |
 | `brigading` | 10 reports against same entity in 24h | `flag_for_review` |
 | `ip_report_flooding` | 10 reports from same IP in 24h | `rate_limit` |
 | `retaliatory_filing` | Dispute filed against entity that recently filed against filer | `flag_for_review` |
@@ -234,7 +241,7 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 | binding_already_consumed count | Application logs | S2 |
 | Policy resolution failure rate | Application logs | S1/S2 |
 | HTTP 429 rate by category | Access logs | S2/S3 |
-| HTTP 503 rate (rate_limit_unavailable) | Access logs | S2 |
+| HTTP 503 rate (rate limiting backend offline) | Access logs | S2 |
 | Production readiness | `/api/health` | S1 |
 | Process liveness | `/api/live` | S1 |
 | Abuse pattern triggers | Application logs | S3/S4 |
@@ -281,7 +288,7 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 - Database query latency
 - Rate limiter backend status
 - Blockchain anchoring status and last anchor timestamp
-- Cron job execution status (`/api/blockchain/anchor`, `/api/cron/expire`)
+- Cron job execution status (every job in `vercel.json`)
 
 ## Log Aggregation Setup
 
@@ -294,6 +301,8 @@ All EP telemetry logs are JSON with `_ep_telemetry: true`. Configure your log ag
 3. Create a saved search for `_ep_telemetry: true`
 4. Create a separate saved search for `WRITE_DISCIPLINE_VIOLATION`
 5. Create a separate saved search for `EVENT_PERSISTENCE_FAILED`
+
+An error passed to the logger adds `name`, `message`, `code`, `status`, `cause`, `errors` and `stack` to its log line, or nests them under the key it was passed as. Causes are followed for at most three levels, messages are cut at 500 characters and stacks at eight frames. Other properties of an error are not logged. Text that matches a known secret pattern is replaced with `[REDACTED]` on every line.
 
 ### Vercel Log Drain
 

@@ -11,8 +11,9 @@ export function enrollingPasskey() {
   const passkey = softwarePasskey();
   return {
     ...passkey,
-    create({ challenge, rpId, origin, flags = 0x45, client = {} }: { challenge: string; rpId: string; origin: string; flags?: number; client?: object }) {
-      const { id, publicKey } = passkey.credential();
+    /** `id`: under the name of another passkey, which no honest device does. */
+    create({ challenge, rpId, origin, id = passkey.credential().id, flags = 0x45, client = {} }: { challenge: string; rpId: string; origin: string; id?: string; flags?: number; client?: object }) {
+      const { publicKey } = passkey.credential();
       const rawId = Buffer.from(id, 'base64url');
       const authData = Buffer.concat([
         crypto.createHash('sha256').update(rpId).digest(), Buffer.from([flags]), Buffer.alloc(4), Buffer.alloc(16),

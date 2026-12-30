@@ -147,6 +147,7 @@ describe.skipIf(SKIP)('security boundaries', () => {
       currency: 'USD',
       destination: 'acct-ending-7788',
       summary: 'Release payment to approved vendor',
+      approver_id: 'ep:approver:test',
     });
     const [, options] = fetchSpy.mock.calls[0];
     const body = JSON.parse(options.body);
@@ -272,18 +273,21 @@ describe.skipIf(SKIP)('ep_submit_receipt', () => {
 
 describe.skipIf(SKIP)('ep_initiate_handshake', () => {
   it('calls POST /api/handshake with auth header', async () => {
-    mockOk({ handshake_id: 'hs-1', status: 'initiated', nonce: 'n1' });
+    const handshake = {
+      mode: 'mutual',
+      policy_id: '3bf86981-4b11-4d0b-90ad-9f66c0c6a31b',
+      parties: [{ entity_ref: 'entity-a', role: 'initiator' }, { entity_ref: 'entity-b', role: 'responder' }],
+    };
+    mockOk({ handshake_id: 'hs-1', status: 'initiated', binding: { nonce: 'n1' }, action_hash: 'a1', policy_hash: 'p1' });
 
-    await handleTool('ep_initiate_handshake', {
-      initiator_id: 'entity-a',
-      responder_id: 'entity-b',
-      policy_id: 'strict',
-    });
+    const result = await handleTool('ep_initiate_handshake', handshake);
 
     const [url, opts] = fetchSpy.mock.calls[0];
-    expect(url).toContain('/api/handshake');
+    expect(url).toMatch(/\/api\/handshake$/);
     expect(opts.method).toBe('POST');
     expect(opts.headers?.Authorization).toMatch(/^Bearer /);
+    expect(JSON.parse(opts.body)).toEqual(handshake);
+    expect(result).toMatch(/^nonce: +n1\naction_hash: +a1\npolicy_hash: +p1$/m);
   });
 });
 

@@ -408,12 +408,12 @@ async function insertEntity(entityId) {
   return rows[0].id;
 }
 
-async function insertReceipt(entityId, submittedBy = 'submitter-1', previousHash = null) {
+async function insertReceipt(entityId, previousHash = null) {
   const receiptHash = `hash-${Math.random().toString(36).slice(2)}`;
   const { rows } = await query(
     `INSERT INTO receipts (entity_id, submitted_by, composite_score, receipt_hash, previous_hash)
      VALUES ($1, $2, $3, $4, $5) RETURNING id, receipt_hash`,
-    [entityId, submittedBy, 88, receiptHash, previousHash],
+    [entityId, crypto.randomUUID(), 88, receiptHash, previousHash],
   );
   return rows[0];
 }
@@ -961,13 +961,13 @@ describe.skipIf(SKIP)('DB invariant: receipt API-key grants are exact', () => {
 describe.skipIf(SKIP)('DB invariant: receipts are append-only', () => {
   it('allows inserting a receipt', async () => {
     await insertEntity('ent-receipt-1');
-    const row = await insertReceipt('ent-receipt-1');
+    const row = await insertReceipt(crypto.randomUUID());
     expect(row.id).toBeTruthy();
   });
 
   it('blocks UPDATE on a receipt', async () => {
     await insertEntity('ent-receipt-2');
-    const { id } = await insertReceipt('ent-receipt-2');
+    const { id } = await insertReceipt(crypto.randomUUID());
     await expect(
       query(`UPDATE receipts SET composite_score = 99 WHERE id = $1`, [id]),
     ).rejects.toThrow('RECEIPT_IMMUTABLE');
@@ -975,7 +975,7 @@ describe.skipIf(SKIP)('DB invariant: receipts are append-only', () => {
 
   it('blocks DELETE on a receipt', async () => {
     await insertEntity('ent-receipt-3');
-    const { id } = await insertReceipt('ent-receipt-3');
+    const { id } = await insertReceipt(crypto.randomUUID());
     await expect(
       query(`DELETE FROM receipts WHERE id = $1`, [id]),
     ).rejects.toThrow('RECEIPT_IMMUTABLE');
@@ -983,21 +983,23 @@ describe.skipIf(SKIP)('DB invariant: receipts are append-only', () => {
 
   it('allows multiple receipts for the same entity (ledger grows)', async () => {
     await insertEntity('ent-receipt-4');
-    const first = await insertReceipt('ent-receipt-4', 'submitter-a');
-    const second = await insertReceipt('ent-receipt-4', 'submitter-b', first.receipt_hash);
-    await insertReceipt('ent-receipt-4', 'submitter-c', second.receipt_hash);
+    const entity = crypto.randomUUID();
+    const first = await insertReceipt(entity);
+    const second = await insertReceipt(entity, first.receipt_hash);
+    await insertReceipt(entity, second.receipt_hash);
     const { rows } = await query(
-      `SELECT count(*) FROM receipts WHERE entity_id = $1`, ['ent-receipt-4'],
+      `SELECT count(*) FROM receipts WHERE entity_id = $1`, [entity],
     );
     expect(parseInt(rows[0].count, 10)).toBe(3);
   });
 
   it('refuses two children of the same receipt-chain predecessor', async () => {
     await insertEntity('ent-receipt-fork');
-    const root = await insertReceipt('ent-receipt-fork', 'submitter-a');
-    await insertReceipt('ent-receipt-fork', 'submitter-b', root.receipt_hash);
+    const entity = crypto.randomUUID();
+    const root = await insertReceipt(entity);
+    await insertReceipt(entity, root.receipt_hash);
     await expect(
-      insertReceipt('ent-receipt-fork', 'submitter-c', root.receipt_hash),
+      insertReceipt(entity, root.receipt_hash),
     ).rejects.toThrow(/idx_receipts_single_child_per_parent|duplicate key/i);
   });
 });
@@ -2802,6 +2804,92 @@ describe.skipIf(SKIP)('DB invariant: generic Trust Receipt consume is atomic', (
       organizationId,
       registryBindings,
     })).rejects.toThrow('trust_receipt_registry_facts_invalid');
+  });
+
+  it('stores both requests of a two-person receipt or neither, and consumes it for both approvers', async () => {
+    const suffix = crypto.randomBytes(8).toString('hex');
+    const pairOrganizationId = `org-two-people-${suffix}`;
+    const pairActionHash = crypto.randomBytes(32).toString('hex');
+    const receiptId = `tr_${crypto.randomBytes(16).toString('hex')}`;
+    const people = ['ada', 'ben', 'cleo'].map((name) => ({
+      approver_id: `approver-${name}-${suffix}`,
+      authority_id: crypto.randomUUID(),
+      credential_id: `credential-${name}-${suffix}`,
+    }));
+    for (const person of people) {
+      await query(
+        `INSERT INTO approver_credentials
+           (organization_id, approver_id, credential_id, public_key_spki, key_class, valid_from)
+         VALUES ($1, $2, $3, 'pair-spki', 'A', now() - interval '1 day')`,
+        [pairOrganizationId, person.approver_id, person.credential_id],
+      );
+      await query(
+        `INSERT INTO authorities
+           (authority_id, key_id, public_key, role, status, valid_from,
+            organization_id, subject_type, subject_ref, assurance_class)
+         VALUES ($1, $2, 'pair-pk', 'approver', 'active', now() - interval '1 day', $3, 'human_approver', $4, 'A')`,
+        [person.authority_id, `authority-key-${person.approver_id}`, pairOrganizationId, person.approver_id],
+      );
+    }
+    const record = (rows) => query(
+      `INSERT INTO audit_events (event_type, actor_id, actor_type, target_type, target_id, action, after_state)
+       SELECT row ->> 'event_type', row ->> 'actor_id', 'principal', 'trust_receipt', $1, 'test', row -> 'after_state'
+       FROM jsonb_array_elements($2::jsonb) AS row`,
+      [receiptId, JSON.stringify(rows)],
+    );
+    await record([{
+      event_type: 'guard.trust_receipt.created',
+      actor_id: 'pair-creator',
+      after_state: {
+        organization_id: pairOrganizationId,
+        action_type: 'large_payment_release',
+        action_hash: pairActionHash,
+        signoff_required: true,
+        signoff_tier: 'dual',
+        required_assurance: 'A',
+        quorum_policy: null,
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      },
+    }]);
+
+    // The rows POST /api/v1/signoffs/request writes for approver_ids, in one
+    // statement (tests/two-person-approval.test.ts pins their shape).
+    const requests = (pair) => pair.map((person, index) => ({
+      event_type: 'guard.signoff.requested',
+      actor_id: 'pair-creator',
+      after_state: {
+        signoff_id: `sig-${person.approver_id}`,
+        approver_id: person.approver_id,
+        action_hash: pairActionHash,
+        quorum: { required: 2, ...(index > 0 ? { approver_id: person.approver_id } : {}) },
+      },
+    }));
+    const [ada, ben, cleo] = people;
+    await record(requests([ada, ben]));
+    for (const again of [requests([ada, ben]), requests([cleo, ada]), requests([cleo])]) {
+      await expect(record(again)).rejects.toMatchObject({ code: '23505' });
+    }
+    const asked = await query(
+      `SELECT after_state ->> 'approver_id' AS approver_id FROM audit_events
+       WHERE target_id = $1 AND event_type = 'guard.signoff.requested' ORDER BY 1`,
+      [receiptId],
+    );
+    expect(asked.rows.map((row) => row.approver_id)).toEqual([ada.approver_id, ben.approver_id]);
+
+    await record([ada, ben].map((person) => ({
+      event_type: 'guard.signoff.approved',
+      actor_id: person.approver_id,
+      after_state: {
+        signoff_id: `sig-${person.approver_id}`, approver_id: person.approver_id, approved_action_hash: pairActionHash,
+      },
+    })));
+    const consumed = await consumeTrustReceiptAsServiceRole({
+      receiptId,
+      actionHash: pairActionHash,
+      organizationId: pairOrganizationId,
+      registryBindings: [ada, ben].map((person) => ({ ...person, role: null, required_assurance: 'A' })),
+    });
+    expect(consumed.rows[0].consumed).toMatchObject({ receipt_id: receiptId });
   });
 
   it('uses post-lock wall clock when a bound Class-A credential expires while consume waits', async () => {

@@ -76,6 +76,7 @@ def issue_receipt(action_type: str, approver: str) -> dict:
         "subject": "agent:cosa-l5-plane",
         "created_at": _now_iso(),
         "claim": {"action_type": action_type, "outcome": "allow_with_signoff", "approver": approver},
+        "authorization": {"status": "approved", "signoff_required": True, "approver_id": approver},
     }
     sig = _APPROVER_SK.sign(canonicalize(payload).encode("utf-8"))
     return {"@version": "EP-RECEIPT-v1", "payload": payload, "signature": {"algorithm": "Ed25519", "value": _b64u(sig)}}
@@ -103,6 +104,10 @@ def authorize(action_type: str, receipt: dict | None, consumed: set) -> str:
         raise ReceiptRequired(f"receipt authorizes '{claim.get('action_type')}', not '{action_type}'")
     if claim.get("outcome") not in ("allow", "allow_with_signoff"):
         raise ReceiptRequired(f"outcome '{claim.get('outcome')}' is not an approval")
+    record = receipt["payload"].get("authorization")       # `allow_with_signoff` alone does not say the human approved
+    state = record.get("status") if isinstance(record, dict) else None
+    if state not in ("approved", "approved_pending_consume") and (state or claim["outcome"] == "allow_with_signoff"):
+        raise ReceiptRequired(f"the receipt records no usable approval (authorization.status: {state!r})")
     rid = (receipt.get("payload") or {}).get("receipt_id")
     if rid in consumed:                                    # one-time consumption (replay refusal)
         raise ReceiptRequired(f"receipt {rid} already consumed (replay)")

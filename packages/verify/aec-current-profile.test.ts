@@ -538,3 +538,87 @@ test('AEC07 a native result that could not evaluate VERIFIED is NOT_EVALUATED, n
     assert.deepEqual([fact.native_verification, fact.acceptance, fact.reasons, fact.eligible], ['NOT_EVALUATED', 'NOT_EVALUATED', [reason], false], reason);
   }
 });
+
+// ---------------------------------------------------------------------------
+// A signature over a denial is VERIFIED evidence of a denial. It is never an
+// approval, and the person who gave it is never one of the counted people.
+// ---------------------------------------------------------------------------
+function ceremony(context: any, key: crypto.KeyObject, rpId: string, origin: string) {
+  const challenge = crypto.createHash('sha256').update(canonicalizeStrictJson(context), 'utf8').digest().toString('base64url');
+  const clientData = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin, crossOrigin: false }));
+  const authData = Buffer.concat([crypto.createHash('sha256').update(rpId).digest(), Buffer.from([0x05, 0, 0, 0, 0])]);
+  const signedBytes = Buffer.concat([authData, crypto.createHash('sha256').update(clientData).digest()]);
+  return { authenticator_data: authData.toString('base64url'), client_data_json: clientData.toString('base64url'),
+    signature: crypto.sign('sha256', signedBytes, key).toString('base64url') };
+}
+const deviceKey = () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  return { privateKey, spki: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') };
+};
+
+test('both evaluators refuse an ep-quorum of signed refusals, which stays VERIFIED evidence', async () => {
+  const rp = { rp_id: 'rp.example', allowed_origins: ['https://rp.example'] };
+  const seats = [{ role: 'cfo', approver: 'ep:approver:one' }, { role: 'controller', approver: 'ep:approver:two' }];
+  const policy = { mode: 'threshold', required: 2, distinct_humans: true, window_sec: 3600, approvers: seats };
+  const run = async (decisions: unknown[]) => {
+    const approvers: Record<string, any> = {};
+    const members = seats.map(({ role, approver }, index) => {
+      const key = deviceKey();
+      approvers[key.spki] = { approver_id: approver, public_key: key.spki, roles: [role], status: 'active',
+        valid_from: '2026-01-01T00:00:00Z', valid_to: '2027-01-01T00:00:00Z' };
+      const context = { ep_version: '1.0', context_type: 'ep.signoff.v1', action_hash: ACTION, policy: 'pinned-policy',
+        nonce: `n${index}`, approver, initiator: 'ep:agent:other', decision: decisions[index],
+        issued_at: '2026-09-06T11:59:00.000Z', expires_at: '2026-09-06T12:05:00.000Z' };
+      return { role, approver_public_key: key.spki, signoff: { '@type': 'ep.signoff', context,
+        webauthn: ceremony(context, key.privateKey, rp.rp_id, rp.allowed_origins[0]) } };
+    });
+    const profile = { ...rp, policy, context_policy: 'pinned-policy', max_age_sec: 300,
+      registry_checked_at: '2026-09-06T11:59:30Z', max_registry_age_sec: 300, approvers };
+    const chain = { '@version': 'EP-AEC-v1', action, components: [{ type: 'ep-quorum', evidence: { '@type': 'ep.quorum', action_hash: ACTION, policy, members } }] };
+    const legacy = aec.verifyAuthorizationChain(chain, { requirement: 'ep-quorum', expectedAction: action, verificationTime: NOW, policiesByType: { 'ep-quorum': profile } });
+    const current = await (aec as any).createAuthorizationChainEvaluator({
+      requirement: requirement({ expression: 'ep-quorum', freshness_sec: {}, required_bindings: [],
+        role_constraints: [{ type: 'distinct-subject-quorum', component_type: 'ep-quorum', threshold: 2, subject_id_source: 'native-verifier' }] }),
+      nativeVerifiers: { 'ep-quorum': { profile: { id: 'native-quorum', revision: '1', native_format_revision: 'EP-QUORUM-v1' }, trustSnapshot: { policy: profile } } },
+    }).evaluate(chain, inputs());
+    const [fact] = current.replay.facts;
+    return [legacy.satisfied, current.satisfied, fact.native_verification, fact.acceptance, fact.subject_ids];
+  };
+  assert.deepEqual(await run(['approved', 'approved']), [true, true, 'VERIFIED', 'ACCEPTED', ['ep:approver:one', 'ep:approver:two']]);
+  for (const decisions of [['denied', 'denied'], ['approved', 'rejected'], ['approved', 'maybe']]) {
+    assert.deepEqual(await run(decisions), [false, false, 'VERIFIED', 'REJECTED', []], decisions.join());
+  }
+});
+
+test('a signed denial inside a valid receipt is not a second human subject', async () => {
+  const corpus = JSON.parse(fs.readFileSync(new URL('../../conformance/vectors/aec-role.v1.json', import.meta.url), 'utf8'));
+  const run = async (decision: string) => {
+    const v = structuredClone(corpus.vectors.find((c: any) => c.id === 'accept_pinned_human_receipt'));
+    const profile = v.policies_by_type['ep-receipt'];
+    const receipt = v.aec_chain.components[0].evidence;
+    const second = deviceKey();
+    const [firstEntry] = Object.values(profile.approver_keys) as any[];
+    profile.approver_keys['ep:key:second#1'] = { ...firstEntry, approver_id: 'ep:approver:second', public_key: second.spki };
+    // One approval is enough for this receipt, so it verifies either way.
+    const context = { ...receipt.contexts[0], approver: 'ep:approver:second', approver_index: 2, nonce: 'second-person', decision };
+    receipt.contexts.push(context);
+    receipt.signoffs.push({ context_hash: digest(context), key_class: 'A', approver_key_id: 'ep:key:second#1',
+      signed_at: receipt.signoffs[0].signed_at, webauthn: ceremony(context, second.privateKey, profile.rp_id, profile.allowed_origins[0]) });
+    delete receipt.log_proof;
+    const logKey = crypto.generateKeyPairSync('ed25519');
+    profile.log_public_key = logKey.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    const leaf = `sha256:${crypto.createHash('sha256').update(Buffer.concat([Buffer.from([0]), Buffer.from(canonicalizeStrictJson(receipt))])).digest('hex')}`;
+    const checkpoint: any = { tree_size: 1, root_hash: leaf, log_key_id: 'test-log', merkle_alg: 'EP-MERKLE-v2' };
+    checkpoint.log_signature = crypto.sign(null, crypto.createHash('sha256').update(canonicalizeStrictJson(checkpoint)).digest(), logKey.privateKey).toString('base64url');
+    receipt.log_proof = { alg: 'EP-MERKLE-v2', leaf_hash: leaf, leaf_index: 0, inclusion_path: [], checkpoint };
+    const result = await (aec as any).createAuthorizationChainEvaluator({
+      requirement: requirement({ expression: 'ep-receipt', freshness_sec: {}, required_bindings: [],
+        role_constraints: [{ type: 'distinct-subject-quorum', component_type: 'ep-receipt', threshold: 2, subject_id_source: 'native-verifier' }] }),
+      nativeVerifiers: { 'ep-receipt': { profile: { id: 'native-receipt', revision: '1', native_format_revision: 'Trust-Receipt' }, trustSnapshot: { policy: profile } } },
+    }).evaluate(v.aec_chain, { expectedAction: v.aec_chain.action, verificationTime: v.verification_time });
+    const [fact] = result.replay.facts;
+    return [result.satisfied, fact.native_verification, fact.acceptance, fact.subject_ids];
+  };
+  assert.deepEqual(await run('approved'), [true, 'VERIFIED', 'ACCEPTED', ['ep:approver:dir', 'ep:approver:second']]);
+  assert.deepEqual(await run('denied'), [false, 'VERIFIED', 'ACCEPTED', ['ep:approver:dir']]);
+});

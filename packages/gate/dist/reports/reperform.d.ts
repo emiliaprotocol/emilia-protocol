@@ -23,6 +23,9 @@ export declare const REPERFORMANCE_VERSION = "EP-GATE-REPERFORMANCE-v1";
  * @param {object} [o]
  * @param {string[]} [o.issuerKeys=[]]  pinned base64url SPKI issuer keys, sourced
  *   by the AUDITOR out of band — never from the entries themselves
+ * @param {string|string[]} [o.audience] the value, or values, that name the audited
+ *   relying party in receipts, sourced by the auditor like the keys. Without it a
+ *   receipt that names an audience is reported as `receipt:audience_unpinned`.
  * @param {number|function} [o.now=Date.now]  clock for generated_at (pin for determinism)
  * @param {object} [o.approverKeys={}] auditor-pinned identity-bound approver keys
  * @param {string|null} [o.rpId] bind carried WebAuthn assertions to this relying-party id
@@ -33,8 +36,9 @@ export declare const REPERFORMANCE_VERSION = "EP-GATE-REPERFORMANCE-v1";
  *   { chain: {ok, entries, head}, receipts: {reverified, failed, not_reverifiable},
  *     counts: {allows, denies, replays_blocked, by_action_type}, ... }
  */
-export declare function reperformEvidence(entries?: any[], { issuerKeys, approverKeys, now, rpId, allowedOrigins, quorumPolicy, quorumPolicies, }?: {
+export declare function reperformEvidence(entries?: any[], { issuerKeys, audience, approverKeys, now, rpId, allowedOrigins, quorumPolicy, quorumPolicies, }?: {
     issuerKeys?: string[];
+    audience?: string | readonly string[] | null;
     approverKeys?: Record<string, any>;
     now?: number | (() => number);
     rpId?: string | null;

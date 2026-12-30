@@ -264,6 +264,7 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
     const issuerKey = operator.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
     expect(verifyEmiliaReceipt(result.receipt, {
       trustedKeys: [issuerKey],
+      audience: 'ep:org:tenant-a:production',
       action: 'payment.release',
       actionHash: EXACT_HASH,
       requiredFields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],
@@ -348,6 +349,28 @@ describe('EP-APPROVAL-v1 terminal evidence', () => {
     expect(pending).toEqual({ status: 'pending' });
     expect(denied).toEqual({ status: 'denied' });
     expect(expired).toEqual({ status: 'expired' });
+  });
+
+  it.each([
+    ['two people', { signoff_tier: 'dual' }],
+    ['a quorum', { quorum_policy: { mode: 'threshold', required: 2, approvers: [] } }],
+  ])('never answers approved after one approval of a receipt that needs %s', (_label, requirement) => {
+    const events = timeline();
+    Object.assign(events[0].after_state, requirement);
+    const signer = (payload) => ({ '@version': 'EP-RECEIPT-v1' as const, payload, signature: { value: 'signed' } });
+    expect(deriveApprovalStatus(row(), events, new Date('2026-07-21T19:10:00.000Z'), { signer })).toEqual({ status: 'pending' });
+    expect(deriveApprovalStatus(row(), events, new Date('2026-07-21T20:00:00.000Z'), { signer })).toEqual({ status: 'expired' });
+  });
+
+  it('is not approved by an approval that consume would refuse', () => {
+    const refused = {
+      satisfied: false, required: 1, counted: [], undetermined: false, registryBindings: [], authorityFacts: null,
+      refusal: { status: 403, code: 'authority_invalid', detail: 'no authority' },
+    };
+    expect(deriveApprovalStatus(row(), timeline(), new Date('2026-07-21T19:10:00.000Z'), {
+      signer: (payload) => ({ '@version': 'EP-RECEIPT-v1', payload, signature: { value: 'signed' } }),
+      approval: refused,
+    })).toEqual({ status: 'pending' });
   });
 
   it('preserves indeterminate as non-retry-safe even after the ceremony expiry', () => {

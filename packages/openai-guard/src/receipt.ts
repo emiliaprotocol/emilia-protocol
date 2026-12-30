@@ -2,22 +2,25 @@
 /**
  * @emilia-protocol/openai-guard/receipt — EMILIA's real v1 signoff ceremony.
  *
- * Thin, faithful clients for the live v1 endpoints (verified against the actual
- * route handlers in the repo — not invented):
+ * Thin, faithful clients for the live v1 endpoints. tests/signoff-request-clients.test.ts
+ * in the repository puts their requests to the real route handlers:
  *
  *   mintReceipt    → POST /api/v1/trust-receipts            (runs the verified policy engine server-side)
  *   requestSignoff → POST /api/v1/signoffs/request          (on a signoff_required receipt)
- *   approveSignoff → POST /api/v1/signoffs/{signoffId}/approve   (a different authenticated principal)
+ *   approveSignoff → POST /api/v1/signoffs/{signoffId}/approve   (the named approver's own API key)
  *   rejectSignoff  → POST /api/v1/signoffs/{signoffId}/reject
  *
- * Flow: mint a pre-action receipt → if `signoff_required`, request signoff → a
- * different authenticated principal approves (EMILIA enforces separation of
- * duty) → proceed. This bearer-authenticated route does not by itself establish
- * human presence or user verification. Offline-verify a signed
+ * Flow: mint a pre-action receipt → if `signoff_required`, request signoff from a
+ * named approver → that person decides on their own device, at
+ * /signoff/{signoffId} → proceed. approveSignoff and rejectSignoff take an API key
+ * in place of the device. That does not establish human presence, and the service
+ * refuses it when the receipt requires Class A. Offline-verify a signed
  * EP-RECEIPT-v1 with @emilia-protocol/verify.
  *
  * Every call needs an EP API key (Authorization: Bearer …).
  */
+
+import { redirectTarget } from './redirect.js';
 
 const DEFAULT_BASE = 'https://www.emiliaprotocol.ai';
 type AnyRecord = Record<string, any>;
@@ -44,12 +47,17 @@ async function epPost(base: string, pathname: string, apiKey: string, body: AnyR
   const res = await doFetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    redirect: 'manual',
     body: JSON.stringify(body || {}),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const target = redirectTarget(res, endpoint);
+    const detail = target
+      ? `redirected to ${target}; redirects are refused. Set base to the address that serves the API.`
+      : data.detail || data.title || JSON.stringify(data).slice(0, 160);
     const err: Error & { status?: number; body?: unknown } = (
-      new Error(`EMILIA ${pathname} ${res.status}: ${data.detail || data.title || JSON.stringify(data).slice(0, 160)}`)
+      new Error(`EMILIA ${pathname} ${res.status}: ${detail}`)
     );
     err.status = res.status;
     err.body = data;
@@ -79,36 +87,45 @@ export function mintReceipt({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsec
 /**
  * Request signoff on a receipt that came back signoff_required=true.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, receipt_id?: string, comment?: string, expires_in_minutes?: number }} [o]
+ * approver_id names the person who has to decide: the ID they enrolled with
+ * (3-128 letters, digits or : _ . @ -). The service requires it, except for a
+ * receipt minted with a quorum_policy, which names its own approvers.
+ *
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, receipt_id?: string, approver_id?: string, comment?: string, expires_in_minutes?: number }} [o]
  */
-export function requestSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, receipt_id, comment, expires_in_minutes }: AnyRecord = {}): Promise<AnyRecord> {
+export function requestSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, receipt_id, approver_id, comment, expires_in_minutes }: AnyRecord = {}): Promise<AnyRecord> {
   if (!apiKey) throw new Error('requestSignoff: apiKey is required');
   if (!receipt_id) throw new Error('requestSignoff: receipt_id is required');
-  return epPost(base, '/api/v1/signoffs/request', apiKey, { receipt_id, comment, expires_in_minutes }, fetchImpl, allowInsecureHttp);
+  return epPost(base, '/api/v1/signoffs/request', apiKey, { receipt_id, approver_id, comment, expires_in_minutes }, fetchImpl, allowInsecureHttp);
 }
 
 /**
- * A DIFFERENT authenticated principal approves the signoff. This software/API-key
- * path enforces separation of duty, but does not prove human presence. Use the
- * WebAuthn approval route or mobile ceremony when Class-A evidence is required.
+ * The named approver approves the signoff with their own API key. This
+ * software/API-key path enforces separation of duty, but does not prove human
+ * presence. When the receipt requires Class A, the service refuses it and the
+ * approver has to sign on their device.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, comment?: string }} [o]
+ * approved_action_hash is the action_hash of the receipt being approved.
+ *
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, approved_action_hash?: string, comment?: string }} [o]
  */
-export function approveSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, signoff_id, comment }: AnyRecord = {}): Promise<AnyRecord> {
+export function approveSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, signoff_id, approved_action_hash, comment }: AnyRecord = {}): Promise<AnyRecord> {
   if (!apiKey) throw new Error("approveSignoff: apiKey is required (the approving human's key)");
   if (!signoff_id) throw new Error('approveSignoff: signoff_id is required');
-  return epPost(base, `/api/v1/signoffs/${encodeURIComponent(signoff_id)}/approve`, apiKey, { comment }, fetchImpl, allowInsecureHttp);
+  if (!approved_action_hash) throw new Error('approveSignoff: approved_action_hash is required (the action_hash of the receipt)');
+  return epPost(base, `/api/v1/signoffs/${encodeURIComponent(signoff_id)}/approve`, apiKey, { approved_action_hash, comment }, fetchImpl, allowInsecureHttp);
 }
 
 /**
- * Reject a signoff.
+ * Reject a signoff, on the same terms as approveSignoff.
  *
- * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, comment?: string }} [o]
+ * @param {{ apiKey?: string, base?: string, fetchImpl?: typeof fetch, allowInsecureHttp?: boolean, signoff_id?: string, approved_action_hash?: string, comment?: string }} [o]
  */
-export function rejectSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, signoff_id, comment }: AnyRecord = {}): Promise<AnyRecord> {
+export function rejectSignoff({ apiKey, base = DEFAULT_BASE, fetchImpl, allowInsecureHttp, signoff_id, approved_action_hash, comment }: AnyRecord = {}): Promise<AnyRecord> {
   if (!apiKey) throw new Error('rejectSignoff: apiKey is required');
   if (!signoff_id) throw new Error('rejectSignoff: signoff_id is required');
-  return epPost(base, `/api/v1/signoffs/${encodeURIComponent(signoff_id)}/reject`, apiKey, { comment }, fetchImpl, allowInsecureHttp);
+  if (!approved_action_hash) throw new Error('rejectSignoff: approved_action_hash is required (the action_hash of the receipt)');
+  return epPost(base, `/api/v1/signoffs/${encodeURIComponent(signoff_id)}/reject`, apiKey, { approved_action_hash, comment }, fetchImpl, allowInsecureHttp);
 }
 
 /**

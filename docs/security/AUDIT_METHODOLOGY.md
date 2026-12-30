@@ -84,7 +84,12 @@ All 86 red team cases in `docs/conformance/RED_TEAM_CASES.md` were reviewed agai
 
 ### Phase 3: Concurrent and Race Condition Testing
 
-- **100-way concurrent consumption race**: 100 VUs simultaneously call `verify_handshake` on the same binding. Expected: exactly 1 succeeds, 99 get `already_consumed`. Tested in `tests/adversarial/concurrency.test.js` and `load-tests/binding-lock-contention.js`.
+- **Concurrent verification of one handshake**: one handshake must be accepted once, however many requests arrive together. Run again on 2026-12-30 on a developer machine, with PostgreSQL 16 and this repository's migrations (without those that need roles of the hosted platform). It was not run against production.
+  - 100 parallel requests to `POST /api/handshake/{id}/verify` for one handshake, through the route handlers, with scenario A of `load-tests/binding-lock-contention.js` and a stand-in for k6. One was accepted. The other 99 got that first answer again from the replay protection of the service, which was one process. The database held one result, and the binding was used once.
+  - 80 database connections that called `verify_handshake_writes` for one handshake at the same moment. One was accepted, and 79 were refused with `INVALID_STATE_TRANSITION`. Again one result, and the binding was used once.
+  - Not covered: several service processes in front of one database, and the hosted platform.
+  - `tests/concurrency-warfare.test.ts` covers the application logic with an in-memory stand-in for the database, so it does not test the database lock.
+  - Until 2026-12-30 the load test sent an empty body. The service as it is now rejects every such request, so that script could not show this.
 - **TOCTOU windows**: Authority revocation race (migration 073), binding expiry race (migration 071), binding consumption race (migration 069) — all tested with synthetic delay injection.
 
 ### Phase 4: Property-Based and Mutation Testing

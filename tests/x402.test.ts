@@ -21,8 +21,8 @@ function canon(v) {
   if (typeof v === 'object') return `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`;
   return JSON.stringify(v);
 }
-function mintReceipt(action, outcome, kp) {
-  const payload = { receipt_id: 'r_test', subject: 'agent:demo', created_at: new Date().toISOString(), claim: { action_type: action, outcome } };
+function mintReceipt(action, outcome, kp, members = {}) {
+  const payload = { receipt_id: 'r_test', subject: 'agent:demo', created_at: new Date().toISOString(), claim: { action_type: action, outcome }, ...members };
   const sig = crypto.sign(null, Buffer.from(canon(payload), 'utf8'), kp.privateKey).toString('base64url');
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: sig }, public_key: kp.publicKeyB64u };
 }
@@ -66,10 +66,17 @@ describe('EP × x402 — verify proof (fail closed)', () => {
 
   it('releases on a valid, action-bound bare EP-RECEIPT-v1', () => {
     const kp = ed25519();
-    const doc = mintReceipt('demo.delete_production_database', 'allow_with_signoff', kp);
+    const doc = mintReceipt('demo.delete_production_database', 'allow_with_signoff', kp, {
+      authorization: { status: 'approved', signoff_required: true },
+    });
     const r = verifyX402Proof(b64(doc), { allowInlineKey: true, action: 'demo.delete_production_database', allowedOutcomes: ['allow', 'allow_with_signoff'] });
     expect(r.ok).toBe(true);
     expect(r.profile).toBe('urn:ep:profile:receipt:v1');
+  });
+  it('refuses allow_with_signoff when the receipt records no approval', () => {
+    const doc = mintReceipt('demo.delete_production_database', 'allow_with_signoff', ed25519());
+    const r = verifyX402Proof(b64(doc), { allowInlineKey: true, action: 'demo.delete_production_database' });
+    expect(r).toMatchObject({ ok: false, reason: 'approval_not_recorded' });
   });
   it('rejects a bare receipt bound to the WRONG action', () => {
     const kp = ed25519();

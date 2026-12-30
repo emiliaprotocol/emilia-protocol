@@ -561,10 +561,12 @@ function assertStoredChallenge(challenge) {
     promptSetDigest: challenge.prompt_set_digest,
     answerDigest: challenge.answer_digest,
     randomNonce: challenge.random_nonce,
-    expiresAt: challenge.expires_at,
+    // The signed text. PostgreSQL returns the same instant in another notation.
+    expiresAt: challenge.resolution_context.expires_at,
   });
   const expectedChallenge = computeResolutionChallenge(challenge.resolution_context);
   return RELEASE_LOCK_ROUNDS.includes(challenge.round)
+    && Date.parse(challenge.expires_at) === Date.parse(challenge.resolution_context.expires_at)
     && timingSafeTextEqual(promptDigest, challenge.prompt_set_digest)
     && timingSafeTextEqual(envelopeHash, challenge.resolution_context.envelope_hash)
     && timingSafeTextEqual(expectedNonce, challenge.nonce)

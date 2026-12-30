@@ -250,7 +250,7 @@ describe('Release Lock migration contract', () => {
       "'EP-RELEASE-LOCK-EFFECT-CONTRACT-v1'",
     );
     expect(claim).toContain(
-      "p_effect_contract->'payees' @> v_draw.draw_action->'payees'",
+      "(p_effect_contract->'payees') @> (v_draw.draw_action->'payees')",
     );
     expect(claim).toContain(
       "p_effect_contract#>'{evidence,lien_waivers}'",

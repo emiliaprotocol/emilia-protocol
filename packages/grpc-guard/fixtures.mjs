@@ -55,12 +55,14 @@ export function mintReceipt(boundAction, canonicalAction, {
   createdAt = new Date().toISOString(),
   approver = 'jane@yourco.example',
   omitCanonicalAction = false,
+  audience,
 } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const payload = {
     receipt_id: receiptId,
     subject: 'agent:autonomous',
     created_at: createdAt,
+    ...(audience === undefined ? {} : { audience }),
     claim: {
       action_type: boundAction,
       outcome,
@@ -73,6 +75,8 @@ export function mintReceipt(boundAction, canonicalAction, {
         action_hash: approvalActionHash(canonicalAction),
       }),
     },
+    ...(outcome === 'allow_with_signoff'
+      ? { authorization: { status: 'approved', signoff_required: true, approver_id: approver } } : {}),
   };
   const value = crypto
     .sign(null, Buffer.from(canonicalizeStrictJson(payload), 'utf8'), privateKey)

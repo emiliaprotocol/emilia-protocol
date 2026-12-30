@@ -51,7 +51,7 @@ export default function CompareHumanLayerPage() {
           Approval plumbing answers &ldquo;did a human click approve?&rdquo; The approval lives in your application layer, and your code decides whether to honor it. EMILIA answers the harder question auditors, regulators, and fraud teams actually ask: <em>can anyone prove, later, that this exact irreversible action was authorized by an accountable, named human?</em>
         </p>
         <p className="ep-reveal" style={styles.body}>
-          It does that by binding the signoff to the exact action hash, consuming it once via nonce, enforcing separation of duty in the protocol, and minting an authorization receipt (formerly Trust Receipt) that verifies offline with pure math (Ed25519 + Merkle) &mdash; no account, no call home. The policy engine underneath is formally verified, and you can run the model checker yourself.
+          It does that by binding the signoff to the exact action hash, consuming it once via nonce, enforcing separation of duty in the protocol, and minting an authorization receipt (formerly Trust Receipt) that verifies offline with pure math (Ed25519 + Merkle) &mdash; no account, no call home. The protocol&rsquo;s core rules are checked with formal models, and you can run the model checker yourself.
         </p>
       </section>
 

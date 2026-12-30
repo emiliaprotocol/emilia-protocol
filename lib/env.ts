@@ -63,11 +63,19 @@ export function assertServerEnv(
 // SUPABASE
 // =============================================================================
 
-export function getSupabaseConfig(): { url: string | undefined; serviceRoleKey: string | undefined; anonKey: string | undefined } {
+export function getSupabaseConfig(): {
+  url: string | undefined;
+  serviceRoleKey: string | undefined;
+  anonKey: string | undefined;
+  postgrestDirect: boolean;
+} {
   return {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    // Supabase serves PostgREST under /rest/v1. An install that runs PostgREST
+    // itself (deploy/airgap) points the URL straight at it, without a prefix.
+    postgrestDirect: process.env.EP_POSTGREST_DIRECT === 'true',
   };
 }
 
@@ -203,43 +211,71 @@ export function getBlockchainConfig(): {
 // COMMIT SIGNING
 // =============================================================================
 
+// The label ("kid") of an operator signing key. Commits, receipts and Agent
+// Records carry the label of the key that signed them, and a verifier looks the
+// public key up by it. The closed shape has no spaces: the revocation route trims
+// the label it receives, so a label with one at the edge could never be revoked.
+const SIGNING_KEY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+const RESERVED_SIGNING_KEY_IDS = new Set(['constructor', 'prototype']);
+
+/** Label of the current key when no variable names one, and of the first key ever used. */
+export const DEFAULT_SIGNING_KEY_ID = 'ep-signing-key-1';
+
+export function isSigningKeyId(value: unknown): value is string {
+  return typeof value === 'string'
+    && SIGNING_KEY_ID.test(value)
+    && !RESERVED_SIGNING_KEY_IDS.has(value);
+}
+
 /**
- * Returns commit signing configuration from environment.
+ * Reads EP_COMMIT_SIGNING_KEYS: a JSON object of label -> public key (base64 of
+ * the raw 32-byte Ed25519 key). Throws when it is not strict JSON or not an object.
  *
- * EP_COMMIT_SIGNING_KEY: base64-encoded 32-byte Ed25519 seed (primary signing key)
- * EP_COMMIT_SIGNING_KEYS: JSON map of kid → base64 public keys for key rotation
- *   e.g. '{"ep-signing-key-1":"base64pubkey","ep-signing-key-2":"base64pubkey"}'
- *
- * In production, EP_COMMIT_SIGNING_KEY is REQUIRED. Its absence is a fatal error.
- * In dev/test, an ephemeral key is generated if absent.
- *
+ * An entry that cannot verify anything is left out and named in `unusable`, so
+ * that readiness can report it: a value that is not a 32-byte key (the longer
+ * SPKI form, for example), or a label that would pollute a prototype. The label
+ * is not held to isSigningKeyId(), because a KMS or HSM key is listed under its
+ * own id, which may be a long resource name. (HI-4)
  */
-export function getCommitSigningConfig(): {
+export function parseCommitVerificationKeys(raw: string): {
+  keys: Record<string, string>;
+  unusable: string[];
+} {
+  const parsed = parseStrictEnvJson(raw, 'EP_COMMIT_SIGNING_KEYS');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('EP_COMMIT_SIGNING_KEYS must be a JSON object of {kid: base64key}');
+  }
+  const keys: Record<string, string> = Object.create(null);
+  const unusable: string[] = [];
+  for (const [kid, value] of Object.entries(parsed)) {
+    const bytes = typeof value === 'string' ? Buffer.from(value, 'base64') : null;
+    if (!kid || kid === '__proto__' || kid === 'constructor' || kid === 'prototype' || bytes?.length !== 32) {
+      unusable.push(kid);
+      continue;
+    }
+    keys[kid] = bytes.toString('base64');
+  }
+  return { keys, unusable };
+}
+
+interface OperatorSigningKeys {
   signingKey: string | null;
   trustedKeys: Record<string, string> | null;
+  /** Labels in EP_COMMIT_SIGNING_KEYS whose entry cannot verify anything. */
+  unusableKeyIds: string[];
   isProduction: boolean;
-} {
+}
+
+function readOperatorSigningKeys(): OperatorSigningKeys {
   const signingKey = process.env.EP_COMMIT_SIGNING_KEY || null;
   const isProductionEnv = process.env.NODE_ENV === 'production';
 
   let trustedKeys: Record<string, string> | null = null;
+  let unusableKeyIds: string[] = [];
   const trustedKeysRaw = process.env.EP_COMMIT_SIGNING_KEYS;
   if (trustedKeysRaw) {
     try {
-      const parsed = parseStrictEnvJson(trustedKeysRaw, 'EP_COMMIT_SIGNING_KEYS');
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('EP_COMMIT_SIGNING_KEYS must be a JSON object of {kid: base64key}');
-      }
-      // Build a clean kid->key map: drop prototype-pollution keys and any
-      // non-string values, so a malformed/hostile env var can't inject a key or
-      // pollute Object.prototype. (HI-4)
-      const clean: Record<string, string> = Object.create(null);
-      for (const [kid, val] of Object.entries(parsed)) {
-        if (kid === '__proto__' || kid === 'constructor' || kid === 'prototype') continue;
-        if (typeof kid !== 'string' || typeof val !== 'string' || !val) continue;
-        clean[kid] = val;
-      }
-      trustedKeys = clean;
+      ({ keys: trustedKeys, unusable: unusableKeyIds } = parseCommitVerificationKeys(trustedKeysRaw));
     } catch (e: any) {
       if (isProductionEnv) {
         throw new Error('EP_COMMIT_SIGNING_KEYS contains invalid JSON or structure');
@@ -248,44 +284,78 @@ export function getCommitSigningConfig(): {
     }
   }
 
-  return { signingKey, trustedKeys, isProduction: isProductionEnv };
+  return { signingKey, trustedKeys, unusableKeyIds, isProduction: isProductionEnv };
 }
 
-const AGENT_RECORD_SIGNING_KEY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
-const DEFAULT_AGENT_RECORD_SIGNING_KEY_ID = 'ep-signing-key-1';
-const RESERVED_AGENT_RECORD_SIGNING_KEY_IDS = new Set(['constructor', 'prototype']);
+/**
+ * Returns commit signing configuration from environment.
+ *
+ * EP_COMMIT_SIGNING_KEY: base64-encoded 32-byte Ed25519 seed of the current key
+ * EP_COMMIT_SIGNING_KEY_ID: label of that key; ep-signing-key-1 when unset
+ * EP_COMMIT_SIGNING_KEYS: JSON map of label → base64 public key, so that what
+ *   other keys signed stays verifiable across a rotation
+ *   e.g. '{"ep-signing-key-1":"base64pubkey","ep-signing-key-2":"base64pubkey"}'
+ *
+ * A new key needs a new label (docs/operations/KEY_MANAGEMENT.md).
+ *
+ * In production, EP_COMMIT_SIGNING_KEY is REQUIRED. Its absence is a fatal error.
+ * In dev/test, an ephemeral key is generated if absent.
+ *
+ */
+export function getCommitSigningConfig(): OperatorSigningKeys & { signingKeyId: string } {
+  const signingKeyId = process.env.EP_COMMIT_SIGNING_KEY_ID || DEFAULT_SIGNING_KEY_ID;
+  if (!isSigningKeyId(signingKeyId)) {
+    throw new Error(
+      'EP_COMMIT_SIGNING_KEY_ID must be 1 to 64 letters, digits, ".", "_", ":" or "-", starting with a letter or digit',
+    );
+  }
+  return { ...readOperatorSigningKeys(), signingKeyId };
+}
 
+/**
+ * One label names one key. When EP_COMMIT_SIGNING_KEYS lists another key under
+ * the label of the current one, whatever is signed now could not be verified by
+ * its label, so every signer refuses. Returns what is wrong, or null.
+ */
+export function signingKeyIdConflict(
+  config: { signingKeyId: string; trustedKeys: Record<string, string> | null },
+  publicKeyBase64: string,
+): string | null {
+  const listed = config.trustedKeys?.[config.signingKeyId];
+  if (listed === undefined || listed === publicKeyBase64) return null;
+  return `EP_COMMIT_SIGNING_KEYS lists a different public key under "${config.signingKeyId}", `
+    + 'the label of the current EP_COMMIT_SIGNING_KEY. A new key needs a new label: see '
+    + 'EP_COMMIT_SIGNING_KEY_ID and EP_AGENT_RECORD_SIGNING_KEY_ID in docs/operations/KEY_MANAGEMENT.md.';
+}
+
+/** The Agent Record schema takes the same closed label shape. */
 export function isAgentRecordSigningKeyId(value: unknown): value is string {
-  return typeof value === 'string'
-    && AGENT_RECORD_SIGNING_KEY_ID.test(value)
-    && !RESERVED_AGENT_RECORD_SIGNING_KEY_IDS.has(value);
+  return isSigningKeyId(value);
 }
 
 /**
  * Agent Record signer configuration.
  *
- * EP_AGENT_RECORD_SIGNING_KEY_ID identifies the current EP_COMMIT_SIGNING_KEY
- * in every newly signed Agent Record. The legacy fixed id remains the default
- * when the variable is unset, while an explicitly configured id is restricted
- * to the same closed ASCII shape enforced by the Agent Record schema.
+ * Agent Records are signed with the current EP_COMMIT_SIGNING_KEY, so they carry
+ * its label, EP_COMMIT_SIGNING_KEY_ID, unless EP_AGENT_RECORD_SIGNING_KEY_ID gives
+ * them their own. The legacy fixed id remains the default when both are unset,
+ * and a configured id is restricted to the closed ASCII shape enforced by the
+ * Agent Record schema.
  */
-export function getAgentRecordSigningConfig(): {
-  signingKeyId: string;
-  signingKey: string | null;
-  trustedKeys: Record<string, string> | null;
-  isProduction: boolean;
-} {
+export function getAgentRecordSigningConfig(): OperatorSigningKeys & { signingKeyId: string } {
   const signingKeyId = process.env.EP_AGENT_RECORD_SIGNING_KEY_ID
-    || DEFAULT_AGENT_RECORD_SIGNING_KEY_ID;
+    || process.env.EP_COMMIT_SIGNING_KEY_ID
+    || DEFAULT_SIGNING_KEY_ID;
   if (!isAgentRecordSigningKeyId(signingKeyId)) {
     throw Object.assign(
       new Error(
-        'EP_AGENT_RECORD_SIGNING_KEY_ID must use the safe Agent Record key-id shape',
+        'EP_AGENT_RECORD_SIGNING_KEY_ID (or EP_COMMIT_SIGNING_KEY_ID when that is unset) '
+        + 'must use the safe Agent Record key-id shape',
       ),
       { code: 'agent_record_operator_key_id_invalid' },
     );
   }
-  return { signingKeyId, ...getCommitSigningConfig() };
+  return { ...readOperatorSigningKeys(), signingKeyId };
 }
 
 /**
@@ -301,11 +371,11 @@ export function getAgentRecordCreationCapability(): string | null {
 // GOVERNMENT / HIGH-ASSURANCE DEPLOYMENT
 // =============================================================================
 
-function splitKeyList(raw: string): string[] {
+function splitKeyList(raw: string, label = 'trusted issuer keys'): string[] {
   if (!raw) return [];
   if (raw.trim().startsWith('[')) {
-    const parsed = parseStrictEnvJson(raw, 'trusted issuer keys');
-    if (!Array.isArray(parsed)) throw new Error('trusted issuer keys must be a JSON array or comma-separated list');
+    const parsed = parseStrictEnvJson(raw, label);
+    if (!Array.isArray(parsed)) throw new Error(`${label} must be a JSON array or comma-separated list`);
     return parsed.map((v) => String(v).trim()).filter(Boolean);
   }
   return raw.split(',').map((v) => v.trim()).filter(Boolean);
@@ -317,6 +387,8 @@ function splitKeyList(raw: string): string[] {
  */
 export function getGovVerifierConfig(): {
   trustedIssuerKeys: string[];
+  /** Whom a receipt has to be for (docs/trust-receipt-spec.md, section 2.1). null: not set. */
+  audience: string[] | null;
   govStrict: boolean;
   rpId: string | null;
   allowedOrigins: string[];
@@ -337,8 +409,12 @@ export function getGovVerifierConfig(): {
     if (isProduction()) throw new Error(`EP_WEBAUTHN_ALLOWED_ORIGINS invalid: ${e.message}`);
     envLogger.warn(`ENV WARNING: EP_WEBAUTHN_ALLOWED_ORIGINS invalid (${e.message}), ignoring`);
   }
+  // Unlike a list that can be ignored while developing: a value that is set and cannot
+  // be read, or that names nobody, never counts as "not set".
+  const rawAudience = (process.env.EP_RECEIPT_AUDIENCE || '').trim();
   return {
     trustedIssuerKeys,
+    audience: rawAudience ? splitKeyList(rawAudience, 'EP_RECEIPT_AUDIENCE') : null,
     // Gov-strict is an EXPLICIT deployment mode (EP_GOV_STRICT=true), not auto-on
     // for any production build. Non-demo guarded endpoints still require pinned
     // issuer keys; /api/demo/* is the only self-signed playground.
@@ -469,7 +545,11 @@ export function getAuditRetentionConfig(): { hotDays: number; coldDays: number; 
  * Rate limiter deployment posture. High-assurance deployments must use a
  * durable/shared backend, not per-instance memory.
  */
-export function getRateLimitConfig(): { durableRequired: boolean; trustedClientIpHeader: string | null } {
+export function getRateLimitConfig(): {
+  durableRequired: boolean;
+  trustedClientIpHeader: string | null;
+  postgres: { endpoint: string; serviceRoleKey: string } | null;
+} {
   const configuredHeader = process.env.EP_TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase() || null;
   const allowedHeaders = new Set(['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'fly-client-ip']);
   return {
@@ -483,7 +563,20 @@ export function getRateLimitConfig(): { durableRequired: boolean; trustedClientI
     trustedClientIpHeader: configuredHeader && allowedHeaders.has(configuredHeader)
       ? configuredHeader
       : null,
+    postgres: getPostgresRateLimiter(),
   };
+}
+
+/**
+ * EP_RATE_LIMIT_BACKEND=postgres keeps the counters in the deployment's own
+ * database, for installs that cannot reach Upstash (deploy/airgap). It is never
+ * inferred, and the database needs deploy/airgap/sql/rate-limit.sql.
+ */
+function getPostgresRateLimiter(): { endpoint: string; serviceRoleKey: string } | null {
+  const { url, serviceRoleKey, postgrestDirect } = getSupabaseConfig();
+  if (process.env.EP_RATE_LIMIT_BACKEND !== 'postgres' || !url || !serviceRoleKey) return null;
+  const base = `${url.replace(/\/+$/, '')}${postgrestDirect ? '' : '/rest/v1'}`;
+  return { endpoint: `${base}/rpc/take_rate_limit`, serviceRoleKey };
 }
 
 /**
@@ -567,9 +660,9 @@ export function getSecretBoxKey(): string | null {
 
 export function getEPConfig(): { apiUrl: string; apiKey: string; baseUrl: string } {
   return {
-    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://emiliaprotocol.ai',
+    apiUrl: process.env.EP_AUTO_RECEIPT_URL || 'https://www.emiliaprotocol.ai',
     apiKey: process.env.EP_API_KEY || '',
-    baseUrl: process.env.EP_BASE_URL || 'https://emiliaprotocol.ai',
+    baseUrl: process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai',
   };
 }
 
@@ -639,9 +732,8 @@ export function getApprovalAcquisitionConfig(): {
 // =============================================================================
 
 /**
- * Shared secret for authenticating machine-to-machine auto-submit requests.
- * Must be set in production. In development, a missing key causes requests
- * to be rejected with 401.
+ * Not needed. /api/receipts/auto-submit takes an API key and refuses this secret,
+ * because it is not a registered entity. It is read only to tell its holder so.
  */
 export function getAutoSubmitSecret(): string | null {
   return process.env.EP_AUTO_SUBMIT_SECRET || null;
@@ -661,6 +753,34 @@ export function getCronSecret(): string | null {
 
 export function getGitHubToken(): string | null {
   return process.env.GITHUB_TOKEN || null;
+}
+
+// =============================================================================
+// PUBLIC SOURCE REVISION
+// =============================================================================
+
+/**
+ * The commit of the public emiliaprotocol/emilia-protocol repository that this
+ * build's code came from, or null when the build names none. /proof states it
+ * and pins its source links to it.
+ *
+ * VERCEL_GIT_COMMIT_SHA is no substitute: it is a commit of the deployed
+ * repository, which may be private. That commit is refused here as well, unless
+ * this repository is the one deployed.
+ *
+ * The NEXT_PUBLIC_ prefix makes Next inline the value into server code, so one
+ * set only for the build still reaches a page that renders per request.
+ */
+export function getPublicSourceRevision(): string | null {
+  const revision = process.env.NEXT_PUBLIC_EMILIA_SOURCE_REVISION;
+  if (!revision) return null;
+  const deployedRepository = `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`;
+  if (!/^[0-9a-f]{40}$/.test(revision)
+      || (revision === process.env.VERCEL_GIT_COMMIT_SHA && deployedRepository !== 'emiliaprotocol/emilia-protocol')) {
+    envLogger.warn('ENV WARNING: NEXT_PUBLIC_EMILIA_SOURCE_REVISION is not a full public commit id, ignoring');
+    return null;
+  }
+  return revision;
 }
 
 // =============================================================================

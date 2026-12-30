@@ -27,6 +27,7 @@ function envelope({ not_after }) {
                 bounds: { max_reach_cm: 80 }, window: { not_before: nowSec - 1, not_after },
             },
         },
+        authorization: { status: 'approved', signoff_required: true, approver_id: 'ep:approver:floor-supervisor' },
     };
     return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value: crypto.sign(null, Buffer.from(canon(payload), 'utf8'), privateKey).toString('base64url') } };
 }
