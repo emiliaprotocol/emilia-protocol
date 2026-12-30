@@ -24,6 +24,7 @@ Historical entries below retain the labels used when they were written.
 - `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
   read that form as the row ID of another entity. A key whose entity ID is another entity's
   row ID no longer authenticates.
+- The database refuses such an entity ID too (migration `20261230120000`).
 
 ### Breaking: a check answers what is true now, and a handshake needs its levels
 

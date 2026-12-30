@@ -19,8 +19,18 @@ for (const [what, entity_id] of [['a row ID', row], ['a row ID in capitals', row
   check(`is refused at registration: ${what}`, answered(answer, 400, 'must not have the form of a UUID'), shown(answer));
 }
 const namesake = await register('namesake');
+let stored = 'stored';
+try {
+  sql(`UPDATE entities SET entity_id = '${row}' WHERE entity_id = '${namesake.id}'`);
+} catch (error) {
+  stored = String(error.stderr ?? error.message);
+}
+check('is refused by the database', stored.includes('entity_id_has_row_id_form'), stored);
+
 // One that was stored before this rule.
+sql(`ALTER TABLE entities DISABLE TRIGGER entity_id_is_not_a_row_id`);
 sql(`UPDATE entities SET entity_id = '${row}' WHERE entity_id = '${namesake.id}'`);
+sql(`ALTER TABLE entities ENABLE TRIGGER entity_id_is_not_a_row_id`);
 for (const [what, path, body] of [
   ['at the gate', '/api/trust/gate', { entity_id: row, action: 'install' }],
   ['for a trust profile', `/api/trust/profile/${row}`, undefined],
