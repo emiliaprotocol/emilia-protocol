@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { logger } from '../../../../../lib/logger.js';
@@ -124,6 +124,7 @@ export async function GET(
     });
   } catch (err) {
     logger.error('Trust profile error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

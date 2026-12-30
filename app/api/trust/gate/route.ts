@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { verifyDelegation } from '@/lib/delegation';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, TrustEvaluationError } from '@/lib/errors';
 import { buildTrustDecision } from '@/lib/trust-decision';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityActor } from '@/lib/auth-projections.js';
@@ -279,7 +279,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         } else {
           commit_ref = commitResult.commit_id;
         }
-      } catch {
+      } catch (err) {
+        logger.error('[trust/gate] pre-authorization could not be issued:', err);
         reasons.push('Pre-authorization could not be issued');
         decision = 'deny';
       }
@@ -331,6 +332,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }));
   } catch (err) {
     logger.error('[trust/gate] error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

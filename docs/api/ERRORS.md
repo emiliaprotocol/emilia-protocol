@@ -95,6 +95,8 @@ Retry-After: {seconds until window resets}
 |---|---|---|
 | `auth_service_unavailable` | Authentication service unavailable | Database error during API key lookup or entity lookup. Returned by every endpoint that checks an API key, Cloud keys included, instead of masquerading as "invalid key" |
 | `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | The store that counts requests (Upstash Redis, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`) is unreachable, and this endpoint's rate limit category in `middleware.ts` is fail-closed (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`; this covers almost every write route). The response body is `{"error":"Service temporarily unavailable — rate limiting backend offline","retry_after":60}` and does not contain this code. If production has no such store, the response is `429` instead |
+| `trust_evaluation_unavailable` | Trust evaluation is temporarily unavailable. Try again later. | Database error while reading an entity, its receipts, disputes or history. Returned by the trust, commit issuance, needs claim and badge (JSON) endpoints instead of masquerading as "entity not found" |
+| `need_lookup_failed`, `need_claim_failed` | The request could not be completed due to a server-side error. | Database error while reading or claiming a need. Returned instead of masquerading as "need not found" or "already claimed" |
 | `not_ready` | `{"status":"not_ready"}` | `/api/health` could not prove every production readiness dependency. The response intentionally omits dependency details. |
 
 ## Protocol Write Errors
@@ -123,6 +125,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 | Code | Status | Cause |
 |---|---|---|
 | `TRUST_EVALUATION_FAILED` | 500 | Trust evaluation failed in a context where it must not be skipped (commit issuance, policy gating) |
+| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
 
 ## Write Discipline Violations
 

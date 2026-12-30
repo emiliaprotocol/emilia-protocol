@@ -86,7 +86,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             extensions: { _protocol_version: 'EP/1.1-v2' },
           }));
         }
-      } catch { /* fall through to simple evaluation */ }
+      } catch (err) {
+        // Deployments without the full schema land here on every call, and the
+        // simple evaluation below serves them. In an outage its lookup fails too.
+        logger.warn('[trust/evaluate] canonical evaluation failed, using the simple one:', err);
+      }
     }
 
     // Simple evaluation fallback — works with minimal federation schema
@@ -95,9 +99,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .from('entities')
       .select('entity_id, display_name, emilia_score, total_receipts')
       .eq('entity_id', body.entity_id)
-      .single();
+      .maybeSingle();
 
-    if (error || !entity) {
+    if (error) {
+      logger.error('[trust/evaluate] entity lookup failed:', error);
+      return EP_ERRORS.TRUST_UNAVAILABLE();
+    }
+    if (!entity) {
       return EP_ERRORS.NOT_FOUND('Entity');
     }
 

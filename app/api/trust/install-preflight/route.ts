@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, TrustEvaluationError } from '@/lib/errors';
 import { buildTrustDecision } from '@/lib/trust-decision';
 import { authenticateRequest } from '@/lib/supabase';
 import { isDemoEntity } from '@/lib/demo-entities';
@@ -102,6 +102,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     }));
   } catch (err) {
     logger.error('Pre-action enforcement error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

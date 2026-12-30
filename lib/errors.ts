@@ -58,11 +58,13 @@ export function epDbError(
   error: unknown,
   logContext?: string | null,
 ): NextResponse {
-  const err = error as { message?: string; detail?: string; code?: string } | null | undefined;
+  const err = error as { message?: string; detail?: string; details?: string; code?: string } | null | undefined;
   logger.error(`[${logContext || code}] datastore error`, {
     code,
     message: err?.message ?? String(error),
-    detail: err?.detail ?? null,
+    // supabase-js puts the reason of an unreachable database in `details`, with
+    // an empty code. Beside a real SQL code, `details` can quote row values.
+    detail: err?.detail ?? (err?.code ? null : err?.details) ?? null,
     dbCode: err?.code ?? null,
   });
   return epProblem(status, code, 'The request could not be completed due to a server-side error.');
@@ -80,6 +82,9 @@ export const EP_ERRORS = {
   // The key could not be looked up (authenticateRequest() answers status 503).
   // Never report that as an invalid key: the caller would replace one that works.
   AUTH_UNAVAILABLE: (): NextResponse => epProblem(503, 'auth_service_unavailable', 'Authentication service unavailable'),
+  // Trust data could not be read (TrustEvaluationError). Never report that as a
+  // missing entity: nobody knows whether it is missing.
+  TRUST_UNAVAILABLE: (): NextResponse => epProblem(503, 'trust_evaluation_unavailable', 'Trust evaluation is temporarily unavailable. Try again later.'),
   GONE: (reason?: string | null): NextResponse => epProblem(410, 'gone', reason),
 };
 

@@ -411,7 +411,7 @@ describe('Operational Failure Modeling', () => {
       expect(typeof result.valid).toBe('boolean');
     });
 
-    it('evaluation still works when dispute table is unavailable (non-blocking dispute fetch)', async () => {
+    it('evaluation works when the disputes lookup finds nothing', async () => {
       const client = buildEvaluationClient({
         disputes: () => ({
           select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
@@ -427,6 +427,23 @@ describe('Operational Failure Modeling', () => {
       const result = await canonicalEvaluate('test-entity', { includeDisputes: true });
       expect(result.entity_id).toBe('test-entity');
       expect(result.score).toBeDefined();
+    });
+
+    it('evaluation fails closed when the disputes lookup fails', async () => {
+      const client = buildEvaluationClient({
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+          in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, count: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { canonicalEvaluate } = await import('../lib/canonical-evaluator.js');
+
+      await expect(canonicalEvaluate('test-entity', { includeDisputes: true }))
+        .rejects.toMatchObject({ name: 'TrustEvaluationError', code: 'DISPUTES_LOOKUP_FAILED' });
     });
 
     it('system clearly distinguishes trust-bearing failures from telemetry failures', () => {

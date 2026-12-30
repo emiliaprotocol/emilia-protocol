@@ -92,6 +92,19 @@ Historical entries below retain the labels used when they were written.
   invalid still gets `401`.
 - What to change: do not replace a key because of a `503`.
 
+### A database outage is not a missing entity
+
+- When the entity, its receipts, its disputes or its history cannot be read, the trust,
+  commit issuance and needs claim endpoints and the JSON badge answer
+  `503 trust_evaluation_unavailable`. Until now they answered `404` "Entity not found",
+  `POST /api/trust/gate` answered `deny` with that reason, and the badge said that there is
+  no receipt. A failed look at the disputes counted as "no disputes". The SVG badge says
+  "temporarily unavailable" and is not cached then.
+- An entity that does not exist is answered as before.
+- The open disputes of a predecessor are counted. They were looked up by the wrong id.
+- What to change: treat a `503` as "not decided", never as "allow". The SDKs already raise
+  an error for it.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
-import { canonicalEvaluate } from '@/lib/canonical-evaluator';
+import { canonicalEvaluate, type CanonicalEvaluateResult } from '@/lib/canonical-evaluator';
 import crypto from 'crypto';
 import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { generateEmbedding } from '@/lib/providers/embeddings';
@@ -128,12 +128,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (needPolicy && matches.length > 0) {
       // Evaluate each candidate against the canonical trust evaluator — same trust brain as trust/profile and needs/claim
       const evaluated = await Promise.all(matches.map(async (m) => {
-        const evaluation = await canonicalEvaluate(m.entity_id, {
-          context: needContext,
-          policy: needPolicy,
-          includeDisputes: false,
-          includeEstablishment: true,
-        });
+        let evaluation: CanonicalEvaluateResult = {};
+        let failures: string[];
+        try {
+          evaluation = await canonicalEvaluate(m.entity_id, {
+            context: needContext,
+            policy: needPolicy,
+            includeDisputes: false,
+            includeEstablishment: true,
+          });
+          failures = evaluation.policyResult?.failures || [];
+        } catch (err) {
+          // The need is stored by now, so an error here would invite a retry
+          // that stores it twice. A candidate nobody could check is not allowed.
+          logger.error('Need broadcast: candidate could not be evaluated:', err);
+          failures = ['trust_evaluation_unavailable'];
+        }
 
         const decision = evaluation.policyResult?.pass ? 'allow' : 'deny';
         return {
@@ -145,8 +155,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           confidence: evaluation.confidence || 'pending',
           effective_evidence: evaluation.effectiveEvidence || 0,
           context_used: evaluation.contextUsed || (needContext ? needContext : 'global'),
-          reasons: evaluation.policyResult?.failures || [],
-          failures: evaluation.policyResult?.failures || [],
+          reasons: failures,
+          failures,
           warnings: evaluation.policyResult?.warnings || [],
         };
       }));
