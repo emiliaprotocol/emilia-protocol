@@ -103,7 +103,7 @@ the product useful but are not part of the trust protocol.
 | 2 | `/api/entities/search` | GET | Entities | Search entities |
 | 3 | `/api/entities/{entityId}/auto-receipt` | GET | Entities | Get auto-receipt config |
 | 4 | `/api/entities/{entityId}/auto-receipt` | POST | Entities | Update auto-receipt config |
-| 5 | `/api/receipts/auto-submit` | POST | Receipts | Batch auto-submit behavioral receipts |
+| 5 | `/api/receipts/auto-submit` | POST | Receipts | Submit a batch of receipts about other entities |
 | 6 | `/api/trust/install-preflight` | POST | Software Trust | Software pre-action enforcement (experimental) |
 | 7 | `/api/trust/zk-proof` | POST | Trust | Generate a commitment trust proof |
 | 8 | `/api/trust/zk-proof` | GET | Trust | Verify a commitment trust proof |

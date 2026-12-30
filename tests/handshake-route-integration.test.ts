@@ -41,6 +41,8 @@ function createMockSupabase(partyResult = { data: { id: 'party-1' } }) {
   const chain = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockResolvedValue(partyResult),
   };
   return { from: vi.fn().mockReturnValue(chain), _chain: chain };
@@ -137,6 +139,8 @@ import { POST as presentPost } from '@/app/api/handshake/[handshakeId]/present/r
 import { POST as verifyPost } from '@/app/api/handshake/[handshakeId]/verify/route';
 import { POST as revokePost } from '@/app/api/handshake/[handshakeId]/revoke/route';
 import { GET as detailGet } from '@/app/api/handshake/[handshakeId]/route';
+import { GET as policiesGet } from '@/app/api/handshake-policies/route';
+import { HandshakeError } from '@/lib/handshake/errors';
 
 // ============================================================================
 // Reset mocks before each test
@@ -286,6 +290,19 @@ describe('POST /api/handshake (create)', () => {
     expect(res.status).toBe(201);
     const json = await responseJson(res);
     expect(json.handshake_id).toBe('eph_test_123');
+  });
+
+  it('8. says where the policy IDs are when policy_id is not one', async () => {
+    mockInitiateHandshake.mockRejectedValueOnce(Object.assign(new Error('Policy not found'), {
+      name: 'HandshakeError', status: 400, code: 'POLICY_NOT_FOUND',
+    }));
+    const req = createMockRequest('POST', 'http://localhost/api/handshake', { ...validBody, policy_id: 'standard' });
+    const res = await createPost(req);
+
+    expect(res.status).toBe(404);
+    expect((await responseJson(res)).error).toMatchObject({
+      code: 'EP-5001', detail: expect.stringContaining('GET /api/handshake-policies'),
+    });
   });
 });
 
@@ -537,5 +554,104 @@ describe('POST /api/handshake/:id/revoke', () => {
     expect(callArgs[0]).toBe('eph_revoke_321');
     expect(callArgs[1]).toBe('policy_violation');
     expect(callArgs[2]).toBe('test-entity-123');
+  });
+});
+
+describe('What went wrong: the caller is told about a mistake, and never about the database', () => {
+  const handshakeId = '11111111-1111-4111-8111-111111111111';
+  const mockParams = { params: Promise.resolve({ handshakeId }) };
+  const at = (path, body) => createMockRequest(body ? 'POST' : 'GET', `http://localhost/api/handshake/${path}`, body);
+  const create = () => createPost(at('', {
+    mode: 'mutual',
+    policy_id: '22222222-2222-4222-8222-222222222222',
+    parties: [{ role: 'initiator', entity_ref: 'test-entity-123' }, { role: 'verifier', entity_ref: 'ent_2' }],
+  }));
+  const present = () => presentPost(at(`${handshakeId}/present`, {
+    party_role: 'initiator', presentation_type: 'self_asserted', claims: { name: 'A' },
+  }), mockParams);
+  const verify = () => verifyPost(at(`${handshakeId}/verify`, {}), mockParams);
+  const revoke = () => revokePost(at(`${handshakeId}/revoke`, { reason: 'late' }), mockParams);
+  const detail = () => detailGet(at(handshakeId), mockParams);
+  const partyLookupFails = (error) => mockGetServiceClient.mockReturnValue(createMockSupabase({ data: null, error }));
+  const notAUuid = { code: '22P02', message: 'invalid input syntax for type uuid: "x"' };
+
+  it.each([
+    ['present', present, mockAddPresentation, "Cannot add presentation to handshake in 'rejected' state"],
+    ['verify', verify, mockVerifyHandshake, "Cannot verify handshake in 'rejected' state"],
+  ])('%s: 409 for a handshake that has its verdict', async (_, call, library, message) => {
+    library.mockRejectedValueOnce(new HandshakeError(message, 409, 'INVALID_STATE'));
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatchObject({ code: 'EP-3003', detail: message });
+  });
+
+  it('revoke: 409 for a handshake that has its verdict', async () => {
+    mockRevokeHandshake.mockRejectedValueOnce(new HandshakeError('Handshake is no longer revocable', 409, 'INVALID_STATE'));
+    const res = await revoke();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      type: 'https://emiliaprotocol.ai/errors/invalid_state', status: 409, detail: 'Handshake is no longer revocable',
+    });
+  });
+
+  it.each([
+    ['present', present, mockAuthorizeHandshakePresent],
+    ['verify', verify, mockAuthorizeHandshakeVerify],
+  ])('%s: 400 for an ID that is not a UUID', async (_, call, guard) => {
+    guard.mockRejectedValueOnce(new HandshakeError('The handshake ID must be a UUID', 400, 'INVALID_HANDSHAKE_ID'));
+    const res = await call();
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatchObject({ code: 'EP-2001', detail: 'The handshake ID must be a UUID' });
+  });
+
+  it('detail and revoke: 400 for an ID that is not a UUID', async () => {
+    partyLookupFails(notAUuid);
+    const read = await detail();
+    expect(read.status).toBe(400);
+    expect((await read.json()).error).toMatchObject({ code: 'EP-2001', detail: 'The handshake ID must be a UUID' });
+    const revoked = await revoke();
+    expect(revoked.status).toBe(400);
+    expect((await revoked.json()).detail).toBe('The handshake ID must be a UUID');
+    expect(mockGetHandshake).not.toHaveBeenCalled();
+    expect(mockRevokeHandshake).not.toHaveBeenCalled();
+  });
+
+  it('create: 400 when the parties do not fit the mode', async () => {
+    const message = 'Mutual mode requires at least one responder party';
+    mockInitiateHandshake.mockRejectedValueOnce(new HandshakeError(message, 400, 'MUTUAL_REQUIRES_RESPONDER'));
+    const res = await create();
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatchObject({ code: 'EP-2001', detail: message });
+  });
+
+  it('verify: a body of null counts as an empty one', async () => {
+    const res = await verifyPost(new Request(`http://localhost/api/handshake/${handshakeId}/verify`, {
+      method: 'POST', body: 'null',
+    }), mockParams);
+    expect(res.status).toBe(200);
+    expect(mockVerifyHandshake.mock.calls[0][1]).toMatchObject({ nonce: null, payload: null });
+  });
+
+  it.each([
+    ['create', create, mockInitiateHandshake],
+    ['present', present, mockAddPresentation],
+    ['verify', verify, mockVerifyHandshake],
+    ['revoke', revoke, mockRevokeHandshake],
+  ])('%s: 500 without the message when the database fails', async (_, call, library) => {
+    library.mockRejectedValueOnce(new HandshakeError('Failed to write: relation "secret_table" does not exist', 500, 'DB_ERROR'));
+    const res = await call();
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('secret_table');
+  });
+
+  it('handshake-policies: 500 without the message when the database fails', async () => {
+    const client = createMockSupabase();
+    client._chain.order = vi.fn()
+      .mockReturnValueOnce(client._chain)
+      .mockResolvedValueOnce({ data: null, error: { message: 'relation "secret_table" does not exist' } });
+    mockGetServiceClient.mockReturnValue(client);
+    const res = await policiesGet(createMockRequest('GET', 'http://localhost/api/handshake-policies'));
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('secret_table');
   });
 });

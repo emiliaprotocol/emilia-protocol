@@ -62,6 +62,9 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname),
     },
+    // mcp-server/ may have its own install. A mock of the SDK in tests/ has to be
+    // the copy its index.ts loads, as in CI, where only the root one is installed.
+    dedupe: ['@modelcontextprotocol/sdk'],
   },
   test: {
     globals: true,

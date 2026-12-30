@@ -3,7 +3,7 @@ import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
 import { deliverTenantEvent } from '@/lib/cloud/webhooks';
-import { epProblem, EP_ERRORS, epDbError } from '@/lib/errors';
+import { AuthUnavailableError, epDbError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
 
@@ -85,6 +85,7 @@ export async function POST(request: NextRequest) {
       tenant_id: auth.tenantId,
     }, { status });
   } catch (err) {
+    if (err instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (err.name === 'CloudAuthorizationError') {
       return epProblem(403, 'forbidden', err.message);
     }

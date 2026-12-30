@@ -47,7 +47,6 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 
 | Variable | Purpose | Example |
 |---|---|---|
-| `EP_AUTO_SUBMIT_SECRET` | Shared secret for machine-to-machine `/api/receipts/auto-submit` auth | 64+ char random string |
 | `CRON_SECRET` | Authenticates the scheduled jobs. Vercel Cron sends it once it is set, but does not create it | 16+ char random string |
 | `EP_COMMIT_SIGNING_KEY` | Base64-encoded 32-byte Ed25519 seed for commit signing | Base64 string |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | Application-only Agent Record creation authorization; must match the private database capability | `earc1_` + 64 lowercase hex |
@@ -62,12 +61,14 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for key rotation | `null` |
+| `EP_COMMIT_SIGNING_KEY_ID` | Label (`kid`) of the current commit signing key; a new key needs a new one | `ep-signing-key-1` |
+| `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for [key rotation](KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key) | `null` |
 | `EP_RATE_LIMIT_BACKEND` | `postgres` counts requests in the deployment's own database instead of Upstash. Only for installs without egress, whose database has `deploy/airgap/sql/rate-limit.sql` | unset |
 | `EP_POSTGREST_DIRECT` | `true` when `NEXT_PUBLIC_SUPABASE_URL` points at PostgREST itself, which serves no `/rest/v1` prefix (see `deploy/airgap`) | `false` |
 | `EP_API_KEY` | Platform-level API key | `''` |
 | `EP_BASE_URL` | Base URL of this EP instance | `https://www.emiliaprotocol.ai` |
-| `EP_AUTO_RECEIPT_URL` | URL for auto-receipt submission | `https://www.emiliaprotocol.ai` |
+| `EP_AUTO_SUBMIT_SECRET` | Not needed. `/api/receipts/auto-submit` takes an API key and refuses this secret | N/A |
+| `EP_AUTO_RECEIPT_URL` | Receipt server for the MCP server's automatic receipts. The EMILIA service does not accept them | `https://www.emiliaprotocol.ai` |
 | `BASE_NETWORK` | Blockchain network for anchoring (`sepolia` or `mainnet`) | `sepolia` |
 | `EP_WALLET_PRIVATE_KEY` | Wallet private key for blockchain anchoring | N/A |
 | `EP_BLOCKCHAIN_SIGNING_MODE` | Blockchain transaction signer (`env`, `kms`, or `hsm`) | `env` |
@@ -93,9 +94,6 @@ npm install
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-
-# Auto-submit (required for production)
-EP_AUTO_SUBMIT_SECRET=your-64-char-random-secret
 
 # Cron (required for production; Vercel does not set it for you)
 CRON_SECRET=your-cron-secret
@@ -148,10 +146,11 @@ Defined in `vercel.json`. Times are UTC.
 | `/api/cron/expire` | Every hour | Expires bilateral confirmations and continuity claims past their deadline, moves disputes with no response by their deadline to `under_review`, and deletes expired Agent Adoption sessions |
 | `/api/cron/trust-desk-monitor` | Daily at 13:00 | Emails customers when their published trust page is within 30 days of expiry, and again when it has expired |
 | `/api/cron/collusion-scan` | Mondays at 08:00 | Scans receipts for signs of collusion and records high and medium findings in `security_events` |
+| `/api/cron/webhook-retry` | Every 5 minutes | Sends failed webhook deliveries again when they are due, and marks them `failed` after the last attempt or after 24 hours ([Retry Policy](../api/WEBHOOKS.md#retry-policy)) |
 
 Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token. In production the anchor job also needs Upstash Redis, for the lease that keeps two runs from overlapping; `EP_RATE_LIMIT_BACKEND=postgres` does not replace it.
 
-Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
+Four of the five are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
 
 ## Deployment Checklist
 
@@ -159,7 +158,7 @@ Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`)
 
 - [ ] All required environment variables are set (see matrix above)
 - [ ] `EP_COMMIT_SIGNING_KEY` is set (without it the application starts, but it is not ready and cannot sign)
-- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (if it is malformed the application starts but cannot sign, and `/api/health` does not detect it)
+- [ ] `EP_COMMIT_SIGNING_KEYS` is usable if set: valid JSON, only public keys, and no other key under the current label (otherwise the application starts, but it is not ready)
 - [ ] `EP_AGENT_RECORD_CREATION_CAPABILITY` is configured in Vercel and matches the one-way private database capability
 - [ ] `NEXT_PUBLIC_APP_URL` is the canonical HTTPS production origin
 - [ ] `SSO_STATE_SECRET`, `SSO_SESSION_SECRET`, and `TRUST_DESK_SESSION_SECRET` are distinct random production values

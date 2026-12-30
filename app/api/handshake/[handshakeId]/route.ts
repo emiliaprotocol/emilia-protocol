@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { getHandshake } from '@/lib/handshake';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
 import { epError } from '@/lib/errors/response';
 import { logger } from '../../../../lib/logger.js';
@@ -20,6 +20,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;
@@ -28,13 +29,17 @@ export async function GET(
     const supabase = getGuardedClient();
     const entityId = authEntityId(auth);
 
-    const { data: party } = await supabase
+    const { data: party, error: partyError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', entityId)
+      .limit(1) // an entity can have more than one role
       .maybeSingle();
 
+    if (partyError?.code === '22P02') {
+      return epError(EP_ERROR_CODES.INVALID_INPUT, 'The handshake ID must be a UUID');
+    }
     if (!party) {
       return epError(EP_ERROR_CODES.FORBIDDEN, 'Only parties to the handshake may view it');
     }

@@ -1,29 +1,32 @@
 /**
  * POST /api/receipts/auto-submit
  *
- * Lightweight, high-throughput endpoint for ingesting auto-generated behavioral receipts
- * from the EMILIA Protocol MCP server's AutoReceiptMiddleware.
+ * Takes a batch of behavioral receipts from an entity about other entities.
+ *
+ * The automatic receipts of the EMILIA Protocol MCP server (AutoReceiptMiddleware)
+ * are not available here. Each is an entity's report about itself, and the
+ * canonical writer refuses those.
  *
  * SECURITY MODEL:
- *   - Authenticated via Bearer token OR x-ep-auto-key header.
- *     Bearer token: standard EP API key (Authorization: Bearer ep_live_...).
- *     x-ep-auto-key: a shared machine secret (EP_AUTO_SUBMIT_SECRET env var).
- *     At least one MUST be present and valid.
+ *   - Authenticated via Bearer token: standard EP API key (Authorization: Bearer ep_live_...).
+ *   - x-ep-auto-key is refused. EP_AUTO_SUBMIT_SECRET is a shared secret and not a
+ *     registered entity, and every receipt needs one as its submitter
+ *     (receipts.submitted_by). Giving it one is a decision about trust scores, not
+ *     a bug fix.
  *   - All writes go through the canonical writer (lib/canonical-writer.js),
  *     which enforces fraud checks, self-score prevention, dedup/idempotency,
  *     quota logic, attribution chains, and materialization.
- *   - Batch-first. Accepts up to 100 receipts per request to minimize HTTP overhead
- *     from high-frequency tool calls.
- *   - Immutable provenance. All auto-generated receipts are forced to provenance='unilateral'.
- *     They cannot claim bilateral status without counterparty confirmation via the
- *     standard bilateral confirmation flow.
+ *   - Batch-first. Accepts up to 100 receipts per request.
+ *   - Fixed provenance. Every receipt is stored as self_attested and cannot ask for
+ *     bilateral confirmation.
  *   - Fails open per receipt. A single invalid receipt never blocks the entire batch.
  *
  * Request body:
  *   { receipts: [receipt, ...] }   max 100 items
  *
  * Response:
- *   { accepted: N, rejected: M, receipt_ids: ['ep_rcpt_...', ...], errors: [...] }
+ *   { accepted: N, rejected: M, receipt_ids: ['ep_rcpt_...', ...], receipts: [...],
+ *     validation_errors?: [...], db_errors?: [...] }
  *
  * @license Apache-2.0
  */
@@ -31,24 +34,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { authenticateRequest } from '@/lib/supabase';
-import { authEntityActor } from '@/lib/auth-projections.js';
+import { authEntityActor, type AuthActor } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { epProblem, ProtocolWriteError } from '@/lib/errors';
+import { EP_ERRORS, epProblem, ProtocolWriteError } from '@/lib/errors';
 import { getAutoSubmitSecret } from '@/lib/env';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
 
-type AutoSubmitActor = {
-  id: any;
-  entity_id: any;
-  status?: string;
-  emilia_score?: number;
-} | null;
-
-type AutoSubmitAuthResult = {
-  actor?: AutoSubmitActor;
-  error?: string;
-};
+/** The entity that submits, or the response that refuses the request. */
+type AutoSubmitAuthResult =
+  | { actor: AuthActor | null; refusal?: undefined }
+  | { actor?: undefined; refusal: NextResponse };
 
 // readEpJson's inferred return type doesn't discriminate cleanly on `ok`
 // (lib/http/route-body.js is still untyped) — pin the real contract here and
@@ -73,67 +69,46 @@ const MAX_BODY_BYTES = 1024 * 1024;
 // ---------------------------------------------------------------------------
 
 /**
- * Authenticate the request via either:
- *   1. Standard Bearer token (Authorization: Bearer ep_live_...) — preferred.
- *   2. Shared machine secret (x-ep-auto-key header matching EP_AUTO_SUBMIT_SECRET).
+ * Authenticate the request by its Bearer token (Authorization: Bearer ep_live_...).
  *
- * Returns a minimal actor projection usable by the canonical writer, or an
- * error object. The authenticated database row never crosses this boundary.
- *
+ * Returns a minimal actor projection usable by the canonical writer, or the
+ * response that refuses the request. The authenticated database row never
+ * crosses this boundary.
  */
 async function authenticateAutoSubmit(request: NextRequest): Promise<AutoSubmitAuthResult> {
-  // Path 1: standard Bearer token (full API key auth with entity lookup)
   const authHeader = request.headers.get('authorization');
   if (authHeader?.startsWith('Bearer ep_')) {
     const auth = await authenticateRequest(request);
-    if (!auth.error) {
-      return { actor: authEntityActor(auth) };
-    }
     // If Bearer was provided but invalid, fail immediately — don't fall through
-    return { error: auth.error };
+    if (auth.status === 503) return { refusal: EP_ERRORS.AUTH_UNAVAILABLE() };
+    if (auth.error) return { refusal: epProblem(401, 'unauthorized', auth.error) };
+    return { actor: authEntityActor(auth) };
   }
 
-  // Path 2: shared machine secret via x-ep-auto-key header
   const autoKey = request.headers.get('x-ep-auto-key');
-  const secret = getAutoSubmitSecret();
-
   if (!autoKey) {
-    return {
-      error: 'Authentication required. Provide Authorization: Bearer ep_live_... or a valid x-ep-auto-key header.',
-    };
+    return { refusal: epProblem(401, 'unauthorized', 'Authentication required. Provide Authorization: Bearer ep_live_...') };
   }
 
+  // The secret is compared so that only its holder is told it is correct.
+  const secret = getAutoSubmitSecret();
   if (!secret) {
-    // Server-side misconfiguration — EP_AUTO_SUBMIT_SECRET not set
-    logger.error('[auto-submit] EP_AUTO_SUBMIT_SECRET is not configured');
-    return { error: 'Auto-submit authentication is not configured on this server' };
+    return { refusal: epProblem(401, 'unauthorized', 'x-ep-auto-key authentication is not configured on this server') };
   }
-
-  // Constant-time comparison to prevent timing attacks
-  if (autoKey.length !== secret.length || !timingSafeEqual(autoKey, secret)) {
-    return { error: 'Invalid x-ep-auto-key credential' };
+  if (!sameSecret(autoKey, secret)) {
+    return { refusal: epProblem(401, 'unauthorized', 'Invalid x-ep-auto-key credential. This header does not take an API key.') };
   }
-
-  // Machine credential authenticated — return a synthetic machine entity.
-  // The canonical writer uses submitter.id for self-score checks and
-  // dedup keys. The machine entity ID is a well-known sentinel that
-  // cannot collide with real entity UUIDs.
   return {
-    actor: {
-      id: 'ep_machine_auto_submit',
-      entity_id: 'ep_machine_auto_submit',
-      status: 'active',
-      emilia_score: 50,
-    },
+    refusal: epProblem(403, 'automatic_receipts_unavailable',
+      'This server does not store automatic receipts. The x-ep-auto-key credential is correct, but it is a '
+      + 'shared secret and not a registered entity, and every receipt needs one as its submitter.'),
   };
 }
 
-/**
- * Constant-time string comparison (prevents timing side-channels).
- */
-function timingSafeEqual(a: string, b: string): boolean {
-  const { timingSafeEqual: tse } = require('crypto');
-  return tse(Buffer.from(a), Buffer.from(b));
+/** Constant-time comparison. Hashing first makes the lengths equal for any input. */
+function sameSecret(a: string, b: string): boolean {
+  const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
+  return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +118,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 /**
  * POST /api/receipts/auto-submit
  *
- * Ingest a batch of auto-generated behavioral receipts.
+ * Ingest a batch of behavioral receipts.
  * This route is a thin transport adapter — all trust-bearing logic is
  * delegated to the canonical writer.
  *
@@ -154,9 +129,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Authenticate
     // -----------------------------------------------------------------
     const auth = await authenticateAutoSubmit(request);
-    if (auth.error) {
-      return epProblem(401, 'unauthorized', auth.error);
-    }
+    if (auth.refusal) return auth.refusal;
 
     // -----------------------------------------------------------------
     // Parse body

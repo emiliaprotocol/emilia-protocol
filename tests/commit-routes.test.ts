@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ============================================================================
@@ -17,9 +18,11 @@ const routeDbState = vi.hoisted(() => ({
   gateReadError: null,
   consumeData: [{ gate_ref: 'epc_gate_allow' }],
   consumeError: null,
+  revokedKeys: () => ({ data: [], error: null }),
 }));
 
-// Mock getServiceClient for gate_ref verification and atomic consumption.
+// Mock getServiceClient for gate_ref verification and atomic consumption, and
+// for the revoked labels that the key list looks up.
 vi.mock('@/lib/supabase', () => {
   const client = {
     from: vi.fn(() => ({
@@ -30,6 +33,7 @@ vi.mock('@/lib/supabase', () => {
         error: routeDbState.gateReadError,
       })),
       insert: vi.fn().mockResolvedValue({ error: null }),
+      in: vi.fn(async () => routeDbState.revokedKeys()),
     })),
     rpc: vi.fn(async () => ({
       data: routeDbState.consumeData,
@@ -143,6 +147,7 @@ beforeEach(() => {
   routeDbState.gateReadError = null;
   routeDbState.consumeData = [{ gate_ref: 'epc_gate_allow' }];
   routeDbState.consumeError = null;
+  routeDbState.revokedKeys = () => ({ data: [], error: null });
   const gateBindingHash = hashGateCommitBinding(buildGateCommitBindingFromIssueRequest({
     action_type: 'transact',
     entity_id: 'test-entity',
@@ -181,6 +186,63 @@ describe('GET /api/commit/keys — production-safe errors', () => {
     expect(res.status).toBe(500);
     expect(data.detail).toBe('Commit signing keys are temporarily unavailable');
     expect(serialized).not.toMatch(/EP_COMMIT_SIGNING_KEY|node -e|private|seed/i);
+  });
+});
+
+describe('GET /api/commit/keys — revoked keys', () => {
+  beforeEach(() => {
+    commitInternals.getAllTrustedKeys.mockReturnValue([
+      { kid: 'old-key', publicKeyBase64: 'old-public-key' },
+      { kid: 'new-key', publicKeyBase64: 'new-public-key' },
+    ]);
+  });
+
+  it.each([
+    [[], ['active', 'active']],
+    [['old-key'], ['revoked', 'active']],
+    [['new-key'], ['active', 'revoked']],
+    [['old-key', 'new-key'], ['revoked', 'revoked']],
+  ])('with %j revoked, lists the keys as %j', async (revoked, statuses) => {
+    routeDbState.revokedKeys = () => ({
+      data: revoked.map((kid) => ({ kid, revoked_at: '2026-12-30T00:00:00+00:00' })),
+      error: null,
+    });
+
+    const res = await keysRoute();
+    const { keys } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(mockServiceClient.from).toHaveBeenCalledWith('revoked_commit_keys');
+    expect(keys).toEqual([
+      { kid: 'old-key', algorithm: 'Ed25519', public_key_base64: 'old-public-key', status: statuses[0] },
+      { kid: 'new-key', algorithm: 'Ed25519', public_key_base64: 'new-public-key', status: statuses[1] },
+    ]);
+  });
+
+  it.each([
+    ['returns an error', () => ({ data: null, error: { message: 'relation "revoked_commit_keys" is unreachable' } })],
+    ['returns no rows object', () => ({ data: null, error: null })],
+    ['throws', () => { throw new Error('connect ECONNREFUSED 10.0.0.7:5432'); }],
+  ])('lists no key when the revocation lookup %s', async (_case, revokedKeys) => {
+    routeDbState.revokedKeys = revokedKeys;
+
+    const res = await keysRoute();
+    const data = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(data).toMatchObject({ status: 503, detail: 'Commit signing keys are temporarily unavailable' });
+    expect(data).not.toHaveProperty('keys');
+    expect(JSON.stringify(data)).not.toMatch(/active|public-key|revoked_commit_keys|ECONNREFUSED/);
+  });
+
+  it('publishes one rotation policy everywhere, and it does not vouch for what a revoked key signed', async () => {
+    const { rotation_policy: policy } = await (await keysRoute()).json();
+    const wellKnown = (name) => JSON.parse(readFileSync(new URL(`../public/.well-known/${name}`, import.meta.url), 'utf8'));
+
+    expect(policy.revocation_mechanism).toContain('Accept nothing it signed');
+    expect(policy.revocation_mechanism).not.toMatch(/remain verifiable|archived/);
+    expect(wellKnown('ep-trust.json').signing_keys.rotation_policy).toEqual(policy);
+    expect(wellKnown('ep-protocol.json').signing.rotation_policy).toEqual(policy);
   });
 });
 

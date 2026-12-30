@@ -19,7 +19,9 @@ import { POST as submitReceipt } from '../app/api/receipts/submit/route.js';
 import { POST as initiate } from '../app/api/handshake/route.js';
 import { POST as present } from '../app/api/handshake/[handshakeId]/present/route.js';
 import { POST as askGate } from '../app/api/trust/gate/route.js';
+import { POST as preflight } from '../app/api/trust/install-preflight/route.js';
 import { GET as checkReceipt } from '../app/api/verify/[receiptId]/route.js';
+import { canonicalResolveDispute, materializeTrustProfile } from '../lib/canonical-writer.js';
 import { logger } from '../lib/logger.js';
 import { databaseApi } from './helpers/database-api';
 import { createMigratedDatabase, type MigratedDatabase } from './helpers/migrated-database';
@@ -33,16 +35,20 @@ async function sql(text: string, values: unknown[] = []): Promise<any[]> {
 
 interface Entity { id: string; name: string; key: string }
 
+async function apiKey(entityId: string): Promise<string> {
+  const key = `ep_live_${randomBytes(32).toString('hex')}`;
+  await sql('INSERT INTO api_keys (entity_id, key_hash, key_prefix) VALUES ($1, $2, $3)',
+    [entityId, createHash('sha256').update(key).digest('hex'), key.slice(0, 16)]);
+  return key;
+}
+
 /** An entity with an API key. `name` is its public id, `id` the internal one. */
 async function entity(): Promise<Entity> {
   const name = `entity-${randomBytes(4).toString('hex')}`;
-  const key = `ep_live_${randomBytes(32).toString('hex')}`;
   const [{ id }] = await sql(
     `INSERT INTO entities (entity_id, display_name, description, entity_type, owner_id)
      VALUES ($1, $1, 'test', 'agent', 'owner') RETURNING id`, [name]);
-  await sql('INSERT INTO api_keys (entity_id, key_hash, key_prefix) VALUES ($1, $2, $3)',
-    [id, createHash('sha256').update(key).digest('hex'), key.slice(0, 16)]);
-  return { id, name, key };
+  return { id, name, key: await apiKey(id) };
 }
 
 /** A receipt that `submitter` left about `subject`. */
@@ -335,27 +341,76 @@ suite('routes that write', () => {
     });
   });
 
-  it('lowers the evidence of an entity while receipts about it are disputed', async () => {
-    const [subject, submitter] = [await trusted(), await entity()];
-    const ask = async () => {
+  describe('an open dispute', () => {
+    const ask = async (subject: Entity) => {
       const { body } = await send(askGate, { entity_id: subject.name, action: 'transact', policy: 'permissive' }, subject);
       return [body.decision, body.profile_summary.evidence_level];
     };
-    // A new receipt stores the profile of the entity, and the gate uses it for five minutes.
-    expect((await send(submitReceipt, {
-      entity_id: subject.name, transaction_ref: 'order-3', transaction_type: 'purchase', delivery_accuracy: 95,
-    }, submitter)).status).toBe(201);
-    const [decision, evidence] = await ask();
-    expect(decision).toBe('allow');
+    const receiptsAbout = async (subject: Entity) => (await sql(
+      'SELECT receipt_id FROM receipts WHERE entity_id = $1 AND submitter_established', [subject.id])).map((row) => row.receipt_id);
+    /** The entity that submitted a receipt. */
+    const submitterOf = async (receiptId: string): Promise<Entity> => {
+      const [{ id, name }] = await sql(
+        'SELECT e.id, e.entity_id AS name FROM entities e JOIN receipts r ON r.submitted_by = e.id WHERE r.receipt_id = $1', [receiptId]);
+      return { id, name, key: await apiKey(id) };
+    };
+    // A dispute lowers what a receipt counts from 0.27 to 30 percent of that.
+    const lower = (evidence: number, disputes: number) => expect.closeTo(evidence - disputes * 0.7 * 0.27, 1);
 
-    const receipts = await sql('SELECT receipt_id FROM receipts WHERE entity_id = $1 AND submitter_established LIMIT 5', [subject.id]);
-    const disputes = [];
-    for (const { receipt_id } of receipts) disputes.push((await dispute(receipt_id, subject)).body.dispute_id);
-    // Five of twenty receipts count 30 percent each.
-    expect(await ask()).toEqual(['deny', expect.closeTo(evidence - 5 * 0.7 * 0.27, 1)]);
+    it.each(['the entity it is about', 'the entity that submitted it'])('lowers what a receipt counts when %s files it', async (filer) => {
+      const subject = await trusted();
+      const receipts = await receiptsAbout(subject);
+      const [decision, evidence] = await ask(subject);
+      expect(decision).toBe('allow');
 
-    for (const dispute_id of disputes) expect((await send(withdraw, { dispute_id }, subject)).status).toBe(200);
-    expect(await ask()).toEqual(['allow', evidence]);
+      const filed: Array<[Entity, string]> = [];
+      for (const receiptId of receipts.slice(0, 5)) {
+        const party = filer === 'the entity it is about' ? subject : await submitterOf(receiptId);
+        filed.push([party, (await dispute(receiptId, party)).body.dispute_id]);
+      }
+      expect(await ask(subject)).toEqual(['deny', lower(evidence, 5)]);
+
+      for (const [party, dispute_id] of filed) expect((await send(withdraw, { dispute_id }, party)).status).toBe(200);
+      expect(await ask(subject)).toEqual(['allow', evidence]);
+    });
+
+    it('changes nothing when anybody else files it, until an operator decides it', async () => {
+      const [subject, outsider] = [await trusted(), await entity()];
+      const before = await ask(subject);
+      const filed = [];
+      for (const receiptId of (await receiptsAbout(subject)).slice(0, 3)) filed.push(await dispute(receiptId, outsider));
+
+      expect(filed.map(({ status, body }) => [status, body.filed_by_type])).toEqual(Array(3).fill([201, 'third_party']));
+      expect(await ask(subject)).toEqual(before);
+      // After seven days without a response a dispute is under review by itself.
+      await sql("UPDATE disputes SET status = 'under_review' WHERE entity_id = $1", [subject.id]);
+      await materializeTrustProfile(subject.id);
+      expect(await ask(subject)).toEqual(before);
+
+      await canonicalResolveDispute(filed[0].body.dispute_id, 'reversed', 'never happened', 'operator');
+      expect((await ask(subject))[1]).toBeCloseTo(before[1] - 0.27, 1);
+    });
+
+    it('fails the check of a software policy only when it counts', async () => {
+      const [software, outsider] = [await trusted(), await entity()];
+      await sql("UPDATE entities SET entity_type = 'mcp_server', software_meta = $2 WHERE id = $1", [software.id, {
+        registry_listed: true, server_card_present: true, publisher_verified: true, permission_class: 'read_only',
+      }]);
+      const failed = async () => (await send(
+        preflight, { entity_id: software.name, policy: 'mcp_server_safe_v1' }, software)).body.software_checks.failed;
+      const [first, second] = await receiptsAbout(software);
+
+      expect((await dispute(first, outsider)).status).toBe(201);
+      // A new account can also make itself a party: it submits a receipt and disputes that.
+      const { body } = await send(submitReceipt, {
+        entity_id: software.name, transaction_ref: 'order-4', transaction_type: 'purchase', delivery_accuracy: 10,
+      }, outsider);
+      expect((await dispute(body.receipt.receipt_id, outsider)).body.filed_by_type).toBe('affected_entity');
+      expect(await failed()).toEqual([]);
+
+      expect((await dispute(second, await submitterOf(second))).status).toBe(201);
+      expect(await failed()).toEqual(['active_disputes: 1 exceeds max 0']);
+    });
   });
 
   it('files a dispute from a commit', async () => {

@@ -256,15 +256,15 @@ Confidence levels communicate how much trust to place in the score itself, based
 
 ## 9. Dispute Dampening
 
-**Code path:** `lib/scoring-v2.js` lines 36-60, 207-210.
+**Code path:** `fetchDisputedReceiptIds()` in `lib/disputed-receipts.ts` and `computeTrustProfile()` in `lib/scoring-v2.ts`.
 
-**Mechanism:** Receipts under active dispute carry 30% weight (`DISPUTE_DAMPENING_FACTOR = 0.3`). A resolved dispute either restores the full weight (upheld or dismissed: the receipt stands, 1.0x) or excludes the receipt entirely (reversed, 0.0x). The weight changes as soon as a dispute is filed, withdrawn or resolved.
+**Mechanism:** A receipt under an open dispute carries 30% weight (`DISPUTE_DAMPENING_FACTOR = 0.3`) when two things hold: a party to the receipt filed the dispute (the entity that submitted it or the entity it is about), and the submitter was established. A resolved dispute either restores the full weight (upheld or dismissed: the receipt stands, 1.0x) or excludes the receipt entirely (reversed, 0.0x). The weight changes as soon as a dispute is filed, withdrawn or resolved.
+
+Every other open dispute is stored and shown, and has its effect when an operator resolves it. Anybody with an account can dispute a receipt about anybody, or submit a receipt and dispute that one. If these counted, a few accounts could lower the standing of any entity. `max_active_disputes` in a software policy counts by the same rule.
 
 **Why 30%:** A balance between two attack vectors:
-1. Filing false disputes to tank a competitor's score (mitigated by reducing disputed receipt weight rather than zeroing it)
+1. False disputes by a party to the receipt (mitigated by reducing the weight rather than zeroing it)
 2. Legitimate disputes that should reduce trust while under review (mitigated by not ignoring them entirely)
-
-The dampening is symmetric: the dispute filer's own dispute rate also affects their trust profile.
 
 ---
 

@@ -1,291 +1,356 @@
 # EP Quick Start: Protect Your First Workflow in 30 Minutes
 
-> This guide walks through the core EP trust loop: register a policy,
-> initiate a handshake, present credentials, verify, and gate an action.
-> By the end, you will have a working trust-protected workflow.
+> This guide walks through the core EP trust loop: pick a policy, start a
+> handshake, present credentials, verify, and gate an action. By the end, your
+> workflow asks EP before it acts, and acts only on `allow`.
+
+Two new accounts end with `deny`. Nobody has vouched for them yet, and EP refuses
+what it cannot confirm. Every answer says what is missing, and
+[From deny to allow](#from-deny-to-allow) says how to change it.
+
+To put a person's approval in front of an AI agent's action instead, use the
+[Gate quickstart](https://www.emiliaprotocol.ai/quickstart).
 
 ## Prerequisites
 
-- An EP API key (starts with `ep_live_` or `ep_test_`)
-- Two registered entities (your agent and a counterparty)
-- `curl` or any HTTP client
+- Two registered entities, your agent and a counterparty, each with its own API
+  key that can write. On the hosted service,
+  [ask for a pilot](https://www.emiliaprotocol.ai/pilot). The key from the
+  sign-up page only watches: every step after the first answers it with `401`.
+  On your own install, `POST /api/entities/register` creates an entity and
+  returns its key.
+- `curl` and `jq`
 
-All examples use `https://emiliaprotocol.ai` as the base URL. Replace with
-`http://localhost:3000` for local development.
+All examples use `https://www.emiliaprotocol.ai` as the base URL. Keep the
+`www.`: without it the host answers with a redirect, and many HTTP clients drop
+the API key when they follow one. For local development, use
+`http://localhost:3000` instead.
 
-Set your API key once:
+Set these once:
 
 ```bash
+export EP_BASE="https://www.emiliaprotocol.ai"
 export EP_KEY="ep_live_your_key_here"
-export EP_BASE="https://emiliaprotocol.ai"
+export EP_ENTITY="your-agent-entity-id"
+export COUNTERPARTY_KEY="ep_live_counterparty_key_here"
+export COUNTERPARTY="counterparty-entity-id"
 ```
 
 ---
 
 ## Step 1: Browse Available Policies
 
-Before initiating a handshake, understand what trust policies are available.
-Policies define the thresholds for trust decisions.
+A trust policy sets the thresholds for a trust decision. See what there is:
 
 ```bash
-curl "$EP_BASE/api/policies"
+curl -sS "$EP_BASE/api/policies" \
+  -H "Authorization: Bearer $EP_KEY"
 ```
 
-**Response:**
+**Response (200 OK)**, the first two of eight policies:
 
 ```json
 {
   "protocol_version": "EP/1.1",
   "policies": [
     {
-      "name": "standard",
-      "description": "Normal transactions. Balanced requirements for confidence and evidence.",
-      "min_score": 40,
-      "min_confidence": "provisional",
-      "min_receipts": 3,
-      "max_dispute_rate": 5,
-      "family": "commerce"
-    },
-    {
       "name": "strict",
       "description": "High-value transactions. Requires established confidence, low dispute rate, minimum receipt history.",
-      "min_score": 70,
+      "family": "commerce",
+      "min_score": 75,
       "min_confidence": "confident",
-      "min_receipts": 10,
-      "max_dispute_rate": 2,
-      "family": "commerce"
+      "min_receipts": 20,
+      "max_dispute_rate": 0.03,
+      "software_requirements": null
+    },
+    {
+      "name": "standard",
+      "description": "Normal transactions. Balanced requirements for confidence and evidence.",
+      "family": "commerce",
+      "min_score": 60,
+      "min_confidence": "emerging",
+      "min_receipts": 5,
+      "max_dispute_rate": 0.1,
+      "software_requirements": null
     }
   ],
-  "families": ["commerce", "software", "marketplace", "custom"]
+  "families": ["commerce", "software", "marketplace", "custom"],
+  "_note": "Authenticated policy view includes thresholds. Evaluate entities with POST /api/trust/evaluate."
 }
 ```
+
+Without an API key, the same call returns each policy's name, description, and
+family, but no thresholds. The gate in Step 5 checks these thresholds too. It
+also has limits of its own: a minimum of evidence, and a lower dispute rate.
 
 Pick a policy that matches your risk level. For this guide, we use `"standard"`.
 
 ---
 
-## Step 2: Initiate a Handshake
+## Step 2: Start a Handshake
 
-A handshake is a structured identity exchange between two parties before a
-trust decision is made. You declare who is involved, which policy governs,
-and what mode of exchange to use.
+A handshake checks who is on both sides before anything is decided. It has a
+policy of its own, which says what each side must present.
+`GET /api/handshake-policies` lists them. Take the ID of the one for two parties:
 
 ```bash
-curl -X POST "$EP_BASE/api/handshake" \
-  -H "Authorization: Bearer $EP_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "mode": "mutual",
-    "policy_id": "standard",
-    "parties": [
-      { "entity_ref": "your-agent-entity-id", "role": "initiator" },
-      { "entity_ref": "counterparty-entity-id", "role": "responder" }
-    ]
-  }'
+export POLICY_ID=$(curl -sS "$EP_BASE/api/handshake-policies" \
+  -H "Authorization: Bearer $EP_KEY" |
+  jq -r '.policies[] | select(.policy_key == "mutual_counterparty_high_value_v1").policy_id')
 ```
 
-**Response (201 Created):**
+Start the handshake, and keep the answer in a file, because the next steps need
+parts of it:
+
+```bash
+curl -sS -X POST "$EP_BASE/api/handshake" \
+  -H "Authorization: Bearer $EP_KEY" \
+  -H "Content-Type: application/json" \
+  -d @- <<JSON | tee handshake.json
+{
+  "mode": "mutual",
+  "policy_id": "$POLICY_ID",
+  "action_type": "transact",
+  "parties": [
+    { "role": "initiator", "entity_ref": "$EP_ENTITY" },
+    { "role": "responder", "entity_ref": "$COUNTERPARTY" }
+  ]
+}
+JSON
+```
+
+**Response (201 Created)**, shortened:
 
 ```json
 {
-  "handshake_id": "hs_abc123def456",
-  "status": "pending",
+  "handshake_id": "e7e8979f-5a89-412f-83c5-726d48a1eab2",
   "mode": "mutual",
-  "policy_id": "standard",
+  "policy_id": "838c9766-32eb-4e00-ab51-dbe43f08024a",
+  "action_hash": "f426942132c3d0d6252e76873ea6804c63893edc818c1855f8b40e802705c46a",
+  "policy_hash": "b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7",
+  "status": "initiated",
   "parties": [
-    { "entity_ref": "your-agent-entity-id", "role": "initiator" },
-    { "entity_ref": "counterparty-entity-id", "role": "responder" }
+    { "party_role": "initiator", "entity_ref": "your-agent-entity-id", "verified_status": "pending" },
+    { "party_role": "responder", "entity_ref": "counterparty-entity-id", "verified_status": "pending" }
   ],
-  "created_at": "2026-03-20T10:00:00Z"
+  "binding": {
+    "nonce": "e21360ae0c4732aa28a55d41a02779051e3204d1709e51540531003239e7fd43",
+    "expires_at": "2026-12-30T06:41:22.348Z"
+  }
 }
 ```
 
-Save the `handshake_id`. You will use it in every subsequent step.
-
 ```bash
-export HS_ID="hs_abc123def456"
+export HS_ID=$(jq -r .handshake_id handshake.json)
 ```
 
+The handshake expires after 10 minutes, so go on to the next steps right away.
+
 **Error cases:**
-- `400` -- Missing or invalid fields (e.g., fewer than 2 parties, missing policy_id)
+- `400` -- A field is missing or invalid, for example fewer than two parties
 - `401` -- Missing or invalid API key
-- `403` -- Initiator `entity_ref` does not match the authenticated entity
+- `403` -- The initiator is not the entity that the key belongs to
+- `404` -- `policy_id` is not the ID of a handshake policy. A name from Step 1, such as `standard`, is not one.
 
 ---
 
 ## Step 3: Present Credentials
 
-Each party presents identity claims for evaluation. The initiator presents first.
+Each side presents its claims with its own key. The policy above asks the
+initiator for `legal_entity` and `authorized_signer`. Your agent presents them:
 
 ```bash
-curl -X POST "$EP_BASE/api/handshake/$HS_ID/present" \
+curl -sS -X POST "$EP_BASE/api/handshake/$HS_ID/present" \
   -H "Authorization: Bearer $EP_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "party_role": "initiator",
-    "presentation_type": "ep_trust_profile",
+    "presentation_type": "self_asserted",
     "claims": {
-      "entity_id": "your-agent-entity-id",
-      "entity_type": "agent",
-      "display_name": "My Agent"
-    },
-    "disclosure_mode": "full"
+      "legal_entity": "Your Company, Inc.",
+      "authorized_signer": true
+    }
   }'
 ```
 
-**Response (201 Created):**
+**Response (201 Created)**, shortened:
 
 ```json
 {
-  "handshake_id": "hs_abc123def456",
-  "presentation_id": "pres_789xyz",
+  "id": "57bd15ed-3f3c-4b3d-a67d-776ba66b4150",
+  "handshake_id": "e7e8979f-5a89-412f-83c5-726d48a1eab2",
   "party_role": "initiator",
-  "presentation_type": "ep_trust_profile",
-  "status": "received",
-  "created_at": "2026-03-20T10:01:00Z"
+  "presentation_type": "self_asserted",
+  "disclosure_mode": "full",
+  "issuer_status": "self_asserted",
+  "verified": false
 }
 ```
 
-The responder does the same with `"party_role": "responder"`.
+`verified` is `false` because your agent vouches for itself. EP stores the claim
+and does not rely on it.
 
-**Supported presentation types:**
-- `ep_trust_profile` -- Present your EP trust profile
-- `verifiable_credential` -- Present a W3C Verifiable Credential
-- `attestation` -- Present a third-party attestation
+The policy asks the responder for `legal_name` and `sanctions_screened`. The
+counterparty presents them with its own key:
 
-**Disclosure modes:**
-- `full` -- All claims visible to the counterparty
-- `selective` -- Only specified claims disclosed
-- `zk` -- Zero-knowledge proof of claims
+```bash
+curl -sS -X POST "$EP_BASE/api/handshake/$HS_ID/present" \
+  -H "Authorization: Bearer $COUNTERPARTY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "party_role": "responder",
+    "presentation_type": "self_asserted",
+    "claims": {
+      "legal_name": "Counterparty Ltd.",
+      "sanctions_screened": true
+    }
+  }'
+```
+
+**Presentation types:** `self_asserted`, `verifiable_credential`, `certificate`,
+`attestation`, `delegation_proof`
+
+**Disclosure modes** (`disclosure_mode`, optional): `full`, `selective`,
+`commitment`
 
 **Error cases:**
-- `400` -- Missing required fields (`party_role`, `presentation_type`, `claims`)
+- `400` -- A field is missing, or the presentation type is not one of the above
 - `401` -- Missing or invalid API key
-- `404` -- Handshake not found
+- `403` -- The key's entity does not have this role, or there is no such handshake
 
 ---
 
 ## Step 4: Verify the Handshake
 
-Once all parties have presented, evaluate the handshake against the governing
-policy. This is the trust decision.
+Once both sides have presented, ask for the verdict. Send back what the handshake
+is bound to: its nonce, its two hashes, and its payload, which is empty here.
 
 ```bash
-curl -X POST "$EP_BASE/api/handshake/$HS_ID/verify" \
+jq '{nonce: .binding.nonce, action_hash, policy_hash, payload: {}}' handshake.json |
+  curl -sS -X POST "$EP_BASE/api/handshake/$HS_ID/verify" \
   -H "Authorization: Bearer $EP_KEY" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d @-
 ```
 
-**Response (200 OK) -- Accepted:**
+**Response (200 OK)** for two new accounts:
 
 ```json
 {
-  "handshake_id": "hs_abc123def456",
-  "result": "accepted",
-  "reason_codes": [],
-  "evaluated_at": "2026-03-20T10:02:00Z"
-}
-```
-
-**Response (200 OK) -- Rejected:**
-
-```json
-{
-  "handshake_id": "hs_abc123def456",
-  "result": "rejected",
+  "handshake_id": "e7e8979f-5a89-412f-83c5-726d48a1eab2",
+  "outcome": "partial",
   "reason_codes": [
-    "insufficient_confidence",
-    "dispute_rate_exceeds_policy"
+    "unverified_presentation_initiator",
+    "unverified_presentation_responder"
   ],
-  "evaluated_at": "2026-03-20T10:02:00Z"
+  "assurance_achieved": null,
+  "policy_version": "838c9766-32eb-4e00-ab51-dbe43f08024a"
 }
 ```
 
-**Response (200 OK) -- Partial (awaiting more presentations):**
+| `outcome` | Meaning |
+|-----------|---------|
+| `accepted` | Every check passed, and `reason_codes` is empty |
+| `partial` | Only the backing of the claims is missing |
+| `rejected` | Something else is wrong, for example a presentation or the nonce is missing |
+| `expired` | The handshake ran out before it was verified |
 
-```json
-{
-  "handshake_id": "hs_abc123def456",
-  "result": "partial",
-  "reason_codes": ["awaiting_responder_presentation"],
-  "evaluated_at": "2026-03-20T10:02:00Z"
-}
-```
+Only `accepted` counts in Step 5. `partial` and `rejected` both close the
+handshake as `rejected`, so start a new one for another try.
 
 **Error cases:**
 - `401` -- Missing or invalid API key
-- `404` -- Handshake not found
+- `403` -- The key's entity is not a party, or there is no such handshake
 
 ---
 
 ## Step 5: Gate the Action
 
-After a successful handshake, use the trust gate to authorize a specific
-action. The gate evaluates the entity, checks the handshake binding, and
-issues a commit (a signed pre-authorization token).
+Right before your agent acts, ask the gate. `entity_id` is your own entity, the
+one that is about to act.
 
 ```bash
-curl -X POST "$EP_BASE/api/trust/gate" \
+curl -sS -X POST "$EP_BASE/api/trust/gate" \
   -H "Authorization: Bearer $EP_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "entity_id": "counterparty-entity-id",
-    "action": "transact",
-    "policy": "standard",
-    "handshake_id": "hs_abc123def456",
-    "value_usd": 500
-  }'
+  -d @- <<JSON
+{
+  "entity_id": "$EP_ENTITY",
+  "counterparty_entity_id": "$COUNTERPARTY",
+  "action": "transact",
+  "policy": "standard",
+  "handshake_id": "$HS_ID",
+  "value_usd": 500
+}
+JSON
 ```
 
-**Response (200 OK) -- Allowed:**
+**Response (200 OK)** for a new account, shortened:
+
+```json
+{
+  "decision": "deny",
+  "entity_id": "your-agent-entity-id",
+  "policy_used": "standard",
+  "confidence": "pending",
+  "reasons": [
+    "Insufficient evidence: 0.0 (required: 15)",
+    "Handshake status is 'rejected', expected 'verified'"
+  ],
+  "warnings": [],
+  "appeal_path": "https://emiliaprotocol.ai/appeal",
+  "action": "transact",
+  "handshake_verified": false
+}
+```
+
+**Response (200 OK)** with an accepted handshake and enough evidence, shortened:
 
 ```json
 {
   "decision": "allow",
-  "entity_id": "counterparty-entity-id",
+  "entity_id": "your-agent-entity-id",
   "policy_used": "standard",
   "confidence": "emerging",
   "reasons": [],
   "warnings": [],
   "appeal_path": "https://emiliaprotocol.ai/appeal",
-  "extensions": {
-    "action": "transact",
-    "handshake_verified": true,
-    "commit_ref": "cmt_abc123"
-  }
+  "action": "transact",
+  "handshake_verified": true,
+  "commit_ref": "epc_4f1c0f0e6a4b4a55a3c1b0f7d2e9c8a1"
 }
 ```
 
-The `commit_ref` is your proof that EP authorized this action. Store it.
-
-**Response (200 OK) -- Denied:**
-
-```json
-{
-  "decision": "deny",
-  "entity_id": "counterparty-entity-id",
-  "policy_used": "standard",
-  "confidence": "insufficient",
-  "reasons": [
-    "Insufficient evidence: 8.0 (required: 15)",
-    "Dispute rate 12% exceeds policy max 5%"
-  ],
-  "warnings": [],
-  "appeal_path": "https://emiliaprotocol.ai/appeal",
-  "extensions": {
-    "action": "transact",
-    "_note": "Trust must never be more powerful than appeal."
-  }
-}
-```
+Both answers have HTTP status `200`, so check `decision`, not the status. Act only
+on `allow`, and store the `commit_ref`: it is your proof that EP authorized this
+action. A handshake works for one `allow`. The next action needs a new one.
 
 Every denial includes an `appeal_path`. This is a constitutional guarantee:
 trust must never be more powerful than appeal.
 
 **Error cases:**
-- `400` -- Missing `entity_id` or `action`
+- `400` -- `entity_id` or `action` is missing, or `policy` is not `strict`, `standard` or `permissive`
 - `401` -- Missing or invalid API key
+- `403` -- `entity_id` is another entity, and there is no `delegation_id`
+
+---
+
+## From deny to allow
+
+The two reasons in Step 5 are the two things a new account lacks:
+
+- **Somebody who vouches for the claims.** An issuer signs them, and the operator
+  of the service has registered the issuer's key. Each side then sends
+  `issuer_ref` and `issuer_proof` in Step 3, and EP answers `"verified": true`.
+  [Issuer Trust Resolution](../architecture/HANDSHAKE.md#issuer-trust-resolution)
+  has the rules, and `issuer_proof` in [`openapi.yaml`](../../openapi.yaml) says
+  what to sign. On the hosted service, ask us to register your issuer.
+- **Evidence.** It comes from receipts that other entities submit about yours
+  (`POST /api/receipts/submit`). `standard` needs 15 points, and one entity can
+  add at most 2, so it takes at least eight of them.
+
+A handshake is optional. Without `handshake_id`, the gate decides on the evidence
+alone.
 
 ---
 
@@ -295,21 +360,22 @@ trust must never be more powerful than appeal.
   You                          EP                      Counterparty
    |                           |                           |
    |-- POST /api/handshake --->|                           |
-   |<-- 201 handshake_id ------|                           |
+   |<-- 201 initiated ---------|                           |
    |                           |                           |
    |-- POST /present --------->|                           |
-   |<-- 201 received ----------|                           |
+   |<-- 201 stored ------------|                           |
    |                           |                           |
    |                           |<-- POST /present ---------|
-   |                           |-- 201 received ---------->|
+   |                           |-- 201 stored ------------>|
    |                           |                           |
    |-- POST /verify ---------->|                           |
-   |<-- 200 accepted ----------|                           |
+   |<-- 200 outcome -----------|                           |
    |                           |                           |
    |-- POST /trust/gate ------>|                           |
-   |<-- 200 allow + commit ----|                           |
+   |<-- 200 deny + reasons ----|                           |
+   |    or allow + commit_ref  |                           |
    |                           |                           |
-   |========= ACTION PROCEEDS (with commit_ref) ==========|
+   |========= ACT ONLY ON ALLOW (with commit_ref) =========|
 ```
 
 ---
@@ -317,7 +383,7 @@ trust must never be more powerful than appeal.
 ## What Comes Next
 
 - **Submit a receipt** after the action completes: `POST /api/receipts/submit`
-- **Revoke a handshake** if something goes wrong: `POST /api/handshake/{id}/revoke`
+- **Revoke a handshake** that you have not used yet: `POST /api/handshake/{id}/revoke`
 - **File a dispute** if the counterparty misbehaves: `POST /api/disputes/file`
 - **Check your trust profile** with an API key: `GET /api/trust/profile/{entityId}`
 
@@ -327,10 +393,11 @@ trust must never be more powerful than appeal.
 
 | Step | Endpoint | Method | Auth |
 |------|----------|--------|------|
-| Browse policies | `/api/policies` | GET | No |
-| Initiate handshake | `/api/handshake` | POST | Yes |
+| Browse policies | `/api/policies` | GET | Only for thresholds |
+| List handshake policies | `/api/handshake-policies` | GET | Yes |
+| Start a handshake | `/api/handshake` | POST | Yes |
 | Present credentials | `/api/handshake/{id}/present` | POST | Yes |
-| Verify handshake | `/api/handshake/{id}/verify` | POST | Yes |
-| Gate action | `/api/trust/gate` | POST | Yes |
+| Verify the handshake | `/api/handshake/{id}/verify` | POST | Yes |
+| Gate the action | `/api/trust/gate` | POST | Yes |
 | Get your trust profile | `/api/trust/profile/{entityId}` | GET | Yes |
 | Check public capability | `/api/trust/profile/{entityId}?view=capability` | GET | No |

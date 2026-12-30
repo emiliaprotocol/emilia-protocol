@@ -89,15 +89,20 @@ Historical entries below retain the labels used when they were written.
 
 ### An open dispute lowers what a receipt counts
 
-- A receipt under an active dispute counts 30 percent, as `docs/SCORING_RATIONALE.md`
-  describes. It counted in full: the scoring compared the public id of a receipt with the
-  internal one, and the stored profile of an entity left disputes out.
+- A receipt under an open dispute counts 30 percent. It counted in full: the scoring compared
+  the public id of a receipt with the internal one, and the stored profile of an entity left
+  disputes out.
+- This holds when a party to the receipt filed the dispute and the submitter of the receipt was
+  established. Every other dispute is stored and shown, and has its effect when an operator
+  resolves it. Otherwise a few accounts could lower the standing of any entity.
+- `max_active_disputes` in a software policy counts by the same rule. It counted every open
+  dispute, whoever filed it.
 - The profile is stored again when a dispute is filed, withdrawn or resolved, so the trust
   gate and `/api/trust/evaluate` see the change at once.
-- When the disputes of an entity cannot be read, the evaluation fails instead of counting
-  every receipt in full.
-- What to change: nothing. An entity with open disputes can fall below a threshold that it
-  met before.
+- When the disputes of an entity cannot be read, its profile is not stored, and an evaluation
+  answers `503` like every other failed lookup.
+- What to change: nothing. An entity whose receipts are disputed by a party can fall below a
+  threshold that it met before.
 
 ### An entity can confirm a receipt about it
 
@@ -143,6 +148,77 @@ Historical entries below retain the labels used when they were written.
   `400 action_not_listed`, with or without a receipt.
 - What to change: if you run this endpoint for an action of your own, pin a quorum policy
   for exactly that name in `EP_QUORUM_POLICIES`.
+
+### Automatic receipts are not available, and every place says so
+
+- With an ordinary API key, the MCP server's `ep_configure_auto_receipt` reported automatic
+  receipts as on while the service refused every one. It returns an error now and nothing
+  is sent (`mcp-server/CHANGELOG.md`). Such a receipt is an entity's report about itself,
+  and an entity still cannot submit receipts for itself.
+- `POST /api/receipts/auto-submit` takes an API key, for receipts about other entities. The
+  server's own secret in `x-ep-auto-key` gets `403 automatic_receipts_unavailable`. It could
+  not store a receipt before either, but the reason read `Receipt deduplication service
+  unavailable`. You can remove `EP_AUTO_SUBMIT_SECRET`.
+- `POST /api/entities/{entityId}/auto-receipt` refuses `enabled: true` with the same code.
+  It used to store the setting, which nothing reads.
+
+### What an approved action did can be reported, and is shown
+
+- `POST /api/v1/trust-receipts/{receiptId}/execution` takes a report from a caller that does
+  not hold the complete canonical action, such as an agent: leave `executed_action` out and
+  send the values that were used as `observed_action`. Each is compared with the approved
+  value. A value that is left out is answered and recorded as `not_stated`, never as a match,
+  and `binding_status` is then `partly_stated`. Another value than the approved one is
+  refused with `409 execution_binding_mismatch` and recorded as a difference.
+- Reports with `executed_action` work as before. Their answer and record also say which
+  values were stated, as `as_approved` and `not_stated`.
+- `GET /api/v1/trust-receipts/{receiptId}/evidence` shows the approved values as
+  `action.approved_values`, and the report as `execution`. That is `null` while nobody has
+  reported.
+- A receipt takes one report, also when two arrive at the same moment. A second difference
+  sent at once could be recorded before.
+- A report is the statement of whoever makes it. The service compares it with the approval
+  and does not check that the action happened. It does not affect any trust score.
+- The MCP server has the tool `ep_report_outcome` for this, and `ep_check_signoff` shows
+  what was approved, by whom, when it was used and what was reported
+  (`mcp-server/CHANGELOG.md`).
+
+### Handshakes are described as the service handles them
+
+- A handshake is verified once: every outcome closes it, and a value that is missing or
+  wrong rejects it for good. `openapi.yaml` and the guides said nothing about the values and
+  showed an empty body. They now name `nonce`, `action_hash`, `policy_hash` and `payload`,
+  the answer's `outcome` instead of `result`, the real states of a handshake, and policies by
+  their UUID from `GET /api/handshake-policies`. The service itself is unchanged.
+- The MCP tool `ep_verify_handshake` sent such an empty body. It works now
+  (`mcp-server/CHANGELOG.md`).
+
+### `POST /api/trust/install-preflight`: one decision for every check
+
+- `decision` is `allow` only if the trust policy and every software check pass, otherwise
+  `deny`. `trust_pass` stands for the trust policy alone.
+- What to change: act on `decision`.
+
+### A database outage does not make an API key invalid
+
+- When an API key cannot be looked up, every endpoint that asks for one answers
+  `503 auth_service_unavailable`, as `docs/api/ERRORS.md` says. 86 operations, all of the
+  Cloud API among them, answered `401`, as if the key were invalid. A key that really is
+  invalid still gets `401`.
+- What to change: do not replace a key because of a `503`.
+
+### A database outage is not a missing entity
+
+- When the entity, its receipts, its disputes or its history cannot be read, the trust,
+  commit issuance and needs claim endpoints and the JSON badge answer
+  `503 trust_evaluation_unavailable`. Until now they answered `404` "Entity not found",
+  `POST /api/trust/gate` answered `deny` with that reason, and the badge said that there is
+  no receipt. A failed look at the disputes counted as "no disputes". The SVG badge says
+  "temporarily unavailable" and is not cached then.
+- An entity that does not exist is answered as before.
+- The open disputes of a predecessor are counted. They were looked up by the wrong id.
+- What to change: treat a `503` as "not decided", never as "allow". The SDKs already raise
+  an error for it.
 
 ### The official vectors notice a missing safety rule
 
@@ -200,6 +276,52 @@ Historical entries below retain the labels used when they were written.
   confirmed batches.
 - `GET /api/verify/{receiptId}` gives `anchored_at` only once the batch has a transaction,
   as the time the anchor was confirmed.
+
+### The commit signing key can be replaced
+
+- `EP_COMMIT_SIGNING_KEY_ID` is the label (`kid`) of the current `EP_COMMIT_SIGNING_KEY`.
+  Commits, evidence receipts, EP-APPROVAL-v1 receipts, `/api/commit/keys` and
+  `/.well-known/ep-keys.json` use it. Agent Records use it too, unless
+  `EP_AGENT_RECORD_SIGNING_KEY_ID` gives them a label of their own. Unset, it is
+  `ep-signing-key-1` as before, and nothing changes.
+- Until now every key signed under the label `ep-signing-key-1`. After a replacement,
+  either the new commits or the unexpired old ones were refused, and once the old label was
+  revoked, the new key was refused with it. Valid commits were refused; no invalid one was
+  accepted.
+- A label names one key. When `EP_COMMIT_SIGNING_KEYS` lists another key under the current
+  label, nothing is signed under it, and what the listed key signed still verifies.
+- `/.well-known/ep-keys.json` lists the keys kept in `EP_COMMIT_SIGNING_KEYS` next to the
+  current one, so a receipt exported before a rotation still finds its key. A key whose
+  label is revoked is marked as compromised there.
+- Nothing is signed under a revoked label any more. Until the key is replaced, issuing a new
+  commit answers `503 commit_signing_key_revoked`, `/api/trust/gate` denies, evidence is
+  unsigned, and no approval receipt or Agent Record is made.
+- `GET /api/commit/keys` reports such a key as `revoked`. Until now it called every listed
+  key `active`, and told readers to keep the list for an hour; now it says a minute. While it
+  cannot be read which keys are revoked, it answers `503` and lists none. Its
+  `revocation_mechanism`, also in `ep-trust.json` and `ep-protocol.json`, said that what a
+  revoked key signed stays verifiable. It now says to accept none of it.
+- `GET /api/health` answers `503` while `EP_COMMIT_SIGNING_KEYS` cannot be read, has an
+  entry that is not a public key, or lists another key under a current label. Before, it
+  said ready in all three cases.
+- If you check EP-APPROVAL-v1 receipts against the closed schema in `openapi.yaml`, take the
+  new schema: `signature.key_id` is any label, not only `ep-signing-key-1`.
+- **To replace the key, follow the corrected steps in `docs/operations/KEY_MANAGEMENT.md`.**
+  The steps that were printed there did not work.
+
+### A failed webhook delivery is sent again
+
+- The first attempt planned a retry, but nothing ever sent it. The new scheduled job
+  `/api/cron/webhook-retry` does, up to five times within about 15 hours, and then marks the
+  delivery `failed` (`docs/api/WEBHOOKS.md`, Retry Policy).
+- Every attempt carries the same `X-EP-Delivery` value. Runs that overlap do not send an
+  attempt twice, and when a run dies the delivery is sent again later.
+- A request ends after 15 seconds in all. A receiver that kept sending, broke off, or
+  answered with more than 8 KB held it up without end. Once a status has arrived, it decides.
+- What to change: run the job every five minutes, with `CRON_SECRET` set. A database whose
+  webhook tables have the older column names (`attempt_count`) needs migration
+  `20261230080000` first; without it, no webhook is sent at all. Deliveries that are more
+  than 24 hours old at the first run are marked `failed` and not sent.
 
 ### A stolen operator key verifies nothing
 
@@ -317,6 +439,33 @@ Historical entries below retain the labels used when they were written.
   `examples/agent-exchange/agent.mjs` does, and that person needs a passkey. Give
   the real total of an order or a quote. In the guards, expect a question before
   tools such as `update_vendor`.
+
+### The trust gate accepts a verified handshake, once
+
+- `POST /api/trust/gate` denied every request with a handshake, also with an accepted one,
+  as "Handshake binding already consumed". It took the mark that verification leaves on an
+  accepted handshake for a use of it. Now it asks the record of uses: an accepted handshake
+  gives one `allow`, and a second request with it is denied, also at the same moment.
+- The handshake must have been initiated by the `entity_id` of the request, and a
+  `counterparty_entity_id` must be its responder. The new reasons are `Handshake was
+  initiated by another entity` and `Handshake does not include the counterparty`.
+- The five steps of the quick start (`docs/guides/QUICK_START_INTEGRATION.md` and
+  `/quickstart.html`) work as written and show what a new account gets. CI runs them. The
+  Copy buttons of the page work, and copy no prompt.
+
+### The handshake endpoints name the caller's mistake
+
+- These mistakes used to be answered with `500`, a malformed ID in part with `403`:
+  - `404` (`EP-5001`): `policy_id` is not the ID of a handshake policy. The answer says
+    where to find the IDs.
+  - `409` (`EP-3003`, for `revoke` the type `invalid_state`): to present to, verify or
+    revoke a handshake that is closed.
+  - `400` (`EP-2001`, for `revoke` the type `bad_request`): the handshake ID is not a UUID,
+    or the parties of a new handshake do not fit its `mode`.
+- An entity that has two roles in a handshake can read and revoke it. It used to get `403`.
+- `openapi.yaml`, `docs/api/ROUTES.md` and examples 1 to 3 in `docs/api/EXAMPLES.md` describe
+  the handshake endpoints, `GET /api/handshake-policies` and the trust gate as they work. CI
+  compares them with the answers of a real install.
 
 ### The sign-up page hands out a key that works
 

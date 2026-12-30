@@ -451,7 +451,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
-                in: vi.fn().mockResolvedValue({ data: [], error: null }),
+                in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
               }),
             }),
             update: vi.fn((data) => {
@@ -532,7 +532,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
-                in: vi.fn().mockResolvedValue({ data: [], error: null }),
+                in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
               }),
             }),
             update: vi.fn(() => ({
@@ -780,6 +780,7 @@ describe('ADVERSARIAL BENCHMARK 7: Commit Replay Protection', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -887,6 +888,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -914,6 +916,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };

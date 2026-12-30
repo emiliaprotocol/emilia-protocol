@@ -127,11 +127,11 @@ seal.
 
 ### Consumption Design Note
 
-Consumption state is recorded in **two places** by design (belt-and-suspenders):
-1. `handshake_bindings.consumed_at/consumed_by/consumed_for` -- flag on the binding itself for fast "is consumed?" checks.
-2. `handshake_consumptions` table -- structured consumption record with `consumed_by_type`, `consumed_by_id`, `consumed_by_action` for audit granularity.
+The two places record two different events:
+1. `handshake_bindings.consumed_at/consumed_by/consumed_for` -- verification accepted the handshake, which ends its verification. `consumed_for` is then `handshake_verified:{handshake_id}`. This does not say that anything has used the handshake.
+2. `handshake_consumptions` table -- the one use of an accepted handshake, for example by the trust gate or a signoff, with `consumed_by_type`, `consumed_by_id` and `consumed_by_action`. `handshake_id` is unique there.
 
-These are NOT aliases. They are dual-write for defense-in-depth.
+These are NOT aliases. To know whether a handshake can still be used, ask `handshake_consumptions` (`isHandshakeConsumed()`), not `consumed_at`.
 
 ---
 

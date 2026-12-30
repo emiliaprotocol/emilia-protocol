@@ -167,6 +167,7 @@ function buildBinding({
   resourceRef,
   intentRef,
   gateRef = null,
+  amountName = 'max_value_usd', // what the request calls it, for the error message
 }) {
   const split = splitContext(context, gateRef);
 
@@ -179,7 +180,7 @@ function buildBinding({
     entity_id: requiredString(entityId, 'entity_id'),
     handshake_id: resolveReference(handshakeId, split.refs.handshake_id, 'handshake_id'),
     intent_ref: resolveReference(intentRef, split.refs.intent_ref, 'intent_ref'),
-    max_value_usd: normalizeAmount(amount, 'max_value_usd'),
+    max_value_usd: normalizeAmount(amount, amountName),
     policy: normalizePolicy(policy),
     principal_id: optionalString(principalId, 'principal_id'),
     resource_ref: resolveReference(resourceRef, split.refs.resource_ref, 'resource_ref'),
@@ -196,6 +197,7 @@ export function buildGateCommitBindingFromGateRequest(body) {
     delegationId: body?.delegation_id,
     scope: body?.scope,
     amount: body?.value_usd,
+    amountName: 'value_usd',
     context: body?.context,
     policy: body?.policy,
     handshakeId: body?.handshake_id,

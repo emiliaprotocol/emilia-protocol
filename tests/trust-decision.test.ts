@@ -186,24 +186,24 @@ describe('buildTrustDecision — extensions', () => {
   });
 
   it('extension fields do not overwrite core fields', () => {
-    // If extensions somehow contains decision, it should not clobber the
-    // result because spread happens after the core fields in buildTrustDecision.
-    // Actually in the implementation extensions spread DOES happen last via
-    // ...(extensions || {}), so an extension field WILL override core fields.
-    // We just verify the behavior is consistent with the implementation.
-    const result = buildTrustDecision({
-      decision: 'allow',
+    const core = {
+      decision: 'deny',
       entityId: 'ent-1',
       policyUsed: 'standard',
       confidence: 'confident',
-      reasons: [],
-      warnings: [],
-      appealPath: null,
-      contextUsed: null,
-      profileSummary: null,
-      extensions: { extra: 'data' },
-    });
-    expect(result.extra).toBe('data');
+      reasons: ['publisher_not_verified'],
+      warnings: ['w1'],
+      appealPath: '/appeal',
+      contextUsed: { host: 'h' },
+      profileSummary: { evidence_level: 3 },
+    };
+    const clobber = {
+      decision: 'allow', entity_id: 'x', policy_used: 'x', confidence: 'x', reasons: [], warnings: [], appeal_path: 'x', context_used: {}, profile_summary: {},
+    };
+
+    const result = buildTrustDecision({ ...core, extensions: { ...clobber, extra: 'data' } });
+
+    expect(result).toEqual({ ...buildTrustDecision(core), extra: 'data' });
   });
 });
 

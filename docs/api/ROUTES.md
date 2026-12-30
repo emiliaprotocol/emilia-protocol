@@ -1,8 +1,8 @@
 # EMILIA Protocol -- API Route Map
 
 > This document covers the protocol-essential endpoints classified in
-> `docs/architecture/API_SURFACE_CLASSIFICATION.md` plus the implemented cloud
-> control-plane routes that operate them.
+> `docs/architecture/API_SURFACE_CLASSIFICATION.md`, the handshake policies, and
+> the implemented cloud control-plane routes that operate them.
 
 ## Authentication
 
@@ -14,9 +14,11 @@ Authorization: Bearer ep_live_...
 
 The token is hashed with SHA-256 and looked up in the `api_keys` table. Public endpoints (marked below) do not require authentication.
 
+When a key cannot be looked up, every endpoint answers `503` (`auth_service_unavailable`). That says nothing about the key.
+
 ## Error Format
 
-All errors use RFC 7807 Problem Details:
+Most errors use RFC 7807 Problem Details:
 
 ```json
 {
@@ -28,6 +30,19 @@ All errors use RFC 7807 Problem Details:
 ```
 
 See `docs/api/ERRORS.md` for the full error code reference.
+
+The handshake endpoints, except `revoke`, answer with a numbered code instead. `docs/api/ERROR_CODES.md` lists those codes.
+
+```json
+{
+  "error": {
+    "code": "EP-2001",
+    "message": "Invalid input",
+    "detail": "Specific description of what went wrong",
+    "timestamp": "2025-01-01T00:00:00.000Z"
+  }
+}
+```
 
 ---
 
@@ -68,6 +83,43 @@ List all available trust policies.
 
 ## 2. Handshake
 
+`openapi.yaml` describes every field, and `docs/api/EXAMPLES.md` shows two handshakes from start to end.
+
+### GET /api/handshake-policies
+
+List the active policies that a handshake can be checked against. They are not the trust policies of `GET /api/policies`.
+
+**Auth**: Required.
+
+**Query parameters**:
+
+| Param | Type | Description |
+|---|---|---|
+| `policy_key` | string | Only the policy with this key |
+
+**Response** (200):
+
+```json
+{
+  "protocol_version": "EP/1.1",
+  "policies": [
+    {
+      "policy_id": "38d189ec-cfa8-4d10-a3ae-31b027a985db",
+      "policy_key": "mutual_counterparty_high_value_v1",
+      "version": 1,
+      "name": "Mutual Counterparty High Value",
+      "mode": "mutual",
+      "status": "active"
+    }
+  ],
+  "_note": "Use policy_id as the policy_id field in POST /api/handshake."
+}
+```
+
+**Error codes**: `EP-1001` (401)
+
+---
+
 ### POST /api/handshake
 
 Initiate a new handshake.
@@ -78,16 +130,16 @@ Initiate a new handshake.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `mode` | string | Yes | `basic`, `mutual`, `selective`, `delegated` |
-| `policy_id` | string | Yes | Policy governing this handshake |
-| `parties` | array | Yes | At least 2 party objects (see below) |
-| `payload` | object | No | Canonical payload to bind |
+| `mode` | string | Yes | `basic`, `mutual` (needs a responder), `selective`, `delegated` (needs a delegate, which must be the authenticated entity too) |
+| `policy_id` | string | Yes | ID of a handshake policy (a UUID), from `GET /api/handshake-policies` |
+| `parties` | array | Yes | At least 2 party objects (see below), exactly one of them the initiator |
+| `payload` | object | No | Canonical payload to bind. `verify` has to repeat it |
 | `interaction_id` | string | No | Reference to subject interaction |
-| `action_type` | string | No | `install`, `connect`, `delegate`, `transact` |
+| `action_type` | string | No | `install`, `connect`, `delegate`, `transact`. The trust gate refuses a handshake without it |
 | `resource_ref` | string | No | Target resource reference |
 | `intent_ref` | string | No | Intent reference |
-| `binding_ttl_ms` | number | No | Binding TTL in ms (clamped to 60s--1800s) |
-| `idempotency_key` | string | No | Client-provided dedup key |
+| `binding_ttl_ms` | number | No | Binding TTL in ms (default 600s, clamped to 60s--1800s) |
+| `idempotency_key` | string | No | Client-provided dedup key. Use a random value, such as a UUID |
 
 **Party object**:
 
@@ -95,10 +147,12 @@ Initiate a new handshake.
 |---|---|---|
 | `role` | string | Yes (`initiator`, `responder`, `verifier`, `delegate`) |
 | `entity_ref` | string | Yes |
+| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`) |
+| `delegation_chain` | object | For a `delegate` (`scope`, `expires_at`) |
 
-**Response** (201): Handshake record with binding details, parties, and binding hash.
+**Response** (201): Handshake record with parties and binding. `verify` needs its `action_hash`, `policy_hash` and `binding.nonce`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `unauthorized_handshake_access` (403), `handshake_initiation_failed` (500)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-3007` and `EP-1002` (403), `EP-5001` (404)
 
 ---
 
@@ -112,12 +166,12 @@ List handshakes for the authenticated entity.
 
 | Param | Type | Description |
 |---|---|---|
-| `status` | string | Filter by handshake status |
+| `status` | string | `initiated`, `pending_verification`, `verified`, `rejected`, `expired`, `revoked` |
 | `mode` | string | Filter by handshake mode |
 
-**Response** (200): Array of handshake records.
+**Response** (200): `{ "handshakes": [...] }`, the newest 100 with `handshake_id`, `mode`, `policy_id`, `status`, `interaction_id` and `created_at`.
 
-**Error codes**: `unauthorized` (401), `handshake_list_failed` (500)
+**Error codes**: `EP-1001` (401)
 
 ---
 
@@ -129,13 +183,13 @@ Get full handshake state including parties, presentations, binding, and result.
 
 **Response** (200): Full handshake record with nested parties, presentations, binding, and result objects.
 
-**Error codes**: `unauthorized` (401), `not_party` (403), `handshake_not_found` (404)
+**Error codes**: `EP-2001` (400, the ID is not a UUID), `EP-1001` (401), `EP-1002` (403, also for a handshake that does not exist)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/present
 
-Add an identity presentation to a handshake.
+Add an identity presentation to a handshake that has no verdict yet.
 
 **Auth**: Required. Authenticated entity must match the party's `entity_ref`.
 
@@ -150,7 +204,7 @@ Add an identity presentation to a handshake.
 | `issuer_proof` | object | No | Exact `{profile, algorithm, key_id, signature}` proof; required for issuer-backed verification and described below |
 | `disclosure_mode` | string | No | `full`, `selective`, `commitment` (default: `full`) |
 
-**Response** (201): Presentation record with `presentation_hash`, `issuer_status`, `verified`, and `normalized_claims`.
+**Response** (201): Presentation record with `presentation_hash`, `issuer_status`, `verified` and `revocation_status`.
 
 For issuer-backed verification, `issuer_proof.profile` must be
 `EP-HANDSHAKE-ISSUER-PROOF-v1`, `algorithm` must be `Ed25519`, and `key_id`
@@ -167,32 +221,36 @@ statement from the authenticated actor and canonicalized request data. An
 issuer reference without a valid proof is retained for audit but is stored as
 unverified.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `presentation_failed` (500)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/verify
 
-Evaluate presentations against the policy and consume the binding.
+Evaluate presentations against the policy. Every verdict is final and closes the handshake.
 
-**Auth**: Required.
+**Auth**: Required. Initiator, responder or verifier of the handshake.
 
 **Request body**:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `payload_hash` | string | No | Hash to match against binding's payload hash |
-| `nonce` | string | No | Nonce to match against binding's nonce |
+| `nonce` | string | Yes | `binding.nonce` of the handshake |
+| `action_hash` | string | Yes | `action_hash` of the handshake |
+| `policy_hash` | string | Yes | `policy_hash` of the handshake |
+| `payload` | object | Yes | The `payload` of the handshake, or `{}` if it has none |
 
-**Response** (200): Verification result with `outcome` (`accepted`, `rejected`, `partial`, `expired`), `reason_codes[]`, and consumption details.
+A request that lacks one of them is answered, with `outcome: "rejected"`.
 
-**Error codes**: `unauthorized` (401), `handshake_verification_failed` (500)
+**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`.
+
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was not accepted, or was revoked)
 
 ---
 
 ### POST /api/handshake/{handshakeId}/revoke
 
-Revoke an active handshake.
+Revoke a handshake that is open, or that is accepted and not used yet.
 
 **Auth**: Required. Only parties to the handshake may revoke it.
 
@@ -200,11 +258,11 @@ Revoke an active handshake.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `reason` | string | Yes | Reason for revocation |
+| `reason` | string | Yes | Reason for revocation, up to 1000 characters |
 
-**Response** (200): Revocation result with updated status.
+**Response** (200): `handshake_id`, `status: "revoked"` and `reason`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `handshake_revocation_failed` (500)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409)
 
 ---
 
@@ -427,7 +485,7 @@ Evaluate an entity against a trust policy.
 
 ### POST /api/trust/gate
 
-Pre-action trust gate. Returns allow/deny with optional commit issuance.
+Pre-action trust gate. Returns `allow` with a commit, or `deny` with the reasons. Both have status 200.
 
 **Auth**: Required.
 
@@ -435,12 +493,13 @@ Pre-action trust gate. Returns allow/deny with optional commit issuance.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `entity_id` | string | Yes | Entity requesting action |
-| `action` | string | Yes | Action type |
+| `entity_id` | string | Yes | Entity requesting action. Must be the authenticated entity, unless `delegation_id` is given |
+| `action` | string | Yes | `install`, `connect`, `delegate`, `transact`. Any other action is denied |
 | `policy` | string | No | `strict`, `standard`, `permissive` (default: `standard`) |
 | `value_usd` | number | No | Transaction value (triggers escalation above $10,000) |
 | `delegation_id` | string | No | Delegation to verify |
-| `handshake_id` | string | No | Handshake to verify and consume |
+| `handshake_id` | string | No | Accepted handshake that `entity_id` initiated for this action |
+| `counterparty_entity_id` | string | No | Other side of the action. With `handshake_id`, must be the responder of the handshake |
 | `resource_ref` | string | No | Resource reference for handshake binding check |
 | `intent_ref` | string | No | Intent reference for action hash check |
 
@@ -458,15 +517,15 @@ Pre-action trust gate. Returns allow/deny with optional commit issuance.
   "profile_summary": { "confidence": "confident", "evidence_level": 45, "dispute_rate": 0 },
   "action": "install",
   "display_name": "...",
-  "commit_ref": "ep_commit_...",
+  "commit_ref": "epc_...",
   "delegation_verified": true,
   "handshake_verified": true
 }
 ```
 
-On `allow`: a commit is issued via `protocolWrite(ISSUE_COMMIT)` and its ID returned as `commit_ref`. If `handshake_id` was provided and verified, the binding is consumed.
+On `allow`: a commit is issued via `protocolWrite(ISSUE_COMMIT)` and its ID returned as `commit_ref`. If `handshake_id` was provided, the handshake is used up: a second request with it is denied.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `cross_entity_authorization_required` (403), `trust_evaluation_unavailable` (503)
 
 ---
 
@@ -829,7 +888,7 @@ Compare two versions of a policy.
 ## Lifecycle Summary
 
 ```
-Policy           GET /api/policies                        (discover policies)
+Policy           GET /api/handshake-policies              (discover handshake policies)
                    |
 Handshake        POST /api/handshake                      (initiate)
                    |

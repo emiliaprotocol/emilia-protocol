@@ -108,7 +108,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Threat class**: Actor spoofing
 - **Attack description**: Entity submits a receipt scoring itself (submitter == target entity).
 - **Expected result**: Reject via `createReceipt` self-scoring guard.
-- **Test coverage**: `adversarial-breakage.test.js` line 269 -- "auto-submit with entity_id that does not match authenticated principal is rejected"
+- **Test coverage**: `adversarial-breakage.test.js` line 269 -- "auto-submit by an entity about itself is rejected"
 - **Code mitigation**: `lib/canonical-writer.js` `canonicalSubmitAutoReceipt()` self-score check
 
 ### RT-012: System actor bypass for initiation
@@ -555,9 +555,9 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 
 - **Threat class**: Dispute abuse
 - **Attack description**: Attacker files disputes against all 10 of a target entity's receipts to tank their score.
-- **Expected result**: Disputed receipts dampened at 0.3x weight, but score does not collapse to zero. 7 undisputed receipts still contribute fully.
-- **Test coverage**: `adversarial-benchmarks.test.js` line 381 -- "entity score does not collapse from dispute spam"; line 404 -- "disputing ALL receipts dampens but does not annihilate score"
-- **Code mitigation**: `lib/scoring-v2.js` `DISPUTE_DAMPENING_FACTOR = 0.3`; `computeTrustProfile()` dampening logic
+- **Expected result**: Disputes by somebody who is not a party to the receipts change nothing until an operator resolves them, and neither do disputes about receipts from a submitter that is not established. Disputes by a party dampen a receipt to 0.3x weight, but the score does not collapse to zero: with three of ten disputed, the other seven still contribute fully.
+- **Test coverage**: `adversarial-benchmarks.test.js` line 381 -- "entity score does not collapse from dispute spam"; line 404 -- "disputing ALL receipts dampens but does not annihilate score"; `write-routes-postgres.test.ts` "an open dispute"
+- **Code mitigation**: `lib/disputed-receipts.ts` `fetchDisputedReceiptIds()`; `lib/scoring-v2.js` `DISPUTE_DAMPENING_FACTOR = 0.3`; `computeTrustProfile()` dampening logic
 
 ### RT-064: Cold start exploitation
 

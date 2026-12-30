@@ -169,14 +169,15 @@ function shellTexts(command: string): string[] {
 
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
-// A tool that changes where money goes: a bank account, a wallet, a funding source, or
-// the record of somebody who gets paid. It is held unless its name says that it only
-// reads, so a verb that nobody listed is held too. The Agent SDK guard and
-// langchain-emilia use the same words, here and below, and
+// A tool that changes where money goes or comes from: a bank account, a wallet, a card,
+// a funding source, or the record of somebody who gets paid. It is held unless its name
+// says that it only reads, so a verb that nobody listed is held too. The Agent SDK
+// guard and langchain-emilia use the same words, here and below, and
 // tests/agent-guard-destinations.test.ts puts one table of names to all of them. Each
 // pattern takes time in proportion to the name.
-const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings|settlement)_(?:accounts?|details?|instructions?|methods?|sources?))_/;
-const OTHER_BANKS = /(?:memory|knowledge|question)_?banks?/g;
+const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings|settlement)_(?:accounts?|details?|instructions?|methods?|sources?)|link_account(?=_$)|add_(?:credit_|debit_)?card(?=_$)|default_card)_/;
+// A memory bank holds no money, and a flashcard pays for nothing.
+const SOUND_ALIKES = /(?:memory|knowledge|question)_?banks?|_(?:anki|flash_?cards?|trello)_(?:[a-z0-9]+_){0,3}add_card_$/g;
 const READS = /_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary|transactions?|view)_/;
 const CHANGES = /_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload|upsert|write)_/;
 /** The name in lower case, with _ around every word. */
@@ -184,7 +185,7 @@ const spelled = (name: string) => `_${name.replace(/2(?:FA|fa)(?![a-z])/g, '_2fa
   .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
   .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_`;
 function changesDestination(name: string): boolean {
-  const words = spelled(name).replace(OTHER_BANKS, '');
+  const words = spelled(name).replace(SOUND_ALIKES, '');
   // Whether it reads is up to the tool's own name, not the name of its server.
   return DESTINATION.test(words) && (CHANGES.test(words) || !READS.test(spelled(name.replace(/^mcp__.*?__/, ''))));
 }
@@ -199,7 +200,7 @@ const CONTROL = /_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|l
 // tracking number of a shipment and the limits of a chart.
 const CONTROL_PAIRS = /_(?:(?:add|invite|make|promote)_(?:[a-z0-9]+_)?(?:co_?)?owners?|(?:divert|redirect|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?|(?:lift|release|remove)_(?:[a-z0-9]+_)?holds?|reset_(?:[a-z0-9]+_)?factors?|rotate_(?:[a-z0-9]+_)?keys?|(?:add|create|generate)_(?:key|token)(?=_$))_/;
 // Signing, accepting or renewing binds somebody, and so does another plan.
-const COMMITS = /_(?:(?:accept|agree_to|approve)_(?:[a-z0-9]+_)?(?:agreements?|bids?|contracts?|offers?|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?))_/;
+const COMMITS = /_(?:(?:accept|agree_to|approve)_(?:[a-z0-9]+_)?(?:agreements?|bids?|contracts?|offers?|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?)|(?:eth|evm|personal|solana)_sign)_/;
 const MORE_CHANGES = /_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease|demote|detach|elevate|expire|extend|generate|increase|invite|issue|lower|make|manage|override|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_/;
 const LOOKS = /_(?:check|count|describe|fetch|find|get|list|read|search|show|validate|verify|view)_/;
 // create_budget_report changes no limit.
@@ -213,27 +214,59 @@ function changesControl(name: string): boolean {
   // get_or_create_api_key says that it does both.
   return change >= 0 && (look < 0 || change < look || /_(?:and|or)_/.test(own));
 }
+// Money also moves under names that have none of the words in RISKY_MCP_VERB. These say
+// so wherever they stand, as in buy_token or earn_savings_purchase.
+const SPENDS = /_(?:borrow(?!_(?:[a-z0-9]+_)?books?_)|buy|disburse|donate|(?<!faucet_)funds|invest|liquidate|perps|redeem|reimburse|(?:re|un)?stake|sell|settle|stop_(?:limit|loss)|top_?ups?|trailing_stop|with_x402|(?:deposits?|disbursements?|donations?|investments?|purchases?|reimbursements?)(?!_(?:details?|history|limits?|status|summary)_$))_/;
+// The next three say so only together with what they are about. Booking and renting,
+// but not a meeting and not a part of a book:
+const BOOKS = /^_book_(?!(?:an?_)?(?:appointments?|authors?|calls?|chapters?|covers?|demos?|details?|info|interviews?|lists?|meetings?|notes?|pages?|reviews?|search|slots?|summary|titles?)_)|_(?:(?:book|rent|reserve)_(?:[a-z0-9]+_)?(?:cars?|compute|flights?|hotels?|rides?|rooms?|seats?|tables?|tickets?)|request_(?:[a-z0-9]+_)?rides?|(?:complete|confirm|create|make|place)_(?:[a-z0-9]+_)?(?:bookings?|reservations?)|(?:car|flight|hotel|room)_booking(?=_$))_/;
+// Tokens, swaps, positions and bids:
+const TRADES = /^_(?:bridge|lend|mint|supply|swap)_$|_(?:(?:bridge|burn|lend|mint|supply|swap)_(?:[a-z0-9]+_){0,4}(?:coins?|nfts?|tokens?)|(?:execute|make|perform|submit)_(?:[a-z0-9]+_)?swaps?|(?:close|manage|open)_(?:[a-z0-9]+_){0,3}positions?|(?:make|place|submit)_(?:[a-z0-9]+_)?(?:bets?|bids?|offers?))_/;
+// Loans, expenses, accounts, plans and tips:
+const PAYS = /^_tip_(?!of_)|_(?:(?:approve|extend|fund|issue|originate)_(?:[a-z0-9]+_)?(?:advances?|claims?|credits?(?!_limits?_)|expenses?|loans?|mortgages?)|(?:claim|credit|expense|loan)_(?:approve|open|request)|fund_(?:[a-z0-9]+_)?(?:accounts?|campaigns?|escrow)|(?:credit|debit)_(?:[a-z0-9]+_)?(?:accounts?|balances?|customers?)|subscribe_(?:[a-z0-9]+_){0,3}(?:memberships?|plans?|premium|tiers?)|(?:add|give|leave)_(?:[a-z0-9]+_)?tip(?=_$))_/;
+const SPENDING = [SPENDS, BOOKS, TRADES, PAYS];
+// A checkout pays, except one of a branch, a file or a library's book.
+const NO_SHOP = /_(?:books?|branch|commits?|documents?|files?|git[a-z]*|library|merge_requests?|prs?|pull_requests?|repos?|repository|revision|svn|tags?)_/;
+/** The tool's own name, without its server's, which some tools repeat: mcp__slack__slack_get_messages. */
+function ownName(name: string): string {
+  const [, server = '', tool = name] = /^mcp__(.*?)__(.*)$/.exec(name) ?? [];
+  const own = spelled(tool);
+  const words = spelled(server).replace(/(?:_(?:mcp|server)){1,3}_$/, '_'); // slack-mcp-server is slack
+  const last = words.slice(words.lastIndexOf('_', words.length - 2));
+  return own.startsWith(last) ? own.slice(last.length - 1) : own;
+}
+// A preview or a review looks, unless a third word acts: review_checkout, book_preview.
+const LOOKS_AHEAD = /^_(?:p?review_[a-z0-9]+|[a-z0-9]+_p?review)_$/;
+function spends(name: string): boolean {
+  const own = ownName(name);
+  if (LOOKS_AHEAD.test(own)) return false;
+  const words = spelled(name);
+  return SPENDS.test(words) || SPENDING.some((pattern) => pattern.test(own))
+    || (/_check_?outs?_/.test(own) && !NO_SHOP.test(words));
+}
 // RISKY_MCP_VERB is looked for in the whole name, so it finds "post" in postgres and
 // "pay" in paypal. A tool that only reads is not held for that: its own name starts
 // with one of these verbs, as in get_invoice, or has one after a plural, as in
 // orders_list. preview, validate and verify are left out, because some systems post an
 // invoice by validating it.
 const READS_FIRST = /^_(?:[a-z0-9]*[^s_]s_)?(?:analy[sz]e|browse|check(?!_(?:in|out)_)|count|describe|download|fetch|find|get|inspect|list|look_?up|read|retrieve|search|show|view)_/;
+// A part of the product may stand before "get", as in grid_get_orders, but nothing that
+// acts.
+const READS_LATER = /^_(?:[a-z0-9]+_){1,3}(?:describe|fetch|get|retrieve)_/;
 // After that verb nothing may act: list_delete deletes a list, and check_void voids a
 // check.
 const ACTS_TOO = /_(?:and|cancel|clear|delete|destroy|disable|drop|or|print|(?:re|un)?publish|purge|(?:re)?send|stop|then|void)_/;
 const ACTS_AFTER = new RegExp(`^(?:${ALTERS.source})|(?:${ALTERS.source})$|${ACTS_TOO.source}`);
-/** Whether RISKY_MCP_VERB is in the name of a tool that does more than read. */
+const ACTS_BEFORE = [new RegExp(`${ALTERS.source}|${ACTS_TOO.source}|_${RISKY_MCP_VERB.source}_`), ...SPENDING];
+// In these, "order" is a sequence.
+const SORTS = /^_(?:set_)?order_by_(?:$|(?:created|date|name|price|priority|title)_)|_(?:display|sort)_order_|_reorder_(?:[a-z0-9]+_)?(?:cards?|columns?|issues?|lists?|pages?|rows?|sections?|slides?|steps?|tasks?|tracks?)_$/;
+/** Whether a tool spends money, or has RISKY_MCP_VERB in its name, and does more than read. */
 function acts(name: string): boolean {
-  if (!RISKY_MCP_VERB.test(name)) return false;
-  const [, server = '', tool = name] = /^mcp__(.*?)__(.*)$/.exec(name) ?? [];
-  let own = spelled(tool);
-  // Some tools repeat their server's name: mcp__slack__slack_get_messages.
-  const words = spelled(server);
-  const last = words.slice(words.lastIndexOf('_', words.length - 2));
-  if (own.startsWith(last)) own = own.slice(last.length - 1);
-  const [read] = READS_FIRST.exec(own) ?? [];
-  return read === undefined || ACTS_AFTER.test(own.slice(read.length - 1));
+  const own = ownName(name);
+  if (!RISKY_MCP_VERB.test(SORTS.test(own) ? name.replace(/order/gi, '') : name) && !spends(name)) return false;
+  const later = READS_LATER.exec(own)?.[0] ?? '';
+  const read = READS_FIRST.exec(own)?.[0] ?? (ACTS_BEFORE.some((pattern) => pattern.test(later)) ? '' : later);
+  return read === '' || ACTS_AFTER.test(own.slice(read.length - 1));
 }
 // EP_GUARD_PATTERNS lets an operator add their own high-risk triggers, one per
 // line — matched as plain case-insensitive substrings (not regex), so there is
@@ -290,7 +323,7 @@ if (!/^[A-Za-z0-9:_.@-]{3,128}$/.test(APPROVER_ID)) { // what the service accept
 }
 function mapActionType() {
   const t = tool.toLowerCase();
-  if (changesDestination(tool) || /bank|account|payee/.test(t)) return 'vendor_bank_account_change';
+  if (changesDestination(tool) || (/bank|account|payee/.test(t) && !spends(tool))) return 'vendor_bank_account_change';
   return 'ai_agent_payment_action';
 }
 function parseAmount() {

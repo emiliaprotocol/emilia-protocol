@@ -38,7 +38,7 @@ Submit a trust-bearing receipt for an interaction.
 
 ### `submit_auto_receipt`
 
-Submit an automated receipt via machine-to-machine integration. Same semantics as `submit_receipt` but authenticated via `EP_AUTO_SUBMIT_SECRET` instead of entity API key.
+Submit one receipt of a batch sent to `/api/receipts/auto-submit`. Same rules as `submit_receipt`: the submitter is the entity that owns the API key, and it cannot submit receipts for itself. Always stored as `self_attested`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -131,6 +131,7 @@ File a formal dispute against a receipt.
 **Success response**: `{ dispute_id, ... }`
 **Error codes**: `VALIDATION_ERROR` (400), `ABUSE_DETECTED` (429)
 **Abuse checks**: The eleventh dispute of one entity within 24 hours is refused. Retaliatory filing is accepted and logged for the operator
+**Effect on trust**: While it is open, a dispute lowers what the receipt counts only when a party to the receipt filed it and the submitter of the receipt was established. Any other dispute has its effect when an operator resolves it
 
 ---
 
@@ -285,11 +286,16 @@ Verify a handshake and consume its binding (one-time use).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `input.handshake_id` | string | Yes | Handshake to verify |
+| `input.nonce` | string | Yes | Nonce of the binding |
+| `input.action_hash` | string | Yes | Hash of the action the handshake is about |
+| `input.policy_hash` | string | Yes | Hash of the policy at initiation |
+| `input.payload` | object | Yes | Payload the handshake was started with. It is hashed here, never taken as a hash |
 
 **Aggregate type**: `handshake`
 **Handler**: `_handleVerifyHandshake(command)` (lazy-loaded from `lib/handshake/verify.js`)
 **Success response**: Verification result with consumed binding
 **Error codes**: `VALIDATION_ERROR` (400)
+**Once**: Every outcome closes the handshake. A missing or wrong value leads to `rejected`.
 **Replay prevention**: Sets `consumed_at` on the binding. The `consumed_at IS NULL` filter prevents double consumption.
 **Policy enforcement**: Re-loads and re-hashes the policy at verification time. Rejects if hash differs from initiation (`policy_hash_mismatch`).
 

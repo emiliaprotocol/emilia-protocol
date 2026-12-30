@@ -11,7 +11,6 @@
 - EP instance running at emiliaprotocol.ai
 - Claude Desktop connected to EP MCP server
 - Entity `mcp-server-ep-v1` registered with at least 2 receipts pre-seeded
-- Auto-receipt enabled for the demo entity (run ep_configure_auto_receipt beforehand)
 - One API key ready for terminal fallback only
 - Claude window fills the screen. Terminal minimized as backup.
 - Backup screenshots of each step in case Wi-Fi dies
@@ -64,15 +63,7 @@
 
 ---
 
-## 3:00–4:00 — Auto-Receipt + Commitment Proof (the closing argument)
-
-> Every MCP tool call we've run so far generated a behavioral receipt automatically — no developer instrumentation, no manual submission. That's the auto-receipt layer. Trust data accumulates passively as agents work.
-
-**Prompt Claude:**
-> Enable auto-receipt generation for mcp-server-ep-v1 in privacy mode.
-
-**While Claude runs, say:**
-> Opt-in, per entity. In privacy mode, counterparty identities are hashed — never stored in plaintext. The trust graph grows without exposing who is interacting with whom.
+## 3:00–4:00 — Commitment Proof (the closing argument)
 
 **Prompt Claude:**
 > Generate a commitment proof that mcp-server-ep-v1 has a trust score above 0.80 in the financial domain.
@@ -127,10 +118,9 @@
 
 1. `Show me the trust profile for mcp-server-ep-v1.`
 2. `Run pre-action enforcement for mcp-server-ep-v1 with policy mcp_server_safe_v1 in this context: host is mcp, data_sensitivity is private_workspace, tool_scope is repo_read.`
-3. `Enable auto-receipt generation for mcp-server-ep-v1 in privacy mode.`
-4. `Generate a commitment proof that mcp-server-ep-v1 has a trust score above 0.80 in the financial domain.`
-5. `Verify that proof. Use only the proof_id.`
-6. `List all available trust policies.`
+3. `Generate a commitment proof that mcp-server-ep-v1 has a trust score above 0.80 in the financial domain.`
+4. `Verify that proof. Use only the proof_id.`
+5. `List all available trust policies.`
 
 ## If something fails
 
@@ -153,7 +143,6 @@ Say: "That's exactly why appeals and operational trust matter — even the trust
 - Disputes and appeals
 - Context-aware decisions
 - Constitutional principle: trust must never be more powerful than appeal
-- Auto-receipt: trust data accumulates passively
 - Commitment proof: prove the threshold, reveal nothing
 - Delegation judgment: humans have trust scores now
 - The graph is an immune system

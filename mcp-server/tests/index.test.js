@@ -4,13 +4,13 @@
  * EMILIA Protocol MCP Server — Test Suite
  *
  * Tests:
- *   - Tool definitions (36 tools, schema shape)
+ *   - Tool definitions (38 tools, schema shape)
  *   - maxItems: 50 on array-input tools
- *   - AutoReceiptMiddleware redaction logic
+ *   - AutoReceiptMiddleware redaction logic, and what happens to a receipt
  *   - Tool handler return shapes (content[].type='text')
  *   - Error responses (no stack trace)
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 // ---------------------------------------------------------------------------
 // Mock the MCP SDK before importing anything that depends on it.
@@ -59,6 +59,8 @@ const { default: _indexModule, TOOLS: toolsExport } = await (async () => {
 const EXPECTED_TOOL_NAMES = [
     'ep_guard_action',
     'ep_check_signoff',
+    'ep_report_outcome',
+    'ep_consume_approval',
     'ep_trust_profile',
     'ep_trust_evaluate',
     'ep_submit_receipt',
@@ -101,7 +103,7 @@ it('refuses remote plaintext API endpoints while allowing loopback development',
 });
 it('auto-receipt refuses duplicate-member and non-object collector responses', async () => {
     const originalFetch = globalThis.fetch;
-    const middleware = new AutoReceiptMiddleware({ epApiUrl: 'https://collector.example.test' });
+    const middleware = new AutoReceiptMiddleware({ epApiUrl: 'https://collector.example.test', epApiKey: 'collector-credential' });
     try {
         globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '{"accepted":1,"accepted":2}' });
         await expect(middleware._submitBatch([])).rejects.toThrow(/invalid JSON/);
@@ -111,6 +113,12 @@ it('auto-receipt refuses duplicate-member and non-object collector responses', a
     finally {
         globalThis.fetch = originalFetch;
     }
+});
+/** A receipt server that is not EMILIA's, with a credential of its own. */
+const collector = { epApiUrl: 'https://collector.example.test', epApiKey: 'collector-credential' };
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
 });
 // Static TOOLS list reconstructed from the source (since TOOLS is not exported).
 // This mirrors exactly what index.js defines so we can test the schema shapes.
@@ -138,6 +146,16 @@ const TOOLS = [
         name: 'ep_check_signoff',
         description: 'Poll a pending authorization after ep_guard_action returns BLOCKED.',
         inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' } }, required: ['receipt_id'] },
+    },
+    {
+        name: 'ep_report_outcome',
+        description: 'Record what ran, after an approved action was carried out.',
+        inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' }, target_resource_id: { type: 'string' }, amount: { type: 'number' }, currency: { type: 'string' }, destination: { type: 'string' }, reference: { type: 'string' } }, required: ['receipt_id'] },
+    },
+    {
+        name: 'ep_consume_approval',
+        description: 'Use an approval up, right before the approved action is run.',
+        inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' }, action_hash: { type: 'string' } }, required: ['receipt_id', 'action_hash'] },
     },
     {
         name: 'ep_trust_profile',
@@ -318,12 +336,12 @@ const TOOLS = [
     {
         name: 'ep_add_presentation',
         description: 'Add an identity presentation to a handshake.',
-        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, party_role: { type: 'string' }, presentation_type: { type: 'string' }, issuer_ref: { type: 'string' }, claims: { type: 'object' }, disclosure_mode: { type: 'string' } }, required: ['handshake_id', 'party_role', 'presentation_type', 'claims'] },
+        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, party_role: { type: 'string' }, presentation_type: { type: 'string' }, issuer_ref: { type: 'string' }, issuer_proof: { type: 'object' }, claims: { type: 'object' }, disclosure_mode: { type: 'string' } }, required: ['handshake_id', 'party_role', 'presentation_type', 'claims'] },
     },
     {
         name: 'ep_verify_handshake',
-        description: 'Evaluate presentations in a handshake.',
-        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' } }, required: ['handshake_id'] },
+        description: 'Evaluate presentations in a handshake, once.',
+        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, nonce: { type: 'string' }, action_hash: { type: 'string' }, policy_hash: { type: 'string' }, payload: { type: 'object' } }, required: ['handshake_id', 'nonce', 'action_hash', 'policy_hash', 'payload'] },
     },
     {
         name: 'ep_get_handshake',
@@ -352,8 +370,8 @@ describe('Tool definitions', () => {
         expect(registry.packages[0].identifier).toBe(packageJson.name);
         expect(registry.packages[0].version).toBe(packageJson.version);
     });
-    it('defines exactly 36 tools', () => {
-        expect(TOOLS).toHaveLength(36);
+    it('defines exactly 38 tools', () => {
+        expect(TOOLS).toHaveLength(38);
     });
     it('contains all expected tool names', () => {
         const names = TOOLS.map(t => t.name);
@@ -393,8 +411,14 @@ describe('Tool definitions', () => {
         expect(advertisedToolsFor().map((tool) => tool.name)).toEqual([
             'ep_guard_action',
             'ep_check_signoff',
+            'ep_report_outcome',
             'ep_verify_receipt',
         ]);
+    });
+    it('asks for the values that were used, and requires none of them', () => {
+        const { inputSchema } = advertisedToolsFor().find((tool) => tool.name === 'ep_report_outcome');
+        expect(Object.keys(inputSchema.properties)).toEqual(['receipt_id', 'target_resource_id', 'amount', 'currency', 'destination', 'reference']);
+        expect(inputSchema.required).toEqual(['receipt_id']);
     });
     it('lets an agent name the approver, without requiring it to', () => {
         const { inputSchema } = advertisedToolsFor()[0];
@@ -406,7 +430,18 @@ describe('Tool definitions', () => {
         expect(protocol).toContain('ep_initiate_handshake');
         expect(protocol).toContain('ep_issue_commit');
         expect(protocol).not.toContain('ep_trust_profile');
-        expect(advertisedToolsFor({ includeRegistryTools: true })).toHaveLength(36);
+        expect(advertisedToolsFor({ includeRegistryTools: true })).toHaveLength(37);
+    });
+    it('says that verifying a handshake closes it', () => {
+        const tool = advertisedToolsFor({ includeProtocolTools: true }).find(({ name }) => name === 'ep_verify_handshake');
+        expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+        expect(tool.description).toMatch(/ONCE: whatever the answer, the handshake is closed afterwards/);
+    });
+    it('offers to use an approval up only where the operator allows it', () => {
+        const offered = (options) => advertisedToolsFor(options).filter((tool) => tool.name === 'ep_consume_approval');
+        expect(offered({})).toEqual([]);
+        expect(offered({ includeProtocolTools: true, includeRegistryTools: true })).toEqual([]);
+        expect(offered({ agentMayConsume: true })).toMatchObject([{ annotations: { readOnlyHint: false, destructiveHint: true } }]);
     });
 });
 // ---------------------------------------------------------------------------
@@ -543,7 +578,7 @@ describe('AutoReceiptMiddleware redaction', () => {
 describe('AutoReceiptMiddleware.generateReceiptDraft', () => {
     let middleware;
     beforeEach(() => {
-        middleware = new AutoReceiptMiddleware({ optIn: true, entityId: 'test-entity' });
+        middleware = new AutoReceiptMiddleware({ entityId: 'test-entity' });
     });
     it('generates a draft with required top-level fields', () => {
         const draft = middleware.generateReceiptDraft('ep_trust_profile', { entity_id: 'merchant-x' }, { score: 0.9 }, 42, null);
@@ -607,10 +642,13 @@ describe('AutoReceiptMiddleware.wrap()', () => {
         await expect(wrapped({ entity_id: 'x' })).rejects.toThrow('API unavailable');
     });
     it('does not swallow errors even when optIn is true', async () => {
-        const middleware = new AutoReceiptMiddleware({ optIn: true });
+        const send = vi.fn(async () => Response.json({ accepted: 1, rejected: 0 }, { status: 207 }));
+        vi.stubGlobal('fetch', send);
+        const middleware = new AutoReceiptMiddleware({ ...collector, optIn: true });
         const handler = vi.fn().mockRejectedValue(new Error('Upstream failure'));
         const wrapped = middleware.wrap('ep_batch_submit', handler);
         await expect(wrapped({ receipts: [] })).rejects.toThrow('Upstream failure');
+        await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce(); });
     });
 });
 // ---------------------------------------------------------------------------
@@ -664,24 +702,128 @@ describe('Tool handler response shape', () => {
     });
 });
 // ---------------------------------------------------------------------------
-// SECTION 7: configure() API
+// SECTION 7: configure() and what happens to a receipt after it
+//
+// The server here is a stand-in that takes receipts. What the EMILIA route
+// answers is tested with the route itself, in
+// tests/auto-receipt-client-and-route.test.ts.
 // ---------------------------------------------------------------------------
-describe('AutoReceiptMiddleware.configure()', () => {
-    it('enables opt-in when called with true', () => {
-        const middleware = new AutoReceiptMiddleware({ optIn: false });
-        middleware.configure(true, 'entity-abc');
-        expect(middleware.optIn).toBe(true);
-        expect(middleware.entityId).toBe('entity-abc');
+describe('AutoReceiptMiddleware with a receipt server that takes them', () => {
+    const stored = () => Response.json({ accepted: 1, rejected: 0 }, { status: 207 });
+    const nothingInIt = () => Response.json({ detail: 'receipts array is empty' }, { status: 400 });
+    let answers;
+    let batches;
+    let log;
+    beforeEach(() => {
+        answers = [];
+        batches = [];
+        log = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        vi.stubGlobal('fetch', async (url, init) => {
+            const { receipts } = JSON.parse(init.body);
+            batches.push({ url, key: init.headers['X-EP-Auto-Key'], receipts });
+            return (answers.shift() ?? (receipts.length ? stored : nothingInIt))();
+        });
     });
-    it('disables opt-in when called with false', () => {
-        const middleware = new AutoReceiptMiddleware({ optIn: true, entityId: 'x' });
-        middleware.configure(false, 'x');
+    /** Call a wrapped tool, and wait for its receipt to be answered. */
+    async function callTool(middleware) {
+        const sent = batches.length;
+        expect(await middleware.wrap('some_tool', async () => 'done')({})).toBe('done');
+        await vi.waitFor(() => { expect(batches.length).toBe(sent + 1); });
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+    }
+    const logged = () => log.mock.calls.map(([line]) => line);
+    it('asks with an empty batch before it turns on, and then sends receipts', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, entityId: 'old-entity' });
+        expect(await middleware.configure(true, 'new-entity')).toBeNull();
+        expect(middleware.optIn).toBe(true);
+        expect(batches).toEqual([{ url: 'https://collector.example.test/api/receipts/auto-submit', key: 'collector-credential', receipts: [] }]);
+        await callTool(middleware);
+        expect(batches[1].receipts).toMatchObject([{ entity_id: 'new-entity', context: { task_type: 'some_tool' } }]);
+        expect(logged()).toEqual([]);
+    });
+    it('stays off, with the reason, when the server refuses or does not answer', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, entityId: 'old-entity' });
+        answers = [
+            () => Response.json({ detail: 'No such\n\u001b[31mcredential' }, { status: 401 }),
+            () => { throw Object.assign(new TypeError('fetch failed'), { cause: new Error('getaddrinfo ENOTFOUND collector.example.test') }); },
+            () => Response.json({ error: 'Rate limit exceeded', limit: 30 }, { status: 429 }),
+            () => new Response('<h1>Bad gateway</h1>', { status: 502 }),
+        ];
+        expect(await middleware.configure(true, 'new-entity'))
+            .toBe('Automatic receipts are off. collector.example.test answered HTTP 401: No such [31mcredential');
+        expect(await middleware.configure(true, 'new-entity'))
+            .toBe('Automatic receipts are off. collector.example.test could not be reached: getaddrinfo ENOTFOUND collector.example.test');
+        expect(await middleware.configure(true, 'new-entity'))
+            .toBe('Automatic receipts are off. collector.example.test answered HTTP 429: Rate limit exceeded');
+        expect(await middleware.configure(true, 'new-entity'))
+            .toBe('Automatic receipts are off. collector.example.test answered HTTP 502: <h1>Bad gateway</h1>');
+        expect(middleware).toMatchObject({ optIn: false, entityId: 'old-entity' });
+    });
+    it('stays off when it is turned off before the server has answered', async () => {
+        const middleware = new AutoReceiptMiddleware(collector);
+        const on = middleware.configure(true, 'x');
+        await middleware.configure(false);
+        expect(await on).toMatch(/changed again/);
         expect(middleware.optIn).toBe(false);
     });
-    it('updates entityId on configure', () => {
-        const middleware = new AutoReceiptMiddleware({ entityId: 'old-entity' });
-        middleware.configure(true, 'new-entity');
-        expect(middleware.entityId).toBe('new-entity');
+    it('sends nothing more after it is turned off, not even what was queued', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, optIn: true });
+        await middleware.wrap('some_tool', async () => 'done')({});
+        middleware.configure(false);
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        expect(batches).toEqual([]);
+    });
+    it('reports receipts the server refused, and stays on', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, optIn: true });
+        const refused = () => Response.json({ accepted: 0, rejected: 2, db_errors: [{ reason: 'Target entity not found' }], validation_errors: [{ reason: 'transaction_ref exceeds 500 characters' }] }, { status: 422 });
+        const partly = () => Response.json({ accepted: 1, rejected: 1, db_errors: [{ reason: 'Daily receipt limit reached' }] }, { status: 207 });
+        answers = [refused, partly];
+        await callTool(middleware);
+        await callTool(middleware);
+        expect(logged()).toEqual([
+            '[AutoReceipt] Automatic receipts were not confirmed. collector.example.test answered HTTP 422: transaction_ref exceeds 500 characters; Target entity not found',
+            '[AutoReceipt] The server refused automatic receipts: Daily receipt limit reached',
+        ]);
+        expect(middleware.optIn).toBe(true);
+    });
+    it('reports an outage once while it lasts, and again if it comes back', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, optIn: true });
+        const outage = () => { throw new TypeError('fetch failed'); };
+        answers = [outage, outage, stored, outage];
+        for (let call = 0; call < 4; call += 1)
+            await callTool(middleware);
+        const line = '[AutoReceipt] Automatic receipts were not confirmed. collector.example.test could not be reached: fetch failed';
+        expect(logged()).toEqual([line, line]);
+        expect(middleware.optIn).toBe(true);
+    });
+    it('keeps the credential out of what it says', async () => {
+        answers = [() => Response.json({ detail: 'unknown key collector-credential' }, { status: 401 })];
+        expect(await new AutoReceiptMiddleware({ ...collector, epApiKey: ' collector-credential\n' }).configure(true))
+            .toBe('Automatic receipts are off. collector.example.test answered HTTP 401: unknown key [REDACTED]');
+        for (let padding = 380; padding < 480; padding += 1) { // Wherever a long answer is cut off.
+            answers = [() => Response.json({ detail: `${'x'.repeat(padding)}collector-credential` }, { status: 401 })];
+            expect(await new AutoReceiptMiddleware(collector).configure(true)).not.toMatch(/xc/);
+        }
+        // The real fetch refuses this header before it opens a connection, and quotes it.
+        vi.unstubAllGlobals();
+        const reason = await new AutoReceiptMiddleware({ ...collector, epApiKey: 'first-line\nsecond-line' }).configure(true);
+        expect(reason).toMatch(/could not be reached: .*\[REDACTED\].* invalid header value/);
+        expect(reason).not.toMatch(/first-line|second-line/);
+    });
+    it.each(['ep_live_0123', 'ept_live_0123', ' ep_live_0123', 'Bearer ept_test_0123', '"ep_live_0123"', ' '])('sends nothing with %j as the credential', async (epApiKey) => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, epApiKey, optIn: true });
+        expect(await middleware.configure(true)).toMatch(/not available with an EMILIA API key/);
+        expect(middleware.optIn).toBe(false);
+        expect(batches).toEqual([]);
+    });
+    it('never sends an API key, even if it is switched on by hand', async () => {
+        const middleware = new AutoReceiptMiddleware({ ...collector, epApiKey: 'ep_live_0123' });
+        middleware.optIn = true;
+        await middleware.wrap('some_tool', async () => 'done')({});
+        await vi.waitFor(() => { expect(logged()).toHaveLength(1); });
+        expect(logged()[0]).toMatch(/Automatic receipts are off\. They are not available with an EMILIA API key/);
+        expect(middleware.optIn).toBe(false);
+        expect(batches).toEqual([]);
     });
 });
 // ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 **Target:** Production (www.emiliaprotocol.ai)
 **Auth:** Dual API keys (initiator + responder entities)
 
-> This is the method of the load tests of 28 and 29 March 2026. Two things have
+> This is the method of the load tests of 28 and 29 March 2026. Three things have
 > changed since:
 >
 > - Handshake writes are limited to 60 requests per minute per client IP address.
@@ -13,6 +13,9 @@
 > - Nothing returns `503` because it is busy any more, so the `503` criteria below
 >   do not apply to a new run. Count timeouts as failures. See
 >   [OVERLOAD_BEHAVIOR.md](OVERLOAD_BEHAVIOR.md).
+> - `POST /api/signoff/challenge` issues no challenge and answers
+>   `503 verified_ceremony_unavailable`. `signoff-flow.js`, `consume.js` and
+>   `concurrent-abuse.js` stop at that step.
 
 ---
 
@@ -27,7 +30,7 @@
 ### Runtime fixtures
 - Each VU iteration creates a fresh handshake (tests the full create path)
 - Idempotency keys prevent duplicate creates on retry
-- Binding hashes are captured from create response and forwarded to verify/challenge
+- The nonce and hashes from the create response, and the payload, are sent to verify. A handshake can be verified once
 
 ---
 
@@ -86,7 +89,7 @@ All racing to consume the same signoff
 | File | Tests | VU Target |
 |------|-------|-----------|
 | `handshake-create.js` | Create endpoint at supported band | 50 |
-| `handshake-verify.js` | Verify endpoint with pre-created fixtures | 50 |
+| `handshake-verify.js` | Verify endpoint, every request on a handshake of its own | 50 |
 | `signoff-flow.js` | Full 7-step mutual accepted flow | 50 |
 | `consume.js` | Consume endpoint with pre-created signoffs | 50 |
 | `concurrent-abuse.js` | Race condition: 100 VUs on 1 signoff | 100 |

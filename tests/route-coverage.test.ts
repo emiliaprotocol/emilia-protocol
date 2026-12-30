@@ -157,6 +157,7 @@ const OPENAPI_EXEMPTIONS = [
   // Cron jobs are triggered by Vercel cron, not by external callers.
   '/api/cron/expire',
   '/api/cron/collusion-scan',
+  '/api/cron/webhook-retry',
   // Blockchain anchoring is an internal operations endpoint.
   '/api/blockchain/anchor',
   // Protocol-standard surfaces (singular: /api/entity, /api/receipt, /api/trust,
@@ -167,10 +168,6 @@ const OPENAPI_EXEMPTIONS = [
   '/api/receipt',
   '/api/trust',
   '/api/discovery/keys',
-  // Handshake policy lookup — read-only helper used by k6 perf tests
-  // (and any client that needs to resolve policy_key → policy_id UUID).
-  // OpenAPI spec to be added in a follow-up.
-  '/api/handshake-policies',
   // Emergency commit signing-key revocation — internal, operator-authed (T6).
   '/api/commit-keys/revoke',
   // EP Commit routes — OpenAPI spec to be added in a follow-up.

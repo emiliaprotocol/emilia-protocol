@@ -164,11 +164,12 @@ describe('canonicalEvaluate — standard policy read timing', () => {
       setupEntityFlow(makeEntity(), (table, _count, chain) => {
         if (table === 'receipts') {
           reads.push('receipts');
-          return chain;
+          // The second read asks which of the disputed receipts count.
+          return reads.includes('disputes') ? makeChain({ data: [{ receipt_id: 'r1' }], error: null }) : chain;
         }
         if (table === 'disputes') {
           const disputes = makeChain();
-          disputes.in.mockImplementation(() => delay('disputes', { data: [{ receipt_id: 'r1' }] }));
+          disputes.then = (resolve: any) => delay('disputes', { data: [{ receipt_id: 'r1' }, { receipt_id: 'r2' }] }).then(resolve);
           return disputes;
         }
         throw new Error('Unexpected table ' + table);
@@ -181,7 +182,7 @@ describe('canonicalEvaluate — standard policy read timing', () => {
       expect((await result).establishment).toEqual({ established: true });
       expect(mockSupabase.rpc).toHaveBeenCalledTimes(1);
       expect(mockComputeTrustProfile.mock.calls[0][2]).toEqual(new Set(['r1']));
-      expect(reads).toEqual(['receipts', 'disputes', 'establishment']);
+      expect(reads).toEqual(['receipts', 'establishment', 'disputes', 'receipts']);
       expect(Date.now() - start).toBe(50);
     } finally {
       vi.useRealTimers();
@@ -235,11 +236,9 @@ describe('canonicalEvaluate — max_active_disputes software check', () => {
         return dc;
       }
 
-      // active disputes count check inside software checks (call 4+)
-      // return count: 5, which exceeds max_active_disputes: 2
-      const countChain = makeChain({ count: 5, data: null, error: null });
-      countChain.then = (r) => Promise.resolve({ count: 5, data: null, error: null }).then(r);
-      return countChain;
+      // disputed receipts inside software checks (call 4+)
+      // five of them, which exceeds max_active_disputes: 2
+      return makeChain({ data: ['r1', 'r2', 'r3', 'r4', 'r5'].map((receipt_id) => ({ receipt_id })), error: null });
     });
 
     mockSupabase.rpc = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -265,6 +264,32 @@ describe('canonicalEvaluate — max_active_disputes software check', () => {
     expect(result.policyResult.softwarePass).toBe(false);
   });
 
+  it('counts by the same rule as the trust profile', async () => {
+    const entity = makeEntity({ entity_type: 'github_app', software_meta: { publisher_verified: true } });
+    const lookups = [];
+    let callCount = 0;
+    mockSupabase.from.mockImplementation((table) => {
+      callCount++;
+      if (callCount === 1) return makeChain({ data: entity, error: null });
+      const chain = makeChain({ data: [], error: null, count: 0 });
+      if (table === 'disputes') lookups.push(chain);
+      return chain;
+    });
+    mockSupabase.rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
+    await canonicalEvaluate('acme-corp', {
+      policy: { software_requirements: { publisher_verified: true, max_active_disputes: 0 } },
+      includeEstablishment: false,
+      includeDisputes: false,
+    });
+
+    // The one that lowers what a receipt counts, and the one the policy counts.
+    expect(lookups).toHaveLength(2);
+    for (const lookup of lookups) {
+      expect(lookup.in).toHaveBeenCalledWith('filed_by_type', ['affected_entity', 'receipt_subject', 'human_operator']);
+    }
+  });
+
   it('does not add failure when active disputes are within policy max', async () => {
     const entity = makeEntity({
       entity_type: 'github_app',
@@ -279,9 +304,7 @@ describe('canonicalEvaluate — max_active_disputes software check', () => {
       callCount++;
       if (callCount === 1) return makeChain({ data: entity, error: null });
 
-      const rc = makeChain({ data: [], error: null, count: 1 });
-      rc.then = (r) => Promise.resolve({ data: [], error: null, count: 1 }).then(r);
-      return rc;
+      return makeChain({ data: table === 'disputes' ? [{ receipt_id: 'r1' }] : [], error: null });
     });
 
     mockSupabase.rpc = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -409,9 +432,16 @@ describe('canonicalEvaluate — EP-IX continuity with principal_id', () => {
     inheritedDisputesChain.then = (r) =>
       Promise.resolve({ count: 3, data: null, error: null }).then(r);
 
+    // The claim names the predecessor; its disputes are filed under its database id.
+    const predecessorEntityChain = makeChain({ data: [{ id: 'db-old-001' }], error: null });
+
+    let entitiesCallIdx = 0;
     let continuityClaimsCallIdx = 0;
     mockSupabase.from.mockImplementation((table, callIdx) => {
-      if (table === 'entities') return makeChain({ data: entity, error: null });
+      if (table === 'entities') {
+        entitiesCallIdx++;
+        return entitiesCallIdx === 1 ? makeChain({ data: entity, error: null }) : predecessorEntityChain;
+      }
       if (table === 'receipts') {
         const rc = makeChain({ data: [], error: null });
         rc.then = (r) => Promise.resolve({ data: [], error: null }).then(r);
@@ -446,6 +476,8 @@ describe('canonicalEvaluate — EP-IX continuity with principal_id', () => {
     expect(result.continuity.mode).toBe('successor');
     expect(result.continuity.whitewashing_risk).toBe(true); // rejectedClaims=1 > 0
     expect(result.continuity.inherits_historical_establishment).toBe(true); // transfer_policy=full
+    expect(predecessorEntityChain.in).toHaveBeenCalledWith('entity_id', ['old-entity-001']);
+    expect(result.continuity.inherited_dispute_count).toBe(3);
   });
 });
 

@@ -56,6 +56,20 @@ describe('the air-gapped install', () => {
     expect(readiness).toMatchObject({ enforced: true, ready: true, unavailable: [] });
   });
 
+  it('hands the app what replacing the commit signing key takes, as the template writes it', () => {
+    const names = ['EP_COMMIT_SIGNING_KEY_ID', 'EP_COMMIT_SIGNING_KEYS'];
+    // Unset, both arrive empty, which the app reads as "not configured".
+    for (const name of names) expect(environmentOf('app')[name], name).toBe('');
+    // install.sh reads the file with the shell, so the JSON has to survive that.
+    const lines = names.map((name) => template.match(new RegExp(`^# (${name}=.*)$`, 'm'))![1]);
+    const [label, keys] = names.map((name) => execFileSync(
+      'bash',
+      ['-c', `${lines.join('\n')}\nprintf %s "$${name}"`],
+      { encoding: 'utf8' },
+    ));
+    expect(Object.keys(JSON.parse(keys))).toContain(label);
+  });
+
   it('generates, asks for and checks the same secrets', () => {
     expect(Object.keys(generated).sort()).toEqual([...placeholders].sort());
     const checks = [...install.matchAll(/^require ([A-Z_]+) '(.+)'$/gm)];

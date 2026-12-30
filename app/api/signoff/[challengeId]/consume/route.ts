@@ -24,6 +24,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     const { challengeId: signoffId } = await params;

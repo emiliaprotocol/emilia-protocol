@@ -185,6 +185,7 @@ describe('approval evidence storage and binding hostility', () => {
   it('signs and self-verifies the portable operator receipt with a pinned keypair', () => {
     const pair = crypto.generateKeyPairSync('ed25519');
     mocks.getEvidenceSigningKeypair.mockReturnValue({
+      keyId: 'operator-key-2027',
       privateKey: pair.privateKey,
       publicKeySpkiB64u: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     });
@@ -193,7 +194,7 @@ describe('approval evidence storage and binding hostility', () => {
     });
     expect(signed).toMatchObject({
       '@version': 'EP-RECEIPT-v1',
-      signature: { algorithm: 'Ed25519', key_class: 'C', key_id: 'ep-signing-key-1' },
+      signature: { algorithm: 'Ed25519', key_class: 'C', key_id: 'operator-key-2027' },
       metadata: { profile: 'EP-APPROVAL-v1' },
     });
     mocks.getEvidenceSigningKeypair.mockReturnValue(null);
@@ -201,6 +202,7 @@ describe('approval evidence storage and binding hostility', () => {
 
     const other = crypto.generateKeyPairSync('ed25519');
     mocks.getEvidenceSigningKeypair.mockReturnValue({
+      keyId: 'operator-key-2027',
       privateKey: pair.privateKey,
       publicKeySpkiB64u: other.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
     });

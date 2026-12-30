@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLEARINGHOUSE_LINKS, isClearinghouse } from '../components/clearing/pages.js';
@@ -98,6 +98,15 @@ describe('public product naming and navigation contract', () => {
     const redirects = read('next.config.js');
     expect(redirects).toContain("source: '/briefs/emilia-insurance-onepager.pdf', destination: '/insurance'");
     expect(redirects).toContain("source: '/briefs/emilia-underwriter-brief.pdf', destination: '/insurance'");
+  });
+
+  it('sends the addresses of old page copies to the maintained pages', () => {
+    const redirects = read('next.config.js');
+    for (const [page, destination] of [['landing', '/'], ['operators', '/operators'], ['apply', '/apply']]) {
+      expect(redirects).toContain(`source: '/${page}.html', destination: '${destination}', permanent: true`);
+      // A file in public/ would be a second version of the page.
+      expect(existsSync(resolve(ROOT, `public/${page}.html`)), page).toBe(false);
+    }
   });
 
   it('does not expose the retired Amelia I or Amelia Grip names in buyer-facing source', () => {

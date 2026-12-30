@@ -209,6 +209,8 @@ export async function loadPolicyById(
   const { data, error } = await query.maybeSingle();
 
   if (error) {
+    // 22P02: the value is not a UUID, so no policy has it as its ID.
+    if (error.code === '22P02') return null;
     throw new Error(`Failed to load policy by ID: ${error.message}`);
   }
 

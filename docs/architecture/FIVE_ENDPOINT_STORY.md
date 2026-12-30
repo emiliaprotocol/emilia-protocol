@@ -127,8 +127,10 @@ POST /api/handshake/{handshakeId}/verify
 **Minimal payload:**
 ```json
 {
-  "payload_hash": "a1b2c3...",
-  "nonce": "d4e5f6..."
+  "nonce": "<binding.nonce from the answer that started the handshake>",
+  "action_hash": "<action_hash from the same answer>",
+  "policy_hash": "<policy_hash from the same answer>",
+  "payload": {}
 }
 ```
 

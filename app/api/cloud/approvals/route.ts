@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission, CloudAuthorizationError } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem } from '@/lib/errors';
+import { AuthUnavailableError, EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { APPROVER_ID_PATTERN } from '@/lib/webauthn';
@@ -236,6 +236,7 @@ export async function GET(request: NextRequest) {
       headers: { 'cache-control': 'no-store, private' },
     });
   } catch (error) {
+    if (error instanceof AuthUnavailableError) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (error instanceof CloudAuthorizationError) {
       return epProblem(403, 'approval_request_permission_required', error.message);
     }
@@ -353,6 +354,10 @@ export async function POST(request: NextRequest) {
       headers: { 'cache-control': 'no-store, private' },
     });
   } catch (error) {
+    if (error instanceof AuthUnavailableError) {
+      const answer = boundaryEntered ? epProblem : refuseBeforeBoundary;
+      return answer(503, 'auth_service_unavailable', 'Authentication service unavailable');
+    }
     if (error instanceof CloudAuthorizationError) {
       const answer = boundaryEntered ? epProblem : refuseBeforeBoundary;
       return answer(403, 'approval_request_permission_required', error.message);

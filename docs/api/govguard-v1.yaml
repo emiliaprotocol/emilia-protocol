@@ -49,7 +49,7 @@ info:
     url: https://emiliaprotocol.ai/govguard
 
 servers:
-  - url: https://emiliaprotocol.ai
+  - url: https://www.emiliaprotocol.ai
     description: Primary operator (production)
 
 tags:
@@ -717,6 +717,15 @@ paths:
         the stored receipt carries `execution_binding.required=true`, callers
         must supply an independent `observed_action`; a mismatch is recorded as
         execution drift and refused with 409.
+
+        A reporter that does not hold the complete canonical action, such as an
+        agent, leaves `executed_action` out and sends only the values it used,
+        as `observed_action`. Each is compared with the approved value. A value
+        that is left out is answered and recorded as `not_stated`, never as a
+        match.
+
+        Either way it is the reporter's statement: the service does not check
+        that the action happened. A receipt takes one report.
       operationId: attestTrustReceiptExecution
       security:
         - BearerAuth: []
@@ -742,7 +751,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Receipt is not consumable for execution, was already attested, or observed execution mismatched authority
+          description: |
+            Receipt is not consumable for execution, was already attested, or observed execution mismatched authority.
+            For a report without `executed_action`, `different` names the fields.
 
   /api/v1/trust-receipts/{receiptId}/evidence:
     get:
@@ -1585,7 +1596,8 @@ components:
               enum: [C]
             key_id:
               type: string
-              enum: [ep-signing-key-1]
+              description: Label of the operator key that signed the receipt, as published in /.well-known/ep-keys.json. ep-signing-key-1 unless the operator configured another one.
+              pattern: '^(?!(?:constructor|prototype)$)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'
             key_source:
               type: string
               enum: [operator-commit-signing-key]
@@ -2028,7 +2040,10 @@ components:
 
     ExecutionAttestationRequest:
       type: object
-      required: [executed_action, executing_system]
+      anyOf:
+        - required: [executed_action, executing_system]
+        - required: [observed_action]
+          not: { required: [executed_action] }
       properties:
         executed_action:
           type: object
@@ -2040,9 +2055,16 @@ components:
             system-of-record boundary. Required when the stored receipt carries
             `execution_binding.required=true`; otherwise the route falls back
             to `executed_action`.
+
+            Without `executed_action`: the values that were really used, under
+            the field names of the approved action, for example
+            `target_resource_id`, `amount` and `currency`. At least one.
           x-emilia-conditionally-required: execution_binding.required=true
         executing_system:
           type: string
+          description: |
+            Without `executed_action` it may be left out. The record then names
+            the system that consumed the receipt.
         execution_id:
           type: string
         executed_at:
@@ -2055,10 +2077,9 @@ components:
         - receipt_id
         - status
         - binding_status
-        - executed_action_hash
+        - as_approved
+        - not_stated
         - approved_action_hash
-        - execution_binding_check
-        - execution_integrity
       properties:
         receipt_id:
           type: string
@@ -2068,11 +2089,32 @@ components:
           enum: [executed]
         binding_status:
           type: string
-          enum: [match, drift]
-        executed_action_hash: { type: string }
+          enum: [match, partly_stated]
+          description: |
+            `partly_stated` when every stated value is the approved one and
+            others were left out.
+        as_approved:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: |
+            Fields that were stated with the approved value. Null for a receipt
+            that keeps no approved values.
+        not_stated:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: Approved fields that the report left out. Null as above.
+        executed_action_hash:
+          type: string
+          description: Only when `executed_action` was sent.
         approved_action_hash: { type: string }
-        execution_binding_check: { type: object }
-        execution_integrity: { type: object }
+        execution_binding_check:
+          type: object
+          description: Only when `executed_action` was sent.
+        execution_integrity:
+          type: object
+          description: Only when `executed_action` was sent.
 
     EvidencePacket:
       type: object
@@ -2112,9 +2154,76 @@ components:
             execution_reference_id:
               type: string
               nullable: true
+        action:
+          type: object
+          properties:
+            type: { type: string }
+            action_hash: { type: string }
+            approved_values:
+              type: object
+              nullable: true
+              description: |
+                The values that were approved, by field name. Null for a receipt
+                that keeps only their hash.
+        execution:
+          $ref: '#/components/schemas/OutcomeReport'
         document:
           type: object
-          description: The signed EP-RECEIPT-v1 document — verifiable offline.
+          nullable: true
+          description: |
+            The signed EP-RECEIPT-v1 document, verifiable offline. Null while
+            nothing can be signed, for example because the signing key is revoked.
+
+    OutcomeReport:
+      type: object
+      nullable: true
+      description: |
+        What was reported to have run. Null while nobody has reported, which
+        says nothing about whether the action ran. It is the statement of
+        whoever reported. The service compared it with the approval and checked
+        nothing else.
+      required:
+        [status, basis, reported_by, reported_at, executing_system, execution_id,
+         executed_at, binding_status, as_approved, not_stated, different]
+      properties:
+        status:
+          type: string
+          enum: [executed, execution_drift]
+          description: |
+            `execution_drift` when something else was reported than was approved.
+            Other values may be added. Do not read one you do not know as done.
+        basis: { type: string, enum: [reporter_statement] }
+        reported_by: { type: string, nullable: true }
+        reported_at: { type: string, format: date-time, nullable: true }
+        executing_system: { type: string, nullable: true }
+        execution_id: { type: string, nullable: true }
+        executed_at:
+          type: string
+          nullable: true
+          description: As reported, or else the time of the report.
+        binding_status: { type: string, enum: [match, partly_stated, drift] }
+        as_approved:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: |
+            Fields that were stated with the approved value. Null when the
+            record does not say which values were stated.
+        not_stated:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: Approved fields that the report left out. Null as above.
+        different:
+          type: array
+          description: Fields that were stated with another value than the approved one.
+          items:
+            type: object
+            required: [field, approved, stated]
+            properties:
+              field: { type: string }
+              approved: { description: The approved value. Null when the approval does not name this field. }
+              stated: { description: The value that was reported. }
 
     CloudApprovalCreateRequest:
       type: object

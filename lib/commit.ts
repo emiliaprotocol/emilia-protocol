@@ -28,7 +28,12 @@ import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { verifyDelegation } from '@/lib/delegation';
-import { getCommitSigningConfig, getKeyCustodyConfig } from '@/lib/env';
+import {
+  DEFAULT_SIGNING_KEY_ID,
+  getCommitSigningConfig,
+  getKeyCustodyConfig,
+  signingKeyIdConflict,
+} from '@/lib/env';
 import { resolveIssuerSigner, isHybridCustodySigner } from '@/lib/key-custody';
 import type { CustodySigner as KeyCustodySigner, HybridCustodySigner } from '@/lib/key-custody';
 import { createCommitHybridProof, verifyCommitHybridProof } from '@/lib/commit-hybrid';
@@ -114,7 +119,8 @@ const ED25519_SPKI_DER_PREFIX = Buffer.from(
 // ── Trusted Key Registry ────────────────────────────────────────────────────
 //
 // Maps kid → base64 public key. Populated from:
-// 1. The server's own signing key (derived from EP_COMMIT_SIGNING_KEY)
+// 1. The server's own signing key (derived from EP_COMMIT_SIGNING_KEY), under
+//    its label EP_COMMIT_SIGNING_KEY_ID
 // 2. Additional trusted keys from EP_COMMIT_SIGNING_KEYS env var (for rotation)
 //
 // Verification looks up the commit's `kid` in this registry. If the kid is
@@ -153,9 +159,13 @@ function getAllTrustedKeys(): Array<{ kid: string; publicKeyBase64: string }> {
 }
 
 export interface CommitSigningKeypair {
+  /** Label of this key; every commit it signs carries it as `kid`. */
+  kid: string;
   privateKey: crypto.KeyObject;
   publicKey: crypto.KeyObject;
   publicKeyBase64: string;
+  /** Why this key must not sign, or null. Verification goes on either way. */
+  refusal: string | null;
 }
 
 /**
@@ -172,9 +182,13 @@ export interface CommitSigningKeypair {
  * In dev/test, an ephemeral keypair is generated if EP_COMMIT_SIGNING_KEY
  * is absent, with a console warning.
  *
+ * When EP_COMMIT_SIGNING_KEYS lists another key under this key's label, the
+ * listed key stays registered, so commits it signed still verify, and this key
+ * signs nothing: a commit it signed could never be verified.
  */
 function getSigningKeypair(): CommitSigningKeypair {
   const config = getCommitSigningConfig();
+  const kid = config.signingKeyId;
 
   if (config.signingKey) {
     const seed = Buffer.from(config.signingKey, 'base64');
@@ -188,16 +202,16 @@ function getSigningKeypair(): CommitSigningKeypair {
     const publicKeyBase64 = pubRaw.toString('base64');
 
     // Register the primary signing key in the trusted registry
-    registerTrustedKey('ep-signing-key-1', publicKeyBase64);
+    registerTrustedKey(kid, publicKeyBase64);
 
     // Register any additional rotated keys from EP_COMMIT_SIGNING_KEYS
     if (config.trustedKeys) {
-      for (const [kid, pubKey] of Object.entries(config.trustedKeys)) {
-        registerTrustedKey(kid, pubKey);
+      for (const [trustedKid, pubKey] of Object.entries(config.trustedKeys)) {
+        registerTrustedKey(trustedKid, pubKey);
       }
     }
 
-    return { privateKey, publicKey, publicKeyBase64 };
+    return { kid, privateKey, publicKey, publicKeyBase64, refusal: signingKeyIdConflict(config, publicKeyBase64) };
   }
 
   // ── No signing key configured ──
@@ -221,16 +235,16 @@ function getSigningKeypair(): CommitSigningKeypair {
   const publicKeyBase64 = pubRaw.toString('base64');
 
   // Register ephemeral key in registry so verification works in dev/test
-  registerTrustedKey('ep-signing-key-1', publicKeyBase64);
+  registerTrustedKey(kid, publicKeyBase64);
 
   // Register any additional rotated keys from EP_COMMIT_SIGNING_KEYS
   if (config.trustedKeys) {
-    for (const [kid, pubKey] of Object.entries(config.trustedKeys)) {
-      registerTrustedKey(kid, pubKey);
+    for (const [trustedKid, pubKey] of Object.entries(config.trustedKeys)) {
+      registerTrustedKey(trustedKid, pubKey);
     }
   }
 
-  return { privateKey, publicKey, publicKeyBase64 };
+  return { kid, privateKey, publicKey, publicKeyBase64, refusal: signingKeyIdConflict(config, publicKeyBase64) };
 }
 
 // Cache the keypair for the process lifetime
@@ -240,6 +254,13 @@ function ensureKeypair(): CommitSigningKeypair {
     _cachedKeypair = getSigningKeypair();
   }
   return _cachedKeypair;
+}
+
+/** The keypair, for signing. Throws when its label already names another key. */
+function requireSigner(): CommitSigningKeypair {
+  const keypair = ensureKeypair();
+  if (keypair.refusal) throw new Error(`Commit signing refused: ${keypair.refusal}`);
+  return keypair;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -286,7 +307,7 @@ function buildCanonicalPayload(fields: unknown): string {
  * Sign a payload with Ed25519.
  */
 function signPayload(payload: string): { signature: string; publicKeyBase64: string } {
-  const { privateKey, publicKeyBase64 } = ensureKeypair();
+  const { privateKey, publicKeyBase64 } = requireSigner();
   const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), privateKey);
   return { signature: sig.toString('base64'), publicKeyBase64 };
 }
@@ -368,6 +389,25 @@ function requireServiceClient(): ReturnType<typeof getServiceClient> {
       { status: 503, code: 'DB_UNAVAILABLE', cause: e }
     );
   }
+}
+
+/**
+ * Whether a signing key label was revoked (T6). A lookup failure is
+ * indistinguishable from a hidden compromised key, so it fails closed.
+ */
+async function isKidRevoked(supabase: ReturnType<typeof getServiceClient>, kid: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('revoked_commit_keys')
+    .select('kid')
+    .eq('kid', kid)
+    .maybeSingle();
+  if (error) {
+    throw new ProtocolWriteError(
+      `Commit signing-key revocation check failed: ${error.message}`,
+      { status: 503, code: 'COMMIT_KEY_REVOCATION_CHECK_FAILED', cause: error as any }
+    );
+  }
+  return Boolean(data);
 }
 
 // ── Lightweight error class ─────────────────────────────────────────────────
@@ -551,7 +591,16 @@ export async function issueCommit({
     }
     custodySigner = null;
   }
-  const kid = custodySigner ? custodySigner.keyId : 'ep-signing-key-1';
+  const kid = custodySigner ? custodySigner.keyId : requireSigner().kid;
+
+  // verifyCommit refuses every commit under a revoked label, so issuing one
+  // would hand out an authorization from a key that was withdrawn.
+  if (await isKidRevoked(requireServiceClient(), kid)) {
+    throw new ProtocolWriteError(
+      `Commit signing refused: the key label "${kid}" is revoked. A new key needs a new label.`,
+      { status: 503, code: 'COMMIT_SIGNING_KEY_REVOKED' }
+    );
+  }
 
   const canonicalFields = {
     commit_id,
@@ -806,7 +855,9 @@ export async function verifyCommit(
   // Look up the public key by kid from the trusted registry, NOT from the
   // commit record. The commit.public_key is metadata only and must not be
   // used as the verification authority.
-  const kid = commit.kid || 'ep-signing-key-1';
+  // A row without a kid predates the column and was signed by the first key,
+  // whatever the current label is.
+  const kid = commit.kid || DEFAULT_SIGNING_KEY_ID;
 
   // Ensure the key registry is populated (triggers keypair init if needed)
   ensureKeypair();
@@ -827,20 +878,8 @@ export async function verifyCommit(
   // A revoked signing kid is treated as compromised: EVERY commit bearing it is
   // rejected, regardless of an otherwise-valid signature, so a leaked key cannot
   // continue to sustain authorizations. Legitimate commits are re-issued under a
-  // fresh kid. A revocation lookup failure is indistinguishable from a hidden
-  // compromised key, so verification must fail closed.
-  const { data: revokedKey, error: revokedKeyError } = await supabase
-    .from('revoked_commit_keys')
-    .select('kid')
-    .eq('kid', kid)
-    .maybeSingle();
-  if (revokedKeyError) {
-    throw new ProtocolWriteError(
-      `Commit signing-key revocation check failed: ${revokedKeyError.message}`,
-      { status: 503, code: 'COMMIT_KEY_REVOCATION_CHECK_FAILED', cause: revokedKeyError as any }
-    );
-  }
-  if (revokedKey) {
+  // fresh kid.
+  if (await isKidRevoked(supabase, kid)) {
     reasons.push('kid_revoked');
     return {
       valid: false,

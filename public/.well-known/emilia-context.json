@@ -1,9 +1,9 @@
 {
   "@version": "EMILIA-REPO-CONTEXT-v1",
-  "evidence_snapshot_at": "2026-12-28T17:52:26.207Z",
+  "evidence_snapshot_at": "2026-12-30T04:52:24.993Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "a1d9a9f144f3f02ce7553d8ea8fc011c62e2d6da84a21d45a0671bab5fa05c04",
+    "input_digest_sha256": "7074587b99fe3b7503acf4c528130e5aa6c0c2caad81f554c7bfa7853a5532ff",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -22,7 +22,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "6bde5725f632164b54bbe274eb9fae81ca19b7434ac69eb31cf667f13868c154",
+        "sha256": "d7f8e165ca160abb535c4a35ec0ed9dfcf015396b29d48113516652b286c6dac",
         "bytes": 4299
       },
       {
@@ -42,7 +42,7 @@
       },
       {
         "path": "security/security-case.json",
-        "sha256": "79c31c04bca5bd4a9bcc56b9ddc389cd7aa277c08a6fa62e949a933b40ef5f04",
+        "sha256": "eace2af91670c31fd1424a96a8a7e860d43fd3e8ec6a2c51401be7e73357f60b",
         "bytes": 391520
       },
       {
@@ -359,8 +359,8 @@
   ],
   "current_evidence": {
     "automated_tests": {
-      "total": 11917,
-      "files": 694,
+      "total": 11989,
+      "files": 697,
       "policy": "all platform-applicable cases must pass; platform-specific cases may skip"
     },
     "cross_language_conformance": {
@@ -471,7 +471,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "d41713802e4e015da48ddb8e8995af0ca82a23236d9a31f37a04606b675de82a"
+      "evidence_bundle_sha256": "9b5614b82877a53b28f9b7ac01501b804ff2688ce5c31f73b5e88c99a7c4c541"
     },
     "caid": {
       "core_vectors": 616,

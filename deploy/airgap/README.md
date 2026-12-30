@@ -54,7 +54,7 @@ node scripts/airgap-keys.mjs
 | `POSTGREST_DB_PASSWORD` | the login of the REST service, which has no privileges of its own |
 | `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days |
-| `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; keep it for as long as anyone verifies them |
+| `EP_COMMIT_SIGNING_KEY` | signs commits and receipts; to replace it, see [Later](#later) |
 | `EP_AGENT_RECORD_CREATION_CAPABILITY` | lets the app, and nothing else with database access, create Agent Records |
 
 `install.sh` refuses to run while one of them is missing or malformed.
@@ -101,6 +101,10 @@ The answer contains the key (`api_key`) once. Store it.
 - **Renew the tokens** before they expire: run `SUPABASE_JWT_SECRET=<your secret>
   node scripts/airgap-keys.mjs --tokens`, replace the two tokens in `.env.airgap`,
   and run `install.sh`.
+- **Replace the commit signing key:** follow the steps in
+  [KEY_MANAGEMENT.md](../../docs/operations/KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key).
+  The variables go into `.env.airgap`, the JSON in single quotes, and each of the
+  two deployments is one run of `install.sh`.
 
 ## The air-gap guarantee
 

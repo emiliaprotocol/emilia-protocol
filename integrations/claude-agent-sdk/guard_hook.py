@@ -154,10 +154,10 @@ def _is_destructive(command: str) -> bool:
 _MONEY_TOOL = re.compile(
     r"(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post"
     r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice)", re.I)
-# A tool that changes where money goes: a bank account, a wallet, a funding source, or
-# the record of somebody who gets paid. It is held unless its name says that it only
-# reads, so a verb that nobody listed is held too. The Claude Code plugin and
-# langchain-emilia use the same words, here and below, and
+# A tool that changes where money goes or comes from: a bank account, a wallet, a card,
+# a funding source, or the record of somebody who gets paid. It is held unless its name
+# says that it only reads, so a verb that nobody listed is held too. The Claude Code
+# plugin and langchain-emilia use the same words, here and below, and
 # tests/agent-guard-destinations.test.ts puts one table of names to all of them.
 _DESTINATION = re.compile(
     r"bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier"
@@ -165,8 +165,12 @@ _DESTINATION = re.compile(
     r"|account_numbers?|routing_(?:numbers?|codes?|details?|info)|wallets?|deposit_address(?:es)?"
     r"|(?:allow|white)_?list(?:ed)?_address(?:es)?|spenders?|allowances?|clabe|ifsc|bsb|pix_keys?"
     r"|upi_ids?|(?:brokerage|checking|custody|deposit|disbursement|escrow|funding|merchant|savings"
-    r"|settlement)_(?:accounts?|details?|instructions?|methods?|sources?))_")
-_OTHER_BANKS = re.compile(r"(?:memory|knowledge|question)_?banks?")
+    r"|settlement)_(?:accounts?|details?|instructions?|methods?|sources?)|link_account(?=_$)"
+    r"|add_(?:credit_|debit_)?card(?=_$)|default_card)_")
+# A memory bank holds no money, and a flashcard pays for nothing.
+_SOUND_ALIKES = re.compile(
+    r"(?:memory|knowledge|question)_?banks?"
+    r"|_(?:anki|flash_?cards?|trello)_(?:[a-z0-9]+_){0,3}add_card_$")
 _READS = re.compile(
     r"_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list"
     r"|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary"
@@ -187,7 +191,7 @@ def _spelled(name: str) -> str:
 
 
 def _changes_destination(name: str) -> bool:
-    words = _OTHER_BANKS.sub("", _spelled(name))
+    words = _SOUND_ALIKES.sub("", _spelled(name))
     if not _DESTINATION.search(words):
         return False
     # Whether it reads is up to the tool's own name, not the name of its server.
@@ -233,7 +237,7 @@ _COMMITS = re.compile(
     r"|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?"
     r"|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?"
     r"|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch"
-    r"|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?))_")
+    r"|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?)|(?:eth|evm|personal|solana)_sign)_")
 _MORE_CHANGES = re.compile(
     r"_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease"
     r"|demote|detach|elevate|expire|extend|generate|increase|invite|issue|lower|make|manage"
@@ -256,6 +260,64 @@ def _changes_control(name: str) -> bool:
     return bool(change and (not look or change.start() < look.start() or re.search(r"_(?:and|or)_", own)))
 
 
+# Money also moves under names that have none of the words in _MONEY_TOOL. These say so
+# wherever they stand, as in buy_token or earn_savings_purchase.
+_SPENDS = re.compile(
+    r"_(?:borrow(?!_(?:[a-z0-9]+_)?books?_)|buy|disburse|donate|(?<!faucet_)funds|invest"
+    r"|liquidate|perps|redeem|reimburse|(?:re|un)?stake|sell|settle|stop_(?:limit|loss)|top_?ups?"
+    r"|trailing_stop|with_x402|(?:deposits?|disbursements?|donations?|investments?|purchases?"
+    r"|reimbursements?)(?!_(?:details?|history|limits?|status|summary)_$))_")
+# The next three say so only together with what they are about. Booking and renting, but
+# not a meeting and not a part of a book:
+_BOOKS = re.compile(
+    r"^_book_(?!(?:an?_)?(?:appointments?|authors?|calls?|chapters?|covers?|demos?|details?|info"
+    r"|interviews?|lists?|meetings?|notes?|pages?|reviews?|search|slots?|summary|titles?)_)"
+    r"|_(?:(?:book|rent|reserve)_(?:[a-z0-9]+_)?(?:cars?|compute|flights?|hotels?|rides?|rooms?"
+    r"|seats?|tables?|tickets?)|request_(?:[a-z0-9]+_)?rides?|(?:complete|confirm|create|make"
+    r"|place)_(?:[a-z0-9]+_)?(?:bookings?|reservations?)|(?:car|flight|hotel|room)_booking(?=_$))_")
+# Tokens, swaps, positions and bids:
+_TRADES = re.compile(
+    r"^_(?:bridge|lend|mint|supply|swap)_$|_(?:(?:bridge|burn|lend|mint|supply"
+    r"|swap)_(?:[a-z0-9]+_){0,4}(?:coins?|nfts?|tokens?)|(?:execute|make|perform"
+    r"|submit)_(?:[a-z0-9]+_)?swaps?|(?:close|manage|open)_(?:[a-z0-9]+_){0,3}positions?|(?:make"
+    r"|place|submit)_(?:[a-z0-9]+_)?(?:bets?|bids?|offers?))_")
+# Loans, expenses, accounts, plans and tips:
+_PAYS = re.compile(
+    r"^_tip_(?!of_)|_(?:(?:approve|extend|fund|issue|originate)_(?:[a-z0-9]+_)?(?:advances?"
+    r"|claims?|credits?(?!_limits?_)|expenses?|loans?|mortgages?)|(?:claim|credit|expense"
+    r"|loan)_(?:approve|open|request)|fund_(?:[a-z0-9]+_)?(?:accounts?|campaigns?|escrow)"
+    r"|(?:credit|debit)_(?:[a-z0-9]+_)?(?:accounts?|balances?|customers?)"
+    r"|subscribe_(?:[a-z0-9]+_){0,3}(?:memberships?|plans?|premium|tiers?)|(?:add|give"
+    r"|leave)_(?:[a-z0-9]+_)?tip(?=_$))_")
+_SPENDING = (_SPENDS, _BOOKS, _TRADES, _PAYS)
+# A checkout pays, except one of a branch, a file or a library's book.
+_NO_SHOP = re.compile(
+    r"_(?:books?|branch|commits?|documents?|files?|git[a-z]*|library|merge_requests?|prs?"
+    r"|pull_requests?|repos?|repository|revision|svn|tags?)_")
+
+
+def _own_name(name: str) -> str:
+    """The tool's own name, without its server's, which some tools repeat: mcp__slack__slack_get_messages."""
+    found = re.fullmatch(r"mcp__(.*?)__(.*)", name)
+    server, own = (_spelled(part) for part in (found.groups() if found else ("", name)))
+    server = re.sub(r"(?:_(?:mcp|server)){1,3}_$", "_", server)  # slack-mcp-server is slack
+    last = server[server.rfind("_", 0, -1):]
+    return own[len(last) - 1:] if own.startswith(last) else own
+
+
+# A preview or a review looks, unless a third word acts: review_checkout, book_preview.
+_LOOKS_AHEAD = re.compile(
+    r"^_(?:p?review_[a-z0-9]+|[a-z0-9]+_p?review)_$")
+
+
+def _spends(name: str) -> bool:
+    own, words = _own_name(name), _spelled(name)
+    if _LOOKS_AHEAD.search(own):
+        return False
+    return bool(_SPENDS.search(words) or any(pattern.search(own) for pattern in _SPENDING)
+                or (re.search(r"_check_?outs?_", own) and not _NO_SHOP.search(words)))
+
+
 # _MONEY_TOOL is looked for in the whole name, so it finds "post" in postgres and "pay"
 # in paypal. A tool that only reads is not held for that: its own name starts with one
 # of these verbs, as in get_invoice, or has one after a plural, as in orders_list.
@@ -264,25 +326,33 @@ def _changes_control(name: str) -> bool:
 _READS_FIRST = re.compile(
     r"^_(?:[a-z0-9]*[^s_]s_)?(?:analy[sz]e|browse|check(?!_(?:in|out)_)|count|describe|download"
     r"|fetch|find|get|inspect|list|look_?up|read|retrieve|search|show|view)_")
+# A part of the product may stand before "get", as in grid_get_orders, but nothing that
+# acts.
+_READS_LATER = re.compile(
+    r"^_(?:[a-z0-9]+_){1,3}(?:describe|fetch|get|retrieve)_")
 # After that verb nothing may act: list_delete deletes a list, and check_void voids a
 # check.
 _ACTS_TOO = re.compile(
     r"_(?:and|cancel|clear|delete|destroy|disable|drop|or|print|(?:re|un)?publish|purge"
     r"|(?:re)?send|stop|then|void)_")
 _ACTS_AFTER = re.compile(f"^(?:{_ALTERS.pattern})|(?:{_ALTERS.pattern})$|{_ACTS_TOO.pattern}")
+_ACTS_BEFORE = (re.compile(f"{_ALTERS.pattern}|{_ACTS_TOO.pattern}|_{_MONEY_TOOL.pattern}_"), *_SPENDING)
+# In these, "order" is a sequence.
+_SORTS = re.compile(
+    r"^_(?:set_)?order_by_(?:$|(?:created|date|name|price|priority|title)_)|_(?:display"
+    r"|sort)_order_|_reorder_(?:[a-z0-9]+_)?(?:cards?|columns?|issues?|lists?|pages?|rows?"
+    r"|sections?|slides?|steps?|tasks?|tracks?)_$")
 
 
 def _acts(name: str) -> bool:
-    """Whether _MONEY_TOOL is in the name of a tool that does more than read."""
-    if not _MONEY_TOOL.search(name):
+    """Whether a tool spends money, or has _MONEY_TOOL in its name, and does more than read."""
+    own = _own_name(name)
+    searched = re.sub("order", "", name, flags=re.I) if _SORTS.search(own) else name
+    if not _MONEY_TOOL.search(searched) and not _spends(name):
         return False
-    found = re.fullmatch(r"mcp__(.*?)__(.*)", name)
-    server, own = (_spelled(part) for part in (found.groups() if found else ("", name)))
-    # Some tools repeat their server's name: mcp__slack__slack_get_messages.
-    last = server[server.rfind("_", 0, -1):]
-    if own.startswith(last):
-        own = own[len(last) - 1:]
-    read = _READS_FIRST.match(own)
+    read, later = _READS_FIRST.match(own), _READS_LATER.match(own)
+    if not read and later and not any(pattern.search(later.group()) for pattern in _ACTS_BEFORE):
+        read = later
     return not read or bool(_ACTS_AFTER.search(own[read.end() - 1:]))
 
 
@@ -330,7 +400,8 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
     amount = next((float(v) for v in (tool_input.get("amount"), tool_input.get("value"))
                    if isinstance(v, (int, float)) and v > 0), None)
     action_type = ("vendor_bank_account_change"
-                   if _changes_destination(tool_name) or re.search(r"bank|account|payee", tool_name, re.I)
+                   if _changes_destination(tool_name)
+                   or (re.search(r"bank|account|payee", tool_name, re.I) and not _spends(tool_name))
                    else "ai_agent_payment_action")
     mint = _ep("/api/v1/trust-receipts", {
         "organization_id": ORG_ID,

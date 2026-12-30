@@ -1,9 +1,10 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { EP_ERRORS } from '@/lib/errors';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { verifyHandshake } from '@/lib/handshake';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
-import { epError } from '@/lib/errors/response';
+import { epError, epHandshakeRefusal } from '@/lib/errors/response';
 import { authorizeHandshakeVerify } from '@/lib/handshake-auth';
 import { getGuardedClient } from '@/lib/write-guard';
 import { readEpJson } from '@/lib/http/route-body';
@@ -37,6 +38,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;
@@ -48,7 +50,7 @@ export async function POST(
 
     const parsed = await readEpJson(request, MAX_BODY_BYTES, { invalidValue: {} });
     if (!parsed.ok) return parsed.response;
-    const body = parsed.value;
+    const body = parsed.value ?? {};
 
     const result = (await verifyHandshake(handshakeId, {
       actor: actorId,
@@ -68,9 +70,8 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
-    if (err.name === 'HandshakeError' && err.status === 403) {
-      return epError(EP_ERROR_CODES.FORBIDDEN, err.message);
-    }
+    const refusal = epHandshakeRefusal(err);
+    if (refusal) return refusal;
     logger.error('Handshake verification error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }

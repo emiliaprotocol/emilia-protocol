@@ -266,7 +266,8 @@ export declare function withCustomerOwnedProtectionGateway(handler: (...args: an
  * This is the tiny adoption path for tool authors who want the system-of-record
  * guarantee, not just a demand-side 402 proof check: irreversible calls are
  * classified here, but the SDK performs create → signoff → consume → mutate →
- * execution-attest. If consume fails, the handler is never called.
+ * execution-attest. If consume fails, the handler is never called. A handler that
+ * throws or answers `isError: true` is not reported as done.
  *
  * Required option:
  *   client: an object with `requireReceipt(params, mutate)` (EPClient).

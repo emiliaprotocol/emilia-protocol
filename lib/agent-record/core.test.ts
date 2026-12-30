@@ -207,6 +207,41 @@ describe('Agent Record observation core', () => {
     });
   });
 
+  it('carries the commit key label unless it has its own, so one rotation covers both', () => {
+    const seedA = crypto.randomBytes(32);
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY', seedA.toString('base64'));
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY_ID', 'commit-key-a');
+    const observationA = signAgentRecordObservation(input());
+    expect(observationA.signature.key_id).toBe('commit-key-a');
+
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY', crypto.randomBytes(32).toString('base64'));
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY_ID', 'commit-key-b');
+    vi.stubEnv('EP_COMMIT_SIGNING_KEYS', JSON.stringify({ 'commit-key-a': rawPublicKey(seedA) }));
+    const observationB = signAgentRecordObservation(input());
+    expect(observationB.signature.key_id).toBe('commit-key-b');
+    for (const observation of [observationA, observationB]) {
+      expect(verifyAgentRecordObservation(observation, Date.parse(OBSERVED_AT))).toMatchObject({ verified: true });
+    }
+
+    vi.stubEnv('EP_AGENT_RECORD_SIGNING_KEY_ID', 'agent-record-key');
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY_ID', 'not a label');
+    expect(signAgentRecordObservation(input()).signature.key_id).toBe('agent-record-key');
+  });
+
+  it('signs nothing under an id that is listed with another key, and still verifies what that key signed', () => {
+    const seedA = crypto.randomBytes(32);
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY', seedA.toString('base64'));
+    const observationA = signAgentRecordObservation(input());
+
+    // The key was replaced and kept in the map, but no id was changed.
+    vi.stubEnv('EP_COMMIT_SIGNING_KEY', crypto.randomBytes(32).toString('base64'));
+    vi.stubEnv('EP_COMMIT_SIGNING_KEYS', JSON.stringify({ 'ep-signing-key-1': rawPublicKey(seedA) }));
+    expect(() => signAgentRecordObservation(input())).toThrowError(
+      expect.objectContaining<Partial<AgentRecordCoreError>>({ code: 'agent_record_operator_key_id_invalid' }),
+    );
+    expect(verifyAgentRecordObservation(observationA, Date.parse(OBSERVED_AT))).toMatchObject({ verified: true });
+  });
+
   it('fails closed when a rotated key is absent or malformed in the trust set', () => {
     const seed = crypto.randomBytes(32);
     vi.stubEnv('EP_COMMIT_SIGNING_KEY', seed.toString('base64'));

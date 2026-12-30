@@ -33,11 +33,11 @@ Many of the most expensive failures in finance happen inside approved-looking wo
 | Mutation testing | ≥80% kill threshold on protocol core (Stryker.js) |
 | Red team cases | 85 cataloged cases |
 | Release security status | Repository checks pass; Strix reports all 24 STRIX-25 through STRIX-48 targeted retests `Fixed`; production deployment and schema validation are separately recorded in the public finding register |
-| Signoff chain | Full 7-step Accountable Signoff proven end-to-end under load |
+| Signoff chain | Full 7-step Accountable Signoff proven end-to-end in the load test of 28 and 29 March 2026 (production setup, 50 concurrent users, 0% error rate): median 2.1 seconds, p90 10.4 seconds |
 | Load-test chains | 329 complete, zero correctness violations |
 | DB integrity | 11/11 post-load-test checks passing |
 | Data discipline | Zero duplicate consumptions, zero orphaned bindings, zero missing events |
-| Transaction model | All endpoints use single-roundtrip atomic RPCs; handshake p95 87ms at 500 VUs |
+| Transaction model | All endpoints use single-roundtrip atomic RPCs; creating a handshake took 253ms at the median and 336ms at p90 in the same test |
 | Database isolation | 46 EP-only tables, zero foreign artifacts |
 | CI / supply chain | 27 quality gates, all Actions SHA-pinned, SBOM + provenance on every release |
 

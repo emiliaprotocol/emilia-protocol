@@ -1,16 +1,16 @@
 /**
  * EMILIA Protocol — k6 Staircase Load Test
  *
- * Purpose: Validate SLOs hold under sustained ramp-up to 500 VUs.
- * Documents that the "87ms p95 at 500 VUs" claim in README/BENCHMARK_BASELINE.md
- * is reproducible from CI or manual runs.
+ * Purpose: Measure latency and errors in a ramp-up to 500 VUs. Against a
+ * deployment with the usual limits this mostly measures the rate limiter:
+ * handshake writes are limited to 60 per minute per client IP address.
  *
  * Run on a schedule (nightly via .github/workflows/k6.yml) rather than on
  * every commit to avoid excess load on staging.
  *
- * Usage:
+ * Usage (point BASE_URL at your own staging deployment):
  *   k6 run tests/k6/staircase.ts \
- *     -e BASE_URL=https://staging.emiliaprotocol.ai \
+ *     -e BASE_URL=https://staging.example.com \
  *     -e API_KEY=ep_staging_...  \
  *     -e ENTITY_ID=bench-entity-001
  *
@@ -24,7 +24,7 @@
  *   Step 2:  50 VUs  × 60s
  *   Step 3: 100 VUs  × 60s
  *   Step 4: 200 VUs  × 90s
- *   Step 5: 500 VUs  × 120s  ← peak; this is the "500 VU" claim checkpoint
+ *   Step 5: 500 VUs  × 120s  ← peak
  *   Step 6: 100 VUs  × 30s   — cooldown (verify no tail latency spike)
  *   Total wall time: ~7 minutes
  */

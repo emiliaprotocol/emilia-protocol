@@ -5,12 +5,13 @@
 #
 # Follows README.md from the tarball to a running install, whose own verify.sh
 # must pass, and then checks what that smoke test cannot: that the install keeps
-# what is written to it, that its rate limiter outlives a restart, that a healthy
-# check causes no server error at the database API, and that install.sh can run
-# again. CI runs this in the docker-build job.
+# what is written to it, that it answers as the quick start guide and the API
+# reference say, that its rate limiter outlives a restart, that a healthy check
+# causes no server error at the database API, and that install.sh can run again.
+# CI runs this in the docker-build job.
 #
-# Needs Docker, Node.js and `npm ci`. Uses its own project, network and volume,
-# and removes them at the end.
+# Needs Docker, Node.js, `npm ci` and jq. Uses its own project, network and
+# volume, and removes them at the end.
 #
 # Usage:  deploy/airgap/test-install.sh [bundle.tar.gz]     (default: build one)
 
@@ -94,6 +95,19 @@ restart_app
 KEY="$(post /api/entities/register \
   '{"entity_id":"enclave-operator","display_name":"Enclave operator","entity_type":"agent","description":"First key of this install"}' \
   | json 'r.api_key')"
+# While registration is open, because each of these registers its own accounts.
+# They send about as many requests as one address may, so the counts start anew
+# after each.
+for check in quick-start handshake-gate api-reference; do
+  EP_BASE="$APP" \
+  EP_TEST_PSQL="docker compose --env-file .env.airgap -f docker-compose.airgap.yml exec -T db psql -qXAt -v ON_ERROR_STOP=1 -U ep -d emilia" \
+    node "$ROOT/tests/running-service/$check.mjs" > "$WORK/$check" 2>&1 \
+    || { cat "$WORK/$check"; die "tests/running-service/$check.mjs failed"; }
+  sql "DELETE FROM rate_limit_private.buckets"
+done
+ok "every command of the quick start guide gets the answer that the guide shows"
+ok "an accepted handshake passes the gate once, and only for the entity that started it"
+ok "the handshake endpoints and the gate answer as openapi.yaml and the API examples say"
 unset EP_ENABLE_PUBLIC_ENTITY_REGISTRATION
 restart_app
 policy="$(sql "SELECT policy_id FROM handshake_policies WHERE mode = 'mutual' AND status = 'active' LIMIT 1")"

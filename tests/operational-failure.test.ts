@@ -49,7 +49,9 @@ vi.mock('../lib/delegation.js', () => ({
 }));
 
 vi.mock('../lib/env.js', () => ({
-  getCommitSigningConfig: () => ({ signingKey: null, isProduction: false, trustedKeys: null }),
+  DEFAULT_SIGNING_KEY_ID: 'ep-signing-key-1',
+  getCommitSigningConfig: () => ({ signingKeyId: 'ep-signing-key-1', signingKey: null, isProduction: false, trustedKeys: null }),
+  signingKeyIdConflict: () => null,
   getKeyCustodyConfig: () => ({
     mode: 'local-dev',
     keyId: null,
@@ -287,6 +289,25 @@ describe('Operational Failure Modeling', () => {
       );
     });
 
+    it('trust profile materialization stores no profile when the disputes cannot be read', async () => {
+      const entities = { update: vi.fn(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        single: vi.fn().mockResolvedValue({ data: ENTITY_DATA, error: null }) };
+      const client = buildEvaluationClient({
+        entities: () => entities,
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      client.rpc = vi.fn().mockResolvedValue({ data: 80, error: null });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { materializeTrustProfile } = await import('../lib/canonical-writer.js');
+
+      await expectProtocolWriteError(materializeTrustProfile('entity-db-id-1'), /dispute fetch error/);
+      expect(entities.update).not.toHaveBeenCalled();
+    });
+
     it('commit issuance fails closed when commits table is unavailable', async () => {
       const client = buildEvaluationClient({
         commits: () => ({
@@ -345,7 +366,7 @@ describe('Operational Failure Modeling', () => {
       expect(typeof result.valid).toBe('boolean');
     });
 
-    it('evaluation still works when dispute table is unavailable (non-blocking dispute fetch)', async () => {
+    it('evaluation works when the disputes lookup finds nothing', async () => {
       const client = buildEvaluationClient({
         disputes: () => ({
           select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
@@ -361,6 +382,23 @@ describe('Operational Failure Modeling', () => {
       const result = await canonicalEvaluate('test-entity', { includeDisputes: true });
       expect(result.entity_id).toBe('test-entity');
       expect(result.score).toBeDefined();
+    });
+
+    it('evaluation fails closed when the disputes lookup fails', async () => {
+      const client = buildEvaluationClient({
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+          in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, count: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { canonicalEvaluate } = await import('../lib/canonical-evaluator.js');
+
+      await expect(canonicalEvaluate('test-entity', { includeDisputes: true }))
+        .rejects.toMatchObject({ name: 'TrustEvaluationError', code: 'DISPUTES_LOOKUP_FAILED' });
     });
 
     it('system clearly distinguishes trust-bearing failures from telemetry failures', () => {

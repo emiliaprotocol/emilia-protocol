@@ -117,7 +117,7 @@ const FRAMEWORKS = [
   { name: 'AutoGPT', note: 'Guard the action execution step' },
   { name: 'LlamaIndex', note: 'Approve tool-calling agents' },
   { name: 'Vercel AI SDK', note: 'Guard inside tool() handlers' },
-  { name: 'Model Context Protocol', note: 'Native MCP server · 36 tools' },
+  { name: 'Model Context Protocol', note: 'Native MCP server · 38 tools' },
 ];
 
 const SCENARIOS = [

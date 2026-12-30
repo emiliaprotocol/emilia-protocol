@@ -59,22 +59,30 @@ not a field in the signed Agent Record envelope and is not returned by the
 public Agent Record endpoint. The refusal-artifact digest is the only public
 source binding; it is not a dereferenceable Arena URL.
 
-`EP_AGENT_RECORD_SIGNING_KEY_ID` names the current Agent Record signing key.
-When it is unset, the backward-compatible default is `ep-signing-key-1`. An ID
-must match the closed ASCII shape `[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`; the
-reserved map-property names `constructor` and `prototype` are also forbidden.
-The runtime and database reject any other shape.
+Agent Records are signed with the same key as commits and hosted receipts, and
+carry its ID, `EP_COMMIT_SIGNING_KEY_ID`. `EP_AGENT_RECORD_SIGNING_KEY_ID` gives
+them an ID of their own. When both are unset, the backward-compatible default is
+`ep-signing-key-1`. An ID must match the closed ASCII shape
+`[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`; the reserved map-property names
+`constructor` and `prototype` are also forbidden. The runtime and database
+reject any other shape.
 
 ## Operator signing-key rotation
 
-Rotate the Agent Record signer in this order:
+One key signs Agent Records, commits and hosted receipts, so one rotation covers
+all of them. Follow the steps in
+[KEY_MANAGEMENT.md](operations/KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key).
+For Agent Records they mean:
 
-1. Derive key A's raw 32-byte Ed25519 public key and add its standard-base64
-   value under key ID A in `EP_COMMIT_SIGNING_KEYS` while A is still current.
-2. Deploy that retained-key map before changing the current signer.
+1. While key A is still current, add its raw 32-byte Ed25519 public key, in
+   standard base64, under key ID A in `EP_COMMIT_SIGNING_KEYS`, and key B's
+   public key under a new key ID B.
+2. Deploy that key map before changing the current signer.
 3. Change `EP_COMMIT_SIGNING_KEY` to private seed B and
-   `EP_AGENT_RECORD_SIGNING_KEY_ID` to a new key ID B in the same deployment.
-   Never reuse A's ID for B's private key.
+   `EP_COMMIT_SIGNING_KEY_ID` to B in the same deployment. If
+   `EP_AGENT_RECORD_SIGNING_KEY_ID` is set, change it to B as well: while it
+   still names A, no Agent Record is created. Never reuse A's ID for B's private
+   key.
 4. Verify both a newly signed B observation and an existing A observation.
 
 Keep A's entry in `EP_COMMIT_SIGNING_KEYS` until every A-signed Agent Record is
@@ -132,8 +140,9 @@ reproducible status verifier. In production, creation, exact public pages, the
 public API, and owner revocation fail closed unless all of these dependencies are
 ready:
 
-- `EP_COMMIT_SIGNING_KEY` is a canonical base64-encoded 32-byte Ed25519 seed and
-  `EP_AGENT_RECORD_SIGNING_KEY_ID` is valid;
+- `EP_COMMIT_SIGNING_KEY` is a canonical base64-encoded 32-byte Ed25519 seed,
+  the key ID described above is valid, and `EP_COMMIT_SIGNING_KEYS`, if set, is
+  a JSON object;
 - both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` configure the
   durable public rate limiter, or `EP_RATE_LIMIT_BACKEND=postgres` selects the
   one in the deployment's own database, for an

@@ -9,6 +9,7 @@ import { approvalProblem } from '@/lib/approval-acquisition/response.js';
 import { initializeApprovalRequest } from '@/lib/approval-acquisition/service.js';
 import { ApprovalStorageError } from '@/lib/approval-acquisition/store.js';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
+import { AuthUnavailableError } from '@/lib/errors';
 import { CloudAuthorizationError, requirePermission } from '@/lib/cloud/authorize';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { logger } from '@/lib/logger.js';
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return initializeApprovalRequest(request, auth, parsed.value);
   } catch (error) {
+    if (error instanceof AuthUnavailableError) return approvalProblem(503, 'auth_service_unavailable', 'Authentication service unavailable');
     if (error instanceof CloudAuthorizationError) {
       return approvalProblem(403, 'approval_request_permission_required', 'The Cloud key lacks approval_request permission');
     }

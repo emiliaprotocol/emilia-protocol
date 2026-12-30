@@ -29,7 +29,7 @@ Clients should match on `code`, not on `message` or `detail`.
 | Code      | HTTP | Message                                          | When Returned                                                     | Client Action                                |
 |-----------|------|--------------------------------------------------|-------------------------------------------------------------------|----------------------------------------------|
 | `EP-1001` | 401  | Authentication required                          | No `Authorization` header, or bearer token is missing/malformed.  | Include `Authorization: Bearer ep_live_...`. |
-| `EP-1002` | 403  | Insufficient permissions                         | Token is valid but the caller lacks the required role or scope.    | Request elevated permissions or use a different key. |
+| `EP-1002` | 403  | Insufficient permissions                         | Token is valid but the caller lacks the required role or scope, or the handshake does not exist. | Request elevated permissions or use a different key. |
 | `EP-1003` | 403  | Caller is not authorized for this operation      | Ownership or delegation check failed for the requested resource.  | Ensure you own the entity or hold a valid delegation. |
 | `EP-1004` | 404  | Identity not found                               | Identity lookup returned no match for the given reference.        | Verify the identity reference is correct.    |
 | `EP-1005` | 404  | Principal not found                              | No principal exists for the given `principalId`.                  | Register the principal first.                |
@@ -75,7 +75,7 @@ Clients should match on `code`, not on `message` or `detail`.
 
 | Code      | HTTP | Message                                      | When Returned                                                             | Client Action                                |
 |-----------|------|----------------------------------------------|---------------------------------------------------------------------------|----------------------------------------------|
-| `EP-5001` | 404  | Policy not found                             | Named policy does not exist.                                              | Use `GET /api/policies` to list available policies. |
+| `EP-5001` | 404  | Policy not found                             | `policy_id` is not the ID of a handshake policy.                          | Use `GET /api/handshake-policies` to list them. |
 | `EP-5002` | 409  | Policy version changed                       | The policy hash no longer matches; policy was updated since last read.    | Re-fetch the policy and re-evaluate.         |
 | `EP-5003` | 404  | Entity not found in EP registry              | `entity_id` does not exist in EP.                                         | Register the entity first via `POST /api/entities/register`. |
 | `EP-5004` | 500  | Trust evaluation failed                      | Canonical evaluator encountered an internal error.                        | Retry; if persistent, contact support.       |

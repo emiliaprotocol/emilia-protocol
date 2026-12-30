@@ -78,8 +78,8 @@ async function approvedReceipt(key: string, organization: string, body: object =
   return { receipt, packet, document: packet.document, key: packet.public_key as string };
 }
 
-/** The same through EP-APPROVAL-v1: ask with a Cloud key, approve, poll. */
-async function acquiredReceipt(key: string, organization: string) {
+/** The same through EP-APPROVAL-v1: ask with a Cloud key, approve. Returns how to poll for the receipt. */
+async function approvedRequest(key: string, organization: string) {
   const material = {
     action_type: 'payment.release', amount_usd: 200, currency: 'USD', payment_instruction_id: 'payment:bike:0001',
     beneficiary_account_hash: `sha256:${'a'.repeat(64)}`, counterparty_name: 'Bicycle Shop',
@@ -100,9 +100,12 @@ async function acquiredReceipt(key: string, organization: string) {
   expect(asked.status, JSON.stringify(asked)).toBe('pending');
   const signoffId = asked.approval_url.split('/').at(-1);
   expect((await decideWithPasskey(db, { options, decide }, people[organization], signoffId)).status).toBe(200);
-  const polled = await answer(await pollApproval(new Request('https://www.emiliaprotocol.ai/api/v1/approvals/x', {
+  return async () => answer(await pollApproval(new Request('https://www.emiliaprotocol.ai/api/v1/approvals/x', {
     headers: { authorization: `EP-Approval ${asked.poll_token}` },
   }) as any, { params: Promise.resolve({ requestId: asked.request_id }) }));
+}
+async function acquiredReceipt(key: string, organization: string) {
+  const polled = await (await approvedRequest(key, organization))();
   expect(polled.status, JSON.stringify(polled)).toBe('approved');
   return polled.receipt;
 }
@@ -242,6 +245,32 @@ describe('one operator key, two customers', () => {
     expect(await present(theirs.document)).toBe('402 audience_mismatch');
     // Ours gets past this question to the next one: the approver's own proof.
     expect(await present(ours.document)).toBe('428 assurance_proof_required');
+  });
+});
+
+describe('an operator key that is withdrawn', () => {
+  it.each([
+    ['is revoked', () => { db.insert('revoked_commit_keys', { kid: 'ep-signing-key-1', revoked_at: '2026-12-30T00:00:00+00:00' }); }],
+    ['may be, because that cannot be read', () => {
+      const from = db.client.from.bind(db.client);
+      db.client.from = (table: string) => {
+        if (table === 'revoked_commit_keys') throw new Error('database down');
+        return from(table);
+      };
+    }],
+  ])('signs neither kind of receipt once it %s', async (_case, withdraw) => {
+    const { receipt } = await approvedReceipt('ep_live_acme', 'org_acme');
+    const poll = await approvedRequest('ept_live_acme', 'org_acme');
+    expect((await poll()).status).toBe('approved');
+
+    withdraw();
+    // The evidence itself is still served, as the unsigned record it is.
+    expect(await evidence('ep_live_acme', receipt.receipt_id)).toMatchObject({
+      status: 200, signed: false, document: null, public_key: null, receipt_id: receipt.receipt_id,
+    });
+    const polled = await poll();
+    expect(polled.status).toBe(503);
+    expect(polled).not.toHaveProperty('receipt');
   });
 });
 

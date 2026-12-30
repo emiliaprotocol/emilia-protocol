@@ -311,9 +311,10 @@ export async function verifyOperatorAuth(token: string | null | undefined, opts:
   //
   // The requirement is now the DEFAULT rather than something a route has to
   // remember to ask for. Only the unattended schedulers (expire /
-  // collusion-scan / trust-desk-monitor / anchor) opt out, each explicitly and
-  // in one line at the call site, so the declaration is visible in review. A
-  // new route that says nothing about identity is protected by silence.
+  // collusion-scan / trust-desk-monitor / webhook-retry / anchor) opt out, each
+  // explicitly and in one line at the call site, so the declaration is visible
+  // in review. A new route that says nothing about identity is protected by
+  // silence.
   if (opts.requireOperatorIdentity !== false) {
     return { valid: false, error: 'This action requires a per-operator token, not the shared secret' };
   }

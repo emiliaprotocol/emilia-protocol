@@ -125,7 +125,7 @@ export async function authenticateRequest(request: AuthenticatableRequest): Prom
   });
 
   if (rpcError) {
-    logger.error('[auth] RPC error:', rpcError.message);
+    logger.error('[auth] RPC error:', rpcError);
     return {
       error: 'Authentication service unavailable',
       code: 'auth_service_unavailable',

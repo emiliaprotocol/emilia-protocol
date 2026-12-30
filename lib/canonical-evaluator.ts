@@ -210,16 +210,30 @@ const PERMISSION_RISK: Record<string, number> = {
 };
 
 /**
+ * Run a query that a trust decision rests on. supabase-js reports a failure in
+ * `error` and does not throw, so an unchecked outage reads as "no entity", "no
+ * receipts" or "no disputes", and the last of these can turn into an allow.
+ */
+async function lookup<T extends { error: any }>(what: string, code: string, query: PromiseLike<T>): Promise<T> {
+  const result = await query;
+  // PGRST116 is no failure: the query ran, and .single() matched no row.
+  if (result.error && result.error.code !== 'PGRST116') {
+    throw new TrustEvaluationError(`${what} lookup failed: ${result.error.message}`, { status: 503, code, cause: result.error });
+  }
+  return result;
+}
+
+/**
  * Resolve an entity from slug or UUID.
  */
 export async function resolveEntity(entityIdOrSlug: string): Promise<TrustEntity | null> {
   const supabase = getServiceClient();
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityIdOrSlug);
-  const { data: entity } = await supabase
+  const { data: entity } = await lookup('Entity', 'ENTITY_LOOKUP_FAILED', supabase
     .from('entities')
     .select('*')
     .eq(isUuid ? 'id' : 'entity_id', entityIdOrSlug)
-    .single();
+    .single());
   return entity?.status === 'active' ? entity : null;
 }
 
@@ -245,18 +259,18 @@ export async function fetchReceipts(
     query = query.contains('context', context);
   }
 
-  const { data: contextReceipts } = await query;
+  const { data: contextReceipts } = await lookup('Receipts', 'RECEIPTS_LOOKUP_FAILED', query);
   let receipts = contextReceipts || [];
   let contextUsed = context || 'global';
 
   // Fall back to global if context-specific data is too sparse
   if (context && receipts.length < 3) {
-    const { data: globalReceipts } = await supabase
+    const { data: globalReceipts } = await lookup('Receipts', 'RECEIPTS_LOOKUP_FAILED', supabase
       .from('receipts')
       .select('*')
       .eq('entity_id', entityDbId)
       .order('created_at', { ascending: false })
-      .limit(limit);
+      .limit(limit));
     receipts = globalReceipts || [];
     contextUsed = 'global_fallback';
   }
@@ -272,13 +286,8 @@ export async function fetchEstablishment(entityDbId: string): Promise<Establishm
   // Trust-bearing: establishment status directly affects trust decisions
   // (policy gating, confidence levels). Returning a false default when
   // the DB is down would make established entities look unestablished.
-  const { data: estData, error: estError } = await supabase.rpc('is_entity_established', { p_entity_id: entityDbId });
-  if (estError) {
-    throw new TrustEvaluationError(
-      `Establishment lookup failed: ${estError.message}`,
-      { code: 'ESTABLISHMENT_LOOKUP_FAILED', cause: estError }
-    );
-  }
+  const { data: estData } = await lookup('Establishment', 'ESTABLISHMENT_LOOKUP_FAILED',
+    supabase.rpc('is_entity_established', { p_entity_id: entityDbId }));
   if (estData && estData[0]) return estData[0];
   return { established: false, unique_submitters: 0, effective_evidence: 0, total_receipts: 0 };
 }
@@ -289,29 +298,29 @@ export async function fetchEstablishment(entityDbId: string): Promise<Establishm
 export async function fetchDisputeSummary(entityDbId: string): Promise<DisputeSummary> {
   const supabase = getServiceClient();
 
-  const { count: total } = await supabase
+  const { count: total } = await lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
     .from('disputes')
     .select('id', { count: 'exact', head: true })
-    .eq('entity_id', entityDbId);
+    .eq('entity_id', entityDbId));
 
-  const { count: active } = await supabase
-    .from('disputes')
-    .select('id', { count: 'exact', head: true })
-    .eq('entity_id', entityDbId)
-    .in('status', ['open', 'under_review']);
-
-  const { count: reversed } = await supabase
+  const { count: active } = await lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
     .from('disputes')
     .select('id', { count: 'exact', head: true })
     .eq('entity_id', entityDbId)
-    .eq('status', 'reversed');
+    .in('status', ['open', 'under_review']));
 
-  const { data: recent } = await supabase
+  const { count: reversed } = await lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
+    .from('disputes')
+    .select('id', { count: 'exact', head: true })
+    .eq('entity_id', entityDbId)
+    .eq('status', 'reversed'));
+
+  const { data: recent } = await lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
     .from('disputes')
     .select('dispute_id, status, reason')
     .eq('entity_id', entityDbId)
     .order('created_at', { ascending: false })
-    .limit(5);
+    .limit(5));
 
   return {
     total: total || 0,
@@ -522,14 +531,9 @@ export async function canonicalEvaluate(
 
       // Check active disputes against policy
       if (resolved.software_requirements.max_active_disputes !== undefined) {
-        const supabase = getServiceClient();
-        const { count } = await supabase
-          .from('disputes')
-          .select('id', { count: 'exact', head: true })
-          .eq('entity_id', entity.id)
-          .in('status', ['open', 'under_review']);
-        if ((count || 0) > resolved.software_requirements.max_active_disputes) {
-          swChecks.failed.push(`active_disputes: ${count} exceeds max ${resolved.software_requirements.max_active_disputes}`);
+        const { size } = await fetchDisputedReceiptIds(entity.id);
+        if (size > resolved.software_requirements.max_active_disputes) {
+          swChecks.failed.push(`active_disputes: ${size} exceeds max ${resolved.software_requirements.max_active_disputes}`);
         }
       }
 
@@ -561,42 +565,48 @@ export async function canonicalEvaluate(
       const supabase = getServiceClient();
 
       // Get principal
-      const { data: principal } = await supabase
+      const { data: principal } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
         .from('principals')
         .select('principal_id, principal_type, display_name, status')
         .eq('id', entity.principal_id)
-        .single();
+        .single());
 
       // Get lineage
-      const { data: asSuccessor } = await supabase
+      const { data: asSuccessor } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
         .from('continuity_claims')
         .select('old_entity_id, reason, status, transfer_policy')
         .eq('new_entity_id', entity.entity_id)
-        .in('status', ['approved_full', 'approved_partial']);
+        .in('status', ['approved_full', 'approved_partial']));
 
-      const { data: asPredecessor } = await supabase
+      const { data: asPredecessor } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
         .from('continuity_claims')
         .select('new_entity_id, reason, status, transfer_policy')
         .eq('old_entity_id', entity.entity_id)
-        .in('status', ['approved_full', 'approved_partial']);
+        .in('status', ['approved_full', 'approved_partial']));
 
       // Check for whitewashing risk: recent rejected claims or laundering flags
-      const { count: rejectedClaims } = await supabase
+      const { count: rejectedClaims } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
         .from('continuity_claims')
         .select('id', { count: 'exact', head: true })
         .eq('new_entity_id', entity.entity_id)
-        .in('status', ['rejected', 'frozen_pending_dispute']);
+        .in('status', ['rejected', 'frozen_pending_dispute']));
 
-      // Inherited dispute burden from predecessors
+      // Inherited dispute burden from predecessors. A claim names them by
+      // entity_id, but disputes refer to the database id (a UUID column).
       let inheritedDisputes = 0;
       if (asSuccessor && asSuccessor.length > 0) {
-        for (const pred of asSuccessor) {
-          const { count } = await supabase
+        const { data: predecessors } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
+          .from('entities')
+          .select('id')
+          .in('entity_id', asSuccessor.map((c: any) => c.old_entity_id)));
+        const predecessorIds = (predecessors || []).map((p: any) => p.id);
+        if (predecessorIds.length > 0) {
+          const { count } = await lookup('EP-IX continuity', 'CONTINUITY_LOOKUP_FAILED', supabase
             .from('disputes')
             .select('id', { count: 'exact', head: true })
-            .eq('entity_id', pred.old_entity_id)
-            .in('status', ['open', 'under_review']);
-          inheritedDisputes += (count || 0);
+            .in('entity_id', predecessorIds)
+            .in('status', ['open', 'under_review']));
+          inheritedDisputes = count || 0;
         }
       }
 
@@ -617,7 +627,9 @@ export async function canonicalEvaluate(
         successors: (asPredecessor || []).map((c: any) => ({ to: c.new_entity_id, reason: c.reason, transfer: c.transfer_policy })),
       };
     } catch (e: any) {
-      const isMissingTable = e.message?.includes('does not exist') || e.message?.includes('relation');
+      // PostgREST answers PGRST205 for a table that is not in its schema cache.
+      const isMissingTable = e.cause?.code === 'PGRST205'
+        || e.message?.includes('does not exist') || e.message?.includes('relation');
       if (isMissingTable) {
         // Non-truth-bearing: safe to degrade — EP-IX tables not yet deployed.
         // Continuity data is additive; its absence does not corrupt trust state.
@@ -629,9 +641,9 @@ export async function canonicalEvaluate(
         // Trust-bearing: EP-IX lookup failed for a non-schema reason.
         // Continuity includes whitewashing detection and inherited disputes —
         // silently skipping this could hide trust manipulation.
-        throw new TrustEvaluationError(
+        throw e instanceof TrustEvaluationError ? e : new TrustEvaluationError(
           `EP-IX continuity lookup failed: ${e.message}`,
-          { code: 'CONTINUITY_LOOKUP_FAILED', cause: e }
+          { status: 503, code: 'CONTINUITY_LOOKUP_FAILED', cause: e }
         );
       }
     }

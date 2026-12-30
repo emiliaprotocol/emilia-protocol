@@ -118,7 +118,13 @@ async function materializeTrustProfile(entityDbId: string): Promise<void> {
     );
   }
 
-  const profile = computeTrustProfile(receipts || [], entity || {}, await fetchDisputedReceiptIds(entityDbId));
+  const disputedReceiptIds = await fetchDisputedReceiptIds(entityDbId).catch((error) => {
+    throw new ProtocolWriteError(
+      `Trust materialization failed — dispute fetch error: ${error.message}`,
+      { code: 'MATERIALIZATION_DISPUTES_FAILED', cause: error }
+    );
+  });
+  const profile = computeTrustProfile(receipts || [], entity || {}, disputedReceiptIds);
 
   const now = new Date().toISOString();
   const snapshot = {
