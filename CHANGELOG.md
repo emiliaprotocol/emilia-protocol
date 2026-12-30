@@ -618,6 +618,10 @@ What you have to change:
 - `POST /api/v1/approvals` refuses an `amount_usd` that is not whole as 400
   `invalid_action_material`. An EP-APPROVAL-v1 receipt signs it as a JSON
   number, so it cannot carry cents. Before, the request ended `indeterminate`.
+- A whole number above 2^53 - 1 inside `before_state` or `after_state` is
+  refused as 400 `invalid_before_state` or `invalid_after_state`, with its
+  place. Before, the request answered 500. The two states may hold any decimal:
+  the receipt binds them by their hashes.
 
 ### Policy rollouts: decimals, and immediate rollouts
 

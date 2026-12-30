@@ -83,6 +83,7 @@ describe('policy rollout Trust Receipt input', () => {
     ['such a number in the metadata', (body) => { body.rollout_metadata = { budget: 2 ** 53 }; }, 'invalid_rollout_metadata'],
     ['such a number in a replaced rollout', (body) => { body.before_state.active_rollouts = [{ metadata: { share: 1 / 3 } }]; }, 'invalid_before_state'],
     ['such a number in the state after it', (body) => { body.after_state.metadata = { ticket: 1e-7 }; }, 'invalid_after_state'],
+    ['rules that are a number and no object', (body) => { body.rollout_policy_rules = 0.1234567; }, 'invalid_rollout_state'],
     ['invalid canary', (body) => {
       body.rollout_strategy = 'canary';
       body.rollout_canary_pct = 0;

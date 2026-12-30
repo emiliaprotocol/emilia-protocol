@@ -105,6 +105,21 @@ describe.each(['trust-receipts', 'the payment-release adapter'] as const)('minte
   });
 });
 
+describe.each(['trust-receipts', 'the payment-release adapter'] as const)('the two states of a request to %s', (route) => {
+  it('may hold any decimal, and no whole number that JSON no longer holds exactly', async (test) => {
+    const { mint } = await setting(test);
+    const ask = (states: object) => mint[route]({ amount: 5, before_state: {}, after_state: {}, ...states });
+    expect(await ask({ before_state: { balance: 0.1234567 }, after_state: { rows: [{ balance: 2 ** 53 - 1 }] } }))
+      .toMatchObject({ receipt_id: expect.any(String) });
+    expect(await ask({ after_state: { rows: [{ balance: 2 ** 53 }] } })).toMatchObject({
+      http: 400,
+      type: expect.stringMatching(/\/invalid_after_state$/),
+      detail: `after_state.rows[0].balance must not be a whole number above ${Number.MAX_SAFE_INTEGER}`,
+    });
+    expect(await ask({ before_state: { balance: -(2 ** 60) } })).toMatchObject({ http: 400, type: expect.stringMatching(/\/invalid_before_state$/) });
+  });
+});
+
 it('treats a benefit amount alike', async (test) => {
   const service = await setting(test);
   const override = (benefit_amount: number) => service.mint['trust-receipts']({ action_type: 'gov.eligibility_override', benefit_amount });

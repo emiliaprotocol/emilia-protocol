@@ -146,15 +146,21 @@ const ROUTING_FIELDS: readonly string[] = Object.freeze([
 /** The members of a policy rollout request that hold JSON of the caller's own. */
 const ROLLOUT_STRUCTURES = Object.freeze(['rollout_policy_rules', 'rollout_metadata', 'before_state', 'after_state']);
 
+/** A number that the signed action can carry: as it is, or as a decimal string. */
+const signable = (value: number) => isCanonicalizable(canonicalAmount(value));
+/** A number that can be hashed: any but a whole one that JSON no longer holds exactly. */
+const hashable = (value: number) => !Number.isInteger(value) || Number.isSafeInteger(value);
+const SIGNABLE = `must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`;
+
 /**
- * Where a value holds a number that signed material cannot carry, such as
- * ".limits[0]"; "" for the value itself, and null when it holds none.
+ * Where a value holds a number that `fits` refuses, such as ".limits[0]"; ""
+ * for the value itself, and null when it holds none.
  */
-function unsignableNumber(value: unknown): string | null {
-  if (typeof value === 'number') return isCanonicalizable(canonicalAmount(value)) ? null : '';
+function misfitNumber(value: unknown, fits: (value: number) => boolean): string | null {
+  if (typeof value === 'number') return fits(value) ? null : '';
   if (value === null || typeof value !== 'object') return null;
   for (const [name, member] of Object.entries(value)) {
-    const place = unsignableNumber(member);
+    const place = misfitNumber(member, fits);
     if (place !== null) return `${Array.isArray(value) ? `[${name}]` : `.${name}`}${place}`;
   }
   return null;
@@ -257,18 +263,22 @@ export function validateGuardActionInput(
     return { status: 400, code: 'invalid_benefit_amount', detail: 'benefit_amount must be a finite JSON number' };
   }
 
-  // The receipt binds the exact number. A JSON number beyond these limits may
+  // The receipt binds the exact amount. A JSON number beyond these limits may
   // already differ from the one the caller wrote.
-  const boundNumbers = actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT
-    ? ['amount', 'benefit_amount', ...ROLLOUT_STRUCTURES]
-    : ['amount', 'benefit_amount'];
-  for (const field of boundNumbers) {
-    const place = unsignableNumber(body[field]);
+  for (const field of ['amount', 'benefit_amount'] as const) {
+    if (body[field] !== undefined && !signable(body[field])) {
+      return { status: 400, code: `invalid_${field}`, detail: `${field} ${SIGNABLE}` };
+    }
+  }
+  // The two states are bound by their hashes, so they may hold any decimal. A
+  // policy rollout also states them in the signed action; its own check is below.
+  for (const field of actionType === GUARD_ACTION_TYPES.POLICY_ROLLOUT ? [] : ['before_state', 'after_state'] as const) {
+    const place = misfitNumber(body[field], hashable);
     if (place !== null) {
       return {
         status: 400,
         code: `invalid_${field}`,
-        detail: `${field}${place} must be a whole number of at most ${Number.MAX_SAFE_INTEGER}, or have at most 15 digits and 6 decimals, such as 129.99`,
+        detail: `${field}${place} must not be a whole number above ${Number.MAX_SAFE_INTEGER}`,
       };
     }
   }
@@ -358,6 +368,11 @@ export function validateGuardActionInput(
         code: 'invalid_rollout_state',
         detail: 'policy rules, metadata, before_state.active_rollouts, and after_state must be structured JSON objects',
       };
+    }
+    // The signed action states all four, so their numbers have to be exact.
+    for (const field of ROLLOUT_STRUCTURES) {
+      const place = misfitNumber(body[field], signable);
+      if (place !== null) return { status: 400, code: `invalid_${field}`, detail: `${field}${place} ${SIGNABLE}` };
     }
     // `!` is safe: the requiredStrings loop above already returned early
     // unless body.rollout_strategy is a non-empty string (TS can't carry
