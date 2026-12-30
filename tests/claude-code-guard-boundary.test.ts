@@ -12,7 +12,7 @@ const readmePath = path.join(root, 'integrations/claude-code-plugin/README.md');
 const table: {
   asks: string[];
   passes: string[];
-  long: { start: string; repeat: string; times: number }[];
+  long: { start: string; repeat: string; times: number; close?: string }[];
 } = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/guard-commands.json'), 'utf8'));
 
 function runHook(event: object | string): string {
@@ -98,8 +98,8 @@ describe('which shell commands a person has to confirm', { timeout: 60_000 }, ()
     expect(decisionOn(command)).toBe('passes');
   });
 
-  it.each(table.long)('decides on a long command without delay: %j', ({ start, repeat, times }) => {
-    expect(decisionOn(start + repeat.repeat(times))).toBe('passes');
+  it.each(table.long)('decides on a long command without delay: %j', ({ start, repeat, times, close = '' }) => {
+    expect(decisionOn(start + repeat.repeat(times) + close.repeat(times))).toBe('passes');
   });
 
   // integrations/claude-agent-sdk/tests runs the same table through guard_hook.py.

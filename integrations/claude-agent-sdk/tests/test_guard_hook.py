@@ -51,7 +51,7 @@ class ShellCommands(unittest.TestCase):
         # In a child process, because a pattern whose cost grows with the square of
         # the length has to be stopped: it can need many minutes.
         for row in TABLE["long"]:
-            command = row["start"] + row["repeat"] * row["times"]
+            command = row["start"] + row["repeat"] * row["times"] + row.get("close", "") * row["times"]
             with self.subTest(start=row["start"], repeat=row["repeat"]):
                 child = subprocess.run([sys.executable, "-B", str(HERE), "decide"], input=command,
                                        capture_output=True, text=True, timeout=20)
