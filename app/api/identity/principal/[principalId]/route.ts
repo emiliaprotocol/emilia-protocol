@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityIsOperator } from '@/lib/auth-projections.js';
 import { getPrincipal } from '@/lib/ep-ix';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 export async function GET(
@@ -22,6 +22,7 @@ export async function GET(
     }
 
     const result = await getPrincipal(principalId);
+    if (result.status === 503) return epProblem(503, 'principal_lookup_failed', result.error);
     if (result.error) return EP_ERRORS.NOT_FOUND('Principal');
 
     return NextResponse.json(result);

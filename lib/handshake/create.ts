@@ -301,6 +301,10 @@ async function findEarlierHandshake(supabase: any, storedKey: string): Promise<I
     supabase.from('handshake_parties').select('*').eq('handshake_id', existing.handshake_id),
     supabase.from('handshake_bindings').select('*').eq('handshake_id', existing.handshake_id).maybeSingle(),
   ]);
+  const partError = partiesRes.error || bindingRes.error;
+  if (partError) {
+    throw new HandshakeError(`Idempotency lookup failed: ${partError.message}`, 500, 'DB_ERROR');
+  }
 
   return {
     result: {

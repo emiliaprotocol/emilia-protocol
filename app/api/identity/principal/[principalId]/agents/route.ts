@@ -9,7 +9,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { getPrincipal } from '@/lib/ep-ix';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityIsOperator } from '@/lib/auth-projections.js';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, epDbError, epProblem } from '@/lib/errors';
 import { getGuardedClient } from '@/lib/write-guard';
 import { logger } from '../../../../../../lib/logger.js';
 
@@ -41,6 +41,7 @@ export async function GET(
 
     // Verify the principal exists
     const principalResult = await getPrincipal(principalId);
+    if (principalResult.status === 503) return epProblem(503, 'principal_lookup_failed', principalResult.error);
     if (principalResult.error) {
       return EP_ERRORS.NOT_FOUND('Principal');
     }
@@ -67,7 +68,7 @@ export async function GET(
     const uniqueAgentIds: string[] = [...new Set<string>(delegations.map((d: any) => d.agent_entity_id))];
 
     // Batch-fetch entity profiles for all authorized agents
-    const { data: entities } = await supabase
+    const { data: entities, error: entitiesError } = await supabase
       .from('entities')
       .select('entity_id, display_name, entity_type, emilia_score, status')
       .in('entity_id', uniqueAgentIds);
@@ -80,11 +81,15 @@ export async function GET(
     }
 
     // Fetch delegation signals to compute per-agent outcome summaries
-    const { data: signals } = await supabase
+    const { data: signals, error: signalsError } = await supabase
       .from('principal_delegation_signals')
       .select('agent_entity_id, outcome_positive, weight')
       .eq('principal_id', principalId)
       .in('agent_entity_id', uniqueAgentIds);
+
+    // Agents shown without their names, scores or outcomes would read as having none.
+    const lookupError = entitiesError || signalsError;
+    if (lookupError) return epDbError(503, 'principal_lookup_failed', lookupError, 'identity/principal/agents');
 
     // Index signals by agent entity ID
     const signalsByAgent: Record<string, any[]> = {};

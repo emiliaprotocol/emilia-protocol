@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { authenticateCloudRequest } from '@/lib/cloud/auth';
 import { requirePermission } from '@/lib/cloud/authorize';
 import { getGuardedClient } from '@/lib/write-guard';
-import { AuthUnavailableError, EP_ERRORS, epProblem } from '@/lib/errors';
+import { AuthUnavailableError, EP_ERRORS, epDbError, epProblem } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 /**
@@ -23,24 +23,28 @@ export async function GET(request: NextRequest) {
     const [pending, completed, expired, total] = await Promise.all([
       supabase
         .from('signoff_challenges')
-        .select('id', { count: 'exact', head: true })
+        .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId)
         .eq('status', 'pending'),
       supabase
         .from('signoff_challenges')
-        .select('id', { count: 'exact', head: true })
+        .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId)
         .eq('status', 'completed'),
       supabase
         .from('signoff_challenges')
-        .select('id', { count: 'exact', head: true })
+        .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId)
         .eq('status', 'expired'),
       supabase
         .from('signoff_challenges')
-        .select('id', { count: 'exact', head: true })
+        .select('challenge_id', { count: 'exact', head: true })
         .eq('tenant_id', auth.tenantId),
     ]);
+
+    // A count that could not be read is not a count of zero.
+    const failed = [pending, completed, expired, total].find((result) => result.error);
+    if (failed) return epDbError(500, 'signoff_dashboard_query_failed', failed.error, 'cloud/signoff/dashboard');
 
     return NextResponse.json({
       summary: {

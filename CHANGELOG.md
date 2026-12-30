@@ -353,6 +353,32 @@ Historical entries below retain the labels used when they were written.
 - What to change: if you use them from this repository, take `require-receipt` from it as well
   until its next release.
 
+### A failed lookup is not a missing record
+
+- When a receipt, dispute, commit, need, handshake, delegation, principal or proof cannot be
+  read, the endpoints that look it up answer `503` and log the reason; the codes are in
+  `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`, or `200` with an
+  empty or negative result. `GET /api/verify/{receiptId}`, which needs no key, said "Receipt
+  not found" about a genuine receipt. A record that is not there is answered as before.
+- `GET /.well-known/ep-keys.json` answers `503` with `Cache-Control: no-store` when the keys
+  cannot be read. It answered `200` with no keys.
+- The pages `/r/{receiptId}` and `/signoff/{signoffId}` say that the record cannot be loaded
+  right now. They said that it does not exist.
+- Dispute adjudication stores no recommendation when the shared history cannot be read; it
+  stored "inconclusive". A commitment proof gets no verdict when the receipts cannot be read;
+  it was called invalid.
+- `GET /api/identity/lineage/{entityId}`, `GET /api/trust/domain-score/{entityId}` and the
+  Cloud signoff dashboard return data. Their queries could not succeed against the deployed
+  schema, so all three always answered with an empty result or zeros. The dashboard now
+  reports a failed count instead of showing zero.
+- What to change: treat a `503` as "ask again later", never as an answer about the record.
+  Keep a cached key directory when the fetch fails.
+
+### `POST /api/disputes/respond` accepts a response without evidence
+
+- A response without `evidence` was refused, although `evidence` is optional.
+- What to change: nothing.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

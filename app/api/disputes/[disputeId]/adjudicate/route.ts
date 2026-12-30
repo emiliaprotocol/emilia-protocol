@@ -34,7 +34,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { adjudicateDispute } from '@/lib/dispute-adjudication';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { authenticateOperator } from '@/lib/operator-auth';
 import { hasPermission } from '@/lib/procedural-justice';
 import { logger } from '../../../../../lib/logger.js';
@@ -97,9 +97,10 @@ export async function POST(
         adjudicated_at
       `)
       .eq('dispute_id', disputeId)
-      .single();
+      .maybeSingle();
 
-    if (disputeError || !dispute) {
+    if (lookupFailed(disputeError)) return epDbError(503, 'dispute_lookup_failed', disputeError, 'disputes/adjudicate');
+    if (!dispute) {
       return EP_ERRORS.NOT_FOUND('Dispute');
     }
 
@@ -188,6 +189,7 @@ export async function POST(
 
   } catch (err) {
     logger.error('Adjudication route error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

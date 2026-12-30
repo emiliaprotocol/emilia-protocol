@@ -111,6 +111,7 @@ describe('canonicalSubmitReceipt', () => {
       entities: () => {
         const c = makeChain({ data: { id: 'entity-db-1' }, error: null });
         c.single = vi.fn().mockResolvedValue({ data: { id: 'entity-db-1' }, error: null });
+        c.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'entity-db-1' }, error: null });
         return c;
       },
       receipts: () => makeChain({ data: [], error: null }),
@@ -178,6 +179,7 @@ describe('canonicalSubmitAutoReceipt', () => {
       entities: () => {
         const c = makeChain({ data: { id: 'entity-auto' }, error: null });
         c.single = vi.fn().mockResolvedValue({ data: { id: 'entity-auto' }, error: null });
+        c.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'entity-auto' }, error: null });
         return c;
       },
       receipts: () => makeChain({ data: [], error: null }),
@@ -319,6 +321,7 @@ describe('canonicalBilateralConfirm', () => {
             eq: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: { id: receipt?.entity_id }, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: receipt?.entity_id }, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -404,6 +407,7 @@ describe('canonicalFileDispute', () => {
             eq: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: receipt, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: receipt, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -488,6 +492,7 @@ describe('canonicalRespondDispute', () => {
             in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -561,6 +566,7 @@ describe('canonicalResolveDispute', () => {
             in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -582,6 +588,7 @@ describe('canonicalResolveDispute', () => {
             eq: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: { id: dispute?.entity_id }, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: dispute?.entity_id }, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -646,6 +653,7 @@ describe('canonicalWithdrawDispute', () => {
             in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -701,6 +709,7 @@ describe('canonicalAppealDispute', () => {
             in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: updateErr }).then(resolve),
           };
         }
@@ -773,6 +782,7 @@ describe('canonicalResolveAppeal', () => {
             in: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: dispute, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: dispute, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -793,6 +803,7 @@ describe('canonicalResolveAppeal', () => {
             eq: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: { id: dispute?.entity_id }, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: dispute?.entity_id }, error: null }),
             then: (resolve) => Promise.resolve({ data: null, error: null }).then(resolve),
           };
         }
@@ -857,6 +868,7 @@ describe('canonicalFileReport', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: entity, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: entity, error: null }),
           };
         }
         if (table === 'trust_reports') {

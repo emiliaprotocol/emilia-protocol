@@ -89,12 +89,15 @@ export async function getHandshake(handshakeId: string, actor: ActorRef = null):
   // Scope read access to party members (Finding 11)
   if (actor && actor !== 'system') {
     const actorId = resolveActorRef(actor);
-    const { data: memberCheck } = await supabase
+    const { data: memberCheck, error: memberError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', actorId)
       .limit(1);
+    if (memberError) {
+      throw new HandshakeError(`Failed to fetch handshake parties: ${memberError.message}`, 500, 'DB_ERROR');
+    }
     if (!memberCheck || memberCheck.length === 0) {
       throw new HandshakeError('Not authorized to view this handshake', 403, 'UNAUTHORIZED_HANDSHAKE_ACCESS');
     }
@@ -106,6 +109,10 @@ export async function getHandshake(handshakeId: string, actor: ActorRef = null):
     supabase.from('handshake_bindings').select('*').eq('handshake_id', handshakeId).maybeSingle(),
     supabase.from('handshake_results').select('*').eq('handshake_id', handshakeId).maybeSingle(),
   ]);
+  const partError = partiesRes.error || presentationsRes.error || bindingRes.error || resultRes.error;
+  if (partError) {
+    throw new HandshakeError(`Failed to fetch handshake details: ${partError.message}`, 500, 'DB_ERROR');
+  }
 
   return {
     ...handshakeRow,
@@ -146,10 +153,13 @@ export async function listHandshakes(filters: HandshakeFilter = {}, actor: Actor
 
   if (filters.entity_ref) {
     // Filter by party entity_ref — requires a subquery via handshake_parties
-    const { data: partyRows } = await supabase
+    const { data: partyRows, error: partyError } = await supabase
       .from('handshake_parties')
       .select('handshake_id')
       .eq('entity_ref', filters.entity_ref);
+    if (partyError) {
+      throw new HandshakeError(`Failed to list handshakes: ${partyError.message}`, 500, 'DB_ERROR');
+    }
     const ids = (partyRows || []).map((r: { handshake_id: string }) => r.handshake_id);
     if (ids.length === 0) return { handshakes: [] };
     query = query.in('handshake_id', ids);

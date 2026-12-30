@@ -346,6 +346,7 @@ describe('adjudicateDispute', () => {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
               single: vi.fn().mockResolvedValue({ data: disputeData ?? null, error: disputeError ?? null }),
+              maybeSingle: vi.fn().mockResolvedValue({ data: disputeData ?? null, error: disputeError ?? null }),
             };
           }
           // UPDATE dispute (persist adjudication result)
@@ -376,7 +377,7 @@ describe('adjudicateDispute', () => {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'not found' } }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
       })),
     };
 
@@ -385,12 +386,26 @@ describe('adjudicateDispute', () => {
     expect(result.status).toBe(404);
   });
 
+  it('does not call a dispute missing when it cannot be looked up', async () => {
+    const mockSupabase = {
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed', code: '' } }),
+      })),
+    };
+
+    await expect(adjudicateDispute('ep_dispute_1', mockSupabase)).rejects.toMatchObject({
+      name: 'TrustEvaluationError', status: 503, code: 'ADJUDICATION_LOOKUP_FAILED',
+    });
+  });
+
   it('returns 409 when dispute is in a terminal state', async () => {
     const mockSupabase = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({
+        maybeSingle: vi.fn().mockResolvedValue({
           data: {
             id: 'uuid-1',
             dispute_id: 'ep_dispute_1',
@@ -436,6 +451,7 @@ describe('adjudicateDispute', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: disputeRecord, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: disputeRecord, error: null }),
           };
         }
         if (table === 'disputes') {
@@ -485,6 +501,7 @@ describe('adjudicateDispute', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: disputeRecord, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: disputeRecord, error: null }),
           };
         }
 

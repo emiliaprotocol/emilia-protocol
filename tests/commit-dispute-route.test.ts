@@ -12,10 +12,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/lib/supabase', () => ({ authenticateRequest: vi.fn() }));
 
-const guard = vi.hoisted(() => ({ single: vi.fn() }));
+const guard = vi.hoisted(() => ({ maybeSingle: vi.fn() }));
 vi.mock('@/lib/write-guard', () => ({
   getGuardedClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ single: guard.single }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: guard.maybeSingle }) }) }),
   }),
 }));
 
@@ -47,7 +47,7 @@ const params = { params: Promise.resolve({ commitId: 'epc_1' }) };
 beforeEach(() => {
   vi.clearAllMocks();
   authenticateRequest.mockResolvedValue(AUTH);
-  guard.single.mockResolvedValue({ data: COMMIT, error: null });
+  guard.maybeSingle.mockResolvedValue({ data: COMMIT, error: null });
   authorizeCommitAccess.mockReturnValue({ authorized: true });
   protocolWrite.mockResolvedValue({ dispute_id: 'dsp_1' });
 });
@@ -69,7 +69,7 @@ describe('POST /api/commit/[commitId]/dispute — authorization (IDOR regression
   });
 
   it('gates authz BEFORE the receipt-binding probe (no state leak): unauthorized caller on a receiptless commit still gets 403, not 409', async () => {
-    guard.single.mockResolvedValue({ data: { ...COMMIT, receipt_id: null }, error: null });
+    guard.maybeSingle.mockResolvedValue({ data: { ...COMMIT, receipt_id: null }, error: null });
     authorizeCommitAccess.mockReturnValue({ authorized: false, reason: 'nope' });
     const res = await disputeRoute(req({ reason: 'x' }), params);
     expect(res.status).toBe(403);

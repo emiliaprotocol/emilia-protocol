@@ -35,6 +35,7 @@ function entityLookup(row) {
     select: vi.fn(() => chain),
     eq: vi.fn(() => chain),
     single: vi.fn(async () => ({ data: row, error: null })),
+    maybeSingle: vi.fn(async () => ({ data: row, error: null })),
   };
   return { from: vi.fn(() => chain) };
 }

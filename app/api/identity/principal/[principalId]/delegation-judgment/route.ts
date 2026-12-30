@@ -13,7 +13,7 @@ import { getPrincipal } from '@/lib/ep-ix';
 import { getDelegationJudgmentScore } from '@/lib/attribution';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId, authEntityIsOperator } from '@/lib/auth-projections.js';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, epDbError, epProblem } from '@/lib/errors';
 import { getGuardedClient } from '@/lib/write-guard';
 import { logger } from '../../../../../../lib/logger.js';
 
@@ -88,6 +88,7 @@ export async function GET(
 
     // Verify the principal exists
     const principalResult = await getPrincipal(principalId);
+    if (principalResult.status === 503) return epProblem(503, 'principal_lookup_failed', principalResult.error);
     if (principalResult.error) {
       return EP_ERRORS.NOT_FOUND('Principal');
     }
@@ -98,13 +99,13 @@ export async function GET(
     const judgment = await getDelegationJudgmentScore(principalId, supabase);
 
     // Count delegations for this principal (all-time authorized agents)
-    const { count: agentsAuthorized } = await supabase
+    const { count: agentsAuthorized, error: authorizedError } = await supabase
       .from('delegations')
       .select('agent_entity_id', { count: 'exact', head: true })
       .eq('principal_id', principalId);
 
     // Count currently active delegations
-    const { count: activeAgents } = await supabase
+    const { count: activeAgents, error: activeError } = await supabase
       .from('delegations')
       .select('agent_entity_id', { count: 'exact', head: true })
       .eq('principal_id', principalId)
@@ -112,18 +113,20 @@ export async function GET(
       .gt('expires_at', new Date().toISOString());
 
     // Fetch authorized agent entity IDs to compute avgAgentConfidence
-    const { data: delegationRows } = await supabase
+    const { data: delegationRows, error: rowsError } = await supabase
       .from('delegations')
       .select('agent_entity_id')
       .eq('principal_id', principalId);
 
     let avgAgentConfidence: number | null = null;
+    let agentsError: unknown = null;
     if (delegationRows && delegationRows.length > 0) {
       const agentEntityIds: string[] = [...new Set<string>(delegationRows.map((d: any) => d.agent_entity_id))];
-      const { data: agentEntities } = await supabase
+      const { data: agentEntities, error: entitiesError } = await supabase
         .from('entities')
         .select('entity_id, emilia_score')
         .in('entity_id', agentEntityIds);
+      agentsError = entitiesError;
 
       if (agentEntities && agentEntities.length > 0) {
         // LEGACY: uses emilia_score (compat_score) as a proxy for agent confidence.
@@ -136,12 +139,16 @@ export async function GET(
     }
 
     // Fetch the last 10 delegation signals for this principal
-    const { data: recentSignals } = await supabase
+    const { data: recentSignals, error: signalsError } = await supabase
       .from('principal_delegation_signals')
       .select('agent_entity_id, receipt_id, outcome_positive, weight, created_at')
       .eq('principal_id', principalId)
       .order('created_at', { ascending: false })
       .limit(10);
+
+    // A count that could not be read is not a count of zero.
+    const lookupError = authorizedError || activeError || rowsError || agentsError || signalsError;
+    if (lookupError) return epDbError(503, 'principal_lookup_failed', lookupError, 'identity/principal/delegation-judgment');
 
     const judgmentScore = judgment.judgment_score;
     const goodOutcomeRate = judgment.good_outcome_rate;

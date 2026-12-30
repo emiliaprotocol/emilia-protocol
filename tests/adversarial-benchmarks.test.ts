@@ -452,6 +452,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
                 in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+                maybeSingle: vi.fn().mockResolvedValue({ data: disputeRecord }),
               }),
             }),
             update: vi.fn((data) => {
@@ -490,6 +491,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: { id: 'ent-001' }, error: null }),
+                maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'ent-001' }, error: null }),
               }),
             }),
           };
@@ -533,6 +535,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: disputeRecord }),
                 in: vi.fn(() => ({ in: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+                maybeSingle: vi.fn().mockResolvedValue({ data: disputeRecord }),
               }),
             }),
             update: vi.fn(() => ({
@@ -566,6 +569,7 @@ describe('ADVERSARIAL BENCHMARK 5: Appeal Reversal Correctness', () => {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({ data: { id: 'ent-002' }, error: null }),
+                maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'ent-002' }, error: null }),
               }),
             }),
           };

@@ -97,6 +97,8 @@ Retry-After: {seconds until window resets}
 | `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | The store that counts requests (Upstash Redis, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`) is unreachable, and this endpoint's rate limit category in `middleware.ts` is fail-closed (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`; this covers almost every write route). The response body is `{"error":"Service temporarily unavailable — rate limiting backend offline","retry_after":60}` and does not contain this code. If production has no such store, the response is `429` instead |
 | `trust_evaluation_unavailable` | Trust evaluation is temporarily unavailable. Try again later. | Database error while reading an entity, its receipts, disputes or history. Returned by the trust, commit issuance, needs claim and badge (JSON) endpoints instead of masquerading as "entity not found" |
 | `need_lookup_failed`, `need_claim_failed` | The request could not be completed due to a server-side error. | Database error while reading or claiming a need. Returned instead of masquerading as "need not found" or "already claimed" |
+| `receipt_lookup_failed`, `anchor_lookup_failed`, `issuer_lookup_failed`, `entity_lookup_failed`, `dispute_lookup_failed`, `commit_lookup_failed`, `rating_lookup_failed`, `handshake_party_lookup_failed`, `delegation_lookup_failed`, `principal_lookup_failed`, `lineage_lookup_failed`, `keys_lookup_failed` | Says that the record could not be looked up, without database detail | Database error while reading the named record. Returned instead of masquerading as "not found", "not a party" or an empty result. The dispute, appeal and report endpoints answer `503` under their own code (`dispute_filing_failed`, `appeal_failed`, `report_failed`, `resolution_failed`, `appeal_resolution_failed`). An id that the database refuses as malformed is answered as "not found" or `400`, never `503` |
+| `tenant_membership_unavailable` | Tenant membership could not be verified | Database error while reading the caller's role in a tenant. Returned instead of masquerading as "not an admin" |
 | `not_ready` | `{"status":"not_ready"}` | `/api/health` could not prove every production readiness dependency. The response intentionally omits dependency details. |
 
 ## Protocol Write Errors
@@ -125,7 +127,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 | Code | Status | Cause |
 |---|---|---|
 | `TRUST_EVALUATION_FAILED` | 500 | Trust evaluation failed in a context where it must not be skipped (commit issuance, policy gating) |
-| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
+| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED`, `ADJUDICATION_LOOKUP_FAILED`, `PROOF_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
 
 ## Write Discipline Violations
 
