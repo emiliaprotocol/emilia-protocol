@@ -14,6 +14,9 @@ const guard = createGrpcReceiptGuard({
   trustedKeys: [process.env.EP_ISSUER_SPKI],   // pinned by you, never inline
   audience: process.env.EP_RECEIPT_AUDIENCE,   // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
+  approverKeys: ENROLLED_APPROVER_KEYS,        // { keyName: { approver_id, key_class: 'A', public_key } }
+  rpId: 'approvals.example.com',
+  allowedOrigins: ['https://approvals.example.com'],
   store: postgresConsumptionStore,             // atomic reserve/commit/release
 });
 
@@ -27,7 +30,10 @@ server.addService(definition, wrap(implementation));
 ```
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
-Any other spelling, such as `Class-A`, throws when the guard is built.
+Any other spelling, such as `Class-A`, throws when the guard is built. At `class_a` the receipt
+needs an `assurance_proof`, signed with one of your `approverKeys`. An embedded `signoff` does
+not count here (`assurance_action_mismatch`): the action this guard binds has no member
+`action_type`.
 
 `audience` is needed when the issuer serves others with the same key, as the EMILIA hosted
 service does. A receipt for somebody else is refused as `audience_mismatch`, and without
@@ -215,7 +221,7 @@ codec on both sides and send a `Buffer`.
 
 ## What is proven, and what is not
 
-Run `npm test` in this directory (52 tests across three suites).
+Run `npm test` in this directory.
 
 **Proven by execution here:** the binding properties (substituted body, changed
 method, changed target, truncation, summarized-request rejection); refusal on

@@ -65,4 +65,8 @@ This kit will **not** accept a self-signed (inline-key) receipt for a destructiv
 - **`EMILIA_APPROVER_KEYS_JSON`** — relying-party-owned directory of enrolled approver keys. Each entry names its pinned `public_key`, `key_class`, and `approver_id`; receipt-supplied roles never establish human assurance.
 - **`EMILIA_RP_ID`** and **`EMILIA_ALLOWED_ORIGINS`** — the WebAuthn RP ID and comma-separated origin allowlist used to verify the human ceremony. A Class-A action fails closed when any of these three assurance inputs is absent or malformed.
 
+At Class A the receipt needs an `assurance_proof`, signed with a key from `EMILIA_APPROVER_KEYS_JSON`. An embedded `signoff` does not count here (`assurance_action_mismatch`): the bound action is the tool's arguments and has no member `action_type`.
+
+A payment approval of the EMILIA hosted service is for `payment.release` and not for this tool call with its arguments, so the kit refuses it as `action_mismatch`. To run a payment on such an approval, use [`makeReceiptGate`](../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) instead: without `target`, with the five fields of the approval as `requiredFields` and the whole action as `observedAction`.
+
 Production checklist: pin `EMILIA_TRUSTED_KEYS`; set `EMILIA_AUDIENCE` if your issuer names one; configure the approver directory, RP ID, and origins; leave `EMILIA_ALLOW_INLINE_KEY` unset; configure a durable replay `store` if you run more than one instance; serve the manifest and set `EMILIA_MANIFEST_URL`.

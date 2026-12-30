@@ -7,12 +7,13 @@
 // so that neither side can change alone.
 
 import crypto from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMemoryDatabase, decideWithPasskey, enrollApprover, type Approver, type MemoryDatabase,
 } from './helpers/guard-approval-world.js';
+import { block, read, ROOT, runExample, snippet } from './helpers/published-examples.js';
 
 const world = vi.hoisted(() => ({ db: null as any }));
 vi.mock('@/lib/write-guard', () => ({ getGuardedClient: () => world.db.client }));
@@ -47,12 +48,10 @@ import { requireReceiptForLangChainTool } from '../packages/langchain/index.js';
 import { createLangGraphApprovalAdapter } from '../packages/langgraph/index.js';
 import { createGrpcReceiptGuard } from '../packages/grpc-guard/index.mjs';
 import { createExternalAuthorizer } from '../packages/gateway-authz/index.mjs';
+import { dispatch } from '../receipt-required-pr-kit/example-dangerous-action.js';
 import * as sdk from '../sdks/typescript/src/client.ts';
 
-const ROOT = resolve(import.meta.dirname, '..');
-const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
-
-// --- the examples, exactly as they are published ---
+// --- where the examples are published ---
 
 const REQUIRE_RECEIPT = 'packages/require-receipt/README.md';
 const PROFILE = 'docs/RECEIPT-REQUIRED.md';
@@ -61,21 +60,6 @@ const AGENT_GUARD = 'app/agent-guard/page.tsx';
 const GATEWAY_SETTINGS = 'examples/receipt-required-gateways/cloudflare/wrangler.toml.example';
 const MCP_GUIDE = 'docs/guides/RECEIPT-REQUIRED-MCP.md';
 
-/** The first fenced js block of a document that has all of these words. */
-function block(path: string, ...words: string[]): string {
-  const found = [...read(path).matchAll(/```js\n([\s\S]*?)```/g)].map(([, code]) => code)
-    .find((code) => words.every((word) => code.includes(word)));
-  if (!found) throw new Error(`${path} has no js example with ${words.join(' and ')}`);
-  return found;
-}
-
-/** The text of a snippet constant of a page. */
-function snippet(path: string, name: string): string {
-  const literal = read(path).match(new RegExp(`^const ${name} = (\`[\\s\\S]*?[^\\\\]\`);$`, 'm'))?.[1];
-  if (!literal) throw new Error(`${path} has no snippet ${name}`);
-  return new Function(`return ${literal};`)();
-}
-
 const MODULES: Record<string, unknown> = {
   '@emilia-protocol/require-receipt': requireReceipt,
   '@emilia-protocol/mcp-guard': mcpGuard,
@@ -83,18 +67,7 @@ const MODULES: Record<string, unknown> = {
   './caid/impl/js/caid.mjs': caid,
   './caid/registry/enum-snapshots.mjs': caidRegistry,
 };
-const AsyncFunction = (async () => {}).constructor as any;
-
-/** Run an example. `standIns` are the services and values it names, `keep` the variables to hand back. */
-async function run(code: string, standIns: Record<string, unknown>, keep: string[] = []): Promise<any> {
-  const body = code.replace(/^import \{([^}]*)\} from '([^']+)';$/gm, (_line, names, from) => {
-    if (!MODULES[from]) throw new Error(`the example imports ${from}`);
-    return `const {${names}} = modules['${from}'];`;
-  });
-  return new AsyncFunction('modules', ...Object.keys(standIns), `${body}\nreturn { ${keep.join(', ')} };`)(
-    MODULES, ...Object.values(standIns),
-  );
-}
+const run = (code: string, standIns: Record<string, unknown>, keep?: string[]) => runExample(code, MODULES, standIns, keep);
 
 /** Enough of Express for the examples: handlers in order, and one JSON answer. */
 function expressStandIn() {
@@ -344,38 +317,47 @@ describe('a hosted payment approval at the guards that bind one call', () => {
 
   /** Each guard with its answer. Its README names the same reason. */
   const guards: [string, string, (receipt: any, trust: any) => Promise<string>][] = [
-    ['mcp-guard', 'action_mismatch', async (receipt, trust) => (await mcpGuard.withMcpGuard(mustNotRun, {
+    ['packages/mcp-guard', 'action_mismatch', async (receipt, trust) => (await mcpGuard.withMcpGuard(mustNotRun, {
       annotations: { release_payment: { irreversible: true, action: 'payment.release' } },
       allowEphemeralLedger: true,
       verifyOpts: { ...trust, assuranceClass: 'software' },
     })('release_payment', { ...call, __ep: { receipt } })).rejected.reason],
-    ['openai-guard', 'action_mismatch', async (receipt, trust) => thrown(
+    ['packages/openai-guard', 'action_mismatch', async (receipt, trust) => thrown(
       requireReceiptForOpenAITool(mustNotRun, { toolName: 'release_payment', action: 'payment.release', ...trust })({ ...call, __ep: { receipt } }),
     )],
-    ['openai-agents', 'action_mismatch', async (receipt, trust) => (await requireReceiptForOpenAIAgent({ action: 'payment.release', ...trust }).decide({
+    ['packages/openai-agents', 'action_mismatch', async (receipt, trust) => (await requireReceiptForOpenAIAgent({ action: 'payment.release', ...trust }).decide({
       type: 'tool_approval_item', name: 'release_payment', arguments: JSON.stringify(call),
       rawItem: { callId: 'call-1', name: 'release_payment', arguments: JSON.stringify(call) },
     }, receipt)).reason],
-    ['langchain', 'action_mismatch', async (receipt, trust) => thrown(
+    ['packages/langchain', 'action_mismatch', async (receipt, trust) => thrown(
       requireReceiptForLangChainTool({ name: 'release_payment', invoke: mustNotRun }, { action: 'payment.release', ...trust })
         .invoke(call, { configurable: { emiliaReceipt: receipt } }),
     )],
-    ['langgraph', 'action_mismatch', async (receipt, trust) => (await createLangGraphApprovalAdapter(trust).resolve({
+    ['packages/langgraph', 'action_mismatch', async (receipt, trust) => (await createLangGraphApprovalAdapter(trust).resolve({
       action_request: { action: 'payment.release', args: call },
       config: { allow_ignore: true, allow_respond: true, allow_edit: true, allow_accept: true },
     }, [{ type: 'accept', args: null }], receipt, { threadId: 'thread-1', interruptId: 'interrupt-1' })).reason],
-    ['grpc-guard', 'metadata_value_invalid', async (receipt, trust) => (await createGrpcReceiptGuard({
+    ['packages/grpc-guard', 'metadata_value_invalid', async (receipt, trust) => (await createGrpcReceiptGuard({
       baseAction: 'payment.release', target: 'payments.example:443', ...trust,
     }).authorize({ methodPath: '/pay.Payments/Release', requestBytes: new Uint8Array([1]), metadata: { 'x-emilia-receipt': carrier(receipt) } })).reason],
-    ['gateway-authz', 'header_value_invalid', async (receipt, trust) => (await createExternalAuthorizer({
+    ['packages/gateway-authz', 'header_value_invalid', async (receipt, trust) => (await createExternalAuthorizer({
       baseAction: 'payment.release', target: 'payments.example', ...trust,
     }).authorize({ method: 'POST', path: '/v1/payments', bodyBytes: Buffer.from('{}'), headers: { 'x-emilia-receipt': carrier(receipt) } })).reason],
+    ['receipt-required-pr-kit', 'action_mismatch', async (receipt, trust) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('EMILIA_TRUSTED_KEYS', trust.trustedKeys[0]);
+      vi.stubEnv('EMILIA_AUDIENCE', trust.audience);
+      vi.stubEnv('EMILIA_APPROVER_KEYS_JSON', JSON.stringify({ controller: { approver_id: approver.approverId, key_class: 'A', public_key: approver.credential.public_key_spki } }));
+      vi.stubEnv('EMILIA_RP_ID', 'emiliaprotocol.ai');
+      vi.stubEnv('EMILIA_ALLOWED_ORIGINS', 'https://www.emiliaprotocol.ai');
+      return (await dispatch('delete_all_records', { table: 'customers' }, receipt)).body.rejected.reason;
+    }],
   ];
 
-  it.each(guards)('%s refuses it: %s', async (name, reason, present) => {
+  it.each(guards)('%s refuses it: %s', async (folder, reason, present) => {
     const trust = { trustedKeys: [environment().env.EMILIA_ISSUER_PUBKEY], audience: AUDIENCE };
     expect(await present(await hostedApproval(), trust)).toBe(reason);
-    expect(read(`packages/${name}/README.md`)).toContain(`\`${reason}\``);
+    expect(read(`${folder}/README.md`)).toContain(`\`${reason}\``);
   });
 
   it('demandReceipt of the MCP guard compares only the name of the action', async () => {
@@ -402,7 +384,7 @@ describe('a hosted payment approval at the guards that bind one call', () => {
   });
 
   it('every one of these texts names the gate that takes it', () => {
-    for (const path of [...guards.map(([name]) => `packages/${name}/README.md`), 'packages/crewai/README.md', 'packages/smolagents/README.md', MCP_GUIDE]) {
+    for (const path of [...guards.map(([folder]) => `${folder}/README.md`), 'packages/crewai/README.md', 'packages/smolagents/README.md', MCP_GUIDE]) {
       const text = read(path).replace(/\s+/g, ' ');
       const [, rest = ''] = text.split(/A payment approval of the (?:EMILIA hosted|hosted EMILIA) service is for `payment\.release`/);
       for (const part of ['makeReceiptGate', 'without `target`', '`requiredFields`', '`observedAction`']) {

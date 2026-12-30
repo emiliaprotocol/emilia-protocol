@@ -18,6 +18,9 @@ const authorizer = createExternalAuthorizer({
   audience: process.env.EP_RECEIPT_AUDIENCE,   // names you in receipts, e.g. 'ep:org:acme:production'
   materialHeaders: ['idempotency-key'],
   assuranceClass: 'class_a',
+  approverKeys: ENROLLED_APPROVER_KEYS,        // { keyName: { approver_id, key_class: 'A', public_key } }
+  rpId: 'approvals.example.com',
+  allowedOrigins: ['https://approvals.example.com'],
   store: postgresConsumptionStore,             // atomic reserve/commit/release
 });
 
@@ -25,7 +28,10 @@ createServer(createEnvoyHttpHandler(authorizer)).listen(8788);
 ```
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
-Any other spelling, such as `Class-A`, throws when the authorizer is built.
+Any other spelling, such as `Class-A`, throws when the authorizer is built. At `class_a` the
+receipt needs an `assurance_proof`, signed with one of your `approverKeys`. An embedded
+`signoff` does not count here (`assurance_action_mismatch`): the action the authorizer binds
+has no member `action_type`.
 
 `audience` is needed when the issuer serves others with the same key, as the EMILIA hosted
 service does. A receipt for somebody else is refused as `audience_mismatch`, and without
@@ -215,7 +221,7 @@ unresolvable consumption state refuses the next attempt instead of allowing it.
 
 ## What is proven, and what is not
 
-Run `npm test` in this directory (55 tests across three suites).
+Run `npm test` in this directory.
 
 **Proven by execution here:** the binding properties (substituted body, changed
 method, path, query, target, truncation, summarized-body rejection, unpinned
