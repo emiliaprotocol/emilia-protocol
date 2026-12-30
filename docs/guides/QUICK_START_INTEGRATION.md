@@ -100,7 +100,9 @@ export POLICY_ID=$(curl -sS "$EP_BASE/api/handshake-policies" \
 ```
 
 Start the handshake, and keep the answer in a file, because the next steps need
-parts of it:
+parts of it. `assurance_level` is the level that the handshake asks of each side.
+This policy takes no less than `high` for the initiator and `substantial` for the
+responder:
 
 ```bash
 curl -sS -X POST "$EP_BASE/api/handshake" \
@@ -112,8 +114,8 @@ curl -sS -X POST "$EP_BASE/api/handshake" \
   "policy_id": "$POLICY_ID",
   "action_type": "transact",
   "parties": [
-    { "role": "initiator", "entity_ref": "$EP_ENTITY" },
-    { "role": "responder", "entity_ref": "$COUNTERPARTY" }
+    { "role": "initiator", "entity_ref": "$EP_ENTITY", "assurance_level": "high" },
+    { "role": "responder", "entity_ref": "$COUNTERPARTY", "assurance_level": "substantial" }
   ]
 }
 JSON
@@ -130,8 +132,8 @@ JSON
   "policy_hash": "b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7",
   "status": "initiated",
   "parties": [
-    { "party_role": "initiator", "entity_ref": "your-agent-entity-id", "verified_status": "pending" },
-    { "party_role": "responder", "entity_ref": "counterparty-entity-id", "verified_status": "pending" }
+    { "party_role": "initiator", "entity_ref": "your-agent-entity-id", "assurance_level": "high", "verified_status": "pending" },
+    { "party_role": "responder", "entity_ref": "counterparty-entity-id", "assurance_level": "substantial", "verified_status": "pending" }
   ],
   "binding": {
     "nonce": "e21360ae0c4732aa28a55d41a02779051e3204d1709e51540531003239e7fd43",
@@ -240,6 +242,8 @@ jq '{nonce: .binding.nonce, action_hash, policy_hash, payload: {}}' handshake.js
   "handshake_id": "e7e8979f-5a89-412f-83c5-726d48a1eab2",
   "outcome": "partial",
   "reason_codes": [
+    "assurance_not_met_initiator",
+    "assurance_not_met_responder",
     "unverified_presentation_initiator",
     "unverified_presentation_responder"
   ],

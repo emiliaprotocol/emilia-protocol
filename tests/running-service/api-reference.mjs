@@ -96,7 +96,7 @@ for (const example of document.split(/^## /m).slice(1, 4)) {
 const { policies } = (await call('/api/handshake-policies?policy_key=authorized_signer_basic_v1', agent)).body;
 const order = {
   mode: 'basic', policy_id: policies[0].policy_id, action_type: 'install', resource_ref: 'npm:some-package@2.0.0',
-  parties: [{ role: 'initiator', entity_ref: agent.id }, { role: 'verifier', entity_ref: other.id }],
+  parties: [{ role: 'initiator', entity_ref: agent.id, assurance_level: 'medium' }, { role: 'verifier', entity_ref: other.id }],
 };
 const initiate = async (changes) => (await call('/api/handshake', agent, { ...order, ...changes })).body;
 const at = ({ handshake_id: id }, action = '') => `/api/handshake/${id}${action}`;

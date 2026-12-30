@@ -244,7 +244,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
   <span class="bash-cmd">jq</span> <span class="bash-flag">-r</span> <span class="bash-str">'.policies[] | select(.policy_key == "mutual_counterparty_high_value_v1").policy_id'</span>)</pre></div>
     </div>
 
-    <p>Start the handshake, and keep the answer in a file, because the next steps need parts of it:</p>
+    <p>Start the handshake, and keep the answer in a file, because the next steps need parts of it. <code>assurance_level</code> is the level that the handshake asks of each side. This policy takes no less than <code>high</code> for the initiator and <code>substantial</code> for the responder:</p>
 
     <div class="code-block">
       <div class="code-hdr"><div class="code-dots"><span></span><span></span><span></span></div><span class="code-lang">Shell — Start the handshake</span><button class="code-copy" type="button">Copy</button></div>
@@ -257,8 +257,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--cyan-d);color:var(-
   "policy_id": "$POLICY_ID",
   "action_type": "transact",
   "parties": [
-    { "role": "initiator", "entity_ref": "$EP_ENTITY" },
-    { "role": "responder", "entity_ref": "$COUNTERPARTY" }
+    { "role": "initiator", "entity_ref": "$EP_ENTITY", "assurance_level": "high" },
+    { "role": "responder", "entity_ref": "$COUNTERPARTY", "assurance_level": "substantial" }
   ]
 }</span>
 JSON</pre></div>
@@ -274,8 +274,8 @@ JSON</pre></div>
   <span class="prop">"policy_hash"</span>: <span class="str">"b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7"</span>,
   <span class="prop">"status"</span>: <span class="str">"initiated"</span>,
   <span class="prop">"parties"</span>: [
-    { <span class="prop">"party_role"</span>: <span class="str">"initiator"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"your-agent-entity-id"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> },
-    { <span class="prop">"party_role"</span>: <span class="str">"responder"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"counterparty-entity-id"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> }
+    { <span class="prop">"party_role"</span>: <span class="str">"initiator"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"your-agent-entity-id"</span>, <span class="prop">"assurance_level"</span>: <span class="str">"high"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> },
+    { <span class="prop">"party_role"</span>: <span class="str">"responder"</span>, <span class="prop">"entity_ref"</span>: <span class="str">"counterparty-entity-id"</span>, <span class="prop">"assurance_level"</span>: <span class="str">"substantial"</span>, <span class="prop">"verified_status"</span>: <span class="str">"pending"</span> }
   ],
   <span class="prop">"binding"</span>: {
     <span class="prop">"nonce"</span>: <span class="str">"e21360ae0c4732aa28a55d41a02779051e3204d1709e51540531003239e7fd43"</span>,
@@ -381,6 +381,8 @@ JSON</pre></div>
   <span class="prop">"handshake_id"</span>: <span class="str">"e7e8979f-5a89-412f-83c5-726d48a1eab2"</span>,
   <span class="prop">"outcome"</span>: <span class="str">"partial"</span>,
   <span class="prop">"reason_codes"</span>: [
+    <span class="str">"assurance_not_met_initiator"</span>,
+    <span class="str">"assurance_not_met_responder"</span>,
     <span class="str">"unverified_presentation_initiator"</span>,
     <span class="str">"unverified_presentation_responder"</span>
   ],
