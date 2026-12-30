@@ -109,10 +109,15 @@ export EP_GUARD_PATTERNS=$'wire\nproduction\nacme-corp\ninternal-prod-db'
 |---|---|
 | `Bash` | `rm -rf`, `git push --force`, `git reset --hard`, `DROP/TRUNCATE/DELETE FROM`, `dd`, `mkfs`, pipe-to-shell, `npm publish`, `terraform apply`, `kubectl delete`, `aws … delete/terminate`, `sudo`, reading `.env` |
 | `Write`/`Edit` | paths under `.env`, `.ssh/`, `.aws/`, `*.pem`, `credentials`, `secrets`, `/etc/`, `.github/workflows/` |
-| `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …) |
+| `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …), and tool names that change where money goes (bank account, IBAN, routing number, payee, vendor, supplier, …) unless they only read |
 | anything | your `EP_GUARD_PATTERNS` substrings |
 
 Everything else (Read, Grep, Glob, safe edits) passes through with zero overhead.
+
+For `mcp__*` tools the guard goes by the name. A general tool such as
+`update_record` does not say that it was handed bank details. `EP_GUARD_PATTERNS`
+is compared with the name and the input, so add the field names your system uses,
+such as `iban`.
 
 ---
 

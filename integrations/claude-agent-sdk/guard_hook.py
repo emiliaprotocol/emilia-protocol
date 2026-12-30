@@ -56,6 +56,39 @@ _DESTRUCTIVE = re.compile(
 _MONEY_TOOL = re.compile(
     r"(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post"
     r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice)", re.I)
+# A tool that changes where money goes: a bank account, or the record of somebody who
+# gets paid. It is held unless its name says that it only reads, so a verb that nobody
+# listed is held too. The Claude Code plugin and langchain-emilia use the same words,
+# and tests/agent-guard-destinations.test.ts puts one table of names to all of them.
+_DESTINATION = re.compile(
+    r"bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier"
+    r"|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?"
+    r"|account_numbers?|routing_(?:numbers?|codes?|details?|info))_")
+_OTHER_BANKS = re.compile(r"(?:memory|knowledge|question)_?banks?")
+_READS = re.compile(
+    r"_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list"
+    r"|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary"
+    r"|transactions?|view)_")
+_CHANGES = re.compile(
+    r"_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert"
+    r"|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify"
+    r"|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute"
+    r"|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload"
+    r"|upsert|write)_")
+
+
+def _spelled(name: str) -> str:
+    """The name in lower case, with _ around every word."""
+    name = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
+    return "_" + re.sub(r"[^a-z0-9]+", "_", name.lower()) + "_"
+
+
+def _changes_destination(name: str) -> bool:
+    words = _OTHER_BANKS.sub("", _spelled(name))
+    if not _DESTINATION.search(words):
+        return False
+    # Whether it reads is up to the tool's own name, not the name of its server.
+    return bool(_CHANGES.search(words)) or not _READS.search(_spelled(re.sub(r"^mcp__.*?__", "", name)))
 
 
 def _decision(decision: str, reason: str) -> dict:
@@ -97,11 +130,14 @@ def _guard_money_action(tool_name: str, tool_input: dict) -> dict:
     """Mint → signoff → poll. Runs in a thread (urllib is blocking)."""
     amount = next((float(v) for v in (tool_input.get("amount"), tool_input.get("value"))
                    if isinstance(v, (int, float)) and v > 0), None)
+    action_type = ("vendor_bank_account_change"
+                   if _changes_destination(tool_name) or re.search(r"bank|account|payee", tool_name, re.I)
+                   else "ai_agent_payment_action")
     mint = _ep("/api/v1/trust-receipts", {
         "organization_id": ORG_ID,
-        "action_type": ("vendor_bank_account_change"
-                        if re.search(r"bank|account|payee", tool_name, re.I)
-                        else "ai_agent_payment_action"),
+        "action_type": action_type,
+        # Named, as the MCP server does, so that a server on an earlier policy asks a person as well.
+        **({"target_changed_fields": ["bank_account"]} if action_type == "vendor_bank_account_change" else {}),
         "target_resource_id": tool_name[:200],
         "amount": amount, "currency": "USD",
         "risk_flags": ["external_or_money_action"],
@@ -138,7 +174,7 @@ async def emilia_pretooluse(input_data, tool_use_id, context) -> dict:
     if tool == "Bash" and _DESTRUCTIVE.search(ti.get("command", "")):
         return _decision("ask", f"EMILIA — destructive command: confirm a human intends `{ti.get('command', '')[:120]}`")
 
-    if tool.startswith("mcp__") and _MONEY_TOOL.search(tool):
+    if tool.startswith("mcp__") and (_MONEY_TOOL.search(tool) or _changes_destination(tool)):
         if not (API_KEY and ORG_ID):
             return _decision("ask", f"EMILIA — money/external action {tool}: confirm a human intends this. "
                                     "(Set EP_API_KEY + EP_ORG_ID for device signoff + receipts.)")

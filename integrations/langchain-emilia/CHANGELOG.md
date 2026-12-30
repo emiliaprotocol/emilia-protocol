@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A tool whose name says that it changes where money goes is gated by default: a
+  bank account, an IBAN, a routing number, a payee, or the record of a vendor or
+  supplier, such as `update_vendor` or `set_vendor_iban`. A verb that the list
+  does not know is gated too. A name that says it only reads, such as
+  `get_vendor`, is no reason to gate a tool. Your own `match` replaces all of
+  this, as before.
+- Such a call is reported as `vendor_bank_account_change`, and the request names
+  the changed field, so that every version of the hosted policy asks a person.
+
 ## 0.2.2 (2026-09-13)
 
 - Validate standard 2.5 package metadata with Twine 7. This supersedes the

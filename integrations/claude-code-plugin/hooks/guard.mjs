@@ -92,6 +92,23 @@ const DESTRUCTIVE_SHELL = [
 ];
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
+// A tool that changes where money goes: a bank account, or the record of somebody
+// who gets paid. It is held unless its name says that it only reads, so a verb
+// that nobody listed is held too. The Agent SDK guard and langchain-emilia use the
+// same words, and tests/agent-guard-destinations.test.ts puts one table of names
+// to all of them. Each pattern takes time in proportion to the name.
+const DESTINATION = /bank(?!rupt)|iban|payee|beneficiar|counterpart(?:y|ies)|remit|vendor|supplier|_(?:ach|bic|swift_code|sort_code|direct_deposit|external_accounts?|recipient_accounts?|account_numbers?|routing_(?:numbers?|codes?|details?|info))_/;
+const OTHER_BANKS = /(?:memory|knowledge|question)_?banks?/g;
+const READS = /_(?:balances?|browse|count|describe|download|export|fetch|find|get|history|inspect|list|look_?up|preview|query|read|reports?|retrieve|search|show|statements?|status|summary|transactions?|view)_/;
+const CHANGES = /_(?:activate|add|adjust|amend|apply|approve|assign|attach|bulk|change|clone|convert|correct|create|edit|enable|execute|fix|import|insert|load|merge|migrate|modify|onboard|overwrite|patch|provision|push|put|reassign|redirect|register|replace|reroute|reset|restore|revise|rotate|save|set|submit|swap|switch|sync|toggle|update|upload|upsert|write)_/;
+/** The name in lower case, with _ around every word. */
+const spelled = (name) => `_${name.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_`;
+function changesDestination(name) {
+    const words = spelled(name).replace(OTHER_BANKS, '');
+    // Whether it reads is up to the tool's own name, not the name of its server.
+    return DESTINATION.test(words) && (CHANGES.test(words) || !READS.test(spelled(name.replace(/^mcp__.*?__/, ''))));
+}
 // EP_GUARD_PATTERNS lets an operator add their own high-risk triggers, one per
 // line — matched as plain case-insensitive substrings (not regex), so there is
 // no ReDoS surface and operators don't need to know regex. e.g. "wire",
@@ -116,7 +133,7 @@ function classify() {
             flags.push('custom_pattern');
     }
     else if (tool.startsWith('mcp__')) {
-        if (RISKY_MCP_VERB.test(tool))
+        if (RISKY_MCP_VERB.test(tool) || changesDestination(tool))
             flags.push('external_or_money_action');
         if (hasCustom(`${tool} ${JSON.stringify(ti)}`))
             flags.push('custom_pattern');
@@ -144,7 +161,7 @@ if (!flags.includes('external_or_money_action')) {
 }
 function mapActionType() {
     const t = tool.toLowerCase();
-    if (/bank|account|payee/.test(t))
+    if (changesDestination(tool) || /bank|account|payee/.test(t))
         return 'vendor_bank_account_change';
     return 'ai_agent_payment_action';
 }
@@ -157,11 +174,14 @@ function parseAmount() {
     return undefined;
 }
 try {
+    const actionType = mapActionType();
     const mint = await ep('/api/v1/trust-receipts', {
         method: 'POST',
         body: {
             organization_id: ORG_ID,
-            action_type: mapActionType(),
+            action_type: actionType,
+            // Named, as the MCP server does, so that a server on an earlier policy asks a person as well.
+            ...(actionType === 'vendor_bank_account_change' ? { target_changed_fields: ['bank_account'] } : {}),
             target_resource_id: (tool === 'Bash' ? ti.command : ti.file_path || tool || '').slice(0, 200),
             amount: parseAmount(),
             currency: 'USD',

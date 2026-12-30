@@ -65,7 +65,7 @@ for r in guard.records:
 | Option | Default | Meaning |
 |---|---|---|
 | `mode` | `"enforce"` | `"observe"` = log-only local dry run, keyless |
-| `match` | money/external-action regex | `Callable[[str], bool]` — which tool names are gated |
+| `match` | names of money/external actions, and names that change where money goes (bank account, IBAN, routing number, payee, vendor, supplier, …) unless they only read | `Callable[[str], bool]` — which tool names are gated |
 | `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`) |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = surface the signoff URL immediately |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
@@ -84,7 +84,7 @@ reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` from the environment by default
 | EMILIA unreachable / network error | Tool **not executed** — never fail open |
 | Consume is not confirmed | Tool **not executed** — never fail open |
 | Tool returns but execution attestation fails | Tool may have executed; `INDETERMINATE`, **do not retry** |
-| Tool name doesn't match `match` | Runs ungated (scope your `match` deliberately) |
+| Tool name doesn't match `match` | Runs ungated (scope your `match` deliberately). A general tool such as `update_record` does not say that it was handed bank details |
 
 ## Verify the evidence
 
