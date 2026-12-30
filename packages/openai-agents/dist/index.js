@@ -43,7 +43,7 @@
 // The canonical makeReceiptGate encodes verify + target binding + reserve→
 // commit/release replay safety + sanitized {reason} rejections in one place.
 import { makeReceiptGate } from '../../require-receipt/gate.js';
-import { bindToolAction, requiredAssuranceClass, snapshotToolArguments } from '../../require-receipt/index.js';
+import { bindToolAction, pinnedAudience, requiredAssuranceClass, snapshotToolArguments } from '../../require-receipt/index.js';
 import { strictJsonGate } from '../../require-receipt/strict-json.js';
 /** Process-local atomic receipt states plus call-scoped replay keys. */
 const receiptStates = new Map();
@@ -162,6 +162,9 @@ function matchesPendingOccurrence(interruption, pendingApproval) {
  *
  * @param {object} opts
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER issuer public keys you trust.
+ * @param {string|string[]} [opts.audience] the value, or values, that name you in
+ *   receipts. Needed when the issuer serves others with the same key, as the EMILIA
+ *   hosted service does; only a receipt for you is approved. An empty value throws.
  * @param {boolean} [opts.allowInlineKey=false] also accept a receipt's own inline
  *   key (proves integrity, NOT trust — leave OFF in production).
  * @param {number} [opts.maxAgeSec=900] reject receipts older than this.
@@ -187,6 +190,7 @@ export function requireReceiptForOpenAIAgent(opts = {}) {
         throw new TypeError('requireReceiptForOpenAIAgent: opts.actionFor must be a function when provided');
     }
     requiredAssuranceClass(gateOptions, 'requireReceiptForOpenAIAgent');
+    pinnedAudience(gateOptions, 'requireReceiptForOpenAIAgent');
     // One canonical gate per bound action. The action_type IS the binding (the
     // verifier matches the receipt's claim.action_type to it), so callId is NOT
     // folded into the gate's action — doing so would break verification against a

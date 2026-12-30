@@ -43,6 +43,7 @@ const action = bindLangGraphAction(interrupt.value.action_request, occurrence);
 
 const adapter = createLangGraphApprovalAdapter({
   trustedKeys: [ISSUER_SPKI_B64URL],
+  audience: MY_AUDIENCE, // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS,
   rpId: 'approvals.example.com',
@@ -74,6 +75,12 @@ action needs authority.
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the adapter is built. `assurance_class`
 is an accepted alias.
+
+`audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: the graph resumes only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 For `decision: "reauthorize"`, request a new receipt for `decision.action` and
 present the edit again. Never reuse the receipt for the pre-edit action.

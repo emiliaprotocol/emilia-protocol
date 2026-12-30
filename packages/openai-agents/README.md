@@ -51,6 +51,7 @@ const agent = new Agent({ name: 'Ops', tools: [cancelOrder] });
 // arguments and OpenAI callId. actionFor only selects a semantic base action.
 const gate = requireReceiptForOpenAIAgent({
   trustedKeys: [process.env.EMILIA_ISSUER_KEY], // base64url SPKI-DER issuer key(s) you trust
+  audience: process.env.EMILIA_AUDIENCE,        // names you in receipts, e.g. 'ep:org:acme:production'
   maxAgeSec: 900,
   actionFor: (toolName) => `openai.tool.${toolName}`,
 });
@@ -97,13 +98,14 @@ For every pending tool-approval interruption:
 2. **What exact action?** — `claim.action_type`, automatically bound to the tool, complete arguments, and OpenAI call ID.
 3. **Was it altered after approval?** — no: the receipt is Ed25519-signed over sorted-key canonical JSON; any change breaks the signature.
 4. **Was it replayed?** — no: one-time consumption by `receipt_id` in the configured atomic store.
-5. **Was it authorized for the right org / policy?** — pin `trustedKeys` to the issuers your policy accepts; only those verify.
+5. **Was it authorized for the right org?** — pin `trustedKeys` to the issuers you accept and set `audience` to your own value. A key alone does not answer this: the EMILIA hosted service signs for all its customers with one key and names the customer in the signed `audience`. Only a receipt for you is approved.
 6. **Verifiable without trusting OpenAI, your app, or mutable logs?** — yes: verification is offline Ed25519 over canonical JSON; anyone holding the issuer's public key can re-check the artifact.
 
 ## Production note
 
 - **Mark every irreversible tool with `needsApproval: true`.** The adapter sees only the calls that OpenAI pauses. A tool without it runs without a receipt.
 - **Pin `trustedKeys`** to your real issuer key(s). **Drop `allowInlineKey`** (it only proves integrity, never trust).
+- **Set `audience`** when your issuer serves others with the same key, as the EMILIA hosted service does. A receipt for somebody else is rejected as `audience_mismatch`, and without the option every receipt that names an audience is rejected as `audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 - **Ask for a person when you need one.** Without `assuranceClass` the gate accepts any receipt your issuer signed (`software`). Set `assuranceClass: 'class_a'` for a named person's approval or `'quorum'` for several, with the matching `approverKeys`, `rpId`, `allowedOrigins` and `quorumPolicy`. Any other spelling, such as `Class-A`, throws when the gate is built.
 - **Exact binding is mandatory.** The adapter hashes the complete arguments and OpenAI call ID. `actionFor` may choose a semantic base but cannot weaken that binding.
 - Consumption is durably committed **before** `state.approve()` is called. If that commit fails, the runtime is rejected and the tool cannot run.

@@ -42,6 +42,11 @@ export declare function guardAction({ actor, entityId, action, context, apiKey, 
  *
  * `opts.assuranceClass` must be exactly `software` (the default), `class_a` or
  * `quorum`; any other spelling throws here, before a call can arrive.
+ *
+ * `opts.audience` is the value, or a list of the values, that name you in receipts.
+ * An issuer that serves several relying parties with one key, such as the EMILIA
+ * hosted service, says in every receipt for whom it is; only a receipt for you runs
+ * the tool. An empty value throws here too.
  */
 export declare function requireReceiptForOpenAITool(fn: ToolFunction, opts?: AnyRecord): ToolFunction;
 /**

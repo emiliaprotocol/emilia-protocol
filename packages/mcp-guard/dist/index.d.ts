@@ -118,8 +118,9 @@ export declare function withMcpLoopBreaker(handler: (...args: any[]) => any, opt
  * @param {object} p.args              tool arguments (carrier for the receipt)
  * @param {object} [p.meta]            MCP _meta (header-style carrier)
  * @param {object} p.verifyOpts        require-receipt options including pinned
- *   issuer keys and, for Class-A/quorum, rpId, allowedOrigins, quorumPolicy,
- *   and the relying party's approver keys.
+ *   issuer keys, the audience that names you when the issuer serves others too, and,
+ *   for Class-A/quorum, rpId, allowedOrigins, quorumPolicy, and the relying party's
+ *   approver keys.
  * @returns {{ok:true, verified:object} | {ok:false, refusal:object}}
  */
 export declare function demandReceipt({ action, args, meta, verifyOpts }: AnyRecord): AnyRecord;
@@ -210,7 +211,10 @@ export declare class ProvenanceLedger {
  * @property {object} [verifyOpts]
  *   Offline verifier policy. Class-A requires pinned rpId + allowedOrigins;
  *   quorum requires a relying-party-pinned quorumPolicy and approver keys.
- *   Passed to require-receipt: { trustedKeys, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   Passed to require-receipt: { trustedKeys, audience, maxAgeSec, allowedOutcomes, allowInlineKey }.
+ *   `audience` is the value, or a list of the values, that name you in receipts. With an
+ *   issuer that serves others too, such as the EMILIA hosted service, no receipt runs a
+ *   tool without it. A value that names nobody throws when the guard is built.
  *   For a tool below Class A, `allow_with_signoff` also needs an approval that
  *   the issuer recorded, unless allowUnrecordedApproval is true.
  * @property {(ctx:object)=>Promise<{approved:boolean, reason?:string, by?:string}>} [requestConsent]

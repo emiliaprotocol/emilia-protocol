@@ -592,6 +592,54 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     }
   });
 
+  // One issuer key can sign for many relying parties, and says in the signed receipt
+  // for whom it is. The receipt of another customer of that issuer runs no tool here,
+  // whether the agent brings it or the guard asks its own issuer for one.
+  it('a tool runs only on a receipt that is for its own audience', async () => {
+    const ours = 'ep:org:acme:production';
+    const theirs = 'ep:org:mallory:production';
+    for (const [options, audience, expected] of [
+      [{ audience: ours }, ours, 'ran'],
+      [{ audience: [ours, theirs] }, theirs, 'ran'],
+      [{}, undefined, 'ran'],
+      [{ audience: ours }, theirs, 'audience_mismatch'],
+      [{}, ours, 'audience_unpinned'],
+      [{ audience: ours }, undefined, 'audience_missing'],
+    ] as const) {
+      const action = bound('wire', { amount: 5 }, 'payment.release');
+      const receipt = () => mint(action, { members: audience === undefined ? {} : { audience } });
+      const verifyOpts = { allowInlineKey: true, verifyAssurance: fixtureAssurance, ...options };
+      const demanded = demandReceipt({ action, args: { __ep: { receipt: receipt() } }, verifyOpts: { ...verifyOpts, allowUnrecordedApproval: true } });
+      expect(demanded.ok ? 'ran' : demanded.refusal.rejected.reason).toBe(expected);
+
+      let runs = 0;
+      const guarded = withMcpGuard(async () => { runs += 1; return 'ran'; }, {
+        annotations: { wire: { irreversible: true, action: 'payment.release' } },
+        verifyOpts,
+        requestConsent: async () => ({ approved: true }),
+        requestClassASignoff: async () => ({ approved: true }),
+        issueReceipt: async () => ({ receipt: receipt() }),
+      });
+      for (const args of [{ amount: 5, __ep: { receipt: receipt() } }, { amount: 5 }]) {
+        const result = await guarded('wire', args);
+        expect(result.ep_refused ? result.rejected.reason : result).toBe(expected);
+      }
+      expect(runs).toBe(expected === 'ran' ? 2 : 0);
+    }
+  });
+
+  it('an audience that names nobody cannot build a guard', () => {
+    for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+      expect(() => withMcpGuard(async () => 'sent', { verifyOpts: { audience } })).toThrow(/verifyOpts: audience_option_invalid/);
+      const demanded = demandReceipt({
+        action: 'payment.release',
+        args: { __ep: { receipt: mint('payment.release', { outcome: 'allow' }) } },
+        verifyOpts: { allowInlineKey: true, audience },
+      });
+      expect(demanded.refusal.rejected.reason).toBe('audience_option_invalid');
+    }
+  });
+
   it('a level that is changed to nonsense after the guard was built refuses the call', async () => {
     let ran = false;
     const annotations: any = { wire: { irreversible: true, action: 'payment.release', assuranceClass: 'class_a' } };

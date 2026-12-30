@@ -18,6 +18,23 @@ Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
   (`approval_not_granted`) or as already used (`approval_already_consumed`) runs no
   tool.
 
+### Breaking: a receipt that names an audience counts only for that audience
+
+Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
+change.
+
+- `verifyOpts` of `withMcpGuard` and `demandReceipt` takes the option `audience`: the value, or a list of the values, that name
+  you in receipts. A receipt that says for whom it is, in its signed member `audience`,
+  runs a tool only when the option has exactly that value. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when the option is not set. A receipt that
+  names nobody is accepted as before, until the option is set: then it is `audience_missing`.
+- **What to change if you trust the key of the EMILIA hosted service: set `audience` to
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt
+  of the hosted service is refused as `audience_unpinned`.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- An `audience` that names nobody, such as an empty string, throws before a call can arrive
+  (`audience_option_invalid`).
+
 ### Security: a policy function's plain `false` no longer marks a tool harmless
 
 - `policy: (name) => /^(release|delete)_/.test(name)`, the shape the README

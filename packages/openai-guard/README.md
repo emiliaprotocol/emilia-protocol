@@ -19,6 +19,7 @@ const releasePayment = requireReceiptForOpenAITool(bank.wire, {
   toolName: 'wire',
   action: 'payment.release',
   trustedKeys: [ISSUER_SPKI_B64URL],
+  audience: MY_AUDIENCE, // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS,
   rpId: 'approvals.example.com',
@@ -36,6 +37,12 @@ await releasePayment({
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the guarded tool is built. `assurance_class`
 is an accepted alias.
+
+`audience` is the value that names you in receipts. Set it when your issuer serves others
+with the same key, as the EMILIA hosted service does: the tool runs only on a receipt for
+exactly that value. A receipt for somebody else is refused as `audience_mismatch`, and
+without the option every receipt that names an audience is refused as
+`audience_unpinned`. See [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
 
 The action is ALWAYS argument-bound. Whatever base action you give, the wrapper
 appends a digest of the tool name and the exact arguments that will execute:
@@ -99,6 +106,7 @@ const toolResults = await runToolCalls(msg.tool_calls, {
 }, {
   receipts: { [toolCallId]: receipt },
   trustedKeys: [ISSUER_SPKI_B64URL],
+  audience: MY_AUDIENCE, // names you in receipts, e.g. 'ep:org:acme:production'
   assuranceClass: 'class_a',
   approverKeys: ENROLLED_APPROVER_KEYS,
   rpId: 'approvals.example.com',

@@ -27,6 +27,7 @@ async function runExample(decision) {
     assistantId: 'assistant-1',
     client: { runs: { wait: async (...args) => { resumed.push(args); } } },
     ISSUER_SPKI_B64URL: 'issuer-key',
+    MY_AUDIENCE: 'ep:org:acme:production',
     ENROLLED_APPROVER_KEYS: {},
     durableAtomicReceiptStore: {},
   };

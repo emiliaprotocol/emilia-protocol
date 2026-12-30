@@ -42,11 +42,12 @@ function canonicalize(v) {
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const TRUSTED_KEY = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
 
-function mintReceipt({ action, createdAt } = {}) {
+function mintReceipt({ action, createdAt, ...members } = {}) {
   const payload = {
     receipt_id: 'rcpt_' + crypto.randomUUID(),
     subject: 'alice@futureenterprises.example',
     created_at: createdAt || new Date().toISOString(),
+    ...members,
     claim: { action_type: action, outcome: 'allow_with_signoff', approver: 'alice@futureenterprises.example' },
     authorization: { status: 'approved', signoff_required: true, approver_id: 'alice@futureenterprises.example' },
   };
@@ -482,5 +483,44 @@ test('REGRESSION: a required human approval is enforced under both spellings of 
       (error: any) => error.emilia.reason === 'assurance_proof_required',
     );
     assert.equal(tool.calls.length, 0);
+  }
+});
+
+// One issuer key can sign for many relying parties, and says in the signed receipt
+// for whom it is. The receipt of another customer of that issuer opens nothing here.
+test('a tool runs only on a receipt that is for its own audience', async () => {
+  _resetConsumed();
+  const input = { to: 'acct_1' };
+  const ours = 'ep:org:acme:production';
+  const theirs = 'ep:org:mallory:production';
+  for (const [options, audience, expected] of [
+    [{ audience: ours }, ours, 'ran'],
+    [{ audience: [ours, theirs] }, theirs, 'ran'],
+    [{}, undefined, 'ran'],
+    [{ audience: ours }, theirs, 'audience_mismatch'],
+    [{}, ours, 'audience_unpinned'],
+    [{ audience: ours }, undefined, 'audience_missing'],
+  ]) {
+    const tool = fakeTool('wire');
+    const base = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], ...options };
+    const present = () => mintReceipt({
+      action: bindToolAction('wire', input, 'payment.release'), ...(audience === undefined ? {} : { audience }),
+    });
+    const outcome = await requireReceiptForLangChainTool(tool, base)
+      .invoke(input, { configurable: { emiliaReceipt: present() } })
+      .then(() => 'ran', (error) => error.emilia.reason);
+    assert.equal(outcome, expected);
+    assert.equal(tool.calls.length, expected === 'ran' ? 1 : 0);
+    const gate = makeLangChainReceiptGate({ ...base, toolName: 'wire', input });
+    const checked = await gate.run(present(), {}, () => 'ran');
+    assert.equal(checked.ok ? checked.result : checked.body.rejected.reason, expected);
+  }
+});
+
+test('an audience that names nobody cannot build a guarded tool', () => {
+  for (const audience of ['', [], ['ep:org:acme:production', undefined], 7]) {
+    const options = { action: 'payment.release', trustedKeys: [TRUSTED_KEY], audience };
+    assert.throws(() => requireReceiptForLangChainTool(fakeTool(), options), /audience_option_invalid/);
+    assert.throws(() => makeLangChainReceiptGate({ ...options, toolName: 'wire', input: {} }), /audience_option_invalid/);
   }
 });
