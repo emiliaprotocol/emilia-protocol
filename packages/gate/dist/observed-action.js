@@ -128,6 +128,23 @@ export function unreadableObservation(observedAction) {
     const fields = Reflect.ownKeys(observedAction).filter((field) => ownField(observedAction, field).state !== 'valid');
     return listing('not plain JSON data in observedAction (numbers must be whole)', fields) ?? 'observedAction as a whole is not plain JSON data';
 }
+/** Why an observed action cannot be copied, or null when it can be: name the members that are more than data. */
+export function uncopyableObservation(observedAction) {
+    const copies = (value) => {
+        try {
+            structuredClone(value);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    };
+    if (copies(observedAction))
+        return null;
+    const fields = isPlainObject(observedAction)
+        ? Object.keys(observedAction).filter((field) => !copies(observedAction[field])) : [];
+    return listing('not data in observedAction, so it cannot be copied', fields) ?? 'observedAction as a whole cannot be copied';
+}
 /** Where an observed action differs from the whole action that was signed, field by field. */
 export function wholeActionDifference(receipt, observedAction) {
     const signedAction = receipt?.payload?.claim?.canonical_action;

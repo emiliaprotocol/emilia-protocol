@@ -375,6 +375,25 @@ test('an MCP tool without observedAction compares its arguments, without the rec
   assert.equal(await call(WIRE, { receipt: async () => down(), observedAction: down }), 'receipt_boundary_failed', 'and no rejection is left over');
 });
 
+test('REGRESSION: a record that is more than data is refused before the approval is reserved', async () => {
+  const release = () => 'paid';
+  for (const [extra, said] of [
+    [{ release }, 'not data in observedAction, so it cannot be copied: "release"'],
+    [{ release, id: 7, later: Promise.resolve(1) }, 'not data in observedAction, so it cannot be copied: "release", "later"'],
+  ] as [object, string][]) {
+    const gate = gateFor(LISTED);
+    const approved = receipt(WIRE);
+    const refused = await gate.run({ selector: TOOL, receipt: approved, observedAction: { ...WIRE, ...extra } }, release);
+    assert.deepEqual([refused.authorization.reason, refused.authorization.detail], ['observed_action_invalid', said]);
+    assert.equal((await gate.run({ selector: TOOL, receipt: approved, observedAction: WIRE }, release)).result, 'paid', 'the approval was not used up');
+    // Only run() hands a copy on. check() alone compares the listed fields, as before.
+    assert.equal((await gate.check({ selector: TOOL, receipt: receipt(WIRE), observedAction: { ...WIRE, ...extra } })).allow, true);
+  }
+  const hidden = new Proxy({ ...WIRE }, {});
+  const whole = await gateFor(LISTED).run({ selector: TOOL, receipt: receipt(WIRE), observedAction: hidden }, release);
+  assert.equal(whole.authorization.detail, 'observedAction as a whole cannot be copied');
+});
+
 test('the execution record has to name the same action, or the packet does not say rely', async () => {
   const gate = gateFor(null);
   const authorize = () => gate.check({ selector: TYPE, receipt: receipt(signedAs(WIRE)), observedAction: WIRE });

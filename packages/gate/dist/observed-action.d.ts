@@ -23,6 +23,8 @@ export interface ExecutionBinding {
 export declare function materialFieldsFor(requirement: any): any[];
 /** Why an observed action has no digest: name the members that are not plain data. */
 export declare function unreadableObservation(observedAction: unknown): string;
+/** Why an observed action cannot be copied, or null when it can be: name the members that are more than data. */
+export declare function uncopyableObservation(observedAction: unknown): string | null;
 /** Where an observed action differs from the whole action that was signed, field by field. */
 export declare function wholeActionDifference(receipt: any, observedAction: unknown): string;
 /**

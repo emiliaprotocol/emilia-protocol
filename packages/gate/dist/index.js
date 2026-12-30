@@ -36,7 +36,7 @@ import { MemoryConsumptionStore, isSecureConsumptionStore } from './store.js';
 import { canonicalEvidenceJson, createAtomicEvidenceLog, createEvidenceLog, createMemoryAtomicEvidenceBackend, } from './evidence.js';
 import { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest } from './action-packs.js';
 import { canonicalize as canonicalizeExecutionBinding, hashCanonical } from './execution-binding.js';
-import { materialFieldsFor, unreadableObservation, verifyExecutionBinding, wholeActionDifference, } from './observed-action.js';
+import { materialFieldsFor, uncopyableObservation, unreadableObservation, verifyExecutionBinding, wholeActionDifference, } from './observed-action.js';
 import { isScopeMatched } from './scope-match.js';
 import { buildReliancePacket, ADMISSIBILITY_VERDICTS } from './reliance-packet.js';
 import { claimAssuranceResultCandidate, validateClaimAssuranceAdmissibilityResult, } from './claim-assurance-result.js';
@@ -1682,6 +1682,13 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
                 have_tier: have,
                 assurance_tier_source: 'cryptographic_verification',
             });
+        }
+        // run() hands a copy of the observation to the provider-entry guard, and only once the
+        // receipt is reserved. One that cannot be copied is refused before that, so the approval
+        // stays good for the call that states its facts as data.
+        const uncopyable = consumptionMode === 'reserve' ? uncopyableObservation(observed) : null;
+        if (uncopyable !== null) {
+            return decide(false, RECEIPT_REQUIRED_STATUS, 'observed_action_invalid', { detail: uncopyable });
         }
         // One-time consumption (replay defense). Require a stable, issuer-generated
         // receipt_id — never fall back to a content hash, whose canonicalization can
