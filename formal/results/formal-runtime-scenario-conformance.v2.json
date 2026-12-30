@@ -1011,15 +1011,15 @@
     },
     {
       "path": "packages/require-receipt/dist/acquisition.js",
-      "sha256": "03240ef4c0b6213a4b663291fde5c00b6bef1230080ee509c16ad2969a01a9bf"
+      "sha256": "7fab123d302547129c03f7e7951ffaf7dcad2345b413ad82f68d6c54d075dbfb"
     },
     {
       "path": "packages/require-receipt/dist/gate.js",
-      "sha256": "d35fb8ea2f7119728e7ca898df29f434e48776a3d1127f27011a71f87886e156"
+      "sha256": "57a87bea4ec3b76b5a070816e20028ab192c330c54bf40ab179500a70a16388e"
     },
     {
       "path": "packages/require-receipt/dist/index.js",
-      "sha256": "aa06f7571e344371eed8e72f08d467f5a11be41fb61db9baee6187121b1b7190"
+      "sha256": "c19562b050763c2a75ee35a26957e6125f3283e9a2c3c13770223601714edc31"
     },
     {
       "path": "packages/require-receipt/dist/jws.js",
