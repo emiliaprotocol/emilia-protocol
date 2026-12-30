@@ -66,10 +66,10 @@ export function gateMcpTool(gate, o = {}, handler) {
         isError: true,
         content: [{
                 type: 'text',
-                // A 403 is a refusal that no receipt lifts; its challenge says what has to change.
-                text: `EMILIA Gate refused "${tool}": ${reason}. ${status === 403
-                    ? body?.required?.how
-                    : 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.'}`,
+                // Gate's own 403 is a refusal that no receipt lifts; its challenge says what
+                // has to change. A provider-entry guard may answer 403 without such a text.
+                text: `EMILIA Gate refused "${tool}": ${reason}. ${(status === 403 && body?.required?.how)
+                    || 'This is a high-risk action; present a valid, sufficiently-assured, unused human/quorum receipt.'}`,
             }],
         _emilia: {
             gate: 'refused',

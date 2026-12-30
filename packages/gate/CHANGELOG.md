@@ -72,6 +72,10 @@ and keep them as separate evidence.
   calls you do not want to list. The default is `'refuse'`, and any other value
   throws. A call that names no action, names a listed one only in part, spends a
   capability or comes from an adapter is refused even then.
+- An entry with `receipt_required: false` opens only a call that names it: by its
+  tool, by its method and path, by its id or by its action type. A selector such
+  as `{ protocol: 'http', method: 'GET' }` was matched to the only harmless GET
+  route on the list and ran without a receipt.
 - `requireListed: true` and `requireReceipt: true` on a single call refuse an
   action that is not listed, or one that needs no receipt (`action_not_guarded`).
 - The reliance packet of a call that ran without a verified receipt says
@@ -85,7 +89,8 @@ and keep them as separate evidence.
 - A gate built without a manifest refuses a call whose selector has no
   `action_type` (`action_not_named`). It accepted a receipt for any action there.
 - **What to change:** list every action your gate sees. A harmless one gets an
-  entry with `receipt_required: false`. Or build the gate with
+  entry with `receipt_required: false`, and its selector gives the tool, or the
+  method and the path. Or build the gate with
   `unlistedActions: 'pass'` if you accept that unlisted actions run unguarded. On a
   gate without a manifest, give every selector its `action_type`; for
   `gateMcpTool()` that is the `action` option.
@@ -94,17 +99,21 @@ and keep them as separate evidence.
   add an entry for your route as the new example shows, and call the route once
   without a receipt: the answer must be 428.
 
-### Security: levels and risks in a built manifest must be spelled exactly
+### Security: a built manifest must say everything exactly
 
 - `toActionControl` and `createDefaultActionControlManifest({ extraActions })`
   throw when an action gives an `assurance_class` or a `risk` that is not one of
   the documented values (`assurance_class_unknown`, `risk_unknown`). Until now an
   unknown level was written into the manifest as `software` and an unknown risk
   as `high`, which also removed the rule that a critical action needs a person.
+- They also throw when an action does not say whether it needs a receipt:
+  `receipt_required` must be `true` or `false` (`receipt_required_unknown`). An
+  action that left it out was built as harmless, whatever its risk.
 - `check` on a gate without a manifest refuses an empty `selector.assurance_class`
   as `unknown_required_tier` instead of reading it as `software`.
-- What to change: correct the spelling. Leaving either setting out keeps its
-  default. `createGate` already refused misspelled levels in a manifest.
+- What to change: correct the spelling, and state `receipt_required` in every
+  action. Leaving the level or the risk out keeps its default. `createGate`
+  already refused misspelled levels in a manifest.
 
 ### Security: an approver key counts only as a named entry of your directory
 

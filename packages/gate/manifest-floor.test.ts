@@ -71,6 +71,18 @@ test('REGRESSION: a misspelled level or risk cannot become a weaker one in a bui
   }
 });
 
+test('REGRESSION: an entry that does not say whether it needs a receipt is not built as harmless', () => {
+  const critical = { risk: 'critical', assurance_class: 'class_a' };
+  for (const settings of [
+    { receipt_required: undefined }, { receipt_required: undefined, receiptRequired: true },
+    { receipt_required: null }, { receipt_required: 0 }, { receipt_required: 'true' }, { receipt_required: 'false' },
+  ]) {
+    assert.throws(() => custom({ ...critical, ...settings }), /"wire": receipt_required_unknown/, JSON.stringify(settings));
+  }
+  const [harmless] = custom({ receipt_required: false }).actions.filter((action) => action.id === 'wire');
+  assert.equal(harmless.receipt_required, false);
+});
+
 test('settings that are left out keep their defaults, and exact ones are kept', () => {
   const [byDefault] = custom({}).actions.filter((action) => action.id === 'wire');
   assert.equal(byDefault.risk, 'high');

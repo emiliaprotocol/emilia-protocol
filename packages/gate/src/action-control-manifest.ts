@@ -76,6 +76,17 @@ function exactSetting(action: Obj, field: 'risk' | 'assurance_class', allowed: S
   return value;
 }
 
+/**
+ * Whether an action needs a receipt is never guessed. An entry that leaves it out,
+ * or misspells the field, would be listed as harmless and run without a receipt.
+ */
+function statedReceiptRequirement(action: Obj): boolean {
+  if (typeof action.receipt_required !== 'boolean') {
+    throw new TypeError(`Action control ${JSON.stringify(action.id)}: receipt_required_unknown: receipt_required must be true or false, not ${JSON.stringify(action.receipt_required)}`);
+  }
+  return action.receipt_required;
+}
+
 function supportsReferenceAcquisition(actionType: unknown): boolean {
   return typeof actionType === 'string'
     && ACTION_CONTROL_ACQUISITION_ACTION_TYPES.includes(actionType);
@@ -136,7 +147,7 @@ export function toActionControl(action: Obj): Obj {
     label: action.label || action.description || action.id,
     action_type: action.action_type,
     risk: exactSetting(action, 'risk', RISK_LEVELS, action.receipt_required ? 'high' : 'low'),
-    receipt_required: !!action.receipt_required,
+    receipt_required: statedReceiptRequirement(action),
     assurance_class: exactSetting(action, 'assurance_class', ASSURANCE_CLASSES, 'software'),
     max_age_sec: action.max_age_sec || 900,
     match: cloneJson(action.match || {}),
