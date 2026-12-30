@@ -131,6 +131,7 @@ File a formal dispute against a receipt.
 **Success response**: `{ dispute_id, ... }`
 **Error codes**: `VALIDATION_ERROR` (400), `ABUSE_DETECTED` (429)
 **Abuse checks**: The eleventh dispute of one entity within 24 hours is refused. Retaliatory filing is accepted and logged for the operator
+**Effect on trust**: While it is open, a dispute lowers what the receipt counts only when a party to the receipt filed it and the submitter of the receipt was established. Any other dispute has its effect when an operator resolves it
 
 ---
 

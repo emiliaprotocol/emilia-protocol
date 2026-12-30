@@ -372,7 +372,7 @@ The TLA+ model (`tla/EP.tla`) verifies safety properties against the scoring alg
 
 3. **Convergence**: With sufficient evidence, scores converge. This depends on the time decay formula and evidence thresholds, not signal weights.
 
-4. **Dispute integrity**: Dispute dampening factor (0.3x) and resolution weight effects (0.0x for upheld, 1.0x for dismissed) are protocol-level.
+4. **Dispute integrity**: Dispute dampening factor (0.3x) and resolution weight effects (0.0x for reversed, 1.0x for upheld and dismissed) are protocol-level.
 
 The weight bounds in section 4.3 are conservative enough that all formal verification properties hold for any configuration within bounds. This should be re-verified when bounds are finalized.
 
