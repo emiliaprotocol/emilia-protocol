@@ -9,13 +9,20 @@
 // Every refusal is an ExtractionUnsupportedError (a reviewer looks at it), and
 // ordinary questionnaires still read.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { crc32, createDeflate, deflateRawSync, deflateSync } from 'node:zlib';
 import * as xlsx from 'xlsx';
 import { extractQuestions, ExtractionUnsupportedError } from '../lib/trust-desk/extractor.js';
+
+// The real thing, watched: one test looks at what the parser process is given.
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:child_process')>();
+  return { ...original, spawn: vi.fn(original.spawn) };
+});
 
 function toBuffer(wb: xlsx.WorkBook): Buffer {
   return xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
@@ -43,8 +50,11 @@ function zipWithDeflatedEntries(entries: Array<{
   trailingCompressedBytes?: Buffer;
   /** Leave the local sizes open and put these bytes behind the data instead. */
   descriptor?: (values: { crc: number; compressed: number; uncompressed: number }) => Buffer;
-  /** Extra field for both headers. */
+  /** Extra field for both headers, or for the local one only. */
   extra?: Buffer;
+  localExtra?: Buffer;
+  /** The version of the reader each header asks for. */
+  version?: { local: number; central: number };
 }>): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -58,14 +68,16 @@ function zipWithDeflatedEntries(entries: Array<{
     ]);
     const flags = entry.flags || (entry.descriptor ? 0x0808 : 0);
     const extra = entry.extra || Buffer.alloc(0);
+    const localExtra = entry.localExtra || extra;
+    const version = entry.version || { local: 20, central: 20 };
     const crc = entry.descriptor ? crc32(entry.content) : 0;
     const descriptor = entry.descriptor?.({
       crc, compressed: compressed.length, uncompressed: entry.claimedUncompressedBytes,
     }) || Buffer.alloc(0);
 
-    const local = Buffer.alloc(30 + nameBytes.length + extra.length);
+    const local = Buffer.alloc(30 + nameBytes.length + localExtra.length);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(version.local, 4);
     local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(8, 8);
     if (!entry.descriptor) {
@@ -73,14 +85,14 @@ function zipWithDeflatedEntries(entries: Array<{
       local.writeUInt32LE(entry.claimedUncompressedBytes, 22);
     }
     local.writeUInt16LE(nameBytes.length, 26);
-    local.writeUInt16LE(extra.length, 28);
+    local.writeUInt16LE(localExtra.length, 28);
     nameBytes.copy(local, 30);
-    extra.copy(local, 30 + nameBytes.length);
+    localExtra.copy(local, 30 + nameBytes.length);
 
     const central = Buffer.alloc(46 + nameBytes.length + extra.length);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(version.central, 6);
     central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(8, 10);
     central.writeUInt32LE(crc, 16);
@@ -184,14 +196,16 @@ function workbook(parts: Record<string, string> = {}, options: ZipOptions = {}):
   })));
 }
 
-const signedDescriptor: ZipOptions['descriptor'] = ({ crc, compressed, uncompressed }) => {
-  const bytes = Buffer.alloc(16);
+/** A data descriptor with its signature and with sizes of 4 or 8 bytes. */
+const descriptorOf = (sizeBytes: 4 | 8): NonNullable<ZipOptions['descriptor']> => ({ crc, compressed, uncompressed }) => {
+  const bytes = Buffer.alloc(8 + 2 * sizeBytes);
   bytes.writeUInt32LE(0x08074b50, 0);
   bytes.writeUInt32LE(crc, 4);
   bytes.writeUInt32LE(compressed, 8);
-  bytes.writeUInt32LE(uncompressed, 12);
+  bytes.writeUInt32LE(uncompressed, 8 + sizeBytes);
   return bytes;
 };
+const signedDescriptor = descriptorOf(4);
 
 /** Rows of cells that all hold what `cell` returns. */
 function grid(rows: number, columns: string[], cell: (address: string) => string): string {
@@ -233,13 +247,18 @@ describe('Trust Desk workbooks: ordinary questionnaires still read', () => {
     }
   }, 30_000);
 
-  it('reads entries that carry their sizes behind the data, as LibreOffice and Java write them', async () => {
-    const unsigned: ZipOptions['descriptor'] = (values) => signedDescriptor(values).subarray(4);
-    for (const descriptor of [signedDescriptor, unsigned]) {
-      const result = await extract(workbook({}, { descriptor }), 'questionnaire.xlsx');
-      expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt customer data at rest?']);
-      expect(result.questions[0].section).toBe('Security');
-    }
+  // How the programs that export questionnaires really write their ZIP records.
+  it.each<[string, ZipOptions]>([
+    ['LibreOffice and Java: sizes behind the data', { descriptor: signedDescriptor }],
+    ['the same without the optional signature', { descriptor: (values) => signedDescriptor(values).subarray(4) }],
+    ['Apache POI streaming: 8-byte sizes, version 45 in one header', { flags: 0x0008, version: { local: 45, central: 20 }, descriptor: descriptorOf(8) }],
+    ['Ruby caxlsx: version 45 in both headers', { version: { local: 45, central: 45 } }],
+    ['Excel: padding in the local header only', { flags: 0x0006, localExtra: Buffer.concat([Buffer.from([0x20, 0xa2, 0x04, 0x01]), Buffer.alloc(0x0104)]) }],
+    ['archive tools: a time stamp in both headers', { extra: Buffer.from([0x55, 0x54, 5, 0, 1, 0, 0, 0, 0]) }],
+  ])('reads a workbook as written by %s', async (_label, options) => {
+    const result = await extract(workbook({}, options), 'questionnaire.xlsx');
+    expect(result.questions.map((q) => q.text)).toEqual(['Do you encrypt customer data at rest?']);
+    expect(result.questions[0].section).toBe('Security');
   });
 });
 
@@ -276,13 +295,15 @@ describe('Trust Desk workbooks: the container is checked before the library sees
   });
 
   it('refuses sizes behind the data that contradict the directory', async () => {
-    for (const change of [4, 8, 12]) {
-      const descriptor: ZipOptions['descriptor'] = (values) => {
-        const bytes = signedDescriptor(values);
-        bytes.writeUInt32LE(bytes.readUInt32LE(change) + 1, change);
-        return bytes;
-      };
-      expect(await refusal(workbook({}, { descriptor }), 'q.xlsx')).toMatch(/data descriptor does not match/);
+    for (const [sizeBytes, positions] of [[4, [4, 8, 12]], [8, [4, 8, 12, 16, 20]]] as const) {
+      for (const position of positions) {
+        const descriptor: ZipOptions['descriptor'] = (values) => {
+          const bytes = descriptorOf(sizeBytes)(values);
+          bytes.writeUInt32LE((bytes.readUInt32LE(position) + 1) >>> 0, position);
+          return bytes;
+        };
+        expect(await refusal(workbook({}, { descriptor }), 'q.xlsx')).toMatch(/data descriptor does not match/);
+      }
     }
     expect(await refusal(workbook({}, { flags: 0x0808 }), 'q.xlsx')).toMatch(/data descriptor does not match/);
   });
@@ -292,10 +313,10 @@ describe('Trust Desk workbooks: the container is checked before the library sees
     extra.writeUInt16LE(0x0001, 0);
     extra.writeUInt16LE(16, 2);
     extra.writeUInt32LE(5_000_000, 4);
-    expect(await refusal(workbook({}, { extra }), 'q.xlsx')).toMatch(/ambiguous ZIP entry metadata/);
-    // Other extra fields are ordinary: archive tools write time stamps there.
-    const stamp = Buffer.from([0x55, 0x54, 5, 0, 1, 0, 0, 0, 0]);
-    expect((await extract(workbook({}, { extra: stamp }), 'q.xlsx')).total_questions).toBe(1);
+    for (const place of [{ extra }, { localExtra: extra }]) {
+      expect(await refusal(workbook({}, { version: { local: 45, central: 45 }, ...place }), 'q.xlsx')).toMatch(/ambiguous ZIP entry metadata/);
+    }
+    expect(await refusal(workbook({}, { version: { local: 51, central: 20 } }), 'q.xlsx')).toMatch(/ambiguous ZIP entry metadata/);
   });
 });
 
@@ -421,11 +442,21 @@ describe('Trust Desk parsers: a small file cannot take the server with it', () =
     expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
   });
 
-  it('gives the parser none of the server secrets', async () => {
-    const { readFileSync } = await import('node:fs');
-    const source = readFileSync(new URL('../lib/trust-desk/extractor.ts', import.meta.url), 'utf8');
-    expect(source).toMatch(/const PARSER_ENVIRONMENT = \['LD_LIBRARY_PATH', 'SystemRoot', 'TZ'\];/);
-    expect(source).not.toMatch(/env: process\.env/);
+  it('gives the parser process a memory ceiling and none of the server secrets', async () => {
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'a-secret-of-the-server');
+    vi.stubEnv('TZ', 'UTC');
+    try {
+      vi.mocked(spawn).mockClear();
+      expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
+      expect(spawn).toHaveBeenCalledTimes(1);
+      const [, args, options] = vi.mocked(spawn).mock.calls[0];
+      expect(args[0]).toMatch(/^--max-old-space-size=\d+$/);
+      expect(options.env).toMatchObject({ TZ: 'UTC' });
+      expect(Object.keys(options.env as object).filter((name) => !['LD_LIBRARY_PATH', 'SystemRoot', 'TZ'].includes(name))).toEqual([]);
+      expect(JSON.stringify([args, options.env])).not.toContain('a-secret-of-the-server');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

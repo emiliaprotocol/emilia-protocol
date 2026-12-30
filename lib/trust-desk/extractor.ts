@@ -359,7 +359,7 @@ async function extractPdf(buf: Buffer, warnings: string[], deadlineMs: number): 
 }
 
 async function extractDocx(buf: Buffer, warnings: string[], deadlineMs: number): Promise<RawQuestion[]> {
-  checkZipContainer(buf, 'docx', { dataDescriptors: false });
+  checkZipContainer(buf, 'docx');
   try {
     await import('mammoth');
   } catch {
@@ -397,7 +397,7 @@ function checkWorkbookContainer(format: 'xlsx' | 'xls', buf: Buffer): void {
     }
     return;
   }
-  const names = new Set(checkZipContainer(buf, 'xlsx', { dataDescriptors: true })
+  const names = new Set(checkZipContainer(buf, 'xlsx')
     .map((name) => name.replaceAll('\\', '/').replace(/^\//, '').toLowerCase()));
   if (!names.has('[content_types].xml') || !names.has('xl/workbook.xml')
       || OTHER_ZIP_FORMATS.some((name) => names.has(name))) {
@@ -621,19 +621,17 @@ type ZipEntry = {
  * is unambiguous and every entry expands to exactly the size it claims, within
  * the per-entry, total, and ratio limits.
  *
- * @param options.dataDescriptors accept entries that carry their sizes behind
- *   the data (flag bit 3). LibreOffice and most Java programs write .xlsx files
- *   that way, so the workbook path needs them; they are accepted only when the
- *   descriptor repeats the central directory exactly. The .docx path refuses
- *   them, as it always has.
+ * Workbooks come out of many programs, so two things are accepted in .xlsx files
+ * that the .docx path refuses, as it always has. LibreOffice and most Java
+ * programs write the sizes behind the data (flag bit 3); that is accepted when
+ * they repeat the central directory exactly. Apache POI and Ruby programs ask
+ * for a reader of version 45, which knows ZIP64; that is accepted, ZIP64 sizes
+ * are not.
  */
-function checkZipContainer(
-  buf: Buffer, format: 'docx' | 'xlsx', options: { dataDescriptors: boolean },
-): string[] {
+function checkZipContainer(buf: Buffer, format: 'docx' | 'xlsx'): string[] {
   const EOCD_SIG = 0x06054b50;
   const CENTRAL_SIG = 0x02014b50;
   const LOCAL_SIG = 0x04034b50;
-  const DESCRIPTOR_SIG = 0x08074b50;
   const EOCD_BYTES = 22;
   const CENTRAL_BYTES = 46;
   const LOCAL_BYTES = 30;
@@ -643,7 +641,7 @@ function checkZipContainer(
   // descriptor leaves the local sizes open until after inflation, so it is
   // allowed only where it is itself compared with the directory below, never
   // resolved the way some parser would fall back.
-  const ALLOWED_FLAGS = 0x0806 | (options.dataDescriptors ? DESCRIPTOR_FLAG : 0);
+  const ALLOWED_FLAGS = 0x0806 | (format === 'xlsx' ? DESCRIPTOR_FLAG : 0);
 
   const maxSearch = Math.max(0, buf.length - (EOCD_BYTES + 0xffff));
   let eocd = -1;
@@ -692,7 +690,7 @@ function checkZipContainer(
     const extraOffset = offset + CENTRAL_BYTES + nameBytes;
     const next = extraOffset + extraBytes + commentBytes;
     const sizesFollowData = (flags & DESCRIPTOR_FLAG) !== 0;
-    if (next > centralEnd || nameBytes === 0 || versionNeeded > 20
+    if (next > centralEnd || nameBytes === 0 || versionNeeded > (format === 'xlsx' ? 45 : 20)
         || (flags & ~ALLOWED_FLAGS) !== 0
         || (compressionMethod !== 0 && compressionMethod !== 8)
         // Tuning bits describe deflate, and nothing marks where a stored entry
@@ -728,7 +726,10 @@ function checkZipContainer(
     const localSizesAgree = localCrc32 === crc32 && localCompressed === compressed && localUncompressed === uncompressed;
     const localSizesLeftOpen = sizesFollowData && localCrc32 === 0 && localCompressed === 0 && localUncompressed === 0;
     if (dataOffset > centralOffset || dataEnd > centralOffset
-        || localVersionNeeded !== versionNeeded || localFlags !== flags
+        // Apache POI writes 45 here and 20 in the directory. No parser reads
+        // sizes differently for it.
+        || (localVersionNeeded !== versionNeeded && !(format === 'xlsx' && localVersionNeeded <= 45))
+        || localFlags !== flags
         || localCompressionMethod !== compressionMethod
         || (!localSizesAgree && !localSizesLeftOpen)
         || !centralName.equals(localName)
@@ -738,15 +739,11 @@ function checkZipContainer(
       throw forReviewer(format, 'ambiguous ZIP entry metadata');
     }
 
-    let entryEnd = dataEnd;
-    if (sizesFollowData) {
-      // The signature in front of a descriptor is optional.
-      const values = dataEnd + 4 <= centralOffset && buf.readUInt32LE(dataEnd) === DESCRIPTOR_SIG ? dataEnd + 4 : dataEnd;
-      entryEnd = values + 12;
-      if (entryEnd > centralOffset || buf.readUInt32LE(values) !== crc32
-          || buf.readUInt32LE(values + 4) !== compressed || buf.readUInt32LE(values + 8) !== uncompressed) {
-        throw forReviewer(format, 'ZIP data descriptor does not match its directory entry');
-      }
+    const descriptorBytes = sizesFollowData
+      ? matchingDescriptorBytes(buf.subarray(dataEnd, centralOffset), crc32, compressed, uncompressed)
+      : 0;
+    if (descriptorBytes === null) {
+      throw forReviewer(format, 'ZIP data descriptor does not match its directory entry');
     }
 
     claimedTotalUncompressed += uncompressed;
@@ -758,7 +755,7 @@ function checkZipContainer(
       localHeaderOffset,
       dataOffset,
       dataEnd,
-      entryEnd,
+      entryEnd: dataEnd + descriptorBytes,
     });
     offset = next;
   }
@@ -814,6 +811,26 @@ function checkZipContainer(
     actualTotalUncompressed += actualUncompressed;
   }
   return names;
+}
+
+/**
+ * How many bytes at the start of `after` are a data descriptor that repeats the
+ * directory's values, or null. The signature in front is optional, and a writer
+ * that asks for a version 45 reader makes each size 8 bytes instead of 4.
+ */
+function matchingDescriptorBytes(
+  after: Buffer, crc32: number, compressed: number, uncompressed: number,
+): number | null {
+  const signature = after.length >= 4 && after.readUInt32LE(0) === 0x08074b50 ? 4 : 0;
+  for (const sizeBytes of [8, 4]) {
+    const expected = Buffer.alloc(4 + 2 * sizeBytes);
+    expected.writeUInt32LE(crc32, 0);
+    expected.writeUInt32LE(compressed, 4);
+    expected.writeUInt32LE(uncompressed, 4 + sizeBytes);
+    const end = signature + expected.length;
+    if (after.subarray(signature, end).equals(expected)) return end;
+  }
+  return null;
 }
 
 /** Whether a ZIP extra area holds a ZIP64 field (tag 1), which carries sizes. */
