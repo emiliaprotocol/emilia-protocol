@@ -3,10 +3,12 @@
 
 All notable changes to `@emilia-protocol/mobile` are documented here.
 
-## Unreleased
+## 0.4.1 (2026-12-30)
 
 ### Security
 
+- Pin `@emilia-protocol/verify` 8.0.1, which carries the same checks. Publish it
+  first.
 - `verifyMobileCeremony` refuses WebAuthn client data that is not a string
   without decoding it. The verdict stays `refuse_origin`.
 - `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`

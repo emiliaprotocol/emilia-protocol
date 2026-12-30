@@ -1,6 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Timestamp proof: malformed signed attributes are refused as
+  `unparseable_token` instead of raising, and large tag numbers and OID arcs
+  saturate. Valid tokens verify as before.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

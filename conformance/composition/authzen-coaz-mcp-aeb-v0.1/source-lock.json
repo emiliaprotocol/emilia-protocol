@@ -166,7 +166,7 @@
     },
     {
       "path": "packages/verify/dist/aeb-mcgraw-delegation-adapter.js",
-      "sha256": "005293a19b11720a53d9cba7b7360101e7b888d1a58355e3eb5dd58eec403ab6"
+      "sha256": "8d0174db4d9d6804058a1d0a2b1b9fd2875c819ce5126ec5b465adbf2606796e"
     },
     {
       "path": "packages/verify/dist/aeb-native-adapters.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "packages/verify/dist/timestamp-proof.js",
-      "sha256": "f0554fcf826eec74fbb7fcae852b4fa24941765baa82f409bbc098c7ad46c085"
+      "sha256": "80648132c870ca1ec51e30907a0a9ca6bf8b48d01dd36b59941fb050f0d72088"
     },
     {
       "path": "packages/verify/dist/witness.js",
@@ -418,7 +418,7 @@
     },
     {
       "path": "packages/verify/src/aeb-mcgraw-delegation-adapter.ts",
-      "sha256": "5ade860b401e900b3d56f192d524ff20bfae94444dc49edd9c0d08013d9fe68a"
+      "sha256": "c4096568fd13823648877e8064a06d05f3e38ea969001ed986487482331f5ab3"
     },
     {
       "path": "packages/verify/src/aeb-native-adapters.ts",
@@ -614,7 +614,7 @@
     },
     {
       "path": "packages/verify/src/timestamp-proof.ts",
-      "sha256": "383c3e611a246b9fa3e6450a4c8c2f7728cddf28b216aa8982b85c4098a2b74f"
+      "sha256": "3b4a313a45c0d5b248d79b31616f4e800e0d5dfced2a3dc4fdc72b8605a12c65"
     },
     {
       "path": "packages/verify/src/witness.ts",

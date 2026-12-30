@@ -13,8 +13,8 @@ const ACTION = Object.freeze({
 });
 test('package metadata publishes the canactid-only release on Verify 8', () => {
     const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-    assert.equal(packageJson.version, '0.4.0');
-    assert.equal(packageJson.dependencies['@emilia-protocol/verify'], '8.0.0');
+    assert.equal(packageJson.version, '0.4.1');
+    assert.equal(packageJson.dependencies['@emilia-protocol/verify'], '8.0.1');
 });
 test('mobile action identity emits and validates only the current canactid scheme', () => {
     const identity = buildMobileActionIdentity({
