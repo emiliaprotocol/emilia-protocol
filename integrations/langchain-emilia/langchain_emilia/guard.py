@@ -126,7 +126,7 @@ _COMMITS = re.compile(
     r"|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?"
     r"|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?"
     r"|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch"
-    r"|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?))_")
+    r"|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?)|(?:eth|evm|personal|solana)_sign)_")
 _MORE_CHANGES = re.compile(
     r"_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease"
     r"|demote|detach|elevate|expire|extend|generate|increase|invite|issue|lower|make|manage"
@@ -149,6 +149,56 @@ def _changes_control(name: str) -> bool:
     return bool(change and (not look or change.start() < look.start() or re.search(r"_(?:and|or)_", own)))
 
 
+# Money also moves under names that have none of the words in DEFAULT_MATCH. These say
+# so wherever they stand, as in buy_token or earn_savings_purchase.
+_SPENDS = re.compile(
+    r"_(?:borrow(?!_(?:[a-z0-9]+_)?books?_)|buy|disburse|donate|(?<!faucet_)funds|invest"
+    r"|liquidate|perps|redeem|reimburse|(?:re|un)?stake|sell|settle|stop_(?:limit|loss)|top_?ups?"
+    r"|trailing_stop|with_x402|(?:deposits?|disbursements?|donations?|investments?|purchases?"
+    r"|reimbursements?)(?!_(?:details?|history|limits?|status|summary)_$))_")
+# The next three say so only together with what they are about. Booking and renting, but
+# not a meeting and not a part of a book:
+_BOOKS = re.compile(
+    r"^_book_(?!(?:an?_)?(?:appointments?|authors?|calls?|chapters?|covers?|demos?|details?|info"
+    r"|interviews?|lists?|meetings?|notes?|pages?|reviews?|search|slots?|summary|titles?)_)"
+    r"|_(?:(?:book|rent|reserve)_(?:[a-z0-9]+_)?(?:cars?|compute|flights?|hotels?|rides?|rooms?"
+    r"|seats?|tables?|tickets?)|request_(?:[a-z0-9]+_)?rides?|(?:complete|confirm|create|make"
+    r"|place)_(?:[a-z0-9]+_)?(?:bookings?|reservations?)|(?:car|flight|hotel|room)_booking(?=_$))_")
+# Tokens, swaps, positions and bids:
+_TRADES = re.compile(
+    r"^_(?:bridge|lend|mint|supply|swap)_$|_(?:(?:bridge|burn|lend|mint|supply"
+    r"|swap)_(?:[a-z0-9]+_){0,4}(?:coins?|nfts?|tokens?)|(?:execute|make|perform"
+    r"|submit)_(?:[a-z0-9]+_)?swaps?|(?:close|manage|open)_(?:[a-z0-9]+_){0,3}positions?|(?:make"
+    r"|place|submit)_(?:[a-z0-9]+_)?(?:bets?|bids?|offers?))_")
+# Loans, expenses, accounts, plans and tips:
+_PAYS = re.compile(
+    r"^_tip_(?!of_)|_(?:(?:approve|extend|fund|issue|originate)_(?:[a-z0-9]+_)?(?:advances?"
+    r"|claims?|credits?(?!_limits?_)|expenses?|loans?|mortgages?)|(?:claim|credit|expense"
+    r"|loan)_(?:approve|open|request)|fund_(?:[a-z0-9]+_)?(?:accounts?|campaigns?|escrow)"
+    r"|(?:credit|debit)_(?:[a-z0-9]+_)?(?:accounts?|balances?|customers?)"
+    r"|subscribe_(?:[a-z0-9]+_){0,3}(?:memberships?|plans?|premium|tiers?)|(?:add|give"
+    r"|leave)_(?:[a-z0-9]+_)?tip(?=_$))_")
+_SPENDING = (_SPENDS, _BOOKS, _TRADES, _PAYS)
+# A checkout pays, except one of a branch, a file or a library's book.
+_NO_SHOP = re.compile(
+    r"_(?:books?|branch|commits?|documents?|files?|git[a-z]*|library|merge_requests?|prs?"
+    r"|pull_requests?|repos?|repository|revision|svn|tags?)_")
+
+
+def _own_name(name: str) -> str:
+    """The tool's own name, without its server's, which some tools repeat: mcp__slack__slack_get_messages."""
+    found = re.fullmatch(r"mcp__(.*?)__(.*)", name)
+    server, own = (_spelled(part) for part in (found.groups() if found else ("", name)))
+    last = server[server.rfind("_", 0, -1):]
+    return own[len(last) - 1:] if own.startswith(last) else own
+
+
+def _spends(name: str) -> bool:
+    own, words = _own_name(name), _spelled(name)
+    return bool(_SPENDS.search(words) or any(pattern.search(own) for pattern in _SPENDING)
+                or (re.search(r"_check_?outs?_", own) and not _NO_SHOP.search(words)))
+
+
 # DEFAULT_MATCH is looked for in the whole name, so it finds "post" in postgres and
 # "pay" in paypal. A tool that only reads is not held for that: its own name starts with
 # one of these verbs, as in get_invoice, or has one after a plural, as in orders_list.
@@ -157,25 +207,33 @@ def _changes_control(name: str) -> bool:
 _READS_FIRST = re.compile(
     r"^_(?:[a-z0-9]*[^s_]s_)?(?:analy[sz]e|browse|check(?!_(?:in|out)_)|count|describe|download"
     r"|fetch|find|get|inspect|list|look_?up|read|retrieve|search|show|view)_")
+# A part of the product may stand before "get", as in grid_get_orders, but nothing that
+# acts.
+_READS_LATER = re.compile(
+    r"^_(?:[a-z0-9]+_){1,3}(?:describe|fetch|get|retrieve)_")
 # After that verb nothing may act: list_delete deletes a list, and check_void voids a
 # check.
 _ACTS_TOO = re.compile(
     r"_(?:and|cancel|clear|delete|destroy|disable|drop|or|print|(?:re|un)?publish|purge"
     r"|(?:re)?send|stop|then|void)_")
 _ACTS_AFTER = re.compile(f"^(?:{_ALTERS.pattern})|(?:{_ALTERS.pattern})$|{_ACTS_TOO.pattern}")
+_ACTS_BEFORE = (re.compile(f"{_ALTERS.pattern}|{_ACTS_TOO.pattern}|_{DEFAULT_MATCH.pattern}_"), *_SPENDING)
+# In these, "order" is a sequence.
+_SORTS = re.compile(
+    r"^_(?:set_)?order_by_(?:$|(?:created|date|name|price|priority|title)_)|_(?:display"
+    r"|sort)_order_|_reorder_(?:[a-z0-9]+_)?(?:cards?|columns?|issues?|lists?|pages?|rows?"
+    r"|sections?|slides?|steps?|tasks?|tracks?)_$")
 
 
 def _acts(name: str) -> bool:
-    """Whether DEFAULT_MATCH is in the name of a tool that does more than read."""
-    if not DEFAULT_MATCH.search(name):
+    """Whether a tool spends money, or has DEFAULT_MATCH in its name, and does more than read."""
+    own = _own_name(name)
+    searched = re.sub("order", "", name, flags=re.I) if _SORTS.search(own) else name
+    if not DEFAULT_MATCH.search(searched) and not _spends(name):
         return False
-    found = re.fullmatch(r"mcp__(.*?)__(.*)", name)
-    server, own = (_spelled(part) for part in (found.groups() if found else ("", name)))
-    # Some tools repeat their server's name: mcp__slack__slack_get_messages.
-    last = server[server.rfind("_", 0, -1):]
-    if own.startswith(last):
-        own = own[len(last) - 1:]
-    read = _READS_FIRST.match(own)
+    read, later = _READS_FIRST.match(own), _READS_LATER.match(own)
+    if not read and later and not any(pattern.search(later.group()) for pattern in _ACTS_BEFORE):
+        read = later
     return not read or bool(_ACTS_AFTER.search(own[read.end() - 1:]))
 
 
@@ -249,7 +307,7 @@ class EmiliaGuard:
     def _action_type_for(self, tool_name: str) -> str:
         if tool_name in self.action_types:
             return self.action_types[tool_name]
-        if _BANKISH.search(tool_name) or _changes_destination(tool_name):
+        if _changes_destination(tool_name) or (_BANKISH.search(tool_name) and not _spends(tool_name)):
             return "vendor_bank_account_change"
         return "ai_agent_payment_action"
 

@@ -8,6 +8,11 @@
   that the list does not know is gated too. A name that says it only reads, such as
   `get_vendor`, is no reason to gate a tool. Your own `match` replaces all of this, as
   before.
+- **A tool that spends money under another name is gated by default**, such as
+  `buy_token`, `checkout`, `book_flight`, `deposit_funds`, `approve_loan` or
+  `leave_tip`. Until now only a name with one of the default words was, such as "pay"
+  or "transfer". `git_checkout`, `book_meeting` and `reorder_list` are harmless and
+  run, although "order" is one of the default words.
 - **A tool that makes a commitment, or changes rights, limits, keys or routing, is
   held by default**, such as `sign_contract`, `create_subscription`, `add_approver`,
   `set_iam_policy`, `raise_credit_limit`, `create_api_key`, `reset_password`,
