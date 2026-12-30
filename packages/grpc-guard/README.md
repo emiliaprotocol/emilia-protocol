@@ -33,6 +33,8 @@ Any other spelling, such as `Class-A`, throws when the guard is built.
 service does. A receipt for somebody else is refused as `audience_mismatch`, and without
 the option every receipt that names an audience is refused as `audience_unpinned`. See
 [your value and where you find it](../require-receipt/README.md#only-receipts-that-are-for-you).
+A `require-receipt` from before this rule would ignore the option, so the guard does not
+start beside one (`does not provide an export named 'pinnedAudience'`): update it.
 
 **Which receipts open this guard.** Only one that your issuer signed for this call: its
 action ends in a digest of the method, the target and the message bytes. A payment approval

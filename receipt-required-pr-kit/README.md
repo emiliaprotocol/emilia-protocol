@@ -18,7 +18,7 @@ That set of four is the **RR-1** conformance level. `receipt-required.test.js` r
 
 ## 10-minute adoption
 
-1. `npm install @emilia-protocol/require-receipt`
+1. `npm install @emilia-protocol/require-receipt`. The kit does not start beside a release from before the `EMILIA_AUDIENCE` rule, which would ignore that setting (`does not provide an export named 'pinnedAudience'`).
 2. Copy `agent-actions.json` into your repo and point it at your dangerous tool (set `tool`, `action_type`, and the `execution_binding.required_fields` a human is actually approving). **List every tool the dispatcher can reach**, including the reversible ones, with `receipt_required: false` — see "Default closed" below.
 3. Route that tool through `dispatch()` in `example-dangerous-action.js` (or copy the ~15 lines of gate logic into your existing handler).
 4. `npm test` — confirms RR-1 (the four checks).

@@ -386,5 +386,5 @@ test('HOSTILE: a receipt that the same issuer signed for somebody else is refuse
     assert.equal(decision.status, expected === 'authorized' ? 200 : RECEIPT_REQUIRED_STATUS);
     assert.deepEqual(store.verbs(), expected === 'authorized' ? ['reserve'] : []);
   }
-  assert.throws(() => newAuthorizer({ audience: '' }), { code: 'audience_option_invalid' });
+  assert.throws(() => newAuthorizer({ audience: '' }), { code: 'audience_option_invalid', message: /^createExternalAuthorizer:/u });
 });
