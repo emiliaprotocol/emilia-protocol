@@ -52,6 +52,25 @@ change. Publish that first, then move this package's pin to it.
 - An `audience` that names nobody, such as an empty string, throws when the gate is built
   (`audience_option_invalid`).
 
+### Breaking: `observedAction` is compared whenever it is passed
+
+- A gate built without a manifest now compares every field of `observedAction` with the
+  receipt. The receipt must sign each one, with the same value. A field that it does not
+  sign, an empty `observedAction`, and one that is `undefined`, `null` or not a plain
+  object, are refused as `execution_binding_failed`. The same holds for every other action
+  without a list of `required_fields`. An action with such a list compares its list, as
+  before.
+- `gateMcpTool()` without the option `observedAction` compares the arguments of the tool.
+  On a gate without a manifest each of them has to be signed, and a call without arguments
+  is refused. The members that carry the receipt are not counted as arguments any more.
+- A capability is compared with the scope that its issuer signed, as before. `check()`
+  called directly with a `capability` compares the fields with the base receipt.
+- **What to change:** pass the facts under the names that your receipts sign, and only
+  those. Leave the option out if you have no facts: then only the action type is compared,
+  as before. The README says what that leaves open. If you call `check()` and
+  `recordExecution()` yourself, give both the same `observedAction`, or the reliance packet
+  says `do_not_rely` (`execution_fields_not_bound`).
+
 ### Breaking: a field that a receipt signs twice must have one value
 
 - An issuer can sign a fact in the claim and again in `claim.canonical_action`. When Gate
@@ -76,6 +95,7 @@ change. Publish that first, then move this package's pin to it.
 - A refusal says which field is missing or different: in `detail` of the authorization, in
   `rejected.detail` of the 428 body, in the error of `guard()` and of the adapters, and in
   the answer of a wrapped MCP tool. `reason` stays the code that programs compare.
+- `observedAction` and `receipt` of `gateMcpTool()` may be async functions.
 
 ### Security: the reliance kernel names every approval that is used up
 

@@ -23,11 +23,11 @@
     "runtime_files": [
       {
         "path": "packages/gate/src/capability-receipt.ts",
-        "sha256": "df463596252e20661c42f2f975fff806990105979b912523155ac4f455da3b87"
+        "sha256": "ac73ad45b334dfcff0469a600b4a3b9610141b29daf4d22fa18fa0cb360bb6b8"
       },
       {
         "path": "packages/gate/dist/capability-receipt.js",
-        "sha256": "16ccf2056d6fa7fb6b9f6526cc85c4f3b179371d1f1fbeaba36ad3bf93eb51b6"
+        "sha256": "822a41bd404e9c830aad5cd8a1164127783eca7aaef4828aff3caa09214bcaf5"
       },
       {
         "path": "packages/gate/capability-receipt.js",

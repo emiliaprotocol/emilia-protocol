@@ -21,6 +21,8 @@ export interface ExecutionBinding {
   signed_hash: string | null;
   observed_hash: string | null;
   '@version'?: string;
+  /** Present when no manifest listed the fields: then every field of the observation was compared. */
+  field_source?: 'observed_action';
   missing_signed_fields?: PropertyKey[];
   missing_observed_fields?: PropertyKey[];
   invalid_signed_fields?: PropertyKey[];
@@ -166,18 +168,27 @@ export function wholeActionDifference(receipt: any, observedAction: unknown): st
  * from the agent request body.
  *
  * A manifest entry lists the fields to compare (`execution_binding.required_fields`).
+ * Without such a list, every field of `observedAction` is compared: an observation that
+ * was passed is never ignored. Only without a list and without `observedAction` is there
+ * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,
+ * so a lookup that finds nothing does not switch the comparison off.
  *
  * `detail` says in words which field is missing or different.
  */
-export function verifyExecutionBinding({ requirement, receipt, observedAction }: {
+export function verifyExecutionBinding(input: {
   requirement?: any;
   receipt?: any;
   observedAction?: any;
 } = {}): ExecutionBinding {
-  const requiredFields = materialFieldsFor(requirement);
-  if (requiredFields.length === 0) {
+  const { requirement, receipt, observedAction } = input;
+  const listed = materialFieldsFor(requirement);
+  const byList = listed.length > 0;
+  if (!byList && !('observedAction' in input)) {
     return { ok: true, required: false, required_fields: [], signed_hash: null, observed_hash: null };
   }
+  const refusal = byList ? null : observationRefusal(observedAction);
+  const requiredFields = byList ? listed : (refusal === null ? Reflect.ownKeys(observedAction) : []);
+  const read = byList ? listedField : (field: FieldRead) => field;
 
   const signed = signedFields(receipt?.payload?.claim || {});
   const observed = observedAction || {};
@@ -206,8 +217,8 @@ export function verifyExecutionBinding({ requirement, receipt, observedAction }:
     // is coerced on every use, so reading through the raw entry and writing
     // through it again can address two different properties.
     const key: PropertyKey = typeof field === 'symbol' ? field : String(field);
-    const expected = listedField(signed.read(key));
-    const actual = listedField(ownField(observed, key));
+    const expected = read(signed.read(key));
+    const actual = read(ownField(observed, key));
     if (expected.state === 'missing') {
       missingSigned.push(key);
     } else if (expected.state === 'conflict') {
@@ -244,6 +255,7 @@ export function verifyExecutionBinding({ requirement, receipt, observedAction }:
   }
 
   const problems = [
+    refusal,
     listing(signed.refusal === null ? 'not signed by the receipt'
       : `not signed by the receipt (claim.canonical_action does not count: ${signed.refusal})`, missingSigned),
     listing('signed twice with different values, in claim and in claim.canonical_action', conflictingSigned),
@@ -259,14 +271,16 @@ export function verifyExecutionBinding({ requirement, receipt, observedAction }:
     ok: problems.length === 0,
     required: true,
     required_fields: requiredFields,
+    ...(byList ? {} : { field_source: 'observed_action' as const }),
     missing_signed_fields: missingSigned,
     missing_observed_fields: missingObserved,
     invalid_signed_fields: invalidSigned,
     invalid_observed_fields: invalidObserved,
     ...(conflictingSigned.length > 0 ? { conflicting_signed_fields: conflictingSigned } : {}),
     mismatched_fields: mismatched,
-    signed_hash: invalidSigned.length === 0 && conflictingSigned.length === 0 ? hashCanonical(signedValues) : null,
-    observed_hash: invalidObserved.length === 0 ? hashCanonical(observedValues) : null,
+    signed_hash: refusal === null && invalidSigned.length === 0 && conflictingSigned.length === 0
+      ? hashCanonical(signedValues) : null,
+    observed_hash: refusal === null && invalidObserved.length === 0 ? hashCanonical(observedValues) : null,
     ...(problems.length > 0 ? { detail: problems.join('; ') } : {}),
     note: 'Executor MUST provide observedAction from the system of record; request-body fields are not a trust source.',
   };

@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  createDefaultActionControlManifest, createDefaultActionRiskManifest, createTrustedActionFirewall,
+  createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall,
 } from './index.js';
 import { gateMcpTool } from './mcp.js';
 
@@ -120,6 +120,26 @@ test('the approval runs its payment once, however it is presented', async () => 
   assert.equal((await gate.run({ selector: TOOL, receipt: APPROVAL, observedAction: listed }, async () => 'paid')).result, 'paid');
   const again = await gate.run({ selector: TOOL, receipt: APPROVAL, observedAction: listed }, async () => 'paid');
   assert.equal(again.authorization.reason, 'replay_refused');
+});
+
+test('a gate without a manifest compares a hosted approval with every fact it is given', async () => {
+  const run = async (input: object) => {
+    let paid = 0;
+    const gate: any = createGate(trust() as any);
+    const out = await gate.run({ selector: { action_type: 'payment.release' }, receipt: APPROVAL, ...input }, async () => { paid += 1; });
+    assert.equal(paid, out.ok ? 1 : 0);
+    return out.ok ? 'paid' : out.body.rejected?.detail ?? out.authorization.reason;
+  };
+  assert.equal(await run({ observedAction: { ...ACTION } }), 'paid');
+  assert.equal(await run({ observedAction: listed }), 'paid');
+  for (const [label, change] of CHANGES) {
+    assert.equal(await run({ observedAction: { ...listed, ...change } }),
+      `different in observedAction and in the receipt: "${Object.keys(change)[0]}"`, `REGRESSION: ${label}`);
+  }
+  assert.equal(await run({ observedAction: { ...listed, memo: 'rush' } }), 'not signed by the receipt: "memo"');
+  assert.equal(await run({ observedAction: {} }), 'observedAction is empty, so nothing can be compared');
+  assert.equal(await run({ observedAction: listed, receipt: HOSTED.mallory.receipt }), 'receipt_rejected:audience_mismatch');
+  assert.equal(await run({}), 'paid', 'without observedAction only the action type is compared');
 });
 
 test('the other receipt of the service, a trust receipt, is read by the same rule', async () => {

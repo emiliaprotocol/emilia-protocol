@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// What the executor is about to do, compared with what the receipt signs.
+// What the executor is about to do, compared with what the receipt signs. Two rules:
 //
-// Where a signed field is read. An issuer writes the facts into the claim, or signs the
-// action as one object, claim.canonical_action. Both count, by one rule.
+// 1. Where a signed field is read. An issuer writes the facts into the claim, or signs the
+//    action as one object, claim.canonical_action. Both count, by one rule.
+// 2. When it is compared. Always, once observedAction is passed: by the manifest's list of
+//    fields, and where no list applies, field by field.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { approvalActionHash, verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
-import { canonicalize, createGate, hashCanonical, verifyExecutionBinding } from './index.js';
+import {
+  canonicalize, capabilityActionDigest, CAPABILITY_SCOPE_PROFILE, createEg1Harness, createGate,
+  createMemoryCapabilityStore, createRuntimeMonitor, hashCanonical, mintCapabilityReceipt, verifyExecutionBinding,
+} from './index.js';
+import { gateMcpTool } from './mcp.js';
 
 const issuer = crypto.generateKeyPairSync('ed25519');
 const ISSUER = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
@@ -25,24 +31,28 @@ function receipt(claim: object, beside: object = {}): any {
   return { '@version': 'EP-RECEIPT-v1', payload, signature: { algorithm: 'Ed25519', value } };
 }
 
-/** A gate whose manifest lists these facts for the tool. */
-const gateFor = (fields: string[]): any => createGate({
+/** A gate whose manifest lists these facts for the tool, or a gate without a manifest. */
+const gateFor = (fields: string[] | null, options: object = {}): any => createGate({
   trustedKeys: [ISSUER],
   allowEphemeralStore: true,
-  manifest: {
-    '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
-    actions: [{
-      id: 'wire', ...TYPE, match: TOOL, receipt_required: true, risk: 'high', assurance_class: 'software',
-      execution_binding: { required_fields: fields },
-    }],
-  },
+  ...(fields && {
+    manifest: {
+      '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+      actions: [{
+        id: 'wire', ...TYPE, match: TOOL, receipt_required: true, risk: 'high', assurance_class: 'software',
+        execution_binding: { required_fields: fields },
+      }],
+    },
+  }),
+  ...options,
 } as any);
 const LISTED = Object.keys(WIRE);
+const selectorOf = (fields: unknown) => (fields ? TOOL : TYPE);
 
 /** Run one wire. Says `paid`, or what Gate says about the fields, or else its code. */
-async function wire(fields: string[], input: object): Promise<string> {
+async function wire(fields: string[] | null, input: object): Promise<string> {
   let paid = 0;
-  const out = await gateFor(fields).run({ selector: TOOL, ...input }, async () => { paid += 1; });
+  const out = await gateFor(fields).run({ selector: selectorOf(fields), ...input }, async () => { paid += 1; });
   assert.equal(paid, out.ok ? 1 : 0, 'the wire runs exactly when it is accepted');
   if (out.ok) return 'paid';
   if (out.authorization.detail) assert.equal(out.authorization.reason, 'execution_binding_failed');
@@ -53,6 +63,8 @@ const digest = (action: object) => approvalActionHash(action);
 const signedAs = (action: object, claim: object = {}) => ({ canonical_action: action, action_hash: digest(action), ...claim });
 const { destination: _destination, ...WITHOUT_DESTINATION } = WIRE;
 
+// ── 1. Where a signed field is read ──────────────────────────────────────────
+
 test('the facts count where the issuer signed them: in the claim, in canonical_action, or in both alike', async () => {
   for (const [label, claim] of [
     ['in the claim', WIRE],
@@ -62,7 +74,7 @@ test('the facts count where the issuer signed them: in the claim, in canonical_a
     ['in both alike', { ...WIRE, ...signedAs(WIRE) }],
     ['some here and some there', { ...signedAs(WITHOUT_DESTINATION), destination: WIRE.destination }],
   ] as [string, object][]) {
-    for (const fields of [LISTED]) {
+    for (const fields of [LISTED, null]) {
       assert.equal(await wire(fields, { receipt: receipt(claim), observedAction: WIRE }), 'paid', label);
       assert.equal(await wire(fields, { receipt: receipt(claim), observedAction: { ...WIRE, amount: 41 } }),
         'different in observedAction and in the receipt: "amount"', label);
@@ -83,7 +95,7 @@ test('a canonical_action that is not bound to the claim supplies nothing', async
     ['nothing', { canonical_action: null, action_hash: digest(null as any) }, unread('it is not an object')],
     ['more members than require-receipt reads', { canonical_action: MANY, action_hash: `sha256:${hashCanonical(MANY)}` }, unread('it has no digest in the form issuers use')],
   ] as [string, object, string][]) {
-    for (const fields of [LISTED]) {
+    for (const fields of [LISTED, null]) {
       assert.equal(await wire(fields, { receipt: receipt(claim), observedAction: WIRE }), said, label);
     }
   }
@@ -111,7 +123,7 @@ test('it is the rule by which require-receipt reads requiredFields', async () =>
 
 test('the facts of another action type never stand in for this one', async () => {
   const refund = signedAs({ ...WIRE, action_type: 'payment.refund' });
-  for (const fields of [LISTED]) {
+  for (const fields of [LISTED, null]) {
     assert.equal(await wire(fields, { receipt: receipt(refund), observedAction: WIRE }),
       'not signed by the receipt (claim.canonical_action does not count: claim.action_type names another action type): '
       + '"amount", "currency", "destination"; signed twice with different values, in claim and in claim.canonical_action: "action_type"');
@@ -131,7 +143,7 @@ test('a field that is signed twice with different values is refused, whichever o
     ['also when the digest does not fit', { ...signedAs(WIRE), amount: 41, currency: 'USD', destination: 'acct_1', action_hash: 'sha256:0' }],
   ] as [string, object][]) {
     for (const amount of [40, 41]) {
-      for (const fields of [LISTED]) {
+      for (const fields of [LISTED, null]) {
         assert.equal(await wire(fields, { receipt: receipt(claim), observedAction: { ...WIRE, amount } }), twice, `${label}, ${amount}`);
       }
     }
@@ -147,7 +159,7 @@ test('a field further inside, or beside the claim, is not signed', async () => {
     ['beside the claim', signedAs(rest), { amount, canonical_action: WIRE }],
     ['under a longer name', signedAs({ ...rest, 'details.amount': amount, ' amount': amount, Amount: amount }), {}],
   ] as [string, object, object][]) {
-    for (const fields of [LISTED]) {
+    for (const fields of [LISTED, null]) {
       assert.equal(await wire(fields, { receipt: receipt(claim, beside), observedAction: WIRE }), 'not signed by the receipt: "amount"', label);
     }
   }
@@ -161,7 +173,7 @@ test('a getter, a hidden member and a prototype supply no field on either side',
   const bound = { ...TYPE, ...signedAs(WIRE) };
   const observedAction = { amount: 40 };
   const ask = (claim: any, observed: any = observedAction) => (
-    [requirement].map((list) => verifyExecutionBinding({ requirement: list, receipt: signed(claim), observedAction: observed })));
+    [requirement, null].map((list) => verifyExecutionBinding({ requirement: list, receipt: signed(claim), observedAction: observed })));
 
   for (const result of ask(bound)) assert.equal(result.ok, true, 'the premise');
   // Unreadable in the claim is not the same as absent: canonical_action does not step in.
@@ -195,4 +207,177 @@ test('an observation signs nothing: a canonical_action of its own is one more fa
   const observedAction = { ...WIRE, canonical_action: { ...WIRE, amount: 41 } };
   const out = await gateFor(LISTED).run({ selector: TOOL, receipt: receipt(WIRE), observedAction }, async () => 'paid');
   assert.equal(out.packet.verdict, 'rely', 'authorized by the list, and recorded by the list');
+});
+
+// ── 2. When it is compared ───────────────────────────────────────────────────
+
+test('REGRESSION: a gate without a manifest runs exactly the action that was approved', async () => {
+  const approved = receipt(signedAs(WIRE));
+  assert.equal(await wire(null, { receipt: approved, observedAction: WIRE }), 'paid');
+  assert.equal(await wire(null, { receipt: approved, observedAction: { ...WIRE, amount: 999_999, destination: 'acct_2' } }),
+    'different in observedAction and in the receipt: "amount", "destination"');
+  assert.equal(await wire(null, { receipt: approved, observedAction: { ...WIRE, memo: 'rush' } }), 'not signed by the receipt: "memo"');
+  assert.equal(await wire(null, { receipt: receipt(TYPE), observedAction: WIRE }), 'not signed by the receipt: "amount", "currency", "destination"');
+  // What the receipt signs and observedAction leaves out is not compared. The README says so.
+  assert.equal(await wire(null, { receipt: approved, observedAction: TYPE }), 'paid');
+});
+
+test('without a list, null is a value: it must be signed as null', async () => {
+  const action = { ...WIRE, memo: null };
+  assert.equal(await wire(null, { receipt: receipt(signedAs(action)), observedAction: action }), 'paid');
+  assert.equal(await wire(null, { receipt: receipt(signedAs(WIRE)), observedAction: action }), 'not signed by the receipt: "memo"');
+  assert.equal(await wire(null, { receipt: receipt(signedAs(action)), observedAction: { ...WIRE, memo: 'rush' } }),
+    'different in observedAction and in the receipt: "memo"');
+  // On a manifest's list a field has to say something, as before.
+  assert.equal(await wire(['memo'], { receipt: receipt(signedAs(action)), observedAction: action }),
+    'not signed by the receipt: "memo"; not given by observedAction: "memo"');
+});
+
+test('an observation with nothing in it is refused, and none at all is as before', async () => {
+  class Payment { amount = 40; }
+  const approved = receipt(signedAs(WIRE));
+  for (const [observedAction, said] of [
+    [{}, 'is empty'], [undefined, 'has no value'], [null, 'has no value'], ['', 'is not a plain object'], [0, 'is not a plain object'],
+    [false, 'is not a plain object'], [[], 'is not a plain object'], [[WIRE], 'is not a plain object'], [new Map(Object.entries(WIRE)), 'is not a plain object'],
+    [new Payment(), 'is not a plain object'], [Promise.resolve(WIRE), 'is not a plain object'], [{ [Symbol('amount')]: 40 }, 'has a member that is not named by text'],
+  ] as [unknown, string][]) {
+    assert.equal(await wire(null, { receipt: approved, observedAction }), `observedAction ${said}, so nothing can be compared`, String(said));
+  }
+  assert.equal(await wire(null, { receipt: approved, observedAction: { ...WIRE, amount: 19.99 } }),
+    'not plain JSON data in observedAction (numbers must be whole): "amount"');
+  assert.equal(await wire(null, { receipt: approved }), 'paid');
+  // With a list, no observation was refused already.
+  assert.match(await wire(LISTED, { receipt: approved }), /^not given by observedAction: "action_type"/);
+  assert.match(await wire(LISTED, { receipt: approved, observedAction: new Payment() }), /^not given, because observedAction is not a plain object/);
+});
+
+test('a refusal names a dozen fields and counts the rest', async () => {
+  const many = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`f${n}`, n]));
+  assert.equal(await wire(null, { receipt: receipt(signedAs(WIRE)), observedAction: many }),
+    `not signed by the receipt: ${Array.from({ length: 12 }, (_, n) => `"f${n}"`).join(', ')} and 8 more`);
+  assert.equal(await wire(null, { receipt: receipt(signedAs(WIRE)), observedAction: { 'a"\nb': 1 } }), 'not signed by the receipt: "a\\"\\nb"');
+});
+
+test('a lookup that finds nothing does not switch the comparison off, in any wrapper', async () => {
+  const approved = receipt(signedAs(WIRE));
+  const nothing = 'observedAction has no value, so nothing can be compared';
+  const respond = (): any => {
+    const res: any = { setHeader() {}, status: (code: number) => { res.code = code; return res; }, json: (body: any) => { res.body = body; return res; } };
+    return res;
+  };
+  for (const [label, options, extra, said] of [
+    ['found', { observedAction: async () => WIRE }, {}, 'paid'],
+    ['a function that finds nothing', { observedAction: async () => undefined }, {}, nothing],
+    ['a value left empty', { observedAction: undefined }, {}, nothing],
+    ['set by an earlier step', {}, { emiliaObservedAction: WIRE }, 'paid'],
+    ['left empty by an earlier step', {}, { emiliaObservedAction: null }, nothing],
+    ['no observation at all', {}, {}, 'paid'],
+  ] as [string, object, object, string][]) {
+    let paid = 0;
+    const res = respond();
+    await gateFor(null).route(async () => { paid += 1; }, { selector: TYPE, ...options })({ headers: {}, body: { emilia_receipt: approved }, ...extra }, res);
+    assert.equal(paid ? 'paid' : res.body.rejected.detail, said, `route: ${label}`);
+    if (Object.keys(extra).length > 0) continue;
+    const guarded = gateFor(null).guard(async () => 'paid', { selector: TYPE, receipt: () => approved, ...options });
+    assert.equal(await guarded().catch((error: any) => error.gate.detail), said, `guard: ${label}`);
+  }
+});
+
+test('an observation that an input has from its class is compared like any other, and read once', async () => {
+  const approved = receipt(signedAs(WIRE));
+  for (const [amount, said] of [[40, 'paid'], [41, 'different in observedAction and in the receipt: "amount"']] as [number, string][]) {
+    let reads = 0;
+    const input = (own: object) => Object.assign(Object.create({ get observedAction() { reads += 1; return { ...WIRE, amount }; } }), own);
+    const out = await gateFor(null).run(input({ selector: TYPE, receipt: approved }), async () => 'paid');
+    assert.equal(out.result ?? out.authorization.detail, said, 'run');
+    const checked = await gateFor(null).check(input({ selector: TYPE, receipt: approved }));
+    assert.equal(checked.detail ?? 'paid', said, 'check');
+    assert.equal(reads, 2, 'a second look could find something else');
+    const guarded = gateFor(null).guard(async () => 'paid', input({ selector: TYPE, receipt: () => approved }));
+    assert.equal(await guarded().catch((error: any) => error.gate.detail), said, 'guard');
+    assert.equal(verifyExecutionBinding(input({ receipt: approved })).detail ?? 'paid', said, 'verifyExecutionBinding');
+  }
+});
+
+test('an MCP tool without observedAction compares its arguments, without the receipt that travels in them', async () => {
+  const approved = receipt(signedAs(WIRE));
+  const call = async (args: object, options: object = {}) => {
+    const tool = gateMcpTool(gateFor(null), { tool: 'wire', action: WIRE.action_type, ...options }, async (given: any) => ({ paid: given.amount ?? true }));
+    const answer: any = await tool(args);
+    return answer.isError ? answer._emilia.detail ?? answer._emilia.reason : 'paid';
+  };
+  assert.equal(await call({ ...WIRE, _emilia_receipt: approved }), 'paid');
+  assert.equal(await call({ ...WIRE, emilia_receipt: approved }), 'paid');
+  assert.equal(await call(Object.freeze({ ...WIRE, _emilia_receipt: approved })), 'paid', 'arguments that nobody may change');
+  assert.equal(await call({ ...WIRE, _emilia_receipt_b64: Buffer.from(JSON.stringify(approved)).toString('base64') }), 'paid');
+  assert.equal(await call({ ...WIRE, amount: 999_999, _emilia_receipt: approved }), 'different in observedAction and in the receipt: "amount"');
+  assert.equal(await call({ ...WIRE, _emilia_receipt: approved, note: 'x' }), 'not signed by the receipt: "note"');
+  assert.equal(await call({ _emilia_receipt: approved }), 'observedAction is empty, so nothing can be compared');
+  // A lookup in the operator's own system, also one that takes time, decides instead.
+  assert.equal(await call({ _emilia_receipt: approved }, { observedAction: async () => WIRE }), 'paid');
+  assert.equal(await call({ ...WIRE, _emilia_receipt: approved }, { observedAction: async () => ({ ...WIRE, amount: 41 }) }),
+    'different in observedAction and in the receipt: "amount"');
+  assert.equal(await call({ ...WIRE, _emilia_receipt: approved }, { observedAction: async () => null }), 'observedAction has no value, so nothing can be compared');
+  const down = () => { throw new Error('down'); };
+  assert.equal(await call({ _emilia_receipt: approved }, { observedAction: async () => down() }), 'receipt_boundary_failed');
+  assert.equal(await call(WIRE, { receipt: async () => down(), observedAction: down }), 'receipt_boundary_failed', 'and no rejection is left over');
+});
+
+test('the execution record has to name the same action, or the packet does not say rely', async () => {
+  const gate = gateFor(null);
+  const authorize = () => gate.check({ selector: TYPE, receipt: receipt(signedAs(WIRE)), observedAction: WIRE });
+  for (const [record, verdict] of [
+    [{ observedAction: WIRE }, 'rely'], [{ observedAction: { ...WIRE, amount: 41 } }, 'do_not_rely'],
+    [{ observedAction: { action_type: WIRE.action_type } }, 'do_not_rely'], [{}, 'do_not_rely'],
+    [{ observedAction: { ...WIRE, memo: 'rush' } }, 'do_not_rely'],
+  ] as [object, string][]) {
+    const authorization = await authorize();
+    const execution = await gate.recordExecution({ authorization, ...record });
+    assert.equal((await gate.reliancePacket({ authorization, execution })).verdict, verdict, JSON.stringify(record));
+  }
+  const nullable = { ...WIRE, memo: null };
+  const out = await gate.run({ selector: TYPE, receipt: receipt(signedAs(nullable)), observedAction: nullable }, async () => 'paid');
+  assert.equal(out.packet.verdict, 'rely');
+});
+
+test('safe mode compares what a harmless action observes, too', async () => {
+  const harness = createEg1Harness({ action: { action_type: 'balance.read', account: 'acct_1' } });
+  const runtimeMonitor = createRuntimeMonitor();
+  const selector = { protocol: 'mcp', tool: 'read_balance' };
+  const gate: any = createGate({
+    trustedKeys: [harness.publicKey], approverKeys: harness.approverKeys, rpId: harness.rpId, allowedOrigins: harness.allowedOrigins,
+    allowEphemeralStore: true, runtimeMonitor,
+    manifest: {
+      '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+      actions: [{ id: 'balance', action_type: 'balance.read', receipt_required: false, assurance_class: 'software', match: selector }],
+    },
+  } as any);
+  assert.equal((await gate.check({ selector, observedAction: { account: 'acct_2' } })).reason, 'not_guarded', 'no receipt, nothing to compare with');
+  runtimeMonitor.beginExecution('unknown-cycle', null); // a divergence closes the gate
+  assert.equal((await gate.check({ selector, receipt: harness.mint(), observedAction: harness.action })).reason, 'allow');
+  const other = await gate.check({ selector, receipt: harness.mint(), observedAction: { ...harness.action, account: 'acct_2' } });
+  assert.equal(other.detail, 'different in observedAction and in the receipt: "account"');
+});
+
+test('a capability is compared with the scope its issuer signed, and a mere mention of one changes nothing', async () => {
+  const base = receipt({ capability_only: true });
+  const spend = { ...WIRE, payment_instruction_id: 'spend_1' };
+  const minted = mintCapabilityReceipt(base, {
+    issuerPrivateKey: issuer.privateKey, budget: { amount: 100, currency: 'USD' }, expiry: Date.now() + 60_000, revocationMode: 'direct',
+    secret: Buffer.alloc(32, 7), capabilityId: 'cap_1',
+    scope: { profile: CAPABILITY_SCOPE_PROFILE, operation_id_field: 'payment_instruction_id', action_digests: [capabilityActionDigest(spend)] },
+  } as any);
+  const capabilityStore = createMemoryCapabilityStore();
+  assert.equal(capabilityStore.registerCapability(minted.capabilityReceipt), true);
+  const gate = gateFor(null, { capabilityStore, capabilityTrustedIssuerKeys: [ISSUER] });
+  const capability = { capabilityReceipt: minted.capabilityReceipt, secret: minted.secret, action: { amount: 40, currency: 'USD' }, operationId: 'spend_1' };
+  const attempt = async (observedAction: object) => {
+    const out = await gate.run({ selector: TYPE, observedAction, capability }, async () => 'paid');
+    return out.ok ? 'paid' : out.capability.reason;
+  };
+  assert.equal(await attempt({ ...spend, destination: 'acct_2' }), 'capability_action_out_of_scope');
+  assert.equal(await attempt(spend), 'paid');
+  // check() alone has not matched any scope. The receipt must then sign the facts itself.
+  const checked = await gate.check({ selector: TYPE, receipt: base, observedAction: spend, capability });
+  assert.equal(checked.detail, 'not signed by the receipt: "amount", "currency", "destination", "payment_instruction_id"');
 });

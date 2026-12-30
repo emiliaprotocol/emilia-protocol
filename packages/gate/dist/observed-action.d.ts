@@ -7,6 +7,8 @@ export interface ExecutionBinding {
     signed_hash: string | null;
     observed_hash: string | null;
     '@version'?: string;
+    /** Present when no manifest listed the fields: then every field of the observation was compared. */
+    field_source?: 'observed_action';
     missing_signed_fields?: PropertyKey[];
     missing_observed_fields?: PropertyKey[];
     invalid_signed_fields?: PropertyKey[];
@@ -29,10 +31,14 @@ export declare function wholeActionDifference(receipt: any, observedAction: unkn
  * from the agent request body.
  *
  * A manifest entry lists the fields to compare (`execution_binding.required_fields`).
+ * Without such a list, every field of `observedAction` is compared: an observation that
+ * was passed is never ignored. Only without a list and without `observedAction` is there
+ * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,
+ * so a lookup that finds nothing does not switch the comparison off.
  *
  * `detail` says in words which field is missing or different.
  */
-export declare function verifyExecutionBinding({ requirement, receipt, observedAction }?: {
+export declare function verifyExecutionBinding(input?: {
     requirement?: any;
     receipt?: any;
     observedAction?: any;

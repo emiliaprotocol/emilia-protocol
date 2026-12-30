@@ -565,6 +565,7 @@ describe('Gate execution-binding — fields signed as claim.canonical_action', (
       expect(r.signed_hash).toBe(hashCanonical({ amount: 40, payee: 'acct_1' }));
       expect(r.observed_hash).toBe(r.signed_hash);
       expect(r).not.toHaveProperty('detail');
+      expect(r).not.toHaveProperty('field_source');
     }
   });
 
@@ -629,5 +630,48 @@ describe('Gate execution-binding — fields signed as claim.canonical_action', (
     const nested = { action_type: 'payment.release', details: { amount: 40, payee: 'acct_1' } };
     expect(verify({ ...CLAIM, canonical_action: nested, action_hash: approvalActionHash(nested) }, { amount: 40, payee: 'acct_1' }).missing_signed_fields)
       .toEqual(['amount', 'payee']);
+  });
+});
+
+// Without a list of required fields nothing used to be compared, although observedAction
+// was passed. Now each of its fields has to be signed.
+describe('Gate execution-binding — an observation without a list of required fields', () => {
+  const CLAIM = { action_type: 'payment.release', amount: 40, memo: null };
+  const verify = (input, claim = CLAIM) => verifyExecutionBinding({ requirement: null, receipt: { payload: { claim } }, ...input });
+
+  it('compares every field of the observation, null included', () => {
+    const r = verify({ observedAction: { amount: 40, memo: null } });
+    expect(r).toMatchObject({ ok: true, required: true, required_fields: ['amount', 'memo'], field_source: 'observed_action' });
+    expect(r.signed_hash).toBe(hashCanonical({ amount: 40, memo: null }));
+    expect(r.observed_hash).toBe(r.signed_hash);
+    expect(verify({ observedAction: { amount: 41, memo: 'x' } }).mismatched_fields).toEqual(['amount', 'memo']);
+    expect(verify({ observedAction: { amount: 40, payee: 'acct_1' } })).toMatchObject({
+      ok: false, missing_signed_fields: ['payee'], detail: 'not signed by the receipt: "payee"',
+    });
+    // On a list, null has never counted as a value.
+    expect(verify({ requirement: { execution_binding: { required_fields: ['memo'] } }, observedAction: { memo: null } }))
+      .toMatchObject({ ok: false, missing_signed_fields: ['memo'], missing_observed_fields: ['memo'] });
+  });
+
+  it.each([
+    ['nothing in it', {}, 'is empty'],
+    ['no value', undefined, 'has no value'],
+    ['null', null, 'has no value'],
+    ['a list', [CLAIM], 'is not a plain object'],
+    ['text', 'payment.release', 'is not a plain object'],
+    ['false', false, 'is not a plain object'],
+    ['a record of another class', new Date(0), 'is not a plain object'],
+    ['a symbol for a name', { amount: 40, [Symbol('memo')]: 1 }, 'has a member that is not named by text'],
+  ])('REFUSES an observation with %s', (_name, observedAction, problem) => {
+    const r = verify({ observedAction });
+    expect(r).toMatchObject({ ok: false, required: true, required_fields: [], signed_hash: null, observed_hash: null });
+    expect(r.detail).toBe(`observedAction ${problem}, so nothing can be compared`);
+  });
+
+  it('is not required only when no observation is passed at all', () => {
+    for (const requirement of [null, undefined, {}, { execution_binding: { required_fields: [] } }]) {
+      expect(verify({ requirement })).toEqual({ ok: true, required: false, required_fields: [], signed_hash: null, observed_hash: null });
+      expect(verify({ requirement, observedAction: undefined }).ok).toBe(false);
+    }
   });
 });

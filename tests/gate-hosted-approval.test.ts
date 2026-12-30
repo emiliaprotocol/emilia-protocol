@@ -41,7 +41,7 @@ import { GET as pollApproval } from '../app/api/v1/approvals/[requestId]/route.j
 import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
 import { approvalActionHash } from '../packages/require-receipt/index.js';
 import {
-  createDefaultActionControlManifest, createDefaultActionRiskManifest, createTrustedActionFirewall,
+  createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall,
 } from '../packages/gate/index.js';
 
 const FIXTURE = new URL('../packages/gate/fixtures/hosted-approvals.json', import.meta.url);
@@ -207,6 +207,25 @@ describe('a hosted payment approval at the Gate', () => {
     expect(await attempt(theirs, observed), 'the approval of another customer').toBe('receipt_rejected:audience_mismatch');
     expect(await attempt(ours, undefined), 'no facts at all').toBe('execution_binding_failed');
     expect(paid).toEqual([observed]);
+  });
+
+  it('a gate without a manifest compares every fact it is given', async () => {
+    const { key } = await hostedTrustReceipt('acme');
+    const receipt = await hostedApproval('acme');
+    const action = receipt.payload.claim.canonical_action;
+    const attempt = async (input: object) => {
+      const gate: any = createGate(trustOf('acme', key) as any);
+      const out = await gate.run({ selector: { action_type: 'payment.release' }, receipt, ...input }, async () => 'paid');
+      return out.ok ? out.result : out.body.rejected?.detail ?? out.authorization.reason;
+    };
+    expect(await attempt({ observedAction: { ...action } })).toBe('paid');
+    expect(await attempt({ observedAction: pick(action, LISTED) })).toBe('paid');
+    for (const [name, change] of OTHER_PAYMENTS) {
+      expect(await attempt({ observedAction: { ...action, ...change } }), name).toContain(JSON.stringify(Object.keys(change)[0]));
+    }
+    expect(await attempt({ observedAction: { ...action, memo: 'rush' } })).toContain('not signed by the receipt: "memo"');
+    expect(await attempt({ observedAction: {} })).toContain('observedAction is empty');
+    expect(await attempt({}), 'without observedAction only the action type is compared').toBe('paid');
   });
 });
 

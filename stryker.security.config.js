@@ -87,13 +87,18 @@ const config = {
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
+      'const listed = materialFieldsFor(requirement);',
+      'const read = byList ?',
+    ),
+    mutationRange(
+      'packages/gate/src/observed-action.ts',
       'for (const field of requiredFields) {',
       '&& !equalValue(expected.value, actual.value)) mismatched.push(key);',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
       'try { assertCanonicalJson(signedValues); } catch {',
-      'observed_hash: invalidObserved.length === 0',
+      'observed_hash: refusal === null && invalidObserved.length === 0',
     ),
     'packages/verify/src/reliance.ts:69-575',
     // .ts source, not the generated companion at the old .js path (mutants in

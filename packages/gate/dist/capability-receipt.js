@@ -16,6 +16,7 @@
 import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, timingSafeEqual, verify, } from 'node:crypto';
 import { canonicalize } from './execution-binding.js';
 import { evaluateProviderEntryGuard, providerEntryContext, requiredProviderEntryControlDomain, } from './provider-entry.js';
+import { markScopeMatched } from './scope-match.js';
 import { signAgileSet, verifyAgileSignatureSet, ML_DSA_65_PUBLIC_KEY_BYTES, } from '@emilia-protocol/verify/pq-signature-agility';
 export const CAPABILITY_RECEIPT_VERSION = 'EP-CAPABILITY-RECEIPT-v1';
 export const CAPABILITY_STATE_VERSION = 'EP-CAPABILITY-STATE-v1';
@@ -3324,6 +3325,7 @@ export async function executeWithCapability({ capabilityReceipt, secret, action,
     }
     if (!scope.ok)
         return { ok: false, reason: scope.reason, scope };
+    markScopeMatched(immutableAction);
     const domain = capabilityBudgetGuarantee(store, executionDomain);
     if (!domain.ok)
         return { ok: false, reason: domain.reason };

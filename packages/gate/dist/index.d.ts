@@ -22,6 +22,12 @@ interface GateCallOpts {
     selector?: any;
     action?: any;
     receipt?: any;
+    /**
+     * What is about to happen, from your own records, or a function that looks it up. It is
+     * compared with what the receipt signs: by the manifest's list of fields, and where no
+     * list applies, every field of it. A lookup that finds nothing is refused. Left out on
+     * a gate without a list, only the action type is compared.
+     */
     observedAction?: any;
     fieldOriginEvidence?: any;
     admissibilityProfile?: any;
@@ -394,7 +400,7 @@ interface CreateGateOptions {
     providerEntryGuard?: ProviderEntryGuard | null;
 }
 export declare function createGate({ manifest, unlistedActions, trustedKeys, audience, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
-    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
+    check: (input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -424,7 +430,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
+    run: (input: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -748,7 +754,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
     };
 };
 export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
-    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
+    check: (input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -778,7 +784,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
+    run: (input: {
         selector?: any;
         receipt?: any;
         observedAction?: any;

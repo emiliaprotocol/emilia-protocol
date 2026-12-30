@@ -1179,7 +1179,8 @@ amount-based:
 
 Each pack also defines `execution_binding.required_fields`. The executor must pass those observed
 fields from the real system of record. If the signed claim and observed mutation differ, the gate
-refuses with `execution_binding_failed` before consuming the receipt.
+refuses with `execution_binding_failed` before consuming the receipt. Anything else in
+`observedAction` is not compared: list every field that matters.
 
 **Where the receipt must sign them.** Directly in the claim (`payload.claim.amount_usd`), or in
 the action that the issuer signs as one object, `payload.claim.canonical_action`. The EMILIA hosted
@@ -1277,9 +1278,35 @@ The reliance packet of a call that ran without a receipt, listed or not, says
 `do_not_rely` and names the reason (`not_guarded`). It never states that a
 receipt was present, was strong enough or was used up.
 
+### A gate without a manifest
+
 A gate built without any manifest asks a receipt for every call and compares it
 with the `action_type` of the selector. A selector without one is refused
 (`action_not_named`), because a receipt for any other action would fit it.
+
+Pass `observedAction` as well. Without a list of fields, Gate compares every field in
+it: the receipt must sign each one, with the same value. A field that the receipt does
+not sign, an empty `observedAction` and one that is `undefined` or `null`, such as a
+lookup that found nothing, are refused (`execution_binding_failed`).
+
+```js
+import { createGate } from '@emilia-protocol/gate';
+
+const gate = createGate(trust);
+const payment = await paymentSystem.describe('pi_123'); // the facts, from your own records
+
+const out = await gate.run({
+  selector: { action_type: 'payment.release', assurance_class: 'class_a' },
+  receipt,
+  observedAction: payment,
+}, () => paymentSystem.release(payment));
+```
+
+**What is not compared.** Leave `observedAction` out, and only the action type is: an
+approval of $200 for one payee then also runs a payment of any other amount to anybody
+else. Leave a single field out of it, and nobody notices when the receipt signs another
+value there. A manifest with `required_fields` closes both gaps, because there a field
+that is missing is a refusal.
 
 ## Framework adapters
 
@@ -1370,6 +1397,9 @@ server.tool('release_payment', gateMcpTool(
 // No valid receipt -> a structured MCP error ({ isError, _emilia.challenge }).
 // On success -> the tool result with { _emilia: { execution, reliance } } attached.
 ```
+
+`observedAction` may be async. Without it the tool's arguments are compared, and those are what
+the agent says: look the action up in your own system where you can.
 
 `gateMcpTools(gate, { toolName: handler })` wraps several tools at once. Each needs
 a manifest entry; a harmless one says `receipt_required: false`.

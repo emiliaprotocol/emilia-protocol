@@ -24,8 +24,22 @@
  *
  * Receipt resolution order (override with opts.receipt): args._emilia_receipt,
  * args.emilia_receipt, then a base64 string in args._emilia_receipt_b64.
+ *
+ * The gate compares `observedAction` with what the receipt signs. Give a function
+ * that looks the action up in your own system. Without one, the tool's arguments
+ * are compared, and those are what the agent says.
  */
 import { parseReceiptCarrier } from '@emilia-protocol/require-receipt';
+/** The members of the arguments that carry a receipt. They are proof, not facts of the action. */
+const RECEIPT_CARRIERS = ['_emilia_receipt', 'emilia_receipt', '_emilia_receipt_b64'];
+function argumentsAsFacts(args) {
+    if (!args || typeof args !== 'object' || !RECEIPT_CARRIERS.some((name) => Object.hasOwn(args, name)))
+        return args;
+    const members = Object.getOwnPropertyDescriptors(args);
+    for (const name of RECEIPT_CARRIERS)
+        delete members[name];
+    return Object.create(Object.getPrototypeOf(args), members);
+}
 function resolveReceipt(args, opts) {
     if (typeof opts.receipt === 'function')
         return opts.receipt(args);
@@ -49,7 +63,8 @@ function resolveReceipt(args, opts) {
  * @param {string} [o.tool]   the MCP tool name (matched against the manifest)
  * @param {string} [o.protocol='mcp']
  * @param {string} [o.action] explicit action_type (else resolved by the manifest from {protocol,tool})
- * @param {object|function} [o.observedAction] the system-of-record facts to bind (default: the tool args)
+ * @param {object|function} [o.observedAction] the system-of-record facts to bind, or a function,
+ *   also an async one, that looks them up (default: the tool args without the receipt)
  * @param {object|function} [o.receipt] override receipt resolution
  * @param {function} handler the real tool implementation (args, extra) => result
  * @returns {function} a gated MCP tool handler
@@ -84,10 +99,11 @@ export function gateMcpTool(gate, o = {}, handler) {
         let receipt;
         let observedAction;
         try {
-            receipt = resolveReceipt(args, o);
-            observedAction = typeof o.observedAction === 'function'
+            // Both may be looked up. A promise is neither a receipt nor an action, so wait for each.
+            receipt = await resolveReceipt(args, o);
+            observedAction = await (typeof o.observedAction === 'function'
                 ? o.observedAction(args, extra)
-                : (o.observedAction ?? args);
+                : (o.observedAction ?? argumentsAsFacts(args)));
         }
         catch {
             return refused('receipt_boundary_failed');

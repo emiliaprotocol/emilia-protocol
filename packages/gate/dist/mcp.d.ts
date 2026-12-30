@@ -22,6 +22,10 @@
  *
  * Receipt resolution order (override with opts.receipt): args._emilia_receipt,
  * args.emilia_receipt, then a base64 string in args._emilia_receipt_b64.
+ *
+ * The gate compares `observedAction` with what the receipt signs. Give a function
+ * that looks the action up in your own system. Without one, the tool's arguments
+ * are compared, and those are what the agent says.
  */
 type Obj = Record<string, any>;
 type GateMcpToolOptions = {
@@ -38,7 +42,8 @@ type GateMcpToolOptions = {
  * @param {string} [o.tool]   the MCP tool name (matched against the manifest)
  * @param {string} [o.protocol='mcp']
  * @param {string} [o.action] explicit action_type (else resolved by the manifest from {protocol,tool})
- * @param {object|function} [o.observedAction] the system-of-record facts to bind (default: the tool args)
+ * @param {object|function} [o.observedAction] the system-of-record facts to bind, or a function,
+ *   also an async one, that looks them up (default: the tool args without the receipt)
  * @param {object|function} [o.receipt] override receipt resolution
  * @param {function} handler the real tool implementation (args, extra) => result
  * @returns {function} a gated MCP tool handler
