@@ -135,7 +135,7 @@ The `protocol_events` table is the primary investigation tool. Every trust-chang
 
 Key columns:
 - `event_id`: unique event identifier
-- `aggregate_type`: `receipt`, `commit`, `dispute`, `report`, `handshake`
+- `aggregate_type`: `receipt`, `commit`, `dispute`, `report`, `handshake`, `signoff`, `continuity`, `eye`
 - `aggregate_id`: the entity's ID for this aggregate
 - `command_type`: which of the 17 command types produced this event
 - `payload_hash`: SHA-256 of the canonical input payload
