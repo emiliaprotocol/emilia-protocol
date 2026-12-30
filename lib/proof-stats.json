@@ -21,7 +21,7 @@
     "coveredModelActions": 28,
     "actionCompleteModels": 1,
     "formalMutationOperators": 51,
-    "evidenceSha256": "6c3c1840b01ac1600ffbd555f8697d1666bfed0984cabaebf73913d9a8966ff6",
+    "evidenceSha256": "afcb10a8a24946459d661fbb272803d09fd0e551956bfad8ce4b43e0d9ec01a2",
     "boundary": "selected model/runtime scenarios under explicit projection relations; not a mechanized implementation refinement proof"
   },
   "formalEvidenceCoverage": {

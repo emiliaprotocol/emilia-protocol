@@ -274,7 +274,7 @@
     },
     {
       "path": "packages/verify/dist/index.js",
-      "sha256": "0270cec2dbfb07f82331f4947a94f0dc98e25d47c292aee2fb09cc879ca7d3f1"
+      "sha256": "881ead4c9ab9a76a72994559f534cc4bfc8aef250609f43f6fb7c769178adf13"
     },
     {
       "path": "packages/verify/dist/initiator-attestation.js",
@@ -526,7 +526,7 @@
     },
     {
       "path": "packages/verify/src/index.ts",
-      "sha256": "90714d6b5c6714fe68c48011fe6f55aec8051cdfaf076291cb3c39c632296c9f"
+      "sha256": "319bd8025b6aebba552a7b261ec9dcbe20eba60b003fd8fd923cb12f9a6f0a4d"
     },
     {
       "path": "packages/verify/src/initiator-attestation.ts",
