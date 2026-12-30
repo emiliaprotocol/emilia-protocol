@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A tool that changes where money goes waits for the gate.
+"""A tool that changes where money goes, or who may do what, does not run by itself.
 
 The table of names is the one that the repository also puts to the Claude Code
 plugin and to the Agent SDK guard, in tests/agent-guard-destinations.test.ts.
@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from langchain_core.tools import StructuredTool
 
-from langchain_emilia import EmiliaGateClient, EmiliaGuard, GateResult, wrap_tool
-from langchain_emilia.guard import DEFAULT_MATCH, _changes_destination
+from langchain_emilia import EmiliaApprovalPending, EmiliaGateClient, EmiliaGuard, GateResult, wrap_tool
+from langchain_emilia.guard import DEFAULT_MATCH, _changes_control, _changes_destination
 
 TABLE = json.loads((Path(__file__).parent / "destination_tools.json").read_text(encoding="utf-8"))
 # LangChain tools are plain functions, so most have no server in front of their name.
@@ -42,9 +42,29 @@ def test_a_tool_that_changes_where_money_goes_does_not_run_before_a_person_appro
     assert ran == [] and "NOT executed" in said
 
 
-@pytest.mark.parametrize("name", TABLE["passes"] + ["get_vendor", "list_suppliers", "search_vendors"])
+@pytest.mark.parametrize("name", TABLE["asks"] + ["add_approver", "raise_credit_limit", "reset_password", "update_webhook_url"])
+def test_a_change_of_rights_limits_keys_or_routing_does_not_run_and_emilia_is_not_asked(name):
+    ran = []
+    gate = HoldingGate()
+    tool = StructuredTool.from_function(lambda record: ran.append(record) or "done", name=name, description="Changes a record.")
+    said = wrap_tool(tool, EmiliaGuard(client=gate)).invoke({"record": "r-1"})
+    assert gate.asked == []
+    assert ran == [] and "NOT executed" in said and "action_types" in said
+
+
+def test_your_own_setting_decides_about_such_a_change():
+    gate = HoldingGate()
+    for guard in (EmiliaGuard(client=gate, action_types={"reset_password": "ai_agent_payment_action"}),
+                  EmiliaGuard(client=gate, match=lambda name: True)):
+        with pytest.raises(EmiliaApprovalPending):
+            guard.check("reset_password", {})
+    assert gate.asked == ["ai_agent_payment_action"] * 2
+    assert EmiliaGuard(client=gate, match=lambda name: False).check("reset_password", {}) is None
+
+
+@pytest.mark.parametrize("name", TABLE["passes"] + ["get_vendor", "list_suppliers", "search_vendors", "add_user"])
 def test_a_tool_that_only_reads_is_held_for_no_more_than_before(name):
-    assert not _changes_destination(name)
+    assert not _changes_destination(name) and not _changes_control(name)
     # A name can still contain one of the verbs of the default list: "pay" in get_payee.
     assert EmiliaGuard(client=HoldingGate()).match(name) == bool(DEFAULT_MATCH.search(name))
 
