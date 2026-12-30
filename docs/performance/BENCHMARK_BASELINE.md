@@ -1,25 +1,24 @@
 # Performance Benchmark Baseline
 
-This document records the official performance baseline for the EMILIA Protocol.
-All SLOs below are enforced as k6 thresholds in `.github/workflows/k6.yml` and in
-`tests/k6/baseline.ts`. A regression that breaks any threshold must be investigated
-before merging.
+This document holds the performance targets for the EMILIA Protocol, the limits
+that CI enforces, and what was measured. **The targets are not met.**
 
-## Environment
+## Environment of the March 2026 tests
 
 | Attribute | Value |
 |-----------|-------|
-| Date | 2026-03-28 |
+| Date | 2026-03-28 and 2026-03-29 |
 | Platform | Vercel Pro (pdx1) |
 | Database | Supabase (us-west-2, pooler mode) |
 | Cache | Upstash Redis (us-west-1, 256 MB) |
 | Protocol version | EP/1.1-v2 |
 | Test tool | k6 v0.54 |
 
-## SLO Targets
+## Targets
 
-These targets apply to every production deployment. The k6 CI workflow fails
-if any threshold is violated under the smoke load (5 VUs, 30s).
+No test enforces these targets. Those for creating a handshake equal the
+code-path targets in [BENCHMARK_RESULTS.md](../architecture/BENCHMARK_RESULTS.md),
+which leave out the database.
 
 | Route | p50 | p95 | p99 | Error rate |
 |-------|-----|-----|-----|------------|
@@ -28,22 +27,40 @@ if any threshold is violated under the smoke load (5 VUs, 30s).
 | `POST /api/receipts/submit` | < 80ms | < 200ms | < 500ms | < 1% |
 | `POST /api/signoff/challenge` | < 80ms | < 200ms | < 500ms | < 1% |
 
-## Verified Results (2026-03-28)
+## Limits in CI
 
-Full staircase load test: 10 → 500 VUs, 60s per step.
-See `docs/operations/PERFORMANCE_PROOF.md` for the full optimization history.
+The daily smoke test (`.github/workflows/k6.yml`, `tests/k6/baseline.ts`) sends
+the requests of one virtual user to the live site for 30 seconds. It fails when
+1% of the requests fail, or when a route needs more server time than this:
 
-### POST /api/handshake (4th optimization round, production)
+| Route | p95 | p99 |
+|-------|-----|-----|
+| `POST /api/handshake` (create) | 1,500ms | 2,500ms |
+| `POST /api/trust/evaluate` | 2,500ms | 3,500ms |
 
-| Metric | Result |
-|--------|--------|
-| p50    | 41ms   |
-| p95    | 87ms   |
-| p99    | 142ms  |
-| Error rate | 0.0% |
-| Req/s  | 214    |
+Each run prints what it measured. A run that breaks a limit must be
+investigated; see [Regression Policy](#regression-policy).
 
-All SLO targets met at 500 VUs sustained.
+## Measured Results
+
+These are the results for creating a handshake in the load tests of 28 and 29
+March 2026, from [PERFORMANCE_PROOF.md](../operations/PERFORMANCE_PROOF.md). The
+note at the top of that document says what has changed since.
+
+| Test | p50 | p90 | p95 | Succeeded |
+|------|-----|-----|-----|-----------|
+| Part of the 7-step signoff flow, 50 VUs | 253ms | 336ms | not recorded | 100% |
+| Create only, 50 VUs | 236ms | 364ms | 575ms | 83% |
+| Create only, 10 → 500 VUs | 468ms | not recorded | not recorded | 86.6% |
+
+### Withdrawn figures
+
+Until 30 December 2026 this document gave two other results for creating a
+handshake: a p95 of 87ms at 500 VUs with no errors on 28 March 2026 (p50 41ms,
+p99 142ms), and a p95 of 420ms on 15 March 2026. There is no raw data for either.
+The workflow that stores k6 results ran for the first time on 5 May 2026. For the
+test that the 87ms was said to come from, PERFORMANCE_PROOF.md recorded a p50 of
+478ms, a p90 of 20,145ms and 95.4% success. Do not use the withdrawn figures.
 
 ## Regression Policy
 
@@ -97,10 +114,3 @@ k6 run tests/k6/staircase.ts \
   -e API_KEY="${EP_PERF_API_KEY}" \
   -e ENTITY_ID=perf-test-entity-001
 ```
-
-## History
-
-| Date | Version | p95 (handshake create) | Notes |
-|------|---------|------------------------|-------|
-| 2026-03-28 | EP/1.1-v2 | 87ms | Optimized (batch insert, connection pooler, Redis pipeline) |
-| 2026-03-15 | EP/1.1-v1 | 420ms | Baseline before optimization (7 serial DB calls) |
