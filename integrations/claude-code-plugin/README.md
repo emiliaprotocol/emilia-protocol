@@ -56,20 +56,22 @@ payments or email server) tries to move money or send something, the hook:
 
 1. **mints** a pre-action Trust Receipt (server-side policy engine decides),
 2. **opens a signoff** for the person named in `EP_APPROVER_ID`,
-3. **blocks briefly** while they approve on their device (up to
-   `EP_SIGNOFF_TIMEOUT_S`, default 30s and capped at 60s),
-4. returns `ask` with the receipt reference so the operator reviews the exact
-   native command before proceeding. Verify the receipt offline with
-   `npx @emilia-protocol/verify`.
+3. returns `ask` with the receipt reference and the approver's link,
+   `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA does not send
+   them this link, so pass it on. Confirm only once that page says the signoff has
+   been approved, and review the exact native command before you do. Verify the
+   receipt offline with `npx @emilia-protocol/verify`.
 
-The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
-does not send them this link. The hook shows it only once the time to decide is
-over, in its prompt, and a repeated call opens a new signoff.
+Claude Code shows a hook's message only when the hook has ended, so this one does
+not wait for the approver before it asks you. Set `EP_SIGNOFF_TIMEOUT_S` to make it
+wait up to that many seconds, at most 60: a rejection in that time returns `deny`,
+but the link appears only once the wait is over. A repeated call opens a new signoff.
 
 ## Proven against production
 
 This flow ran end-to-end against the live API on 2026-06-10, before the service
-required a signoff request to name its approver: a simulated
+required a signoff request to name its approver, and with a hook that waited for
+the decision: a simulated
 `mcp__payments__create_wire_transfer` for **$82,000** was intercepted, a Trust
 Receipt was minted by the formally-verified policy engine, a real signoff
 opened, the hook polled, no human approved, and it returned:

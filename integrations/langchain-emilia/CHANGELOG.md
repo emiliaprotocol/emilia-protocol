@@ -10,6 +10,9 @@
   without a `sha256:` prefix. The guard refused every call that was allowed.
 - Leave `amount` out of the receipt request when the call has none. The service
   refuses `null`, so such a call did not get a receipt.
+- Give the approver's link as soon as the signoff is open: in the new event
+  `signoff_opened`, and as a warning of the Python logger `langchain_emilia`. It
+  used to appear only once the time to decide was over. EMILIA does not send it.
 - Stop telling the agent to repeat a call after a late approval. A repeated call
   opens a new signoff.
 

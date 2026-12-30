@@ -30,9 +30,11 @@ const BASE_URL  = process.env.EP_BASE_URL || 'https://www.emiliaprotocol.ai';
 const API_KEY   = process.env.EP_API_KEY || '';
 const ORG_ID    = process.env.EP_ORG_ID || '';
 const APPROVER_ID = process.env.EP_APPROVER_ID || '';
+// How long to wait for the approver before asking the user. Claude Code shows a hook's
+// message only when the hook has ended, so a wait holds back the approver's link.
 const requestedTimeout = Number(process.env.EP_SIGNOFF_TIMEOUT_S);
 const TIMEOUT_S = Math.min(
-  Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : 30,
+  Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : 0,
   60,
 );
 const POLL_MS   = 3000;
@@ -262,7 +264,8 @@ try {
       emit('deny', `EMILIA — a named human REJECTED this action. receipt ${mint.receipt_id}. Do not proceed.`);
     }
   }
-  emit('ask', `EMILIA — signoff timed out after ${TIMEOUT_S}s. Approve at ${url}, or confirm manually. Failing closed.`);
+  emit('ask', `EMILIA — ${APPROVER_ID} has to approve ${label}. receipt ${mint.receipt_id}. `
+    + `Send them this link, and confirm only once that page says the signoff has been approved: ${url}`);
 } catch (err) {
   // Network down, API error, anything: fail closed to a human prompt.
   emit('ask', `EMILIA unreachable (${err.message}) — failing closed. Confirm a human intends: ${label}.`);

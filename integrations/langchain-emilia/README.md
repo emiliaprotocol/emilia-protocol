@@ -51,9 +51,12 @@ cannot be its own approver. The service consumes an approval only while the appr
 holds an active authority in your organization's registry.
 
 The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
-does not send them this link. The guard gives it in the tool's output once the time to
-decide is over, or at once with `wait_for_approval=False`. A repeated call opens a new
-signoff, so only an approval given while the guard waits lets the tool run.
+does not send them this link, so pass it on while the guard waits. The guard gives it as
+soon as the signoff is open: to `on_event`, as `signoff_url` of the event
+`signoff_opened`, and as a warning of the Python logger `langchain_emilia`, which goes to
+standard error unless your application configures logging. With `wait_for_approval=False`
+it is in the tool's output at once. A repeated call opens a new signoff, so only an
+approval given while the guard waits lets the tool run.
 
 ## Why this is an executor-side precondition, not an "approval tool"
 
@@ -85,7 +88,7 @@ for r in guard.records:
 | `action_types` | auto | map tool name → EP `action_type` (see `ACTION_TYPES`) |
 | `wait_for_approval` | `True` | block (≤ timeout) while the human approves; `False` = hold the call at once and surface the signoff URL |
 | `return_errors` | `True` | denials become tool output for the model; `False` = raise `EmiliaDenied` / `EmiliaApprovalPending` |
-| `on_event` | `None` | callback for `observed/allowed/executed/denied/pending/unreachable/indeterminate` events (SIEM hook) |
+| `on_event` | `None` | callback for `observed/signoff_opened/allowed/executed/denied/pending/unreachable/indeterminate` events (SIEM hook) |
 
 `EmiliaGateClient(api_key, org_id, base_url, signoff_timeout_s=280, poll_interval_s=3, approver_id=None)`
 reads `EP_API_KEY` / `EP_ORG_ID` / `EP_BASE_URL` / `EP_APPROVER_ID` from the environment by default.

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import Any, Callable, Iterable, Optional
@@ -40,6 +41,7 @@ DEFAULT_MATCH = re.compile(
     r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice"
     r"|bank|beneficiary|payee)", re.I)
 
+_log = logging.getLogger("langchain_emilia")
 _BANKISH = re.compile(r"bank|account|payee|beneficiary|remittance", re.I)
 _AMOUNT_KEYS = ("amount", "value", "total", "amount_usd")
 
@@ -124,6 +126,12 @@ class EmiliaGuard:
                     return float(v)
         return None
 
+    def _signoff_opened(self, tool_name: str, digest: str, opened: GateResult) -> None:
+        """Give the approver's link while the guard waits, not only after it."""
+        self._emit({"event": "signoff_opened", "tool": tool_name, "digest": digest,
+                    "receipt_id": opened.receipt_id, "signoff_url": opened.signoff_url})
+        _log.warning("EMILIA — %s has to approve %s: %s", self.client.approver_id, tool_name, opened.signoff_url)
+
     # -- the precondition --------------------------------------------------------
 
     def check(self, tool_name: str, args: Any) -> Optional[GateResult]:
@@ -149,6 +157,7 @@ class EmiliaGuard:
                 amount=self._amount_from(args),
                 comment=f"LangChain tool {tool_name}",
                 wait_for_approval=self.wait_for_approval,
+                on_signoff=lambda opened: self._signoff_opened(tool_name, digest, opened),
             )
         except EmiliaConfigError:
             raise

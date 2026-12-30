@@ -19,16 +19,19 @@ class FakeGate(EmiliaGateClient):
     """Client whose gate() is scripted — exercises guard/tool layers only."""
 
     def __init__(self, results):
-        super().__init__(api_key="ep_test", org_id="org-test")
+        super().__init__(api_key="ep_test", org_id="org-test", approver_id="ep:approver:test")
         self.results = list(results)
+        self.opened = None  # the signoff that gate() opens before it answers
         self.gate_calls = []
         self.attest_calls = []
         self.attest_observations = []
         self.attest_error = None
 
-    def gate(self, action_type, target, amount=None, comment="", wait_for_approval=True):
+    def gate(self, action_type, target, amount=None, comment="", wait_for_approval=True, on_signoff=None):
         self.gate_calls.append({"action_type": action_type, "target": target, "amount": amount})
         step = self.results.pop(0)
+        if self.opened:
+            on_signoff(self.opened)
         if isinstance(step, Exception):
             raise step
         if isinstance(step, GateResult) and step.decision == "allow":
@@ -107,6 +110,19 @@ def test_pending_blocks_and_surfaces_signoff_url():
     assert "signoff/sig_1" in out
     # Every call mints a new receipt, so a late approval does not help the next call.
     assert "A repeated call asks for a new approval" in out
+
+
+def test_gives_the_approvers_link_before_the_decision(caplog):
+    link = "https://www.emiliaprotocol.ai/signoff/sig_1"
+    fake = FakeGate([allowed("tr_ok")])
+    fake.opened = GateResult("pending", "tr_ok", "sig_1", link)
+    guard = EmiliaGuard(client=fake)
+    wrap_tool(make_transfer([]), guard).invoke({"amount": 82000.0, "beneficiary": "Northwind"})
+
+    assert [record["event"] for record in guard.records] == ["signoff_opened", "allowed", "executed"]
+    assert guard.records[0]["signoff_url"] == link
+    assert guard.records[0]["receipt_id"] == "tr_ok"
+    assert caplog.messages == [f"EMILIA — ep:approver:test has to approve transfer_funds: {link}"]
 
 
 def test_gate_unreachable_fails_closed():

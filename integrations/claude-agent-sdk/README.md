@@ -49,8 +49,10 @@ own device. Nobody else can decide, and the identity behind `EP_API_KEY` cannot 
 its own approver.
 
 The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
-does not send them this link. The guard gives it only once the time to decide is over,
-in its answer to the call, and a repeated call opens a new signoff.
+does not send them this link, so pass it on while the guard waits. The guard logs it as
+soon as the signoff is open, as a warning of the Python logger `emilia`. That goes to
+standard error unless your application configures logging, and a handler of your own can
+send it to the approver. A repeated call opens a new signoff.
 
 Compared with the plugin:
 

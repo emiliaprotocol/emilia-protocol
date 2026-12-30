@@ -75,6 +75,22 @@ def test_signoff_approved_after_polling():
     assert c.calls[-1][0].endswith("/tr_s1/consume")
 
 
+def test_gives_the_approvers_link_before_it_waits():
+    c = ScriptedClient([
+        mint("tr_link", signoff_required=True),
+        {"signoff_id": "sig_link"},
+        {"receipt_status": "approved"},
+        consumed("tr_link"),
+    ])
+    opened = []
+    r = c.gate("ai_agent_payment_action", "t#link", on_signoff=lambda pending: opened.append((pending, len(c.calls))))
+    [(pending, requests)] = opened
+    assert pending.decision == "pending" and pending.receipt_id == "tr_link"
+    assert pending.signoff_url.endswith("/signoff/sig_link")
+    assert requests == 2  # mint and signoff request, no poll yet
+    assert r.decision == "allow"
+
+
 def test_signoff_rejected_by_human():
     c = ScriptedClient([
         mint("tr_s2", signoff_required=True),

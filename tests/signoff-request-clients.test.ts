@@ -6,9 +6,10 @@
  * Their own tests put a stub in the place of the service. So nobody noticed when the
  * service began to require approver_id and these clients could no longer get a signoff.
  * Here each client runs as it ships, over HTTP, until a named approver has decided with
- * a passkey. A change on one side that the other side does not know fails this file.
+ * a passkey. The approver knows only the link that the client has shown. A change on one
+ * side that the other side does not know fails this file.
  */
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -28,15 +29,33 @@ const APPROVER = 'ep:approver:jchen-controller';
 type Settings = Record<string, string>;
 /** The arguments of the guarded call. */
 type Call = Record<string, unknown>;
+/** Somebody passes the link that a client has shown on to the approver, who decides. */
+type PassOn = (link: string) => Promise<void>;
+const LINK = /https?:\/\/\S+\/signoff\/sig_[0-9a-f]{32}/;
 
-function run(command: string, args: string[], settings: Settings, input: unknown): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { cwd: root, env: { PATH: process.env.PATH!, ...settings } }, (error, output) => {
-      if (error) reject(error); else resolve(output);
-    });
-    child.stdin!.end(JSON.stringify(input));
+/** Runs a program to its end. A link that it logs is passed on while it still runs. */
+async function run(command: string, args: string[], settings: Settings, input: unknown, passOn?: PassOn): Promise<string> {
+  const child = spawn(command, args, { cwd: root, env: { PATH: process.env.PATH!, ...settings } });
+  child.stdin.end(JSON.stringify(input));
+  let output = '';
+  let log = '';
+  let decided: Promise<void> | undefined;
+  child.stdout.setEncoding('utf8').on('data', (text) => { output += text; });
+  child.stderr.setEncoding('utf8').on('data', (text) => {
+    log += text;
+    const link = LINK.exec(log)?.[0];
+    if (!link || !passOn || decided) return;
+    decided = passOn(link);
+    decided.catch(() => child.kill()); // It would wait in vain.
   });
+  const code = await new Promise((resolve, reject) => { child.on('close', resolve).on('error', reject); });
+  await decided;
+  if (code !== 0) throw new Error(`${command} ended with ${code}: ${log}`);
+  return output;
 }
+
+/** The text of a page, as a person reads it. */
+const readPage = async (link: string) => (await (await fetch(link)).text()).replace(/<[^>]+>/g, ' ');
 
 const python = (program: string) => ['-B', '-c', program];
 const preToolUse = (call: Call) => ({ hook_event_name: 'PreToolUse', tool_name: 'mcp__payments__pay', tool_input: call });
@@ -63,7 +82,7 @@ class TransferFunds:
     def run(self, payload, callbacks=None):
         return "the tool ran"
 
-guard = EmiliaGuard(client=EmiliaGateClient(poll_interval_s=0.05))
+guard = EmiliaGuard(client=EmiliaGateClient(signoff_timeout_s=20, poll_interval_s=0.05))
 try:
     print(wrap_tool(TransferFunds(), guard)._run(**json.load(sys.stdin)))
 except tools.ToolException as held:
@@ -71,8 +90,8 @@ except tools.ToolException as held:
 print(*[record["event"] for record in guard.records])
 `;
 
-/** An agent that asks for approval and then polls, as the tool tells it to. */
-async function mcpAgent(settings: Settings, call: Call): Promise<string> {
+/** An agent that asks for approval, passes on the link and then polls, as the tool tells it to. */
+async function mcpAgent(settings: Settings, call: Call, passOn?: PassOn): Promise<string> {
   const agent = new Client({ name: 'test-agent', version: '1' });
   await agent.connect(new StdioClientTransport({ command: process.execPath, args: ['mcp-server/bundle.js'], cwd: root, env: { PATH: process.env.PATH!, ...settings } }));
   const use = async (name: string, input: Call) => ((await agent.callTool({ name, arguments: input })) as any).content[0].text as string;
@@ -81,6 +100,7 @@ async function mcpAgent(settings: Settings, call: Call): Promise<string> {
       organization_id: settings.EP_ORG_ID, action_type: 'ai_agent_payment_action', target_resource_id: 'invoice-1', ...call,
     });
     const receipt_id = /^receipt_id: (.+)$/m.exec(text)?.[1];
+    if (receipt_id) await passOn!(/^approve_at: (.+)$/m.exec(text)![1]);
     for (let state = 'PENDING'; receipt_id && state.startsWith('PENDING'); await sleep(50)) {
       state = await use('ep_check_signoff', { receipt_id });
       text += `\n${state}`;
@@ -91,25 +111,33 @@ async function mcpAgent(settings: Settings, call: Call): Promise<string> {
   }
 }
 
-/** How to put a call to each client, and how it words what became of the call. */
-const clients: Record<string, { put: (settings: Settings, call: Call) => Promise<string>; approved: RegExp; rejected: RegExp; held: RegExp }> = {
+/** The plugin's guard answers at once. Its user passes on the link, and later looks there. */
+async function claudeCodeUser(settings: Settings, call: Call, passOn?: PassOn): Promise<string> {
+  const answer = await run(process.execPath, ['integrations/claude-code-plugin/hooks/guard.mjs'], settings, preToolUse(call));
+  const link = LINK.exec(answer)?.[0];
+  if (!link) return answer;
+  await passOn!(link);
+  return `${answer}\n${await readPage(link)}`;
+}
+
+/** How to put a call to each client, and how one learns there what became of the call. */
+const clients: Record<string, { put: (settings: Settings, call: Call, passOn?: PassOn) => Promise<string>; approved: RegExp; rejected: RegExp; held: RegExp }> = {
   'Agent SDK guard': {
-    put: (settings, call) => run('python3', python(AGENT_SDK_APPLICATION), settings, preToolUse(call)),
+    put: (settings, call, passOn) => run('python3', python(AGENT_SDK_APPLICATION), { EP_SIGNOFF_TIMEOUT_S: '20', ...settings }, preToolUse(call), passOn),
     approved: /"allow".*APPROVED by a named human/,
     rejected: /"deny".*a named human REJECTED/,
     held: /"ask".*EMILIA was not asked.*Set EP_APPROVER_ID/,
   },
-  // This guard asks its own user even after an approval, and never answers allow.
   'Claude Code plugin guard': {
-    put: (settings, call) => run(process.execPath, ['integrations/claude-code-plugin/hooks/guard.mjs'], settings, preToolUse(call)),
-    approved: /"ask".*received a named-human approval/,
-    rejected: /"deny".*a named human REJECTED/,
+    put: claudeCodeUser,
+    approved: /"ask".*ep:approver:jchen-controller has to approve mcp__payments__pay[^]*This signoff has been approved/,
+    rejected: /"ask".*ep:approver:jchen-controller has to approve mcp__payments__pay[^]*This signoff was rejected/,
     held: /"ask".*EMILIA was not asked.*Set EP_APPROVER_ID/,
   },
   // This one also consumes the receipt before the tool runs, and attests the execution after it.
   'LangChain guard': {
-    put: (settings, call) => run('python3', python(LANGCHAIN_APPLICATION), settings, call),
-    approved: /^the tool ran\nallowed executed$/m,
+    put: (settings, call, passOn) => run('python3', python(LANGCHAIN_APPLICATION), settings, call, passOn),
+    approved: /^the tool ran\nsignoff_opened allowed executed$/m,
     rejected: /BLOCKED: rejected by the named approver\. transfer_funds was NOT executed/,
     held: /Set EP_APPROVER_ID.*transfer_funds was NOT executed/,
   },
@@ -123,12 +151,10 @@ const clients: Record<string, { put: (settings: Settings, call: Call) => Promise
 
 // ── The tests ───────────────────────────────────────────────────────────────
 
-/** A running service, an organization on it, and what its approver answers. */
-async function setting({ onTestFinished }: TestContext, decision: 'approved' | 'rejected' | 'nothing' = 'nothing') {
+/** A running service, and an organization on it with an agent and an approver. */
+async function setting({ onTestFinished }: TestContext) {
   const organization = await signUp(APPROVER);
-  const service = await startService(async (signoffId) => {
-    if (decision !== 'nothing') await organization.decide(signoffId, decision);
-  });
+  const service = await startService();
   onTestFinished(service.stop);
   const settings = { EP_BASE_URL: service.url, EP_API_KEY: organization.apiKey, EP_ORG_ID: organization.organizationId };
   const asked = () => service.exchanges.find(({ request }) => request === 'POST /api/v1/signoffs/request');
@@ -138,8 +164,8 @@ async function setting({ onTestFinished }: TestContext, decision: 'approved' | '
 
 describe.concurrent.each(Object.entries(clients))('%s', { timeout: 60_000 }, (_, client) => {
   it('gets its signoff approved by the named approver', async (test) => {
-    const { settings, exchanges, asked, refused } = await setting(test, 'approved');
-    const outcome = await client.put({ ...settings, EP_APPROVER_ID: APPROVER }, { amount: 82000 });
+    const { organization, settings, exchanges, asked, refused } = await setting(test);
+    const outcome = await client.put({ ...settings, EP_APPROVER_ID: APPROVER }, { amount: 82000 }, (link) => organization.decide(link, 'approved'));
 
     expect(refused()).toEqual([]);
     expect(exchanges[0]).toMatchObject({ request: 'POST /api/v1/trust-receipts', sent: { amount: 82000 }, answer: { required_assurance: 'A' } });
@@ -148,8 +174,8 @@ describe.concurrent.each(Object.entries(clients))('%s', { timeout: 60_000 }, (_,
   });
 
   it('hears a rejection, for a call without an amount', async (test) => {
-    const { settings, exchanges, refused } = await setting(test, 'rejected');
-    const outcome = await client.put({ ...settings, EP_APPROVER_ID: APPROVER }, {});
+    const { organization, settings, exchanges, refused } = await setting(test);
+    const outcome = await client.put({ ...settings, EP_APPROVER_ID: APPROVER }, {}, (link) => organization.decide(link, 'rejected'));
 
     expect(refused()).toEqual([]);
     expect(exchanges[0].sent).not.toHaveProperty('amount');
@@ -165,19 +191,35 @@ describe.concurrent.each(Object.entries(clients))('%s', { timeout: 60_000 }, (_,
   });
 });
 
+// With EP_SIGNOFF_TIMEOUT_S the plugin's guard waits first. Nobody sees the link meanwhile,
+// so this approver has learned of the signoff in another way.
+describe.concurrent('Claude Code plugin guard, told to wait for the decision', { timeout: 60_000 }, () => {
+  it.for([
+    { decision: 'approved', answer: /"ask".*received a named-human approval/ },
+    { decision: 'rejected', answer: /"deny".*a named human REJECTED/ },
+  ] as const)('hears that it is $decision', async ({ decision, answer }, test) => {
+    const { url, organization, settings, asked, refused } = await setting(test);
+    const outcome = clients['Claude Code plugin guard'].put({ ...settings, EP_APPROVER_ID: APPROVER, EP_SIGNOFF_TIMEOUT_S: '20' }, { amount: 82000 });
+    await expect.poll(asked, { timeout: 10_000 }).toBeDefined();
+    await organization.decide(`${url}/signoff/${asked()!.answer.signoff_id}`, decision);
+
+    expect(await outcome).toMatch(answer);
+    expect(refused()).toEqual([]);
+  });
+});
+
 describe.concurrent('MCP server, on who names the approver', { timeout: 60_000 }, () => {
-  it('takes the agent\'s approver_id where EP_APPROVER_ID is not set, and gives the approver\'s link', async (test) => {
-    const { url, settings, asked } = await setting(test, 'approved');
-    const outcome = await mcpAgent(settings, { approver_id: APPROVER });
+  it('takes the agent\'s approver_id where EP_APPROVER_ID is not set', async (test) => {
+    const { organization, settings, asked } = await setting(test);
+    const outcome = await mcpAgent(settings, { approver_id: APPROVER }, (link) => organization.decide(link, 'approved'));
 
     expect(asked()).toMatchObject({ sent: { approver_id: APPROVER }, status: 201 });
-    expect(outcome).toContain(`approve_at: ${url}/signoff/${asked()!.answer.signoff_id}\n`);
     expect(outcome).toMatch(clients['MCP server'].approved);
   });
 
   it('does not let the agent choose another approver than EP_APPROVER_ID', async (test) => {
-    const { settings, asked } = await setting(test, 'approved');
-    await mcpAgent({ ...settings, EP_APPROVER_ID: APPROVER }, { approver_id: 'ep:approver:somebody-else' });
+    const { organization, settings, asked } = await setting(test);
+    await mcpAgent({ ...settings, EP_APPROVER_ID: APPROVER }, { approver_id: 'ep:approver:somebody-else' }, (link) => organization.decide(link, 'approved'));
 
     expect(asked()).toMatchObject({ sent: { approver_id: APPROVER }, status: 201 });
   });
@@ -196,15 +238,14 @@ describe('openai-guard/receipt', () => {
   const nameChange = { action_type: 'benefit_address_change', target_resource_id: 'case_7', target_changed_fields: ['display_name'] };
 
   it('gets its signoff approved by the named approver', async (test) => {
-    const { url: base, organization: { apiKey, organizationId }, refused } = await setting(test, 'approved');
+    const { url: base, organization, refused } = await setting(test);
+    const { apiKey, organizationId } = organization;
     const { receipt_id } = await mintReceipt({ apiKey, base, organization_id: organizationId, ...invoice });
-    const { approver_id } = await requestSignoff({ apiKey, base, receipt_id, approver_id: APPROVER });
-    expect(approver_id).toBe(APPROVER);
+    const { signoff_id } = await requestSignoff({ apiKey, base, receipt_id, approver_id: APPROVER });
+    await organization.decide(`${base}/signoff/${signoff_id}`, 'approved');
 
-    await expect.poll(async () => {
-      const response = await fetch(`${base}/api/v1/trust-receipts/${receipt_id}`, { headers: { authorization: `Bearer ${apiKey}` } });
-      return response.json();
-    }).toMatchObject({ receipt_status: 'approved_pending_consume', signoff_key_class: 'A' });
+    const response = await fetch(`${base}/api/v1/trust-receipts/${receipt_id}`, { headers: { authorization: `Bearer ${apiKey}` } });
+    expect(await response.json()).toMatchObject({ receipt_status: 'approved_pending_consume', signoff_key_class: 'A' });
     expect(refused()).toEqual([]);
   });
 
