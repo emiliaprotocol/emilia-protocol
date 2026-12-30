@@ -8,6 +8,41 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Every member of a quorum must be an approval
+
+- The quorum verifiers in JavaScript, the browser, Python and Go read the decision
+  each member signed. One member that did not approve, or that names another
+  ceremony or audience than the rest, makes the whole document invalid; see the
+  changelogs of `packages/verify`, `packages/python-verify`, `packages/go-verify`
+  and `packages/gate`.
+- The hosted signing trail turns such a signer away before the signature is
+  stored, and the consume gate reads the signed answer as well as the record it
+  stands in.
+- `quorum.v1.json` grows from 24 to 33 vectors. The vectors published earlier are
+  unchanged, byte for byte.
+- What to change: keep a signed denial as separate evidence, not as a member of a
+  quorum. If your contexts name an `authorization_instance` or an `audience`, give
+  every member of one quorum the same one.
+
+### Dates are read by one rule, and an unreadable date closes its window
+
+- `conformance/vectors/time-text.v1.json` lists which time texts are readable and
+  which millisecond each one means. The JavaScript, Python and Go verifiers and
+  the browser quorum check are tested against it.
+- `EP-REVOCATION-v1` no longer refuses a `revoked_at` with more than nine fraction
+  digits. The vector that said so keeps its signed bytes and is now called
+  `accept_timestamp_with_more_than_nine_fractional_digits`. The JSON Schemas of
+  revocations, outcome bindings and authority joins allow the same.
+- What to change: an implementation of `EP-REVOCATION-v1` must honor such a
+  statement. A key directory writes its dates in RFC 3339 form, with a time and an
+  offset, or leaves them out.
+
+### A malformed delegation chain is refused
+
+- `docs/EP-PROVENANCE-RECEIPT-SPEC.md` says when a `delegation_chain` is malformed,
+  how a value cap is written, and that a delegation without a `delegatee` cannot be
+  continued. The three verifiers and `lib/provenance` give the same answers.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies
