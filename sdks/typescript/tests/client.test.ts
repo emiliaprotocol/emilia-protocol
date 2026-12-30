@@ -276,8 +276,8 @@ describe('HTTP method and path routing', () => {
   });
 
   it('createTrustReceipt — POST /api/v1/trust-receipts with auth and snake_case body', async () => {
-    const { client, mockFetch } = makeClient(TRUST_RECEIPT);
-    await client.createTrustReceipt({
+    const { client, mockFetch } = makeClient({ ...TRUST_RECEIPT, audience: 'ep:org:org_1:production' });
+    const receipt = await client.createTrustReceipt({
       organizationId: 'org_1',
       actionType: 'large_payment_release',
       targetResourceId: 'payment_123',
@@ -299,6 +299,9 @@ describe('HTTP method and path routing', () => {
     expect(body.after_state.amount).toBe(82000);
     expect(body.target_changed_fields).toEqual(['amount']);
     expect(body.risk_flags).toEqual(['amount_threshold']);
+    // For whom the receipt is; the request never says it.
+    expect(receipt.audience).toBe('ep:org:org_1:production');
+    expect(body).not.toHaveProperty('audience');
   });
 
   it('serializes the runtime policy-rollout action and ordered quorum contract', async () => {

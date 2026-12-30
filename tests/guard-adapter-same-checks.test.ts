@@ -164,7 +164,9 @@ describe('the caller needs an authority of its own', () => {
           expect(denied).toEqual([]);
           // Under the action hash, so under every signature, and in the record.
           expect(asked.canonical_action.authority).toMatchObject({ authority_verdict: 'authorized', authority_id: `authority:${AGENT}` });
+          expect(asked.audience).toBe(`ep:org:${ORG}:production`);
           expect(receipt[0].after_state).toMatchObject({
+            audience: asked.audience,
             authority_verdict: 'authorized', authority_binding: asked.canonical_action.authority, authority_enforcement: { mode: 'enforce_default' },
           });
         }

@@ -11,6 +11,9 @@
   `approvals_counted` and `approval_refusal` to `TrustReceiptState`, and
   `approvals_required` to `SignoffRequest`. `receipt_status` is
   `approved_pending_consume` only when everyone who must approve has.
+- Added `audience` to `TrustReceipt`: for whom the receipt is,
+  `ep:org:<organization id>:<environment>`. Set the same value as `audience` in the
+  verifier or gate that accepts your receipts.
 
 ## 0.11.1 (2026-09-13)
 

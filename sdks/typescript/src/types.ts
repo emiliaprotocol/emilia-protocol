@@ -491,6 +491,12 @@ export interface CreateTrustReceiptParams {
 
 export interface TrustReceipt {
   receipt_id: string;
+  /**
+   * For whom the receipt is: ep:org:<organization id>:<environment>, from your account.
+   * Set the same value as `audience` in the verifier or gate that accepts it. Null when
+   * it is not known; such a receipt is never signed.
+   */
+  audience?: string | null;
   decision: GuardDecision;
   observed_decision?: GuardDecision | null;
   policy_id: string;
@@ -601,6 +607,8 @@ export interface TrustReceiptEvidence {
   verify_with: string;
   receipt_id: string;
   organization_id: string;
+  /** For whom the receipt is, as in the signed payload. */
+  audience?: string | null;
   action: {
     type: string;
     action_hash: string;

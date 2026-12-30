@@ -397,6 +397,15 @@ class TestLifecycleRouteContracts(unittest.TestCase):
         self.assertFalse(evidence["signed"])
         self.assertTrue(all(call["auth"] for call in client.calls))
 
+    def test_a_created_receipt_says_for_whom_it_is(self) -> None:
+        audience = "ep:org:acme:production"
+        client = ScriptedClient([receipt_payload(audience=audience), receipt_payload()])
+        params = CreateTrustReceiptParams(
+            action_type="large_payment_release", target_resource_id="payment_123", amount=10, currency="USD"
+        )
+        self.assertEqual(client.create_trust_receipt(params).audience, audience)
+        self.assertIsNone(client.create_trust_receipt(params).audience)
+
     def test_create_supports_auth_derived_org_and_runtime_quorum_policy(self) -> None:
         client = ScriptedClient([receipt_payload()])
         params = CreateTrustReceiptParams(

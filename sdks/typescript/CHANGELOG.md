@@ -12,6 +12,9 @@
   `approvals_counted`, `approval_refusal` and the list of approvals in the
   evidence packet. `receipt_status` is `approved_pending_consume` only when
   everyone who must approve has.
+- Type `audience` in the answer that creates a receipt and in its evidence: for
+  whom the receipt is, `ep:org:<organization id>:<environment>`. Set the same value
+  as `audience` in the verifier or gate that accepts your receipts.
 
 ## 0.11.1 (2026-10-04)
 
