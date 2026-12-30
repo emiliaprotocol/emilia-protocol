@@ -23,7 +23,7 @@ Historical entries below retain the labels used when they were written.
   `audience_mismatch`, or as `audience_unpinned` when none is set. Once a value is set, a
   receipt that names nobody is `audience_missing`.
 - New members in answers: `audience` when a receipt is created and with its evidence,
-  `receipt_audience` when a Cloud API key is issued.
+  `receipt_audience` when an API key is issued. The signup page shows it next to the key.
 - The GitHub and consequence-control Gate services take `audience` in their trust settings
   (`EMILIA_GATE_TRUST_JSON`, `EMILIA_CONSEQUENCE_GATE_TRUST_JSON`). The `verify-receipt`
   GitHub Action has an optional input `audience`: with it only a receipt for that value

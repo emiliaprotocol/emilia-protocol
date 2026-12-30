@@ -100,7 +100,7 @@ these offline checks passes in-process (each fails closed):
 3. **Audience** — the receipt is for you. The operator signs for all its customers with one
    key and names the customer in every receipt (`audience`), so a pinned key alone also lets
    the receipts of the others through. Set yours with `EP_RECEIPT_AUDIENCE` / `audience=`:
-   `ep:org:<organization id>:<environment>`. The answer that issues a Cloud API key has it as
+   `ep:org:<organization id>:<environment>`. The answer that issues an API key has it as
    `receipt_audience`, the answer to every receipt you create as `audience`. A receipt for
    somebody else is refused (`audience_mismatch`), and so is every receipt that names an
    audience while you have set none (`audience_unpinned`).

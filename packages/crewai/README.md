@@ -96,7 +96,7 @@ bind_call_action("payment.release", my_wire_tool.name, {"to": "acct_1", "amount"
 A pinned key says who issued a receipt, not for whom. The EMILIA hosted service signs for
 all its customers with one key and names the customer in every receipt, in the signed
 member `audience`. Set `audience` to your own value, `ep:org:<organization id>:<environment>`,
-or to a list of the values you accept. The answer that issues a Cloud API key has your value
+or to a list of the values you accept. The answer that issues an API key has your value
 as `receipt_audience`, and the answer to every receipt you create as `audience`; [more on
 it](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#only-receipts-that-are-for-you).
 

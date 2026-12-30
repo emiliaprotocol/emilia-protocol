@@ -142,7 +142,7 @@ scope, exact target binding, and one-time consumption before invoking the tool.
 
 `audience` says whose receipts you accept. An issuer that signs for many customers with one key
 names the one it means in every receipt, and the hosted EMILIA service is one. Its values have the
-form `ep:org:<organization id>:<environment>`. Yours is in the answer that issues a Cloud API key
+form `ep:org:<organization id>:<environment>`. Yours is in the answer that issues an API key
 (`receipt_audience`) and in the answer to every receipt you create (`audience`). A receipt for
 somebody else is refused as `audience_mismatch`. Until you set a value, every receipt that names an
 audience is refused as `audience_unpinned`. Leave it out only if your issuer signs for nobody else

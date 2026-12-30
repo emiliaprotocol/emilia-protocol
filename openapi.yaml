@@ -1697,7 +1697,10 @@ paths:
                   type: string
       responses:
         '201':
-          description: Entity registered
+          description: |
+            Entity registered. `api_key` and `owner_id` are shown once.
+            `receipt_audience` is the value every receipt made with this key names in
+            `audience`, and the value a checker of those receipts has to be set to.
 
   /api/entities/search:
     get:

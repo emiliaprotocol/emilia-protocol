@@ -82,7 +82,7 @@ and upper and lower case differ. An empty value stops the program when the guard
 (`audience_option_invalid`).
 
 **Where your value is.** The hosted service writes it as
-`ep:org:<organization id>:<environment>`. It is in the answer that issues a Cloud API key
+`ep:org:<organization id>:<environment>`. It is in the answer that issues an API key
 (`receipt_audience`), and in the answer to every receipt you create (`audience`). An
 `ep_live_` key belongs to the environment `production`. Read it there. Do not copy it from
 a receipt that somebody presents to you: that one says for whom *it* is.

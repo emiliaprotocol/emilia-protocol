@@ -148,7 +148,7 @@ export default async function TrustReceiptSpecPage() {
             {' '}<code style={mono}>ep:org:&lt;organization id&gt;:&lt;environment&gt;</code>. Set the same value in your verifier or
             gate. A receipt for somebody else is refused there (<code style={mono}>audience_mismatch</code>), and so is every receipt that
             names somebody while you have set no value (<code style={mono}>audience_unpinned</code>). Your value is in the answer that
-            issues a Cloud API key (<code style={mono}>receipt_audience</code>) and in the answer to every receipt you create.
+            issues an API key (<code style={mono}>receipt_audience</code>) and in the answer to every receipt you create.
           </P>
 
           <H2>3. Canonicalization</H2>

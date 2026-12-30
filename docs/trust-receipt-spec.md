@@ -116,7 +116,7 @@ The relying party sets its own value, or a list of the values it accepts, as the
 | anything else, also something that is not a string | refused: `audience_mismatch` | refused: `audience_unpinned` |
 | nobody (no member `audience`) | refused: `audience_missing` | goes on |
 
-Take the value from your own account: the answer that issues a Cloud API key has it as
+Take the value from your own account: the answer that issues an API key has it as
 `receipt_audience`, and the answer to every receipt you create has it as `audience`. Do not copy
 it from a receipt that somebody presents to you.
 

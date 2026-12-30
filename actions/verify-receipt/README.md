@@ -60,7 +60,7 @@ The markers are described in
 The hosted EMILIA service signs for all its customers with one key and names the
 customer in every receipt (`audience`). Without the input `audience`, an authentic
 receipt of another customer passes, and the log says whom it is for. Set your own
-value: it is in the answer that issues a Cloud API key (`receipt_audience`) and in
+value: it is in the answer that issues an API key (`receipt_audience`) and in
 the answer to every receipt you create (`audience`).
 
 ## What it does not do

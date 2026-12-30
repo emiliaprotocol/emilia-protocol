@@ -326,7 +326,7 @@ def load_audience(
 ) -> "Optional[frozenset[str]]":
     """The value, or values, that name you in receipts. None when none is set.
 
-    Take yours from your own account: the answer that issues a Cloud API key has it
+    Take yours from your own account: the answer that issues an API key has it
     as `receipt_audience`, the answer to every receipt you create as `audience`. Do not
     copy it from a receipt somebody presents. An explicit value wins over the env var,
     which may list several, separated by commas. A setting that names nobody raises
