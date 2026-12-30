@@ -4442,7 +4442,7 @@ paths:
         (tenant-scoped).
 
         The recommendation does NOT auto-apply. Feed it into
-        POST /api/cloud/policies/{policyId}/simulate to backtest, then
+        POST /api/cloud/policies/{policyId}/simulate to check it against a scenario, then
         POST /api/cloud/policies/{policyId}/rollout to deploy with signoff.
 
         Query parameters control the rolling window and optional vertical

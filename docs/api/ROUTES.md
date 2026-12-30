@@ -709,11 +709,13 @@ Send a signoff notification to the relevant parties.
 
 ### GET /api/cloud/signoff/pending
 
-List all pending signoffs.
+List the tenant's open signoff challenges.
 
 **Auth**: EMILIA Gate Cloud API key required.
 
-**Response** (200): Array of pending signoff records.
+**Query parameters**: `limit` (default 50, at most 200) and `offset`.
+
+**Response** (200): `{ challenges, total, offset, limit, tenant_id }`.
 
 ---
 
@@ -801,13 +803,16 @@ Check event integrity across the audit trail.
 
 ### POST /api/cloud/policies/{policyId}/simulate
 
-Simulate a policy against historical or hypothetical data.
+Apply one stored policy version to a test scenario. It does not replay past
+requests and changes nothing.
 
-**Auth**: EMILIA Gate Cloud API key required.
+**Auth**: EMILIA Gate Cloud API key with `write` permission.
 
-**Request body**: Simulation parameters (entity set, time range, threshold overrides).
+**Path**: `policyId` is the `policy_id` (a UUID) of one of the tenant's policies.
 
-**Response** (200): Simulation results showing projected allow/deny outcomes.
+**Request body**: `{ "scenario": { "parties": [{ "role", "claims", "assurance_level" }] } }`
+
+**Response** (200): `{ policy_id, policy_key, policy_version, scenario, result: { passed, roles, evaluated_at }, tenant_id }`, as in Example 4 of [EXAMPLES.md](EXAMPLES.md).
 
 ---
 

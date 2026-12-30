@@ -172,14 +172,16 @@ These errors occur during handshake operations when replay prevention or policy 
 
 ## Issuer Authority Errors
 
-These errors occur when the issuer authority for a handshake presentation is invalid at write time.
+The application checks the issuer authority of a handshake presentation, and the database checks it again as it writes the presentation. What the database does not confirm is stored with `verified=false` and one of these values in `issuer_status`. No trust is granted.
 
-| Error | Cause | Alert Level |
+| `issuer_status` | Cause | Alert Level |
 |---|---|---|
-| `authority_revoked_at_write` | The issuer authority was valid when the JS layer checked it but was revoked before the `present_handshake_writes` RPC committed. The RPC re-checks under `SELECT ... FOR UPDATE` and overrides `verified=false` | **S2** |
-| `authority_expired_at_write` | The issuer authority's `valid_to` timestamp passed between the JS check and the RPC write. Same TOCTOU window as above | **S2** |
+| `authority_not_active_at_write` | The authority was revoked, expired, not yet valid, not active or not Ed25519 | **S2** |
+| `authority_key_changed_at_write` | The authority's public key is not the one the application checked the proof with | **S2** |
+| `authority_identity_mismatch_at_write` | No authority with that ID and key ID existed | **S2** |
+| `issuer_proof_incomplete_at_write` | The application reported a verified issuer without a complete proof | **S2** |
 
-Both of these indicate a TOCTOU race was detected and neutralized. The presentation row is written with `verified=false` and the `issuer_status` field set to the appropriate error code. No trust is granted.
+The first three mean that the authority changed between the two checks, or that the two disagree about it. The last one is a defect in the application.
 
 ## EP-IX Continuity Errors
 
