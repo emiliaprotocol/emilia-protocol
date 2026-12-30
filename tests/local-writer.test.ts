@@ -70,7 +70,6 @@ import {
   canonicalResolveAppeal,
   canonicalFileReport,
   materializeTrustProfile,
-  WRITE_EVENTS,
 } from '../lib/canonical-writer.js';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -100,19 +99,6 @@ function makeSupabase(handlers = {}) {
     rpc: vi.fn().mockResolvedValue({ data: 75, error: null }),
   };
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// WRITE_EVENTS constant
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('WRITE_EVENTS', () => {
-  it('exports known event type keys', () => {
-    expect(WRITE_EVENTS.RECEIPT_SUBMITTED).toBeTruthy();
-    expect(WRITE_EVENTS.DISPUTE_FILED).toBeTruthy();
-    expect(WRITE_EVENTS.ENTITY_REGISTERED).toBeTruthy();
-    expect(WRITE_EVENTS.TRUST_RECOMPUTED).toBeTruthy();
-  });
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // canonicalSubmitReceipt

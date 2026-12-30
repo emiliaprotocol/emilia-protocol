@@ -6,11 +6,15 @@
 // types fails the way it fails in production.
 import type pg from 'pg';
 
-const COMPARISONS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+const COMPARISONS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', cs: '@>' };
 const NOT_FILTERS = new Set(['select', 'order', 'limit', 'columns']);
 
-/** A fetch() that answers `/rest/v1/...` from the database behind `client`. */
-export function databaseApi(client: pg.Client): typeof fetch {
+/**
+ * A fetch() that answers `/rest/v1/...` from the database behind `client`.
+ * `onRefusal` hears of every request that the database refuses, also when the
+ * application ignores the error.
+ */
+export function databaseApi(client: pg.Client, onRefusal?: (refusal: string) => void): typeof fetch {
   const id = (name: string): string => client.escapeIdentifier(name);
   const rowsOf = async (sql: string, values: unknown[] = []): Promise<any[]> => (await client.query(sql, values)).rows;
 
@@ -90,6 +94,7 @@ export function databaseApi(client: pg.Client): typeof fetch {
       if (!wants.includes('vnd.pgrst.object')) return Response.json(rows);
       return rows.length === 1 ? Response.json(rows[0]) : Response.json({ code: 'PGRST116' }, { status: 406 });
     } catch (error: any) {
+      onRefusal?.(`${method} ${name}: ${error.message}`);
       return Response.json({ code: error.code, message: error.message }, { status: error.code === '23505' ? 409 : 400 });
     }
   };

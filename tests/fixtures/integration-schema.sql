@@ -13,8 +13,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
 CREATE TABLE receipts (
   id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  entity_id         TEXT NOT NULL,
-  submitted_by      TEXT NOT NULL,
+  entity_id         UUID NOT NULL,
+  submitted_by      UUID NOT NULL,
   composite_score   FLOAT NOT NULL CHECK (composite_score BETWEEN 0 AND 100),
   receipt_hash      TEXT NOT NULL,
   previous_hash     TEXT,

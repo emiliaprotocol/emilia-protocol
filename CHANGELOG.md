@@ -87,6 +87,15 @@ Historical entries below retain the labels used when they were written.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
 
+### No failed database request behind every receipt
+
+- After each receipt, dispute and report the service tried to store a second event with
+  columns that `protocol_events` does not have. The database refused it, nobody saw the
+  error, and nothing was ever stored. These attempts are gone. The events of
+  `protocolWrite()` are unchanged.
+- `docs/architecture/EVENT_MODEL.md` says for which changes the event is written in the same
+  transaction, and for which it is written afterwards.
+
 ### Requests may contain decimal numbers
 
 - A receipt rated 92.5, a commit with `max_value_usd` 49.99 and a gate request for 49.99

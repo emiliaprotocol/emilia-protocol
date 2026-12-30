@@ -4,28 +4,10 @@
  * @license Apache-2.0
  */
 
-import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { createReceipt, type CreateReceiptResult } from '@/lib/create-receipt';
 import { ProtocolWriteError } from '@/lib/errors';
 import { logger } from './logger.js';
-
-/** Event types for audit/webhook purposes. */
-export const WRITE_EVENTS = {
-  RECEIPT_SUBMITTED: 'receipt.submitted',
-  RECEIPT_DEDUPLICATED: 'receipt.deduplicated',
-  RECEIPT_BILATERAL_CONFIRMED: 'receipt.bilateral.confirmed',
-  RECEIPT_BILATERAL_DISPUTED: 'receipt.bilateral.disputed',
-  RECEIPT_BILATERAL_EXPIRED: 'receipt.bilateral.expired',
-  DISPUTE_FILED: 'dispute.filed',
-  DISPUTE_RESPONDED: 'dispute.responded',
-  DISPUTE_RESOLVED: 'dispute.resolved',
-  DISPUTE_APPEALED: 'dispute.appealed',
-  DISPUTE_APPEAL_RESOLVED: 'dispute.appeal.resolved',
-  REPORT_FILED: 'report.filed',
-  ENTITY_REGISTERED: 'entity.registered',
-  TRUST_RECOMPUTED: 'trust.recomputed',
-};
 
 /** Actor shape accepted by the dispute/report write paths (auth-projection actor). */
 export interface WriterActor {
@@ -35,32 +17,6 @@ export interface WriterActor {
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
-
-/** Persist event to protocol_events. Fire-and-forget, non-truth-bearing. */
-async function persistEvent(event: Record<string, unknown>): Promise<void> {
-  try {
-    const supabase = getServiceClient();
-    await supabase.from('protocol_events').insert({
-      event_id: `ep_evt_${crypto.randomBytes(8).toString('hex')}`,
-      event_type: event.type,
-      payload: event,
-      occurred_at: event.timestamp,
-    });
-  } catch (e: any) {
-    const isMissingTable = e.message?.includes('does not exist') || e.message?.includes('relation');
-    if (!isMissingTable) logger.warn('Event persistence failed (non-truth-bearing, degrading gracefully):', e.message);
-  }
-}
-
-function emitEvent(type: string, payload: Record<string, unknown>): Record<string, unknown> {
-  const event = {
-    type,
-    timestamp: new Date().toISOString(),
-    ...payload,
-  };
-  persistEvent(event);
-  return event;
-}
 
 /** Retry with exponential backoff. */
 async function withRetry<T>(fn: () => Promise<T>, maxAttempts: number = 3, baseDelayMs: number = 200): Promise<T | undefined> {
@@ -192,11 +148,6 @@ async function materializeTrustProfile(entityDbId: string): Promise<void> {
     }
   });
 
-  emitEvent(WRITE_EVENTS.TRUST_RECOMPUTED, {
-    entity_id: entityDbId,
-    new_score: newScore ?? profile.score,
-    confidence: profile.confidence,
-  });
 }
 
 export { materializeTrustProfile };
@@ -264,16 +215,6 @@ export async function canonicalSubmitReceipt(
   } as any);
 
   if (result.error) return result;
-
-  emitEvent(
-    result.deduplicated ? WRITE_EVENTS.RECEIPT_DEDUPLICATED : WRITE_EVENTS.RECEIPT_SUBMITTED,
-    {
-      receipt_id: result.receipt?.receipt_id,
-      entity_id: params.entity_id,
-      submitted_by: submitterEntity.entity_id,
-      deduplicated: !!result.deduplicated,
-    }
-  );
 
   if (!result.deduplicated) {
     await materializeTrustProfile(result.receipt?.entity_id);
@@ -367,7 +308,6 @@ export async function canonicalBilateralConfirm(
       .maybeSingle();
     if (expireError) return { error: 'Could not persist bilateral receipt expiry', status: 503 };
     if (!expired) return { error: 'Receipt state changed before expiry could commit', status: 409 };
-    emitEvent(WRITE_EVENTS.RECEIPT_BILATERAL_EXPIRED, { receipt_id: receiptId });
     return { error: 'Confirmation deadline expired', status: 410 };
   }
 
@@ -395,12 +335,10 @@ export async function canonicalBilateralConfirm(
   if (!committed) return { error: 'Receipt state changed and is no longer pending confirmation', status: 409 };
 
   if (confirm) {
-    emitEvent(WRITE_EVENTS.RECEIPT_BILATERAL_CONFIRMED, { receipt_id: receiptId });
     await materializeTrustProfile(receipt.entity_id);
     return { receipt_id: receiptId, bilateral_status: 'confirmed', provenance_tier: 'bilateral' };
   }
 
-  emitEvent(WRITE_EVENTS.RECEIPT_BILATERAL_DISPUTED, { receipt_id: receiptId });
   return { receipt_id: receiptId, bilateral_status: 'disputed', provenance_tier: 'self_attested' };
 }
 
@@ -475,14 +413,6 @@ export async function canonicalFileDispute(params: FileDisputeParams, filerEntit
 
   await updateReceiptDisputeStatus(supabase, params.receipt_id, 'challenged');
 
-  emitEvent(WRITE_EVENTS.DISPUTE_FILED, {
-    dispute_id: disputeId,
-    receipt_id: params.receipt_id,
-    entity_id: receipt.entity_id,
-    filed_by: filerEntity.entity_id,
-    filed_by_type: filedByType,
-  });
-
   return {
     dispute_id: dispute.dispute_id,
     receipt_id: dispute.receipt_id,
@@ -532,12 +462,6 @@ export async function canonicalRespondDispute(
     .eq('dispute_id', disputeId);
 
   await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'under_review');
-
-  emitEvent(WRITE_EVENTS.DISPUTE_RESPONDED, {
-    dispute_id: disputeId,
-    entity_id: dispute.entity_id,
-    receipt_id: dispute.receipt_id,
-  });
 
   return { dispute_id: disputeId, status: 'under_review' };
 }
@@ -595,13 +519,6 @@ export async function canonicalResolveDispute(
   } else {
     await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
   }
-
-  emitEvent(WRITE_EVENTS.DISPUTE_RESOLVED, {
-    dispute_id: disputeId,
-    resolution,
-    entity_id: dispute.entity_id,
-    receipt_id: dispute.receipt_id,
-  });
 
   return { dispute_id: disputeId, resolution, resolved_at: now };
 }
@@ -703,13 +620,6 @@ export async function canonicalAppealDispute(
 
   await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'appealed');
 
-  emitEvent(WRITE_EVENTS.DISPUTE_APPEALED, {
-    dispute_id: disputeId,
-    resolution: 'appealed',
-    entity_id: dispute.entity_id,
-    appealed_by: appealerEntity.id,
-  });
-
   return {
     dispute_id: disputeId,
     status: 'appealed',
@@ -774,13 +684,6 @@ export async function canonicalResolveAppeal(
   } else {
     await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
   }
-
-  emitEvent(WRITE_EVENTS.DISPUTE_APPEAL_RESOLVED, {
-    dispute_id: disputeId,
-    resolution,
-    entity_id: dispute.entity_id,
-    appeal_overturns: resolution === 'appeal_reversed' ? dispute.resolution : null,
-  });
 
   return {
     dispute_id: disputeId,
@@ -856,12 +759,6 @@ export async function canonicalFileReport(params: FileReportParams): Promise<Fil
   }
 
   if (insertError) return { error: 'Failed to file report', status: 500, _raw: insertError };
-
-  emitEvent(WRITE_EVENTS.REPORT_FILED, {
-    report_id: reportId,
-    entity_id: params.entity_id,
-    report_type: params.report_type,
-  });
 
   return {
     report_id: reportId,

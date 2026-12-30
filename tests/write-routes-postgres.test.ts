@@ -94,7 +94,7 @@ suite('routes that write', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://database.test');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-only');
     vi.stubEnv('VERCEL', '1'); // The address of a caller is in x-vercel-forwarded-for.
-    vi.stubGlobal('fetch', databaseApi(database.client));
+    vi.stubGlobal('fetch', databaseApi(database.client, (refusal) => refusals.push(refusal)));
   }, 60_000);
 
   afterAll(async () => {
@@ -103,11 +103,13 @@ suite('routes that write', () => {
     await database?.drop();
   });
 
+  const refusals: string[] = [];
   const warning = vi.spyOn(logger, 'warn');
   const review = (pattern: string) => expect(warning).toHaveBeenCalledWith(
     '[protocolWrite] Accepted, for operator review', expect.objectContaining({ pattern, action: 'flag_for_review' }));
 
   afterEach(async () => {
+    expect(refusals.splice(0)).toEqual([]);
     warning.mockClear();
     await sql('DELETE FROM trust_reports');
   });

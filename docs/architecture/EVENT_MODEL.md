@@ -2,20 +2,12 @@
 
 ## Ordering Principle
 
-**Every state transition emits an event BEFORE the state change is materialized.**
+**A state change must not exist without its event.** Two ways ensure that:
 
-This ordering is intentional and appears throughout the codebase with explicit comments:
+1. **One transaction.** Handshakes and sign-offs write the change and its event in one database function. Either both exist or neither does.
+2. **Event first.** The event is written before the change. If it fails, nothing changes. If the change fails afterwards, the event log shows an attempt that can be retried. The event log is then a superset of the actual changes, never a subset.
 
-```
-// Event is written BEFORE state change: if event fails, state stays unchanged (safe).
-// If event succeeds but state change fails, we have a logged but uncommitted transition (safe -- retry).
-```
-
-The rationale:
-
-1. **If event write fails**: State change does not proceed. The system remains in its previous consistent state. No trust-changing operation goes unlogged.
-2. **If event write succeeds but state change fails**: The event log shows an attempted transition. The operation can be retried. The event log is a superset of actual state changes, never a subset.
-3. **If state change happened first and event write failed**: The system would have a trust-changing state change with no audit trail. This is the unacceptable scenario that event-first ordering prevents.
+**Where it is not ensured yet:** for receipts, commits, disputes, reports and scheduled expirations, the canonical function stores the change first, and `protocolWrite()` appends the event afterwards. If that fails, the request fails with `EVENT_PERSISTENCE_FAILED`, but the change stays without an event. New code must use one of the two ways above.
 
 ## Two Event Systems
 
