@@ -273,8 +273,10 @@ authority to an unowned identity.
 server context. Bind every object and transition to its tenant and owner; enforce
 explicit capabilities in addition to membership; use server-owned organization
 namespaces; pin SAML destination, recipient, issuer, audience, and canonical
-service origin; bind SCIM tokens to one live organization; and serialize
-identity-continuity transitions with durable ownership proofs.
+service origin; match a login to a directory user by the provider's subject, and
+by an e-mail address only where the provider states that it verified the address;
+bind SCIM tokens to one live organization; and serialize identity-continuity
+transitions with durable ownership proofs.
 
 **Residual risk.** A compromised tenant administrator can misuse legitimate
 tenant powers. Cross-tenant isolation also depends on deployed database policy,

@@ -79,6 +79,24 @@ Historical entries below retain the labels used when they were written.
   yourself, it must be allowed to start a Node process from the application
   root; without that, these four formats go to a reviewer.
 
+### Single sign-on: an unverified e-mail address does not say who you are
+
+- With OpenID Connect, a login belongs to the directory user whose `externalId`
+  or `userName` is the token's `sub`. The `email` claim counts only when the
+  token also says `"email_verified": true`; `validateIdToken` returns no
+  `email` otherwise, and the session does not carry the address.
+- With SAML, a login belongs to the directory user whose `externalId` or
+  `userName` is the `NameID`. The e-mail attribute no longer plays a part.
+- Exactly one active user must match. A login that matches nobody, or whose
+  `sub` and verified address belong to two users, gets the existing
+  `403 sso_identity_not_provisioned`.
+- What to change: if your OpenID provider does not send `email_verified`,
+  provision its `sub` as `externalId`. Microsoft Entra ID sends neither a
+  verified address nor a `sub` you can provision, so connect it through SAML.
+  If your SAML `NameID` is neither the `userName` nor the `externalId` you
+  provision, change it to one of them. See
+  [`docs/SSO.md`](docs/SSO.md#whose-login-it-is).
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

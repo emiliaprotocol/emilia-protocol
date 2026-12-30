@@ -199,6 +199,7 @@ export async function validateSamlResponse(
       valid: true,
       profile: {
         nameID: profile.nameID,
+        // An attribute people can often change themselves: never match by it.
         email: profile.email || profile.nameID,
         issuer: profile.issuer,
         sessionIndex: profile.sessionIndex,
