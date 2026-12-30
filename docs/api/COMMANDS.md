@@ -285,11 +285,16 @@ Verify a handshake and consume its binding (one-time use).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `input.handshake_id` | string | Yes | Handshake to verify |
+| `input.nonce` | string | Yes | Nonce of the binding |
+| `input.action_hash` | string | Yes | Hash of the action the handshake is about |
+| `input.policy_hash` | string | Yes | Hash of the policy at initiation |
+| `input.payload` | object | Yes | Payload the handshake was started with. It is hashed here, never taken as a hash |
 
 **Aggregate type**: `handshake`
 **Handler**: `_handleVerifyHandshake(command)` (lazy-loaded from `lib/handshake/verify.js`)
 **Success response**: Verification result with consumed binding
 **Error codes**: `VALIDATION_ERROR` (400)
+**Once**: Every outcome closes the handshake. A missing or wrong value leads to `rejected`.
 **Replay prevention**: Sets `consumed_at` on the binding. The `consumed_at IS NULL` filter prevents double consumption.
 **Policy enforcement**: Re-loads and re-hashes the policy at verification time. Rejects if hash differs from initiation (`policy_hash_mismatch`).
 

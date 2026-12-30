@@ -336,12 +336,12 @@ const TOOLS = [
     {
         name: 'ep_add_presentation',
         description: 'Add an identity presentation to a handshake.',
-        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, party_role: { type: 'string' }, presentation_type: { type: 'string' }, issuer_ref: { type: 'string' }, claims: { type: 'object' }, disclosure_mode: { type: 'string' } }, required: ['handshake_id', 'party_role', 'presentation_type', 'claims'] },
+        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, party_role: { type: 'string' }, presentation_type: { type: 'string' }, issuer_ref: { type: 'string' }, issuer_proof: { type: 'object' }, claims: { type: 'object' }, disclosure_mode: { type: 'string' } }, required: ['handshake_id', 'party_role', 'presentation_type', 'claims'] },
     },
     {
         name: 'ep_verify_handshake',
-        description: 'Evaluate presentations in a handshake.',
-        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' } }, required: ['handshake_id'] },
+        description: 'Evaluate presentations in a handshake, once.',
+        inputSchema: { type: 'object', properties: { handshake_id: { type: 'string' }, nonce: { type: 'string' }, action_hash: { type: 'string' }, policy_hash: { type: 'string' }, payload: { type: 'object' } }, required: ['handshake_id', 'nonce', 'action_hash', 'policy_hash', 'payload'] },
     },
     {
         name: 'ep_get_handshake',
@@ -431,6 +431,11 @@ describe('Tool definitions', () => {
         expect(protocol).toContain('ep_issue_commit');
         expect(protocol).not.toContain('ep_trust_profile');
         expect(advertisedToolsFor({ includeRegistryTools: true })).toHaveLength(37);
+    });
+    it('says that verifying a handshake closes it', () => {
+        const tool = advertisedToolsFor({ includeProtocolTools: true }).find(({ name }) => name === 'ep_verify_handshake');
+        expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+        expect(tool.description).toMatch(/ONCE: whatever the answer, the handshake is closed afterwards/);
     });
     it('offers to use an approval up only where the operator allows it', () => {
         const offered = (options) => advertisedToolsFor(options).filter((tool) => tool.name === 'ep_consume_approval');

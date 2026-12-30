@@ -112,6 +112,16 @@ Historical entries below retain the labels used when they were written.
   what was approved, by whom, when it was used and what was reported
   (`mcp-server/CHANGELOG.md`).
 
+### Handshakes are described as the service handles them
+
+- A handshake is verified once: every outcome closes it, and a value that is missing or
+  wrong rejects it for good. `openapi.yaml` and the guides said nothing about the values and
+  showed an empty body. They now name `nonce`, `action_hash`, `policy_hash` and `payload`,
+  the answer's `outcome` instead of `result`, the real states of a handshake, and policies by
+  their UUID from `GET /api/handshake-policies`. The service itself is unchanged.
+- The MCP tool `ep_verify_handshake` sent such an empty body. It works now
+  (`mcp-server/CHANGELOG.md`).
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

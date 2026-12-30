@@ -16,6 +16,13 @@
 - New tool `ep_consume_approval`, only with `EP_ALLOW_AGENT_CONSUME=true` in the server
   config: the agent uses an approval up right before it acts. This is the weaker form,
   for actions that no executor guards.
+- The handshake tools work with the service. `ep_verify_handshake` sent no values, so the
+  service rejected every handshake for good, and the tool called that PARTIAL. It now
+  takes `nonce`, `action_hash`, `policy_hash` and `payload`, and sends nothing while one is
+  missing. It is no longer marked read-only: a handshake is verified once, and every
+  answer closes it. `ep_initiate_handshake` shows the values to keep. When `policy_id` is
+  not a UUID, it lists the active policies. `ep_add_presentation` takes `issuer_proof`.
+  The tools show roles, IDs and error reasons that read "undefined" or "[object Object]".
 - Automatic receipts are not available with an EMILIA API key, and the server now
   says so. `ep_configure_auto_receipt` reported them as on while the service refused
   every one, and only `EP_AUTO_RECEIPT_DEBUG` showed it. Turning them on now returns

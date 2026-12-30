@@ -3007,21 +3007,28 @@ paths:
               properties:
                 mode:
                   type: string
-                  description: Handshake mode (e.g. "mutual", "one-way", "delegated")
+                  enum: [basic, mutual, selective, delegated]
+                  description: Handshake mode
                 policy_id:
                   type: string
-                  description: Trust policy governing the handshake
+                  format: uuid
+                  description: Handshake policy, by the `policy_id` that `GET /api/handshake-policies` lists. A name is not accepted.
                 parties:
                   type: array
                   minItems: 2
                   items:
                     type: object
+                    required: [entity_ref, role]
                     properties:
                       entity_ref:
                         type: string
                       role:
                         type: string
-                  description: Parties involved in the handshake (minimum 2)
+                        enum: [initiator, responder, verifier, delegate]
+                  description: Parties involved in the handshake (minimum 2). Exactly one is the initiator, and that is the caller.
+                payload:
+                  type: object
+                  description: Optional payload to bind. The same payload has to be sent to verify the handshake.
                 binding:
                   type: object
                   description: Optional binding constraints for the handshake
@@ -3030,7 +3037,9 @@ paths:
                   description: Optional external interaction reference
       responses:
         '201':
-          description: Handshake initiated
+          description: |
+            Handshake initiated. Keep `binding.nonce`, `action_hash` and
+            `policy_hash`: they have to be sent to verify the handshake.
           content:
             application/json:
               schema:
@@ -3057,7 +3066,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, active, accepted, rejected, revoked]
+            enum: [initiated, pending_verification, verified, rejected, expired, revoked]
           description: Filter by handshake status
         - name: mode
           in: query
@@ -3066,13 +3075,25 @@ paths:
           description: Filter by handshake mode
       responses:
         '200':
-          description: List of handshakes
+          description: List of handshakes, newest first. Parties, presentations, binding and result are in the handshake itself.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/HandshakeResponse'
+                type: object
+                required: [handshakes]
+                properties:
+                  handshakes:
+                    type: array
+                    items:
+                      type: object
+                      required: [handshake_id, mode, policy_id, status, interaction_id, created_at]
+                      properties:
+                        handshake_id: { type: string, format: uuid }
+                        mode: { type: string }
+                        policy_id: { type: string, format: uuid }
+                        status: { type: string, enum: [initiated, pending_verification, verified, rejected, expired, revoked] }
+                        interaction_id: { type: string, nullable: true }
+                        created_at: { type: string, format: date-time }
         '401':
           description: Authentication required
 
@@ -3136,7 +3157,8 @@ paths:
                   description: Role of the presenting party in this handshake
                 presentation_type:
                   type: string
-                  description: Type of identity presentation (e.g. "verifiable_credential", "ep_trust_profile", "attestation")
+                  enum: [self_asserted, verifiable_credential, certificate, attestation, delegation_proof]
+                  description: Type of identity presentation
                 issuer_ref:
                   type: string
                   description: Optional reference to the registered issuer's key_id. This is not proof by itself.
@@ -3168,7 +3190,11 @@ paths:
                       description: Canonical unpadded base64url encoding of the 64-byte signature.
                 claims:
                   type: object
-                  description: Identity claims being presented
+                  description: |
+                    Identity claims being presented. Only these count for the
+                    policy: `legal_entity`, `legal_name`, `authorized_signer`,
+                    `sanctions_screened`, `aml_verified`, `kyc_verified`,
+                    `role_authority` and `delegation_proof`.
                 disclosure_mode:
                   type: string
                   enum: [full, selective, commitment]
@@ -3193,7 +3219,11 @@ paths:
       summary: Verify handshake
       description: |
         Evaluate all presentations in a handshake against the governing policy.
-        Returns a result: accepted, rejected, or partial (awaiting more presentations).
+
+        **A handshake is verified once.** Whatever the outcome, it is closed
+        afterwards, so call this only when every party has presented. The body
+        shows that the caller means this very handshake: a value that is missing
+        or wrong rejects it for good.
       security:
         - BearerAuth: []
       parameters:
@@ -3203,6 +3233,26 @@ paths:
           schema:
             type: string
           description: Handshake ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nonce, action_hash, policy_hash, payload]
+              properties:
+                nonce:
+                  type: string
+                  description: '`binding.nonce` from the answer that started the handshake'
+                action_hash:
+                  type: string
+                  description: '`action_hash` from the same answer'
+                policy_hash:
+                  type: string
+                  description: '`policy_hash` from the same answer'
+                payload:
+                  type: object
+                  description: The payload the handshake was started with, `{}` if there was none. The service hashes it itself.
       responses:
         '200':
           description: Verification result
@@ -3210,17 +3260,39 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [handshake_id, outcome, reason_codes]
                 properties:
                   handshake_id:
                     type: string
-                  result:
+                  outcome:
                     type: string
-                    enum: [accepted, rejected, partial]
+                    enum: [accepted, rejected, partial, expired]
+                    description: |
+                      `partial` when everything is there, but a presentation is
+                      not verified as strongly as the policy asks. A party that
+                      has not presented leads to `rejected`.
                   reason_codes:
                     type: array
                     items:
                       type: string
-                  evaluated_at:
+                    description: |
+                      Why it is not accepted. `binding_already_consumed` means that
+                      the handshake was accepted before.
+                  assurance_achieved:
+                    type: string
+                    nullable: true
+                  policy_version:
+                    type: string
+                    nullable: true
+                  consumed_at:
+                    type: string
+                    format: date-time
+                    description: Only with `binding_already_consumed`.
+                  expires_at:
+                    type: string
+                    format: date-time
+                    description: Only when the binding expired during the check. `server_now` is then the time of the database.
+                  server_now:
                     type: string
                     format: date-time
         '401':
@@ -12001,40 +12073,67 @@ components:
 
     HandshakeResponse:
       type: object
-      description: EP Handshake state including parties, presentations, binding, and result.
+      description: |
+        EP Handshake state including parties, presentations, binding, and result.
+        The answer that starts a handshake has no presentations and no result yet.
+      required: [handshake_id, mode, policy_id, status, action_hash, policy_hash, parties, binding]
       properties:
         handshake_id:
           type: string
+          format: uuid
         mode:
           type: string
         policy_id:
           type: string
+          format: uuid
         status:
           type: string
-          enum: [pending, active, accepted, rejected, revoked]
+          enum: [initiated, pending_verification, verified, rejected, expired, revoked]
+        action_hash:
+          type: string
+          nullable: true
+        policy_hash:
+          type: string
+          nullable: true
         parties:
           type: array
           items:
             type: object
+            required: [entity_ref, party_role, verified_status]
             properties:
               entity_ref:
                 type: string
-              role:
+              party_role:
                 type: string
-              presented:
-                type: boolean
+                enum: [initiator, responder, verifier, delegate]
+              verified_status:
+                type: string
+                enum: [pending, verified, rejected, expired]
         presentations:
           type: array
           items:
             $ref: '#/components/schemas/HandshakePresentationResponse'
         binding:
           type: object
+          nullable: true
+          required: [nonce, payload_hash, expires_at, binding_hash]
+          properties:
+            nonce:
+              type: string
+            payload_hash:
+              type: string
+            expires_at:
+              type: string
+              format: date-time
+            binding_hash:
+              type: string
         result:
           type: object
+          nullable: true
           properties:
             outcome:
               type: string
-              enum: [accepted, rejected, partial]
+              enum: [accepted, rejected, partial, expired]
             reason_codes:
               type: array
               items:
@@ -12044,19 +12143,19 @@ components:
               format: date-time
         interaction_id:
           type: string
+          nullable: true
         created_at:
-          type: string
-          format: date-time
-        updated_at:
           type: string
           format: date-time
 
     HandshakePresentationResponse:
       type: object
       description: An identity presentation within a handshake.
+      required: [id, handshake_id, party_role, presentation_type, issuer_ref, issuer_status, verified, disclosure_mode]
       properties:
-        presentation_id:
+        id:
           type: string
+          format: uuid
         handshake_id:
           type: string
         party_role:
@@ -12065,20 +12164,16 @@ components:
           type: string
         issuer_ref:
           type: string
+          nullable: true
         issuer_status:
           type: string
           description: Explicit issuer validation result. `authority_signature_valid` is the only proof-backed success value.
         verified:
           type: boolean
           description: True only after issuer-proof verification and the transactional authority recheck both succeed.
-        claims:
-          type: object
         disclosure_mode:
           type: string
-          enum: [full, selective, zk]
-        created_at:
-          type: string
-          format: date-time
+          enum: [full, selective, commitment]
 
   responses:
     ApprovalProblem:

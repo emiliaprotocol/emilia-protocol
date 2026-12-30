@@ -139,9 +139,12 @@ async function epFetch(path, opts) {
         data = JSON.parse(raw);
     }
     if (!res.ok) {
+        // The handshake routes wrap the reason: { error: { code, message, detail } }.
+        const wrapped = data.error && typeof data.error === 'object' ? data.error : null;
+        const reason = wrapped ? [wrapped.message, wrapped.detail].filter(Boolean).join(': ') : data.error || data.detail;
         // `code` is the last part of the problem type, for example "receipt_not_consumed".
-        const code = String(data.type || '').split('/').pop();
-        throw Object.assign(new Error(data.error || data.detail || `EP API error: ${res.status}`), { status: res.status, code });
+        const code = wrapped?.code || String(data.type || '').split('/').pop();
+        throw Object.assign(new Error(reason || `EP API error: ${res.status}`), { status: res.status, code });
     }
     return data;
 }
@@ -832,20 +835,21 @@ const TOOLS = [
         name: 'ep_initiate_handshake',
         description: 'Initiate an EP Handshake — a structured identity exchange between parties. ' +
             'The handshake coordinates mutual presentation of identity proofs before a trust decision. ' +
-            'Requires at least 2 parties and a governing trust policy.',
+            'Requires at least 2 parties and a governing handshake policy. Keep the nonce and the two ' +
+            'hashes it returns: ep_verify_handshake needs them.',
         inputSchema: {
             type: 'object',
             properties: {
-                mode: { type: 'string', description: 'Handshake mode: "mutual", "one-way", "delegated"' },
-                policy_id: { type: 'string', description: 'Trust policy governing the handshake' },
+                mode: { type: 'string', enum: ['basic', 'mutual', 'selective', 'delegated'], description: 'Handshake mode' },
+                policy_id: { type: 'string', description: 'UUID of the handshake policy, which is not one of ep_list_policies. If you do not know it, pass any name: the answer lists the active policies.' },
                 parties: {
                     type: 'array',
-                    description: 'Parties in the handshake (min 2). Each: { entity_ref, role }',
+                    description: 'Parties in the handshake (min 2). Each: { entity_ref, role }. Exactly one is the initiator, and that is the entity of your API key.',
                     items: {
                         type: 'object',
                         properties: {
                             entity_ref: { type: 'string' },
-                            role: { type: 'string' },
+                            role: { type: 'string', enum: ['initiator', 'responder', 'verifier', 'delegate'] },
                         },
                         required: ['entity_ref', 'role'],
                     },
@@ -860,35 +864,40 @@ const TOOLS = [
         name: 'ep_add_presentation',
         description: 'Add an identity presentation (proof) to an active handshake. WRITE: appends ' +
             'the party\'s identity claims to the handshake for evaluation against its policy; ' +
-            'supports full, selective, or zero-knowledge disclosure. Requires auth. Returns ' +
-            'the updated presentation count and handshake state. Call after ' +
+            'supports full or selective disclosure, or only a commitment. Requires auth. Returns ' +
+            'whether the presentation counts as verified. Call after ' +
             'ep_initiate_handshake and before ep_verify_handshake.',
         inputSchema: {
             type: 'object',
             properties: {
                 handshake_id: { type: 'string', description: 'Handshake ID to present to' },
                 party_role: { type: 'string', description: 'Role of the presenting party' },
-                presentation_type: { type: 'string', description: 'Type: "verifiable_credential", "ep_trust_profile", "attestation"' },
-                issuer_ref: { type: 'string', description: 'Optional credential issuer reference' },
-                claims: { type: 'object', description: 'Identity claims being presented' },
-                disclosure_mode: { type: 'string', description: 'Disclosure mode: "full", "selective", "zk"' },
+                presentation_type: { type: 'string', enum: ['self_asserted', 'verifiable_credential', 'certificate', 'attestation', 'delegation_proof'], description: 'What kind of proof this is' },
+                issuer_ref: { type: 'string', description: 'Optional: the key ID of a registered issuer. It proves nothing without issuer_proof.' },
+                issuer_proof: { type: 'object', description: 'Optional: the signature of that issuer, { profile, algorithm, key_id, signature }. Without it the presentation is stored as unverified.' },
+                claims: { type: 'object', description: 'Identity claims being presented. These are kept, others are dropped: legal_entity, legal_name, authorized_signer, sanctions_screened, aml_verified, kyc_verified, role_authority, delegation_proof.' },
+                disclosure_mode: { type: 'string', enum: ['full', 'selective', 'commitment'], description: 'How much of the presentation is disclosed' },
             },
             required: ['handshake_id', 'party_role', 'presentation_type', 'claims'],
         },
     },
     {
         name: 'ep_verify_handshake',
-        description: 'Evaluate all presentations in a handshake against its governing policy — read-only, ' +
-            'no mutation. Returns accepted (all requirements met), rejected (policy violations), ' +
-            'or partial (awaiting presentations), each with reason_codes explaining the outcome. ' +
-            'Call after the parties have added their presentations to decide whether the ' +
-            'handshake clears.',
+        description: 'Evaluate all presentations in a handshake against its governing policy. ONCE: whatever ' +
+            'the answer, the handshake is closed afterwards, and a missing or wrong value rejects it ' +
+            'for good. Call it only after every party has presented. Returns accepted (all requirements ' +
+            'met), rejected (policy violations, or something is missing), expired, or partial (a ' +
+            'presentation is not verified as strongly as the policy asks), with reason_codes.',
         inputSchema: {
             type: 'object',
             properties: {
                 handshake_id: { type: 'string', description: 'Handshake ID to verify' },
+                nonce: { type: 'string', description: 'The nonce that ep_initiate_handshake returned to whoever started the handshake' },
+                action_hash: { type: 'string', description: 'The action_hash from the same answer' },
+                policy_hash: { type: 'string', description: 'The policy_hash from the same answer' },
+                payload: { type: 'object', description: 'The payload the handshake was started with. {} if there was none, as with ep_initiate_handshake.' },
             },
-            required: ['handshake_id'],
+            required: ['handshake_id', 'nonce', 'action_hash', 'policy_hash', 'payload'],
         },
     },
     {
@@ -1562,12 +1571,18 @@ async function handleTool(name, args) {
         case 'ep_initiate_handshake': {
             if (!API_KEY)
                 return 'Error: EP_API_KEY required to initiate handshakes.';
+            // The service answers a name with "internal error". The agent chooses from what there is.
+            if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.policy_id)) {
+                const { policies = [] } = await epFetch('/api/handshake-policies', { auth: true });
+                return 'NOT STARTED — policy_id must be the UUID of a handshake policy. The active ones:\n' +
+                    (policies.map((p) => `  ${p.policy_id}  ${p.policy_key}, version ${p.version}, mode ${p.mode}: ${p.name}`).join('\n') || '  none');
+            }
             const body = {
                 mode: args.mode,
                 policy_id: args.policy_id,
                 parties: args.parties,
-                binding: args.binding || null,
-                interaction_id: args.interaction_id || null,
+                binding: args.binding,
+                interaction_id: args.interaction_id,
             };
             const data = await epFetch('/api/handshake', { method: 'POST', auth: true, body });
             let out = `Handshake Initiated\n`;
@@ -1577,8 +1592,12 @@ async function handleTool(name, args) {
             out += `Policy:       ${data.policy_id}\n`;
             out += `Status:       ${data.status}\n`;
             if (data.parties?.length) {
-                out += `Parties:      ${data.parties.map((/** @type {{ entity_ref: string, role: string }} */ p) => `${p.entity_ref} (${p.role})`).join(', ')}\n`;
+                out += `Parties:      ${data.parties.map((p) => `${p.entity_ref} (${p.party_role})`).join(', ')}\n`;
             }
+            out += `\nKeep these for ep_verify_handshake, which works once and until ${data.binding?.expires_at}:\n`;
+            out += `nonce:        ${data.binding?.nonce}\n`;
+            out += `action_hash:  ${data.action_hash}\n`;
+            out += `policy_hash:  ${data.policy_hash}\n`;
             out += `\nNext: each party calls ep_add_presentation to submit identity proofs.`;
             return out;
         }
@@ -1588,37 +1607,60 @@ async function handleTool(name, args) {
             const body = {
                 party_role: args.party_role,
                 presentation_type: args.presentation_type,
-                issuer_ref: args.issuer_ref || null,
+                issuer_ref: args.issuer_ref,
+                issuer_proof: args.issuer_proof,
                 claims: args.claims,
-                disclosure_mode: args.disclosure_mode || null,
+                disclosure_mode: args.disclosure_mode,
             };
             const data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/present`, {
                 method: 'POST', auth: true, body,
             });
             return `Presentation added.\n` +
-                `Presentation ID: ${data.presentation_id}\n` +
+                `Presentation ID: ${data.id}\n` +
                 `Handshake:       ${data.handshake_id}\n` +
                 `Party role:      ${data.party_role}\n` +
                 `Type:            ${data.presentation_type}\n` +
-                `When all parties have presented, call ep_verify_handshake to evaluate.`;
+                `Verified:        ${data.verified ? 'yes' : 'no'} (${data.issuer_status})\n` +
+                `When all parties have presented, call ep_verify_handshake, once.`;
         }
         case 'ep_verify_handshake': {
             if (!API_KEY)
                 return 'Error: EP_API_KEY required to verify handshakes.';
-            const data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/verify`, {
-                method: 'POST', auth: true,
-            });
+            const { nonce, action_hash, policy_hash, payload } = args;
+            // An empty text, or a payload that is no object, counts as missing for the service as well.
+            const missing = Object.entries({ nonce, action_hash, policy_hash, payload: typeof payload === 'object' && payload })
+                .filter(([, value]) => !value).map(([name]) => name);
+            if (missing.length) {
+                return `NOT VERIFIED — nothing was sent, because this is missing: ${missing.join(', ')}.\n` +
+                    'A handshake can be verified once, and a missing value would reject it for good.\n' +
+                    'Whoever started the handshake got the nonce and the hashes. The payload is what it was started with, {} if nothing.';
+            }
+            let data;
+            try {
+                data = await epFetch(`/api/handshake/${encodeURIComponent(args.handshake_id)}/verify`, {
+                    method: 'POST', auth: true, body: { nonce, action_hash, policy_hash, payload },
+                });
+            }
+            catch (err) {
+                if (!unanswered(err))
+                    throw err;
+                return `NOT CONFIRMED — the handshake may have been verified: ${err.message}\nep_get_handshake shows whether it was, and the result.`;
+            }
+            const marks = { accepted: '✓ ACCEPTED', rejected: '✗ REJECTED', partial: '⚠ PARTIAL', expired: '✗ EXPIRED' };
             let out = `Handshake Verification\n`;
             out += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
             out += `Handshake ID: ${data.handshake_id}\n`;
-            out += `Result:       ${data.result === 'accepted' ? '✓ ACCEPTED' : data.result === 'rejected' ? '✗ REJECTED' : '⚠ PARTIAL'}\n`;
+            out += `Result:       ${marks[data.outcome] || data.outcome}\n`;
+            if (data.assurance_achieved)
+                out += `Assurance:    ${data.assurance_achieved}\n`;
             if (data.reason_codes?.length) {
                 out += `Reasons:\n`;
                 for (const r of data.reason_codes)
                     out += `  ${r}\n`;
             }
-            if (data.evaluated_at)
-                out += `Evaluated at: ${data.evaluated_at}\n`;
+            out += data.reason_codes?.includes('binding_already_consumed')
+                ? 'It was accepted before. ep_get_handshake shows that result.\n'
+                : `The handshake is closed.${data.outcome === 'accepted' ? '' : ' To try again, start a new one.'}\n`;
             return out;
         }
         case 'ep_get_handshake': {
@@ -1633,7 +1675,8 @@ async function handleTool(name, args) {
             if (data.parties?.length) {
                 out += `\nParties:\n`;
                 for (const p of data.parties) {
-                    out += `  ${p.entity_ref} (${p.role}) — ${p.presented ? 'presented' : 'awaiting'}\n`;
+                    const presented = data.presentations?.some((pr) => pr.party_role === p.party_role);
+                    out += `  ${p.entity_ref} (${p.party_role}) — ${presented ? 'presented' : 'awaiting'}\n`;
                 }
             }
             if (data.presentations?.length) {
@@ -1761,10 +1804,11 @@ const READ_ONLY_TOOLS = new Set([
     'ep_get_commit_status', 'ep_get_handshake', 'ep_install_preflight',
     'ep_leaderboard', 'ep_lineage', 'ep_list_policies', 'ep_principal_lookup',
     'ep_search_entities', 'ep_trust_evaluate', 'ep_trust_profile',
-    'ep_verify_commit', 'ep_verify_delegation', 'ep_verify_handshake',
+    'ep_verify_commit', 'ep_verify_delegation',
     'ep_verify_receipt', 'ep_verify_zk_proof',
 ]);
-const DESTRUCTIVE_TOOLS = new Set(['ep_consume_approval', 'ep_revoke_commit', 'ep_revoke_handshake']);
+// Verifying a handshake closes it for good, whatever the answer.
+const DESTRUCTIVE_TOOLS = new Set(['ep_consume_approval', 'ep_revoke_commit', 'ep_revoke_handshake', 'ep_verify_handshake']);
 const TOOL_TITLES = {
     ep_add_presentation: 'Add Entity Presentation',
     ep_appeal_dispute: 'Appeal Dispute',

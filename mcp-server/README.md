@@ -354,7 +354,7 @@ An executor that consumes the approval itself cannot run anything else. For an a
 | `ep_bind_receipt_to_commit` | Bind a post-action receipt to a commit | Yes |
 | `ep_initiate_handshake` | Initiate a structured identity exchange between parties | Yes |
 | `ep_add_presentation` | Add an identity presentation (proof) to a handshake | Yes |
-| `ep_verify_handshake` | Evaluate handshake presentations against policy | Yes |
+| `ep_verify_handshake` | Evaluate handshake presentations against policy, once. Any answer closes the handshake | Yes |
 | `ep_get_handshake` | Get full handshake state | Yes |
 | `ep_revoke_handshake` | Revoke an active handshake | Yes |
 

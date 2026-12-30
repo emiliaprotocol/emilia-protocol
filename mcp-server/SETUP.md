@@ -89,6 +89,11 @@ EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 | `ep_get_commit_status` | Get current state of a commit | Yes |
 | `ep_revoke_commit` | Revoke an active commit | Yes |
 | `ep_bind_receipt_to_commit` | Bind a post-action receipt to a commit | Yes |
+| `ep_initiate_handshake` | Start a handshake. Keep the nonce and the two hashes it returns | Yes |
+| `ep_add_presentation` | Add a party's identity claims to a handshake | Yes |
+| `ep_verify_handshake` | Check a handshake against its policy, once. Any answer closes it | Yes |
+| `ep_get_handshake` | See the parties, the state and the result of a handshake | Yes |
+| `ep_revoke_handshake` | Revoke a handshake for good | Yes |
 
 ## Environment Variables
 
