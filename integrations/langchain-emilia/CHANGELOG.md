@@ -8,21 +8,30 @@
   that the list does not know is gated too. A name that says it only reads, such as
   `get_vendor`, is no reason to gate a tool. Your own `match` replaces all of this, as
   before.
-- **A tool that changes rights, limits, keys or routing is held by default**, such as
-  `add_approver`, `set_iam_policy`, `raise_credit_limit`, `create_api_key`,
-  `reset_password`, `update_webhook_url` or `update_shipping_address`. The hosted policy
-  has no action type for such a change and refuses one it does not know, so the guard
-  does not contact EMILIA: the tool does not run, and its output says why. `add_user`,
+- **A tool that makes a commitment, or changes rights, limits, keys or routing, is
+  held by default**, such as `sign_contract`, `create_subscription`, `add_approver`,
+  `set_iam_policy`, `raise_credit_limit`, `create_api_key`, `reset_password`,
+  `update_webhook_url` or `update_shipping_address`. The hosted policy has no action
+  type for such a change and refuses one it does not know, so the guard does not
+  contact EMILIA: the tool does not run, and its output says why. `add_user`,
   `update_contact` and `share_file` are routine and run as before.
-- What to change: if your agent is meant to call such a tool, name an action type for it
-  in `action_types` and it goes to the gate, or pass your own `match`.
-- **Reading a bank account is no longer gated.** Until now every tool with
-  "bank", "beneficiary" or "payee" in its name was, so `get_bank_balance` would
-  wait for a person now that the hosted policy asks one for every change of a
-  bank account. To keep the old behavior, pass a `match` that also returns true
-  for these words.
-- Such a call is reported as `vendor_bank_account_change`, and the request names
-  the changed field, so that every version of the hosted policy asks a person.
+- What to change: if your agent is meant to call such a tool, name an action type for
+  it in `action_types` and it goes to the gate, or pass your own `match`.
+- **Reading is no longer gated.** Until now every tool with one of the default words
+  in its name was, so `get_invoice`, `read_email` and `get_bank_balance` would wait
+  for a person. Now a tool runs if its name says that it only reads: its first verb
+  does, and nothing after that verb acts. `list_delete` is gated as before, and so is
+  `validate_invoice`, because some systems post an invoice by validating it.
+- What to change: nothing, if that suits you. To gate one tool that reads, name an
+  action type for it in `action_types`. To gate them all again, pass a `match` that
+  returns true for `DEFAULT_MATCH`, "bank", "beneficiary" and "payee", the words that
+  decided until now.
+- With the default `match`, a tool that you name in `action_types` always goes to the
+  gate. Until now it ran without the gate if its name had none of the default words in
+  it.
+- A change of a bank account is reported as `vendor_bank_account_change`, and the
+  request names the changed field, so that every version of the hosted policy asks a
+  person.
 - Name the approver in every signoff request: set `EP_APPROVER_ID`, or pass
   `approver_id` to `EmiliaGateClient`. The service has required it since
   2026-06-23, so the guard could not get a signoff. With no approver named, it

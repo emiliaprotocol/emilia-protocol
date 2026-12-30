@@ -181,6 +181,7 @@ _CHANGES = re.compile(
 
 def _spelled(name: str) -> str:
     """The name in lower case, with _ around every word."""
+    name = re.sub(r"2(?:FA|fa)(?![a-z])", "_2fa", name)
     name = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name))
     return "_" + re.sub(r"[^a-z0-9]+", "_", name.lower()) + "_"
 
@@ -193,26 +194,29 @@ def _changes_destination(name: str) -> bool:
     return bool(_CHANGES.search(words)) or not _READS.search(_spelled(re.sub(r"^mcp__.*?__", "", name)))
 
 
-# A tool that changes who may do what, up to which amount, with which key, or where
-# something is sent. Its name has one of these words and a verb that changes something,
-# and the first verb decides: list_update_policies only reads. EMILIA's policy has no
-# action type for such a change, so the service is not asked. add_user, update_contact
-# and share_file are routine and pass.
+# A tool that changes who may do what, up to which amount, with which key, where
+# something is sent, what somebody earns, or what its owner is bound to. Its name has
+# one of these words and a verb that changes something, and the first verb decides:
+# list_update_policies only reads. EMILIA's policy has no action type for such a change,
+# so the service is not asked. add_user, update_contact and share_file are routine and
+# pass.
 _CONTROL = re.compile(
     r"_(?:signers?|signator(?:y|ies)|approvers?|approval_(?:chains?|levels?|matri(?:x|ces)|rules?"
     r"|workflows?)|admins?|administrators?|superusers?|authori[sz]ed_users?|delegates?"
     r"|service_accounts?|permissions?|privileges?|entitlements?|roles?|acls?|polic(?:y|ies)"
-    r"|ownership|protected_branch(?:es)?|branch_protections?|access_(?:controls?|keys?|levels?"
-    r"|lists?|requests?|rights?|rules?|tokens?)|ship_to|(?:shipping|delivery|mailing"
-    r"|pickup)_(?:address(?:es)?|destinations?|locations?|points?)|(?:account|approval|card|credit"
-    r"|daily|monthly|purchase|rate|risk|spend|spending|trading|transaction|usage|weekly)_(?:caps?"
-    r"|limits?|thresholds?)|budgets?|quotas?|(?:api|encryption|gpg|kms|master|private|root|signing"
-    r"|ssh)_keys?|(?:api|auth|bearer|bot|oauth|refresh|security|service|session)_tokens?|secrets?"
-    r"|passwords?|passphrases?|passcodes?|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi"
-    r"|second)_factor|recovery_(?:codes?|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?"
-    r"|forwarding|forwarders?|auto_?forwards?|(?:inbox|mail|mailbox)_rules?"
-    r"|notification_address(?:es)?|webhooks?|(?:callback|redirect)_ur[il]s?|firewalls?"
-    r"|security_groups?|(?:allow|white)_?lists?)_|_access_$")
+    r"|ownership|beneficial_owners?|protected_branch(?:es)?|branch_protections?"
+    r"|access_(?:controls?|keys?|levels?|lists?|requests?|rights?|rules?|tokens?)|ship_to"
+    r"|(?:shipping|delivery|mailing|pickup)_(?:address(?:es)?|destinations?|locations?|points?)"
+    r"|(?:account|approval|card|credit|daily|monthly|purchase|rate|risk|spend|spending|trading"
+    r"|transaction|usage|weekly)_(?:caps?|limits?|thresholds?)|budgets?|compensation|salar(?:y"
+    r"|ies)|wages?|(?:tax|vat)_(?:ids?|numbers?)|(?<!notification_)subscriptions?|quotas?|(?:api"
+    r"|encryption|gpg|kms|master|private|root|signing|ssh)_keys?|(?:api|auth|bearer|bot|oauth"
+    r"|refresh|security|service|session)_tokens?|secrets?|passwords?|passphrases?|passcodes?"
+    r"|passkeys?|credentials?|[mt]fa|2_?fa|t?otp|(?:two|multi|second)_factor|recovery_(?:codes?"
+    r"|keys?|phones?)|sso|saml|dns|name_?servers?|mx_records?|forwarding|forwarders?"
+    r"|auto_?forwards?|(?:inbox|mail|mailbox)_rules?|notification_address(?:es)?|webhooks?"
+    r"|(?:callback|redirect)_ur[il]s?|firewalls?|security_groups?|(?:allow|white)_?lists?)_"
+    r"|_access_$")
 # Some words count only after certain verbs: who owns a deal is routine, and so are the
 # tracking number of a shipment and the limits of a chart.
 _CONTROL_PAIRS = re.compile(
@@ -220,11 +224,20 @@ _CONTROL_PAIRS = re.compile(
     r"|reroute)_(?:[a-z0-9]+_)?(?:deliver(?:y|ies)|packages?|parcels?|shipments?)|(?:bypass"
     r"|increase|lift|override|raise|remove)_(?:[a-z0-9]+_)?limits?"
     r"|authori[sz]e_(?:[a-z0-9]+_)?(?:apps?|applications?|clients?|devices?)"
-    r"|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?)_")
+    r"|unlock_(?:[a-z0-9]+_)?domains?|unprotect_(?:[a-z0-9]+_)?branch(?:es)?|(?:lift|release"
+    r"|remove)_(?:[a-z0-9]+_)?holds?|reset_(?:[a-z0-9]+_)?factors?|rotate_(?:[a-z0-9]+_)?keys?"
+    r"|(?:add|create|generate)_(?:key|token)(?=_$))_")
+# Signing, accepting or renewing binds somebody, and so does another plan.
+_COMMITS = re.compile(
+    r"_(?:(?:accept|agree_to|approve)_(?:[a-z0-9]+_)?(?:agreements?|bids?|contracts?|offers?"
+    r"|proposals?|quotes?|terms)|(?:counter_?)?sign_(?:[a-z0-9]+_)?(?:agreements?|contracts?"
+    r"|documents?|envelopes?|transactions?)|(?:amend|extend|renew)_(?:[a-z0-9]+_)?(?:agreements?"
+    r"|contracts?|leases?|subscriptions?)|(?:change|downgrade|switch"
+    r"|upgrade)_(?:[a-z0-9]+_)?(?:plans?|subscriptions?))_")
 _MORE_CHANGES = re.compile(
     r"_(?:allow|(?:allow|white)_?list|assume|authori[sz]e|bypass|configure|deactivate|decrease"
-    r"|demote|detach|elevate|extend|generate|increase|invite|issue|lower|make|manage|override"
-    r"|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_")
+    r"|demote|detach|elevate|expire|extend|generate|increase|invite|issue|lower|make|manage"
+    r"|override|promote|raise|regenerate|remove|setup|take|turn_o(?:n|ff)|unassign|(?:un)?enroll)_")
 _LOOKS = re.compile(
     r"_(?:check|count|describe|fetch|find|get|list|read|search|show|validate|verify|view)_")
 # create_budget_report changes no limit.
@@ -235,13 +248,42 @@ _ALTERS = re.compile(f"{_CHANGES.pattern}|{_MORE_CHANGES.pattern}")
 
 def _changes_control(name: str) -> bool:
     own = _spelled(re.sub(r"^mcp__.*?__", "", name))
-    if _CONTROL_PAIRS.search(own):
-        return True
-    if not _CONTROL.search(own) or _WRITES_ABOUT.search(own):
-        return False
-    change, look = _ALTERS.search(own), _LOOKS.search(own)
+    change = _CONTROL_PAIRS.search(own) or _COMMITS.search(own)
+    if not change and _CONTROL.search(own) and not _WRITES_ABOUT.search(own):
+        change = _ALTERS.search(own)
+    look = _LOOKS.search(own)
     # get_or_create_api_key says that it does both.
     return bool(change and (not look or change.start() < look.start() or re.search(r"_(?:and|or)_", own)))
+
+
+# _MONEY_TOOL is looked for in the whole name, so it finds "post" in postgres and "pay"
+# in paypal. A tool that only reads is not held for that: its own name starts with one
+# of these verbs, as in get_invoice, or has one after a plural, as in orders_list.
+# preview, validate and verify are left out, because some systems post an invoice by
+# validating it.
+_READS_FIRST = re.compile(
+    r"^_(?:[a-z0-9]*[^s_]s_)?(?:analy[sz]e|browse|check(?!_(?:in|out)_)|count|describe|download"
+    r"|fetch|find|get|inspect|list|look_?up|read|retrieve|search|show|view)_")
+# After that verb nothing may act: list_delete deletes a list, and check_void voids a
+# check.
+_ACTS_TOO = re.compile(
+    r"_(?:and|cancel|clear|delete|destroy|disable|drop|or|print|(?:re|un)?publish|purge"
+    r"|(?:re)?send|stop|then|void)_")
+_ACTS_AFTER = re.compile(f"^(?:{_ALTERS.pattern})|(?:{_ALTERS.pattern})$|{_ACTS_TOO.pattern}")
+
+
+def _acts(name: str) -> bool:
+    """Whether _MONEY_TOOL is in the name of a tool that does more than read."""
+    if not _MONEY_TOOL.search(name):
+        return False
+    found = re.fullmatch(r"mcp__(.*?)__(.*)", name)
+    server, own = (_spelled(part) for part in (found.groups() if found else ("", name)))
+    # Some tools repeat their server's name: mcp__slack__slack_get_messages.
+    last = server[server.rfind("_", 0, -1):]
+    if own.startswith(last):
+        own = own[len(last) - 1:]
+    read = _READS_FIRST.match(own)
+    return not read or bool(_ACTS_AFTER.search(own[read.end() - 1:]))
 
 
 def _decision(decision: str, reason: str) -> dict:
@@ -337,7 +379,7 @@ async def emilia_pretooluse(input_data, tool_use_id, context) -> dict:
     if tool == "Bash" and _is_destructive(ti.get("command", "")):
         return _decision("ask", f"EMILIA — destructive command: confirm a human intends `{ti.get('command', '')[:120]}`")
 
-    if tool.startswith("mcp__") and (_MONEY_TOOL.search(tool) or _changes_destination(tool)):
+    if tool.startswith("mcp__") and (_acts(tool) or _changes_destination(tool)):
         if not (API_KEY and ORG_ID):
             return _decision("ask", f"EMILIA — money/external action {tool}: confirm a human intends this. "
                                     "(Set EP_API_KEY, EP_ORG_ID and EP_APPROVER_ID for device signoff + receipts.)")
@@ -351,7 +393,7 @@ async def emilia_pretooluse(input_data, tool_use_id, context) -> dict:
             return _decision("ask", f"EMILIA unreachable ({err}) — failing closed. Confirm a human intends {tool}.")
 
     if tool.startswith("mcp__") and _changes_control(tool):
-        return _decision("ask", f"EMILIA — {tool} changes who may do what, a limit, a key, or where something is sent. "
-                                "Confirm a human intends this.")
+        return _decision("ask", f"EMILIA — {tool} makes a commitment, or changes rights, a limit, a key, pay "
+                                "or where something is sent. Confirm a human intends this.")
 
     return {}
