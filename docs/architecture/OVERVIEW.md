@@ -75,7 +75,7 @@ Five mechanisms work together:
 
 EP has two event systems:
 
-1. **`protocol_events`**: Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers all 17 command types across all aggregate types (receipt, commit, dispute, report, handshake). Each event records: `event_id`, `aggregate_type`, `aggregate_id`, `command_type`, `parent_event_hash`, `payload_hash`, `actor_authority_id`, `idempotency_key`, `created_at`.
+1. **`protocol_events`**: Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers every command type across all aggregate types (receipt, commit, dispute, report, handshake, signoff, continuity, eye). Each event records: `event_id`, `aggregate_type`, `aggregate_id`, `command_type`, `parent_event_hash`, `payload_hash`, `actor_authority_id`, `idempotency_key`, `created_at`.
 
 2. **`handshake_events`**: Written by `requireHandshakeEvent()` (mandatory) or `emitHandshakeEvent()` (best-effort). Covers handshake-specific lifecycle events: `initiated`, `presentation_added`, `status_changed`, `verified`, `rejected`, `expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
 

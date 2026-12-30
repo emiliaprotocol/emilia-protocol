@@ -28,7 +28,7 @@ Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers all 17 comma
 | Field | Type | Description |
 |---|---|---|
 | `event_id` | UUID | `crypto.randomUUID()` |
-| `aggregate_type` | string | `receipt`, `commit`, `dispute`, `report`, or `handshake` |
+| `aggregate_type` | string | `receipt`, `commit`, `dispute`, `report`, `handshake`, `signoff`, `continuity`, or `eye` |
 | `aggregate_id` | string | The entity's primary key for this aggregate |
 | `command_type` | string | The command that produced this event (one of 17 COMMAND_TYPES) |
 | `parent_event_hash` | string | Hash of previous event for this aggregate (reserved for event chaining) |

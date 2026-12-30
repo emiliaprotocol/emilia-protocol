@@ -498,6 +498,18 @@ describe('Release Lock exact actions', () => {
     }));
   });
 
+  it('compares the expiry of an amendment as an instant, however PostgreSQL writes it', () => {
+    const suite = cryptoSuite();
+    const { invitation_expires_at: _invitations, ...input } = changeOrderInput(suite);
+    const amend = (maxExpiresAt) => () => validateChangeOrderInput(input, {
+      now: NOW, cryptoSuite: suite, contractorEntityId: ACTOR, amendment: true, maxExpiresAt,
+    });
+    expect(amend(LOCK_EXPIRES.replace('.000Z', '+00:00'))).not.toThrow();
+    for (const other of ['2030-01-20T00:00:00.001+00:00', 'never']) {
+      expect(amend(other)).toThrowError(expect.objectContaining({ code: 'lock_expiry_immutable' }));
+    }
+  });
+
   it('refuses a contact proof that would expire before the second ceremony can occur', () => {
     const suite = cryptoSuite();
     const input = changeOrderInput(suite);
@@ -775,8 +787,18 @@ describe('Release Lock Action Check against the real WebAuthn verifier', () => {
         evaluationTime: new Date(Date.parse(built.issuedAt) + 1_000),
       });
     }
-    return { check };
+    return { stored, check };
   }
+
+  it('accepts the expiry as PostgreSQL returns it, but no other instant', async () => {
+    const { stored, check } = ceremony();
+    stored.expires_at = stored.expires_at.replace('Z', '+00:00');
+    expect((await check()).newCounter).toBe(5);
+    for (const other of [new Date(Date.parse(stored.expires_at) + 1).toISOString(), 'never']) {
+      stored.expires_at = other;
+      await expect(check()).rejects.toMatchObject({ code: 'stored_challenge_inconsistent' });
+    }
+  });
 
   it('accepts a same-origin, UV assertion over the bound challenge', async () => {
     const result = await ceremony().check();

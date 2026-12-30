@@ -2352,6 +2352,8 @@ jobs:
           tests/airgap-rate-limit-postgres.test.ts
           tests/hosted-schema-drift-postgres.test.ts
           tests/declared-schema-postgres.test.ts
+          tests/release-lock-postgres.test.ts
+          tests/protocol-event-types-postgres.test.ts
           tests/consequence-actuator-provider-record-postgres.test.ts
           tests/rollout-attempt-role-graph-postgres.test.ts
           tests/schema-gate-ci-role-postgres.test.ts

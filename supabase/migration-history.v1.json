@@ -28,13 +28,17 @@
     "20261230050000",
     "20261230060000",
     "20261230070000",
-    "20261230080000"
+    "20261230080000",
+    "20261230090000",
+    "20261230100000"
   ],
   "deployment_sequence": [
     "20261230050000",
     "20261230060000",
     "20261230070000",
-    "20261230080000"
+    "20261230080000",
+    "20261230090000",
+    "20261230100000"
   ],
   "requires_include_all": false,
   "remote_versions": [
@@ -504,6 +508,8 @@
     "20261230050000_agent_record_reader_check.sql": "b39a92cc279c230ad4a8df764094a4572632de6ca5236b30ae54c2af69f6f251",
     "20261230060000_hosted_schema_drift.sql": "305e2de8caa3d00c0c2bf9c5dc5e54aac1753dcb667d108931c99e0cc49f8bb0",
     "20261230070000_handshake_verification_reason_codes.sql": "073aab50f1667a9e1cadb29c01692e017910136189870d221260a54c81928bb1",
-    "20261230080000_restore_declared_schema.sql": "5e49f7fc29a2d1c77ef73b6854f064ac6128ca807ad8cde71eb715605d838775"
+    "20261230080000_restore_declared_schema.sql": "5e49f7fc29a2d1c77ef73b6854f064ac6128ca807ad8cde71eb715605d838775",
+    "20261230090000_release_lock_function_repairs.sql": "ed1d6a2d54d8c571aa2dfe3a6d9e14111f42843d1098f2bc084a509f9acdca65",
+    "20261230100000_protocol_event_types_of_every_command.sql": "8b2e1aed40b782313cb4d5bfd3a5befd25702ef1204caaeaf06e686fc3ea8096"
   }
 }
