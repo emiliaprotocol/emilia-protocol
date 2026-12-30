@@ -4,7 +4,10 @@
 // Principle: credentials prove control; AUTHORITIES prove permission. A passkey
 // in approver_credentials proves someone holds a key; it does NOT prove they are
 // still authorized to approve for this org, in this role, at this assurance
-// class. Only the authorities registry answers that — and it fails closed.
+// class, up to this amount. Only the authorities registry answers that — and it
+// fails closed.
+
+import { ceilingRefusal, normalizeAuthorityRecord } from './authority/resolver.js';
 
 /**
  * Assurance ordering: a higher class satisfies a lower requirement.
@@ -24,6 +27,9 @@ export interface AuthorityCtx {
   requireExplicitScope?: boolean;
   at?: string;
   requiredAssurance?: string;
+  /** What the signed action moves. A grant with a ceiling covers nothing without them. */
+  amount?: unknown;
+  currency?: unknown;
 }
 
 export interface AuthorityVerdict {
@@ -32,6 +38,13 @@ export interface AuthorityVerdict {
   assurance_class: string | null;
   authority_id?: string;
   role?: string | null;
+  /** This grant fits in everything but the amount or its currency. */
+  amount_refused?: true;
+}
+
+/** A signed action carries an amount that is not whole as a decimal string (canonicalAmount). */
+function amountOf(value: unknown): unknown {
+  return typeof value === 'string' && /^\d+\.\d+$/.test(value) ? Number(value) : value;
 }
 
 /**
@@ -44,7 +57,9 @@ export interface AuthorityVerdict {
  *   actionType?: string,
  *   requireExplicitScope?: boolean,
  *   at?: string,
- *   requiredAssurance?: string
+ *   requiredAssurance?: string,
+ *   amount?: number|string,
+ *   currency?: string
  * }} ctx
  * @returns {{ authorized: boolean, reason: string, assurance_class: string|null, authority_id?: string, role?: string|null }}
  */
@@ -55,6 +70,8 @@ export function evaluateAuthority(record: Record<string, any> | null, {
   requireExplicitScope = false,
   at,
   requiredAssurance,
+  amount,
+  currency,
 }: AuthorityCtx = {}): AuthorityVerdict {
   const now = at || new Date().toISOString();
   if (!record) return { authorized: false, reason: 'no_active_authority', assurance_class: null };
@@ -89,6 +106,11 @@ export function evaluateAuthority(record: Record<string, any> | null, {
   if (!meetsAssurance(record.assurance_class, requiredAssurance)) {
     return { authorized: false, reason: 'insufficient_assurance', assurance_class: record.assurance_class || null };
   }
+  // Last: what refuses now is the amount alone.
+  const amountRefusal = ceilingRefusal(normalizeAuthorityRecord(record), amountOf(amount), currency);
+  if (amountRefusal) {
+    return { authorized: false, reason: amountRefusal, assurance_class: null, amount_refused: true };
+  }
   return {
     authorized: true,
     reason: 'ok',
@@ -99,7 +121,7 @@ export function evaluateAuthority(record: Record<string, any> | null, {
 }
 
 /** Registry columns the decision reads. */
-export const AUTHORITY_COLUMNS = 'authority_id, role, assurance_class, action_scopes, status, valid_from, valid_to, revoked_at, organization_id, subject_type, subject_ref';
+export const AUTHORITY_COLUMNS = 'authority_id, role, assurance_class, action_scopes, max_amount_usd, currency, status, valid_from, valid_to, revoked_at, organization_id, subject_type, subject_ref';
 
 /**
  * Decide from registry rows that were already read. resolveGuardAuthority()
@@ -115,13 +137,14 @@ export function decideGuardAuthority(
   if (!organizationId || !approverId) {
     return { authorized: false, reason: 'missing_authority_subject', assurance_class: null };
   }
-  let firstRefusal: AuthorityVerdict | null = null;
+  let refusal: AuthorityVerdict | null = null;
   for (const record of rows || []) {
     const verdict = evaluateAuthority(record, ctx);
     if (verdict.authorized) return verdict;
-    if (!firstRefusal) firstRefusal = verdict;
+    // The newest grant gives the reason, unless another fits in all but the amount.
+    if (!refusal || (verdict.amount_refused && !refusal.amount_refused)) refusal = verdict;
   }
-  return firstRefusal || {
+  return refusal || {
     authorized: false,
     reason: 'no_active_authority',
     assurance_class: null,
@@ -141,7 +164,9 @@ export function decideGuardAuthority(
  *   actionType?: string,
  *   requireExplicitScope?: boolean,
  *   at?: string,
- *   requiredAssurance?: string
+ *   requiredAssurance?: string,
+ *   amount?: number|string,
+ *   currency?: string
  * }} [ctx]
  */
 export async function resolveGuardAuthority(

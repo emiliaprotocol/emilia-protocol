@@ -65,6 +65,26 @@ substrate. 131 adds the scope/limit/delegation/policy columns:
 | `delegation_parent TEXT` | the authority this one narrows; constrained dimensions are inherited, so omission cannot reopen them |
 | `policy_hash TEXT` | when set, pins the grant to a specific policy |
 
+### Whose ceiling is compared
+
+One rule applies to everybody who takes part in an action: a grant covers an amount up
+to and including its ceiling, in the currency of the ceiling. An amount in another
+currency is not covered (`currency_mismatch`), a higher one is not either
+(`over_ceiling`), and a grant with a ceiling does not cover an action that states no
+amount or no currency (`amount_or_ceiling_unprovable`). A grant without a ceiling covers
+every amount.
+
+- The grant of whoever starts the action is compared when the receipt is created. The
+  verdict is `amount_exceeded`.
+- The grant of every person who approves it is compared when the receipt is consumed,
+  and in every answer that says how many approvals count. An approval that no grant of
+  this person covers does not count: not alone, not as one of two people and not in a
+  seat of a quorum. The refusal names the reason, and with several people the person.
+- An approver whose grants do not cover the amount is told so before the passkey is
+  asked for, and can still reject.
+
+A receipt that was already consumed stays as it is when a ceiling changes later.
+
 ## Registry epoch and head
 
 Each org's registry has a monotonic `epoch` (a counter bumped by trigger on any

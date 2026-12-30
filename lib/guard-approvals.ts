@@ -21,7 +21,7 @@
 
 import { logger } from './logger.js';
 import { POLICY_ROLLOUT_ACTION_TYPE, POLICY_ROLLOUT_APPROVER_ROLES } from './cloud/policy-rollout-authorization.js';
-import { AUTHORITY_COLUMNS, decideGuardAuthority, type AuthorityVerdict } from './guard-authority.js';
+import { AUTHORITY_COLUMNS, decideGuardAuthority, resolveGuardAuthority, type AuthorityVerdict } from './guard-authority.js';
 import { evaluateQuorumAgainstTemplate, resolveOrgQuorumTemplate } from './guard-quorum-template.js';
 import {
   boundSignoffDecisionEvents,
@@ -113,6 +113,15 @@ function needsTwoPeople(base: Row | null | undefined): boolean {
   return requiredApprovalsForTier(base?.signoff_tier) > 1;
 }
 
+/** Who sits on a quorum's roster, and in which role. */
+function rosterRoles(policy: Row | null | undefined): Map<string, string> {
+  return new Map(
+    (Array.isArray(policy?.approvers) ? policy.approvers : [])
+      .filter((entry: any) => entry?.approver && entry?.role)
+      .map((entry: any) => [entry.approver, entry.role]),
+  );
+}
+
 /** How many people a stored quorum policy asks for. A malformed policy can never be met. */
 function quorumSize(policy: Row): number {
   if (Number.isInteger(policy.required) && policy.required > 0) return policy.required;
@@ -172,6 +181,34 @@ async function readByIds(
     logger.error(`[guard] approvals: ${label} load threw:`, error);
     return { rows: [], error, thrown: true };
   }
+}
+
+/**
+ * What one person's grant has to cover for their approval of this receipt to
+ * count. A policy rollout is consumed by its own activation step, which accepts
+ * two roles and needs an explicit scope; it is judged by that rule here as well.
+ * Other actions keep accepting Class-A grants that predate action_scopes.
+ */
+function askedOfGrant(
+  base: Row,
+  approverId: string | null,
+  role: unknown,
+  requiredAssurance: string | undefined,
+  at: Date,
+): Parameters<typeof decideGuardAuthority>[1] {
+  const isRollout = base.action_type === POLICY_ROLLOUT_ACTION_TYPE;
+  return {
+    organizationId: base.organization_id,
+    approverId: approverId || undefined,
+    role: isRollout ? undefined : (role as string) || undefined,
+    allowedRoles: isRollout ? [...POLICY_ROLLOUT_APPROVER_ROLES] : undefined,
+    requiredAssurance,
+    actionType: base.action_type || undefined,
+    requireExplicitScope: isRollout,
+    at: at.toISOString(),
+    amount: base.canonical_action?.amount,
+    currency: base.canonical_action?.currency,
+  };
 }
 
 /** Read the registry rows needed to judge these timelines of one organization. */
@@ -305,12 +342,17 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     expectedActionHash: base.action_hash,
     ...relyingParty,
   });
+  // A grant as it stood when the receipt was consumed. A ceiling keeps no
+  // history: consume applied the one of that day, so a later one is not asked.
+  const asItWas = (row: Row): Row => (asOf === null ? row : {
+    ...row,
+    max_amount_usd: null,
+    ...(row.revoked_at && revokedLater(row)
+      ? { revoked_at: null, status: row.status === 'revoked' ? 'active' : row.status }
+      : {}),
+  });
   // Credentials prove control; the registry proves permission. Fail closed when
-  // no authority is registered, too. A policy rollout is consumed by its own
-  // activation step, which accepts two roles and needs an explicit scope; it is
-  // judged by that rule here as well. Other actions keep accepting Class-A
-  // grants that predate action_scopes.
-  const isRollout = base.action_type === POLICY_ROLLOUT_ACTION_TYPE;
+  // no authority is registered, too.
   const authorityOf = (approverId: string | null, role: unknown, requiredAssurance?: string): AuthorityVerdict => {
     if (facts.authorities.error) {
       return { authorized: false, reason: 'authority_lookup_failed', assurance_class: null };
@@ -319,20 +361,16 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
       facts.authorities.rows
         .filter((row) => row.subject_ref === approverId)
         .slice(0, GRANTS_PER_PERSON)
-        .map((row) => (row.revoked_at && revokedLater(row)
-          ? { ...row, revoked_at: null, status: row.status === 'revoked' ? 'active' : row.status }
-          : row)),
-      {
-        organizationId: base.organization_id,
-        approverId: approverId || undefined,
-        role: isRollout ? undefined : (role as string) || undefined,
-        allowedRoles: isRollout ? [...POLICY_ROLLOUT_APPROVER_ROLES] : undefined,
-        requiredAssurance,
-        actionType: base.action_type || undefined,
-        requireExplicitScope: isRollout,
-        at: new Date(at).toISOString(),
-      },
+        .map(asItWas),
+      askedOfGrant(base, approverId, role, requiredAssurance, new Date(at)),
     );
+  };
+  // One of several people. The refusal names those whose authority fell short.
+  const fellShort = new Map<string, string>();
+  const memberAuthority = (approverId: string, role: unknown): AuthorityVerdict => {
+    const authority = authorityOf(approverId, role, 'A');
+    if (!authority.authorized) fellShort.set(approverId, authority.reason);
+    return authority;
   };
 
   if (quorumPolicy) {
@@ -364,11 +402,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     // Only roster members count, and never the initiator: the approve routes
     // refuse self-approval, and dropping it here too keeps the decision closed
     // if one ever reached the timeline another way.
-    const roleByApprover = new Map<string, string>(
-      (Array.isArray(quorumPolicy.approvers) ? quorumPolicy.approvers : [])
-        .filter((entry: any) => entry?.approver && entry?.role)
-        .map((entry: any) => [entry.approver, entry.role]),
-    );
+    const roleByApprover = rosterRoles(quorumPolicy);
     const candidates = approvals.flatMap((event) => {
       const decision = event.after_state;
       const approverId = decision?.approver_id || decision?.context?.approver || null;
@@ -385,7 +419,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
       const credential = liveCredential(credentialId, approverId);
       if (!credential) continue;
       const role = roleByApprover.get(approverId);
-      const authority = authorityOf(approverId, role, 'A');
+      const authority = memberAuthority(approverId, role);
       if (authority.reason === 'authority_lookup_failed') {
         return refuse(503, 'quorum_authority_unavailable', 'Could not re-verify quorum approver authority; failing closed.');
       }
@@ -411,11 +445,11 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
       return refuse(
         403,
         'quorum_not_satisfied',
-        `Receipt requires a satisfied multi-party quorum before consume${failed.length ? ` (failing: ${failed.join(', ')})` : ''}`,
+        `Receipt requires a satisfied multi-party quorum before consume${failed.length ? ` (failing: ${failed.join(', ')})` : ''}${notCounted(fellShort)}`,
         counted,
       );
     }
-    if (twoPeople && counted.length < required) return refuse(...missingPeople(counted.length, required), counted);
+    if (twoPeople && counted.length < required) return refuse(...missingPeople(counted.length, required, fellShort), counted);
     return verdict({ satisfied: true, counted, registryBindings });
   }
 
@@ -440,7 +474,7 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
       ? null
       : liveCredential(decision.webauthn.credential_id, decision.approver_id);
     if (!credential || !verifiedAssertion(decision, credential).verified) continue;
-    const authority = authorityOf(decision.approver_id, decision.role, 'A');
+    const authority = memberAuthority(decision.approver_id, decision.role);
     if (!authority.authorized || !authority.authority_id) continue;
     people.set(decision.approver_id, {
       event,
@@ -523,13 +557,31 @@ export function decideReceiptApprovals({ created, events, facts, now = new Date(
     rethrow(facts.credentials);
     return refuse(503, 'dual_credential_unavailable', 'Could not re-verify dual-authorization credentials; failing closed.', counted);
   }
-  if (people.size < required) return refuse(...missingPeople(people.size, required), counted);
+  if (people.size < required) return refuse(...missingPeople(people.size, required, fellShort), counted);
   return verdict({
     satisfied: true,
     counted,
     registryBindings: [...people.values()].map(({ binding }) => binding),
     authorityFacts: { ...authorityFacts, tier: 'dual', distinct_approvers: people.size },
   });
+}
+
+/**
+ * Why this person's approval would not count for the amount of the action, or
+ * null. For the step before they sign. Only the amount is asked about: anything
+ * else that is missing can still be registered before the receipt is consumed.
+ * An unreadable registry refuses nothing here, because consume decides.
+ */
+export async function approverAmountRefusal(supabase: any, base: Row, approverId: string): Promise<string | null> {
+  const role = rosterRoles(base.quorum_policy).get(approverId);
+  const assurance = receiptNeedsSeveralPeople(base) ? 'A' : base.required_assurance || undefined;
+  try {
+    const verdict = await resolveGuardAuthority(supabase, askedOfGrant(base, approverId, role, assurance, new Date()));
+    return verdict.amount_refused ? verdict.reason : null;
+  } catch (error) {
+    logger.error('[guard] approvals: authority load before signing threw:', error);
+    return null;
+  }
 }
 
 /** Load what is needed and decide, for one receipt. */
@@ -541,12 +593,18 @@ export async function evaluateReceiptApprovals(
   return decideReceiptApprovals({ created, events, facts, now, consume });
 }
 
-function missingPeople(present: number, required: number): [number, string, string] {
+function missingPeople(present: number, required: number, fellShort: Map<string, string>): [number, string, string] {
   return [
     403,
     'dual_authorization_required',
-    `This value tier requires dual authorization: ${present} of ${required} distinct valid Class-A approvals present`,
+    `This value tier requires dual authorization: ${present} of ${required} distinct valid Class-A approvals present${notCounted(fellShort)}`,
   ];
+}
+
+/** Whose approval did not count for lack of authority, and why. */
+function notCounted(fellShort: Map<string, string>): string {
+  if (fellShort.size === 0) return '';
+  return `; not counted: ${[...fellShort].map(([approverId, reason]) => `${approverId} (${reason})`).join(', ')}`;
 }
 
 /**

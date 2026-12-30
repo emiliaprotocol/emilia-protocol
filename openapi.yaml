@@ -6106,7 +6106,7 @@ paths:
         '200':
           description: Authentication options + the exact context being signed
         '403':
-          description: Approver is the initiator (separation of duties)
+          description: Approver is the initiator (separation of duties), or the approver's own limit does not cover the amount or currency of the action (`authority_invalid`); a rejection stays possible
         '404':
           description: Signoff not found or approver not enrolled
         '409':

@@ -515,6 +515,140 @@ describe('a receipt that needs one person', () => {
   });
 });
 
+describe('an approver whose grant has a limit', () => {
+  const limit = (person: Approver, amount: number | null, currency = 'USD') => (
+    Object.assign(person.authority, { max_amount_usd: amount, currency })
+  );
+  /** Ada is asked alone and approves. */
+  async function approvedByAda(action: object) {
+    const receipt = await create(action);
+    const { signoff_id: signoff } = await ask(receipt.receipt_id, { approver_id: ada.approverId });
+    expect((await sign(ada, signoff)).status).toBe(200);
+    return receipt;
+  }
+
+  it.each([
+    { amount: 82_000, max: 82_000 },
+    { amount: 82_000, max: 82_000.01 },
+    { amount: 82_000.5, max: 82_000.5 },
+    { amount: 82_000.5, max: 100_000 },
+    { amount: 82_000.5, max: null },
+    { amount: 82_000, max: 81_999, refused: 'over_ceiling' },
+    { amount: 82_000, max: 81_999.99, refused: 'over_ceiling' },
+    { amount: 82_000.5, max: 82_000.49, refused: 'over_ceiling' },
+    // As text, "82000.5" sorts before "9000.75".
+    { amount: 82_000.5, max: 9_000.75, refused: 'over_ceiling' },
+    { amount: 82_000, max: 0, refused: 'over_ceiling' },
+    { amount: 82_000, currency: 'EUR', max: 100_000, refused: 'currency_mismatch' },
+    { amount: 82_000, currency: 'EUR', max: 100_000, limitCurrency: 'EUR' },
+  ])('decides alone about $amount $currency with a limit of $max $limitCurrency: $refused', async ({ amount, currency = 'USD', max, limitCurrency = 'USD', refused }) => {
+    const receipt = await approvedByAda({ amount, currency });
+    limit(ada, max, limitCurrency);
+    const { receipt_id: id } = receipt;
+    expect(await status(id)).toMatchObject(refused
+      ? { receipt_status: 'pending_signoff', approvals_counted: 0, approval_refusal: 'authority_invalid' }
+      : { receipt_status: 'approved_pending_consume', approvals_counted: 1, approval_refusal: null });
+    expect(await evidence(id)).toMatchObject({ signed: !refused });
+    expect(await consume(receipt)).toMatchObject(refused
+      ? { status: 403, detail: `Approver authority check failed: ${refused}` }
+      : { status: 'consumed' });
+  });
+
+  it('does not cover an action that states no amount', async () => {
+    const receipt = await approvedByAda({ action_type: 'beneficiary_creation', amount: undefined, currency: undefined, quorum_policy: undefined, risk_flags: ['new_destination'] });
+    limit(ada, 1_000_000);
+    expect(await consume(receipt)).toMatchObject({ status: 403, detail: expect.stringContaining('amount_or_ceiling_unprovable') });
+    limit(ada, null);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
+  it('is covered by any one grant that fits, and otherwise told about the one that comes closest', async () => {
+    const receipt = await approvedByAda({ amount: 82_000 });
+    limit(ada, 50_000);
+    const { id: _id, ...grant } = ada.authority;
+    const other = { ...grant, authority_id: 'authority:ada:2', valid_from: '2026-02-01T00:00:00.000Z', max_amount_usd: null };
+    db.insert('authorities', { ...other, action_scopes: ['policy_rollout'] });
+    expect((await consume(receipt)).detail).toContain('over_ceiling');
+    db.insert('authorities', { ...other, authority_id: 'authority:ada:3', max_amount_usd: 82_000 });
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
+  it('does not count as the second of two people, and is named', async () => {
+    const { receipt, id, signoffs: [first, second] } = await askBoth();
+    await sign(ada, first);
+    await sign(ben, second);
+    limit(ben, 1_000_000);
+    expect(await status(id)).toMatchObject({ receipt_status: 'pending_signoff', approvals_counted: 1 });
+    const refused = await consume(receipt);
+    expect(refused).toMatchObject({ status: 403, detail: expect.stringContaining('1 of 2') });
+    expect(refused.detail).toContain('not counted: approver:ben (over_ceiling)');
+    limit(ben, 5_000_000);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
+  it('does not fill a seat of a quorum, which others can still fill', async () => {
+    const receipt = await create({
+      amount: 82_000,
+      quorum_policy: {
+        mode: 'threshold', required: 2, distinct_humans: true,
+        approvers: [ada, ben, cleo].map(({ approverId }) => ({ role: 'approver', approver: approverId })),
+      },
+    });
+    const { signoffs } = await ask(receipt.receipt_id, {});
+    await sign(ada, signoffs[0].signoff_id);
+    await sign(ben, signoffs[1].signoff_id);
+    limit(ada, 250);
+    const refused = await consume(receipt);
+    expect(refused.type).toContain('quorum_not_satisfied');
+    expect(refused.detail).toContain('not counted: approver:ada (over_ceiling)');
+    expect((await sign(cleo, signoffs[2].signoff_id)).status).toBe(200);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+  });
+
+  it.each([
+    ['alone', { amount: 82_000 }, (id: string) => ask(id, { approver_id: ada.approverId })],
+    ['as one of two people', {}, (id: string) => ask(id, { approver_ids: [ada.approverId, ben.approverId] })],
+    ['in a quorum', {
+      amount: 82_000,
+      quorum_policy: { mode: 'threshold', required: 1, approvers: [{ role: 'approver', approver: 'approver:ada' }] },
+    }, (id: string) => ask(id, {})],
+  ])('is told before signing, %s, and can still reject', async (_label, action, request) => {
+    limit(ada, 250);
+    const receipt = await create(action);
+    const asked = await request(receipt.receipt_id);
+    const signoff = asked.signoffs?.[0].signoff_id ?? asked.signoff_id;
+    const refused = await sign(ada, signoff);
+    expect(refused).toMatchObject({ status: 403, body: { detail: expect.stringContaining('(over_ceiling)') } });
+    expect(refused.body.type).toContain('authority_invalid');
+    expect(db.table('webauthn_challenges')).toEqual([]);
+    expect(db.events('guard.signoff.approved')).toEqual([]);
+
+    expect((await sign(ada, signoff, 'rejected')).status).toBe(200);
+    expect(await status(receipt.receipt_id)).toMatchObject({ receipt_status: 'rejected' });
+  });
+
+  it('may sign while the registry cannot be read, because consume decides', async () => {
+    const receipt = await create({ amount: 82_000 });
+    const { signoff_id: signoff } = await ask(receipt.receipt_id, { approver_id: ada.approverId });
+    db.outages.add('authorities');
+    expect((await sign(ada, signoff)).status).toBe(200);
+    expect(await consume(receipt)).toMatchObject({ status: 403 });
+  });
+
+  it('keeps what was consumed when the limit is lowered later', async () => {
+    const { receipt, id, signoffs: [first, second] } = await askBoth();
+    limit(ada, 5_000_000);
+    limit(ben, 5_000_000);
+    await sign(ada, first);
+    await sign(ben, second);
+    expect(await consume(receipt)).toMatchObject({ status: 'consumed' });
+    limit(ada, 250);
+    limit(ben, 250);
+    expect(await status(id)).toMatchObject({ receipt_status: 'consumed', approvals_counted: 2 });
+    expect((await evidence(id)).document.payload.authorization.approvals).toHaveLength(2);
+  });
+});
+
 describe('the Cloud approval endpoint', () => {
   const KEY = 'ept_live_acme';
   const payment = {

@@ -197,6 +197,44 @@ describe('a policy rollout', () => {
   });
 });
 
+describe('a policy rollout and the limit of its approver', () => {
+  it('states no amount, so a grant with a limit does not cover it, and another one can', async () => {
+    const { receipt, submit } = await approve(WHOLE.rules);
+    const evidence = async () => answer(await readEvidence(
+      jsonRequest(null, KEY, 'GET') as any, { params: Promise.resolve({ receiptId: receipt.receipt_id }) },
+    ));
+    Object.assign(ada.authority, { max_amount_usd: 1_000_000, currency: 'USD' });
+    expect(await submit()).toMatchObject({ status: 403, detail: expect.stringContaining('amount_or_ceiling_unprovable') });
+    expect(await evidence()).toMatchObject({ signed: false });
+    expect(world.activate).not.toHaveBeenCalled();
+
+    const { id: _id, ...grant } = ada.authority;
+    db.insert('authorities', { ...grant, authority_id: randomUUID(), max_amount_usd: null });
+    expect(await evidence()).toMatchObject({ signed: true });
+    expect(await submit()).toMatchObject({ status: 'active' });
+  });
+
+  it('is judged alike by the evidence and by the activation when it does state one', async () => {
+    const request = await authorizationFor(WHOLE.rules);
+    const receipt = await mint({ ...request, amount: 1_000, currency: 'USD' });
+    const { signoff_id: signoffId } = await answer(await requestSignoff(
+      jsonRequest({ receipt_id: receipt.receipt_id, approver_id: ada.approverId }, KEY) as any,
+    ));
+    db.insert('signoff_metrics', { signoff_id: signoffId });
+    expect((await decideWithPasskey(db, { options, decide }, ada, signoffId)).status).toBe(200);
+    const outcome = async () => ({
+      signed: (await answer(await readEvidence(
+        jsonRequest(null, KEY, 'GET') as any, { params: Promise.resolve({ receiptId: receipt.receipt_id }) },
+      ))).signed,
+      status: (await activate({ authorization: { receipt_id: receipt.receipt_id } })).status,
+    });
+    Object.assign(ada.authority, { max_amount_usd: 999.99, currency: 'USD' });
+    expect(await outcome()).toEqual({ signed: false, status: 403 });
+    Object.assign(ada.authority, { max_amount_usd: 1_000 });
+    expect(await outcome()).toEqual({ signed: true, status: 'active' });
+  });
+});
+
 const MIGRATION = '20261230113000';
 const suite = process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
 

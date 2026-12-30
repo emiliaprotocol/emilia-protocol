@@ -222,6 +222,26 @@ function checkDelegation(record: any, resolveParent: any, atISO: string): any {
 }
 
 /**
+ * Why a grant's ceiling refuses an amount, or null when it does not. A grant
+ * with a ceiling covers only an amount that can be compared with it, so a
+ * missing amount or currency is refused as well. One rule for the person who
+ * starts an action (below) and for each person who approves it
+ * (lib/guard-authority.ts).
+ */
+export function ceilingRefusal(
+  { max_amount_usd: ceiling, currency: ceilingCurrency }: { max_amount_usd?: any; currency?: any },
+  amount: any,
+  currency: any,
+): string | null {
+  if (ceiling == null) return null;
+  if (!Number.isFinite(ceiling) || ceiling < 0
+    || !Number.isFinite(amount) || amount < 0
+    || typeof currency !== 'string' || currency.length === 0) return 'amount_or_ceiling_unprovable';
+  if (currency !== (ceilingCurrency || 'USD')) return 'currency_mismatch';
+  return amount > ceiling ? 'over_ceiling' : null;
+}
+
+/**
  * PURE verdict over a fully-resolved context. No I/O. This is the function an
  * offline verifier and every conformance vector run against.
  */
@@ -294,21 +314,8 @@ export function evaluateAuthorityVerdict(ctx: any, input: any): any {
     return out({ ...facts, ...fail(VERDICT.wrong_scope as any, 'action_not_in_scope') });
   }
 
-  if (record.max_amount_usd !== null && record.max_amount_usd !== undefined) {
-    if (!Number.isFinite(record.max_amount_usd) || record.max_amount_usd < 0
-      || !Number.isFinite(input.amount) || (input.amount as number) < 0
-      || typeof input.currency !== 'string' || input.currency.length === 0) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'amount_or_ceiling_unprovable') });
-    }
-    const ceilingCurrency = record.currency || 'USD';
-    const amountCurrency = input.currency;
-    if (amountCurrency !== ceilingCurrency) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'currency_mismatch') });
-    }
-    if ((input.amount as number) > record.max_amount_usd) {
-      return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, 'over_ceiling') });
-    }
-  }
+  const amountRefusal = ceilingRefusal(record, input.amount, input.currency);
+  if (amountRefusal) return out({ ...facts, ...fail(VERDICT.amount_exceeded as any, amountRefusal) });
 
   if (record.policy_hash && record.policy_hash !== input.policy_hash) {
     return out({ ...facts, ...fail(VERDICT.policy_mismatch as any, 'policy_hash_mismatch') });

@@ -499,6 +499,23 @@ export async function verifyPolicyRolloutAuthorization({
   const shaped = verifyPolicyRolloutEvidenceShape(events, expected);
   if (!shaped.ok) return shaped;
 
+  // One question about every approver's grant, alone or in a seat of the quorum:
+  // Class A, one of the two rollout roles, scoped to rollouts, and covering what
+  // the signed action states.
+  const authorityOf = (approverId: string | null, at: Date) => (
+    (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
+      organizationId: expected.tenantId,
+      approverId: approverId || undefined,
+      at: at.toISOString(),
+      requiredAssurance: 'A',
+      actionType: POLICY_ROLLOUT_ACTION_TYPE,
+      requireExplicitScope: true,
+      allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
+      amount: shaped.action.amount,
+      currency: shaped.action.currency,
+    })
+  );
+
   if (shaped.quorumPolicy) {
     const approvedStates = (shaped as PolicyRolloutQuorumEvidence).approvals.map((event) => event.after_state);
     const credentialIds = approvedStates
@@ -553,15 +570,7 @@ export async function verifyPolicyRolloutAuthorization({
     for (const state of approvedStates) {
       const approverId = state?.approver_id || state?.context?.approver || null;
       const credentialId = state?.webauthn?.credential_id;
-      const authority = await (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
-        organizationId: expected.tenantId,
-        approverId,
-        at: now.toISOString(),
-        requiredAssurance: 'A',
-        actionType: POLICY_ROLLOUT_ACTION_TYPE,
-        requireExplicitScope: true,
-        allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
-      });
+      const authority = await authorityOf(approverId, now);
       if (!authority.authorized || !authority.authority_id) {
         return failure(403, 'authority_invalid', `Policy rollout quorum authority failed for ${approverId}: ${authority.reason}`);
       }
@@ -637,15 +646,7 @@ export async function verifyPolicyRolloutAuthorization({
     );
   }
 
-  const authority = await (dependencies.resolveGuardAuthority || resolveGuardAuthority)(supabase, {
-    organizationId: expected.tenantId,
-    approverId,
-    at: now.toISOString(),
-    requiredAssurance: 'A',
-    actionType: POLICY_ROLLOUT_ACTION_TYPE,
-    requireExplicitScope: true,
-    allowedRoles: [...POLICY_ROLLOUT_APPROVER_ROLES],
-  });
+  const authority = await authorityOf(approverId, now);
   if (!authority.authorized) {
     return failure(403, 'authority_invalid', `Policy rollout approver authority failed: ${authority.reason}`);
   }

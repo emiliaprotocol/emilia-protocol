@@ -36,6 +36,21 @@ Historical entries below retain the labels used when they were written.
   the new schema: `audience` is a required member now.
 - If your issuer signs only for you and its receipts name no audience, change nothing.
 
+### Breaking: an approval counts up to the approver's own limit
+
+- A grant in the authority registry can carry a limit (`max_amount_usd`, in `currency`). It
+  applies to every person who approves an action, as it does to whoever starts it: up to and
+  including the limit, in its currency. An approval above it does not count at consume, alone,
+  as one of two people or in a quorum, and the refusal names the reason
+  (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`).
+- An approver whose limit does not cover the action is told so before signing
+  (`403 authority_invalid`) and can still reject it.
+- A grant with a limit covers only actions that state an amount and a currency. Grants
+  without a limit work as before, and so does everything already consumed.
+- **What to change if you set limits for approvers:** check that each limit is at least what
+  that person is meant to approve, in the currency of your actions. For actions without an
+  amount, such as a policy rollout, give a grant without a limit.
+
 ### Breaking: the finance and government prechecks ask what the main endpoint asks
 
 - `/api/v1/adapters/fin/*/precheck` and `/api/v1/adapters/gov/*/precheck` run the checks of
