@@ -78,15 +78,78 @@ catch {
 const tool = evt.tool_name || '';
 const ti = evt.tool_input || {};
 // ── risk classifier (conservative; extend via EP_GUARD_PATTERNS, one regex/line)
+// Each entry covers the usual ways to write one kind of command: flags together
+// or apart, short or long, before or after the other arguments. Its cost has to
+// stay linear in the length of the command: Claude Code does not hold a call whose
+// hook runs out of time. guard_hook.py in ../../claude-agent-sdk has the same
+// entries, and also rm -f and git rm -r. One table of commands
+// (tests/fixtures/guard-commands.json) tests both guards.
+const re = String.raw;
+// One shell word, and the options a tool takes before its subcommand, each with
+// at most one value: git -C dir push, kubectl --context prod -n web delete. Their
+// number is limited so that a long run of them is not read again from every start.
+const WORD = re `(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+`;
+const BLANK = re `[^\S\n]+`; // a line break would end the command
+const OPTIONS = re `(?:${BLANK}-${WORD}(?:${BLANK}(?!-)${WORD})?){0,6}`;
+// One character of what may stand between a command and its flags: anything that
+// does not end the simple command. shellTexts deals with $( ) and ` `.
+const GAP = re `[^;&|()\`\n]`;
+/**
+ * `command` with every one of `needs` after it, in any order. `gap` is one
+ * character of what may stand in between: by default the search ends with the
+ * simple command.
+ *
+ * It also ends at the next `command`. No part of the text is searched from two
+ * places then, which keeps the cost linear.
+ */
+function commandWith(command, needs, gap = GAP) {
+    const later = `(?:(?!${command})${gap})*?`;
+    return new RegExp(command + needs.map((need) => `(?=${later}${need})`).join(''), 'i');
+}
+// A flag of rm: spelled out, alone or in a group. A group must hold nothing but
+// rm's own flags, or `rm -f {} + -print` in a find command would have an -r.
+const rmFlag = (letter, word) => re `\s-(?:(?=\w*${letter})[dfiprvwx]+(?![\w-])|-${word}\b)`;
+const RECURSIVE = rmFlag('r', 'recursive');
+const FORCE = rmFlag('f', 'force');
+const RM_GAP = re `(?!\s--\s)${GAP}`; // no flags after --
 const DESTRUCTIVE_SHELL = [
-    /\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i, /\bgit\s+push\s+(-f\b|--force\b)/i,
-    /\bgit\s+reset\s+--hard/i, /\b(drop|truncate)\s+(table|database)\b/i, /\bdelete\s+from\b/i,
+    /\brm\s+-(?=[a-z]*r)(?=[a-z]*f)/i, // rm -rf and friends
+    // rm -r, with or without -f: rm -r -f, rm --force --recursive, rm ./build -r.
+    // Without -f, rm asks before it deletes a write-protected file, but only on a
+    // terminal, and Claude Code gives a command none. Not docker run --rm.
+    commandWith(re `\brm(?<!--rm|\b(?:git${OPTIONS}|p?npm)${BLANK}rm)(?=\s)`, [RECURSIVE], RM_GAP),
+    // git rm and pnpm rm only with both flags: git refuses to lose uncommitted
+    // changes unless forced, and pnpm removes a dependency.
+    commandWith(re `\brm(?<!--rm)(?=\s)`, [RECURSIVE, FORCE], RM_GAP),
+    // git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
+    commandWith(re `\bgit${OPTIONS}\s+push(?=\s)`, [re `(?:--force|\s(?:-[dnquv46]*f|--mirror\b|["']?\+\S))`]),
+    commandWith(re `\bgit${OPTIONS}\s+reset(?=\s)`, ['--hard']),
+    /\b(drop|truncate)\s+(table|database)\b/i, /\bdelete\s+from\b/i,
     /\bdd\s+if=/i, /\bmkfs\b/i, /\b(shutdown|reboot|halt)\b/i, /:\s*\(\s*\)\s*\{/,
-    /\bcurl\b[^|]*\|\s*(sudo\s+)?(ba)?sh/i, /\bwget\b[^|]*\|\s*(ba)?sh/i,
-    /\bchmod\s+-R\s+777/i, /\bnpm\s+publish\b/i, /\bterraform\s+(apply|destroy)/i,
-    /\bkubectl\s+delete/i, /\baws\s+\S+\s+(delete|terminate|rm)\b/i, /\bsudo\b/i,
-    /\b(cat|base64|curl)\b[^\n]*\.env\b/i,
+    // curl … | sh, at the first pipe after the download, but not curl … | sha256sum
+    commandWith(re `\b(?:curl|wget)\b`, [re `\|\s*(?:sudo\s+)?(?:ba)?sh\b`], '[^|]'),
+    /\bchmod\s+-R\s+777/i, /\bnpm\s+publish\b/i,
+    new RegExp(re `\bterraform(?:\s+--?chdir=${WORD})?\s+(?:apply|destroy)`, 'i'),
+    new RegExp(re `\bkubectl${OPTIONS}\s+delete`, 'i'),
+    // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
+    new RegExp(re `\baws${OPTIONS}\s+[^\s;&|]+${OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b`, 'i'),
+    /\bsudo\b/i,
+    commandWith(re `\b(?:cat|base64|curl)\b`, [re `\.env\b`], re `[^\n]`),
 ];
+/**
+ * The texts to match: the command as written, with the lines joined that a
+ * backslash joins, and then without what is in $( ) or ` `. For the command around
+ * it that is part of an argument, so a | in there does not end the command and an
+ * -r in there is not its flag. Five levels of ( ) are enough, and a fixed number
+ * keeps the cost linear.
+ */
+function shellTexts(command) {
+    const joined = command.replace(/\\\n/g, '');
+    let outer = joined;
+    for (let level = 0; level < 5; level += 1)
+        outer = outer.replace(/\([^()]*\)|`[^`]*`/g, '');
+    return [...new Set([command, joined, outer])];
+}
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
 // EP_GUARD_PATTERNS lets an operator add their own high-risk triggers, one per
@@ -100,8 +163,9 @@ const hasCustom = (s) => { const h = String(s).toLowerCase(); return customTerms
 function classify() {
     const flags = [];
     if (tool === 'Bash') {
-        const cmd = ti.command || '';
-        if (DESTRUCTIVE_SHELL.some((re) => re.test(cmd)))
+        const cmd = String(ti.command || '');
+        const texts = shellTexts(cmd);
+        if (DESTRUCTIVE_SHELL.some((pattern) => texts.some((text) => pattern.test(text))))
             flags.push('destructive_shell');
         if (hasCustom(cmd))
             flags.push('custom_pattern');
