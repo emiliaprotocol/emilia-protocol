@@ -127,6 +127,16 @@ Historical entries below retain the labels used when they were written.
   policy mismatch. Leave bookkeeping members such as `updated_at` out of the
   two states if a cosmetic benefit change should keep passing on its own.
 
+### A change of bank account waits for a person in the exchange, too
+
+- The exchange clears `supplier.bank_account.change` only after the person behind
+  the agent has approved that exact request with a passkey, whatever rule either
+  company chose. `GET /api/v1/exchange/terms` and the company page say so. For
+  every other kind of request the rule stays the choice of the two companies.
+- What to change: an agent that changes bank accounts through the exchange asks
+  its person when the answer is `person_must_approve`, as
+  `examples/agent-exchange/agent.mjs` does, and that person needs a passkey.
+
 ### Approval page: payee, destination, and hidden characters
 
 - The approval page prints payee and destination as labelled lines next to

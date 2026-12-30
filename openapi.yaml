@@ -7860,7 +7860,9 @@ paths:
               properties:
                 action: { type: string }
                 fields: { type: object }
-                person: {}
+                person:
+                  description: >-
+                    When a person at the other company must approve: `always`, `never`, or `{ over: { amount, currency } }`. A change of the bank account a company is paid into needs a person every time, whatever you send. The answer says which rule counts.
       responses:
         '201':
           description: Done
@@ -7917,7 +7919,9 @@ paths:
                 person_authority_id: { type: string }
                 agent: { type: string }
                 public_key: { type: object }
-                person: {}
+                person:
+                  description: >-
+                    When this agent's own person must approve: `always`, `never`, or `{ over: { amount, currency } }`. The stricter rule of the two companies counts. A change of the bank account a company is paid into needs a person every time, whatever you send.
       responses:
         '201':
           description: Done

@@ -546,6 +546,46 @@ suite('the exchange', () => {
       expect(await at({ amount, currency: 'USD' })).toBe('person_must_approve');
       expect(await at(undefined)).toBe('person_must_approve');
     });
+    describe('for a change of bank account', () => {
+      const BANK = 'supplier.bank_account.change';
+      // The details that the company page offers for it.
+      const fields = { bank_account: { type: 'text', label: 'Bank account' }, start_date: { type: 'date', label: 'Start date' } };
+      const details = { bank_account: 'DE89 3704 0044 0532 0130 00', start_date: '2027-01-15' };
+      const FREE = { amount: '0', currency: 'USD' };
+      const request = async (agentRule: unknown, total: unknown) => {
+        const { body } = await post('/people', { directory_id: directory.id, email: dana.login, action: BANK }, northwind.key);
+        return sign({ action: BANK, job: 'BANK-1', fields, details, total }, await addAgent('Accounts agent', agentRule, body.authority_id));
+      };
+      const answer = async (instruction: string) => outcomeOf(clearAs(acme, instruction, { action: BANK }));
+
+      it.each([
+        ['never', 'never', FREE], ['never', 'never', undefined], [UNDER_5000, UNDER_5000, FREE], [UNDER_5000, UNDER_5000, undefined],
+        ['never', UNDER_5000, FREE], [UNDER_5000, 'never', FREE], ['always', 'never', FREE], ['never', 'always', FREE],
+      ])('is needed every time: Acme chose %j, Northwind chose %j, the request costs %j', async (acmeRule, agentRule, total) => {
+        await setTerms(acme, acmeRule, fields, BANK);
+        expect(await answer(await request(agentRule, total))).toBe('person_must_approve');
+      });
+      it.each([['yes', 'go'], ['no', 'person_refused']] as const)('takes what Dana answers with her passkey: %s', async (decision, expected) => {
+        await setTerms(acme, 'never', fields, BANK);
+        const { passkey } = await setUpPasskey();
+        const instruction = await request('never', FREE);
+        expect(await answer(instruction)).toBe('person_must_approve');
+        const { shown } = await decide(instruction, passkey, decision);
+        expect(shown).toMatchObject({ action: BANK, details: [{ label: 'Bank account', value: details.bank_account }, { label: 'Start date', value: details.start_date }] });
+        const result: any = await clearAs(acme, instruction, { action: BANK });
+        expect(await outcomeOf(result)).toBe(expected);
+        if (decision === 'yes') expect(result.clearing).toMatchObject({ details, approvedAt: expect.any(Number) });
+      });
+      it('is what the terms and the company page say, whatever was chosen', async () => {
+        expect((await setTerms(acme, 'never', fields, BANK)).body).toEqual({ action: BANK, fields, person: 'always' });
+        const { accepts } = await (await web('GET', `/api/v1/exchange/terms?company=${acme.domain}`)).json();
+        const said = Object.fromEntries(accepts.map((t: any) => [t.action, t.person]));
+        expect(said).toEqual({ [BANK]: 'always', [ACTION]: 'never' });
+        const mine = await (await web('GET', '/api/v1/exchange/account', undefined, acme.key)).json();
+        expect(mine.always_a_person).toEqual([BANK]);
+        expect(Object.fromEntries(mine.terms.map((t: any) => [t.action_type, t.person_rule]))).toEqual(said);
+      });
+    });
     it('compares every amount with the limit, not only the total', async () => {
       expect(await outcomeOf(clearAs(acme, await sign({ details: BIG, total: { amount: '1', currency: 'USD' } })))).toBe('person_must_approve');
       expect(await outcomeOf(clearAs(acme, await sign({ total: { amount: '1e3', currency: 'USD' } })))).toBe('instruction_not_valid');

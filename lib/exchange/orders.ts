@@ -75,7 +75,7 @@ async function forAgent(asked: Order): Promise<Response | Record<string, unknown
   if (state === 'refused') throw new Refusal('person_refused');
   if (state !== 'waiting') return { state };
   const { person_rule: rule } = await agentOf(order);
-  if (needsPerson(rule, order) && await decisionOn(order.instruction_hash) !== 'yes') {
+  if (needsPerson(rule, { ...order, action: ORDER }) && await decisionOn(order.instruction_hash) !== 'yes') {
     const asked = await call('ask_exchange_approval', {
       p_organization_id: order.organization_id, p_authority_id: order.authority_id, p_instruction_hash: order.instruction_hash, p_instruction: order.instruction, p_fields: order.fields,
       p_expires_at: order.expires_at, p_yes_challenge: random(), p_no_challenge: random(),
@@ -173,7 +173,7 @@ export async function respond(body: Record<string, any>): Promise<Response | Rec
   if (!(await checkRateLimit(order.order_id, 'exchange_order')).allowed) throw new Refusal('too_many_requests');
 
   const agent = await agentOf(order);
-  const person = needsPerson(agent.person_rule, order);
+  const person = needsPerson(agent.person_rule, { ...order, action: ORDER });
   if (person && await decisionOn(order.instruction_hash) !== 'yes') throw new Refusal('person_must_approve');
   const confirmed = await confirmedNow(agent, ORDER);
   if (confirmed === 'unknown') return epProblem(503, 'temporarily_unavailable', 'We could not find out just now, so nothing was accepted. Do not fill the order yet. Try again.');

@@ -3,7 +3,7 @@
 export const runtime = 'nodejs';
 
 import type { NextRequest } from 'next/server';
-import { EXCHANGE_ACTIONS } from '@/lib/exchange/instruction';
+import { ALWAYS_A_PERSON, countingRule, EXCHANGE_ACTIONS } from '@/lib/exchange/instruction';
 import { exchangeAddress, ownDomain } from '@/lib/exchange/service';
 import { companySays, ORDER_RULES, orderRuleRecord } from '@/lib/standing/domain';
 import { answer, call, companyAccount, companyFor, json, read, standingSigner } from '@/lib/standing/service';
@@ -32,7 +32,8 @@ export async function GET(request: NextRequest): Promise<Response> {
       companySays(domain).then(({ rule }) => rule, () => null),
       latest('organization_id'), latest('receiver_id'), signedHere().catch(() => null), standingSigner(),
     ]);
-    return json({ exchange: exchangeAddress(), key: signer?.publicJwk ?? null, actions: EXCHANGE_ACTIONS, terms, agents, passkeys: passkeys.filter((p) => !p.ended_at), approvals, orders,
+    return json({ exchange: exchangeAddress(), key: signer?.publicJwk ?? null, actions: EXCHANGE_ACTIONS, always_a_person: ALWAYS_A_PERSON,
+      terms: terms.map((t) => ({ ...t, person_rule: countingRule(t.action_type, t.person_rule) })), agents, passkeys: passkeys.filter((p) => !p.ended_at), approvals, orders,
       order_rules: { now, records: Object.fromEntries(ORDER_RULES.map((rule) => [rule, orderRuleRecord(domain, rule)])) }, sent, received, signed });
   });
 }
