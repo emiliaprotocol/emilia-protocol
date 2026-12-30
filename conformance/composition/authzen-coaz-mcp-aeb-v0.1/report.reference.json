@@ -9,7 +9,7 @@
     "production_mediation": false
   },
   "source_pins": {
-    "source_lock_digest": "sha256:08a3752c59a5927f3fb71f6ba60771d706abc8103a3a8ce9b5acea07b20f7107",
+    "source_lock_digest": "sha256:e1473089b80161e4d5430b05e3cb8c0b68f4080e539a3b5c2abc957d329c37eb",
     "inherited_profile": "EP-COAZ-TRANSLATION-VECTOR-v0.1",
     "authzen_repository_commit": "e287920eed842b227e38531c1735b712337ca44d",
     "authzen_authorization_api_sha256": "f0ee89cc4a688f9f409dc323c8342579d74c45dc776a6b04a622ba9738de82bc",
@@ -1661,5 +1661,5 @@
       }
     }
   ],
-  "report_digest": "sha256:76a59238b626ff58130a6b473899b13627be95c188c413e2229ed91dda26eeea"
+  "report_digest": "sha256:ae2f3e268c46bc6020cf4fd305699e8b92d4a150430d359ea3a944a3a09501ac"
 }

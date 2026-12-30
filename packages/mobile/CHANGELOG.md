@@ -5,6 +5,16 @@ All notable changes to `@emilia-protocol/mobile` are documented here.
 
 ## Unreleased
 
+### Security
+
+- `verifyMobileCeremony` refuses WebAuthn client data that is not a string
+  without decoding it. The verdict stays `refuse_origin`.
+- `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
+  charge a container's members to `maxNodes` before enumerating them, so an
+  oversized or deeply nested value is refused early. The same values are
+  accepted, with the same canonical bytes; when a value breaks several rules at
+  once the error may name the node count instead.
+
 ## 0.4.0 (2026-10-06)
 
 ### Changed

@@ -335,11 +335,11 @@
     },
     {
       "path": "lib/authority/authority-doc.js",
-      "sha256": "c532d5b059e78002f3941adb811377cfe425242dda74c465c9f1ea4bb862bc51"
+      "sha256": "9da224717658ffde9cbeb23b9eb3d73bef092f0967c0f1407140db38d1ae29fb"
     },
     {
       "path": "lib/authority/authority-doc.ts",
-      "sha256": "6c283a62d1d9062a99200f01f41f09815fe97217469b4c67d590f8b364b4f1a7"
+      "sha256": "81d019186efa4e04ab3cab1da06a13cc6fe31025fd1b7a387f1085c5e6ade7cb"
     },
     {
       "path": "lib/authority/document-proof-join.js",
@@ -503,7 +503,7 @@
     },
     {
       "path": "lib/strict-json.js",
-      "sha256": "b67774aeb747410cddea51df267ad7f42b94281ad0db1876bf419f131610bfb3"
+      "sha256": "707aad9895e36e6d95a9d2aa38e2d57887594ba43c4118ddd46a5ca4f6e35793"
     },
     {
       "path": "package-lock.json",
@@ -595,7 +595,7 @@
     },
     {
       "path": "packages/gate/dist/allowance.js",
-      "sha256": "5b2d19f376702cc09f9b4589d0c18301209bf237598153db6befd919c3d05f8c"
+      "sha256": "cf58a3a5486181a3f7d43c84c4c002a12fb2d3d7f4ac3a53d60123da012cd0d3"
     },
     {
       "path": "packages/gate/dist/authority-allocation.js",
@@ -699,7 +699,7 @@
     },
     {
       "path": "packages/gate/dist/index.js",
-      "sha256": "bfb44ea4ea56cd8e39b8d71a59b0481afdb6036afe6f6969568792fcb67582c2"
+      "sha256": "5fac4c5933169a2215cc5f8ff23cea41e4626a6a466138fea15f0e8eb8f46c0e"
     },
     {
       "path": "packages/gate/dist/key-registry.js",
@@ -851,7 +851,7 @@
     },
     {
       "path": "packages/gate/dist/strict-json.js",
-      "sha256": "50fb4430c1a9c8e75b8ea194bed9196c79575a4a363c916208e4001c3bcb926f"
+      "sha256": "172632d8dfed94bd41c874eaedc8093ca9bba5a0bb0db5ac516dce14df75f2fc"
     },
     {
       "path": "packages/gate/dist/trust-program-revocation.js",
@@ -863,7 +863,7 @@
     },
     {
       "path": "packages/gate/dist/zk-range-proof.js",
-      "sha256": "69c56e492caeeb6bcdf77782db0fe107fbb2c558bad688185574c7a38448aeb6"
+      "sha256": "55be34685d9d747b0d762175997717778620c3cca972463a46de22844c2ca65b"
     },
     {
       "path": "packages/gate/evidence.js",
@@ -911,7 +911,7 @@
     },
     {
       "path": "packages/gate/src/index.ts",
-      "sha256": "1d07d36e8a0264a8503a86c97b649083149704380405b812002cf6952aa5a7f9"
+      "sha256": "2f6a784b881b4ac0f7b752d21d1a39b0bb30fe859722cc9d63a22425a67c331a"
     },
     {
       "path": "packages/gate/src/network-witness.ts",
@@ -983,7 +983,7 @@
     },
     {
       "path": "packages/mobile/dist/index.js",
-      "sha256": "ad770bce58fe726e9650a6d60b885be34989485f2f551fb0706545cd8e78d605"
+      "sha256": "89a7e4dc4acbd8c31c32b48b8a3119e793c7c52c295446f19f6a16b2428b886e"
     },
     {
       "path": "packages/mobile/dist/presentation.js",
@@ -991,7 +991,7 @@
     },
     {
       "path": "packages/mobile/dist/strict-json.js",
-      "sha256": "dd13a02fd2fc3c3003b9e538ab331fb6ce06108d4399e59ee763f6accaf78434"
+      "sha256": "3325bbd4f10b785f3b3af3df06672669ce24ce0298760e60a24383c785b3554f"
     },
     {
       "path": "packages/mobile/enrollment.js",
@@ -1019,7 +1019,7 @@
     },
     {
       "path": "packages/require-receipt/dist/index.js",
-      "sha256": "1a7ed06f8d9f7af8e756f057e6980932f50ba216c72cd969e1873a463f27b155"
+      "sha256": "aa06f7571e344371eed8e72f08d467f5a11be41fb61db9baee6187121b1b7190"
     },
     {
       "path": "packages/require-receipt/dist/jws.js",
@@ -1027,7 +1027,7 @@
     },
     {
       "path": "packages/require-receipt/dist/strict-json.js",
-      "sha256": "dd13a02fd2fc3c3003b9e538ab331fb6ce06108d4399e59ee763f6accaf78434"
+      "sha256": "3325bbd4f10b785f3b3af3df06672669ce24ce0298760e60a24383c785b3554f"
     },
     {
       "path": "packages/require-receipt/index.js",
@@ -1203,7 +1203,7 @@
     },
     {
       "path": "packages/verify/dist/evidence-chain.js",
-      "sha256": "e0d8ae31a0261fb63bc26eee86890cc3c49521fea43e6382061db16a373a5d32"
+      "sha256": "39b809d52759af37a0d378bda13eb63a46f8c6e0d4e4b733b73097e93321045f"
     },
     {
       "path": "packages/verify/dist/evidence-record.js",
@@ -1275,7 +1275,7 @@
     },
     {
       "path": "packages/verify/dist/provenance.js",
-      "sha256": "adc7e0fb87e4794dee8360c19f20f2191facb57f6aef691fae2885343903d8ca"
+      "sha256": "074c1750ba1fc5aeda927024f47926058c8b7048d839d86db58874c743d8e92a"
     },
     {
       "path": "packages/verify/dist/quorum.js",
@@ -1295,7 +1295,7 @@
     },
     {
       "path": "packages/verify/dist/reliance.js",
-      "sha256": "f5ac524c0d35ea31c01081726dc313ad9c39d7b0de633fb0ba37356178555cfd"
+      "sha256": "f25b999b06b5cac40e3223e523c688ab85e23eae1f7e448ef596665325a1e07c"
     },
     {
       "path": "packages/verify/dist/revocation.js",
@@ -1315,7 +1315,7 @@
     },
     {
       "path": "packages/verify/dist/strict-json.js",
-      "sha256": "b67774aeb747410cddea51df267ad7f42b94281ad0db1876bf419f131610bfb3"
+      "sha256": "707aad9895e36e6d95a9d2aa38e2d57887594ba43c4118ddd46a5ca4f6e35793"
     },
     {
       "path": "packages/verify/dist/surface-binding.js",
@@ -1383,7 +1383,7 @@
     },
     {
       "path": "packages/verify/src/evidence-chain.ts",
-      "sha256": "891bc032b95d6b6708dddd638f0077c824ddca58496bae0d5230d1bb8bf9b4c9"
+      "sha256": "e982dd730843733a8991b15076a35462c46c36cb84b9684e04391335c0d4c4bf"
     },
     {
       "path": "packages/verify/src/index.ts",
@@ -1395,7 +1395,7 @@
     },
     {
       "path": "packages/verify/src/reliance.ts",
-      "sha256": "02e9a991fc77744ff83527e93bc402d0b20ff59389aa7d448304f7881076d1eb"
+      "sha256": "ff9125e83ea10e1dd9a9f5e7b3e69ffa8b1d4ae6ac1b0f9e5199992b8c61392a"
     },
     {
       "path": "packages/verify/src/revocation.ts",
