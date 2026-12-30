@@ -1280,6 +1280,7 @@ paths:
         and optional signed EP-RECEIPT-v1 document. A creator may export its
         receipt; a same-organization peer needs `receipt.evidence` or `admin`.
         The packet is evidence, not proof that an external effect occurred.
+        `execution` is what was reported to have run.
 
         The document is present only once everyone who must approve has. Its
         `authorization` states `approvals_required`, every counted approval in
@@ -1370,6 +1371,15 @@ paths:
         a consumed trust receipt. The endpoint refuses to attest execution until
         the receipt has already passed the consume gate, then binds the action
         that actually executed to the action hash that was approved.
+
+        A reporter that does not hold the complete canonical action, such as an
+        agent, leaves `executed_action` out and sends only the values it used,
+        as `observed_action`. Each is compared with the approved value. A value
+        that is left out is answered and recorded as `not_stated`, never as a
+        match.
+
+        Either way it is the reporter's statement: the service does not check
+        that the action happened. A receipt takes one report.
       security:
         - BearerAuth: []
       parameters:
@@ -1385,7 +1395,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [executed_action, executing_system]
+              anyOf:
+                - required: [executed_action, executing_system]
+                - required: [observed_action]
+                  not: { required: [executed_action] }
               properties:
                 executed_action:
                   type: object
@@ -1397,10 +1410,17 @@ paths:
                     system-of-record boundary. Required when the stored receipt
                     carries `execution_binding.required=true`; otherwise the
                     route falls back to `executed_action`.
+
+                    Without `executed_action`: the values that were really used,
+                    under the field names of the approved action, for example
+                    `target_resource_id`, `amount` and `currency`. At least one.
                   x-emilia-conditionally-required: execution_binding.required=true
                 executing_system:
                   type: string
-                  description: System or adapter that executed the mutation.
+                  description: |
+                    System or adapter that executed the mutation. Without
+                    `executed_action` it may be left out. The record then names
+                    the system that consumed the receipt.
                 execution_id:
                   type: string
                   description: Optional external execution reference.
@@ -1423,21 +1443,50 @@ paths:
                     enum: [executed]
                   binding_status:
                     type: string
-                    enum: [match, drift]
+                    enum: [match, partly_stated]
+                    description: |
+                      `partly_stated` when every stated value is the approved
+                      one and others were left out.
+                  as_approved:
+                    type: array
+                    nullable: true
+                    items: { type: string }
+                    description: |
+                      Fields that were stated with the approved value. Null for a
+                      receipt that keeps no approved values.
+                  not_stated:
+                    type: array
+                    nullable: true
+                    items: { type: string }
+                    description: Approved fields that the report left out. Null as above.
                   executed_action_hash:
                     type: string
+                    description: Only when `executed_action` was sent.
                   approved_action_hash:
                     type: string
+                  execution_binding_check:
+                    type: object
+                    description: Only when `executed_action` was sent.
                   execution_integrity:
                     type: object
+                    description: Only when `executed_action` was sent.
         '400':
-          description: Missing executed action or executing system.
+          description: |
+            Nothing was recorded: executed action or executing system is
+            missing, or `observed_action` states no value, a field this action
+            does not know, or a value in the wrong form
+            (`invalid_observed_action`).
         '401':
           description: Authentication required.
         '404':
           description: Receipt not found.
         '409':
-          description: Receipt not consumed or execution already attested.
+          description: |
+            Receipt not consumed, or execution already attested. Also when
+            something else ran than was approved (`execution_action_drift` or
+            `execution_binding_mismatch`): that is recorded as execution drift,
+            not as executed. For a report without `executed_action`, `different`
+            names the fields.
 
   /api/v1/rx-reliance/evaluate:
     post:
@@ -11083,6 +11132,7 @@ components:
         - policy
         - signoff
         - consume
+        - execution
         - replay_attempts
       properties:
         document:
@@ -11102,12 +11152,75 @@ components:
             that trusts the operator key has to be set to exactly this value. Null
             when it is not known, and then nothing is signed.
         actor: { type: object }
-        action: { type: object }
+        action:
+          type: object
+          properties:
+            type: { type: string }
+            action_hash: { type: string }
+            approved_values:
+              type: object
+              nullable: true
+              description: |
+                The values that were approved, by field name. Null for a receipt
+                that keeps only their hash.
         policy: { type: object }
         signoff:
           $ref: '#/components/schemas/EvidenceSignoff'
         consume: { type: object }
+        execution:
+          $ref: '#/components/schemas/OutcomeReport'
         replay_attempts: { type: integer, minimum: 0 }
+
+    OutcomeReport:
+      type: object
+      nullable: true
+      description: |
+        What was reported to have run. Null while nobody has reported, which
+        says nothing about whether the action ran. It is the statement of
+        whoever reported. The service compared it with the approval and checked
+        nothing else.
+      required:
+        [status, basis, reported_by, reported_at, executing_system, execution_id,
+         executed_at, binding_status, as_approved, not_stated, different]
+      properties:
+        status:
+          type: string
+          enum: [executed, execution_drift]
+          description: |
+            `execution_drift` when something else was reported than was approved.
+            Other values may be added. Do not read one you do not know as done.
+        basis: { type: string, enum: [reporter_statement] }
+        reported_by: { type: string, nullable: true }
+        reported_at: { type: string, format: date-time, nullable: true }
+        executing_system: { type: string, nullable: true }
+        execution_id: { type: string, nullable: true }
+        executed_at:
+          type: string
+          nullable: true
+          description: As reported, or else the time of the report.
+        binding_status: { type: string, enum: [match, partly_stated, drift] }
+        as_approved:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: |
+            Fields that were stated with the approved value. Null when the
+            record does not say which values were stated.
+        not_stated:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: Approved fields that the report left out. Null as above.
+        different:
+          type: array
+          description: Fields that were stated with another value than the approved one.
+          items:
+            type: object
+            required: [field, approved, stated]
+            properties:
+              field: { type: string }
+              approved: { description: The approved value. Null when the approval does not name this field. }
+              stated: { description: The value that was reported. }
 
     EvidenceSignoff:
       type: object

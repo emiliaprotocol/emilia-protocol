@@ -1,6 +1,6 @@
 # EMILIA Protocol MCP Server
 
-Trust decisions for AI agents — 29 tools covering trust profiles, policy evaluation, pre-action enforcement, dispute filing, appeals, delegation chains, identity lineage, and pre-action commits.
+Trust decisions for AI agents — tools covering approval of exact actions, trust profiles, policy evaluation, pre-action enforcement, dispute filing, appeals, delegation chains, identity lineage, and pre-action commits.
 
 ## Install in Claude Desktop
 
@@ -52,10 +52,14 @@ With an API key:
 EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 ```
 
-## Available Tools (29 total)
+## Available Tools
 
 | Tool | Description | Auth Required |
 |------|-------------|:---:|
+| `ep_guard_action` | Ask for approval of the exact action before it runs | Yes |
+| `ep_check_signoff` | See whether it was approved, by whom, when it was used and what was reported | Yes |
+| `ep_report_outcome` | State what an approved action really did, once | Yes |
+| `ep_consume_approval` | Use an approval up right before the action. Only with `EP_ALLOW_AGENT_CONSUME=true` | Yes |
 | `ep_trust_profile` | Full trust profile — the canonical read surface | No |
 | `ep_trust_evaluate` | Policy evaluation with Trust Decision (allow/review/deny) and failure reasons | No |
 | `ep_trust_gate` | Pre-action trust check — call before irreversible actions | No |
@@ -92,8 +96,9 @@ EP_API_KEY=ep_live_your_key_here npx @emilia-protocol/mcp-server
 |----------|-------------|:--------:|
 | `EP_BASE_URL` | EP API base URL (default: `https://www.emiliaprotocol.ai`) | No |
 | `EP_API_KEY` | API key for authenticated operations — required for submitting receipts, filing disputes, creating delegations, filing appeals | For writes |
+| `EP_ALLOW_AGENT_CONSUME` | `"true"` lets the agent use an approval up itself, for actions that no executor guards. The weaker form: nothing but the agent keeps it to the approved action | No |
 
-Automatic receipts are not available with an API key. `EP_AUTO_RECEIPT_OPT_IN=true` only writes the reason to the server's log (stderr), and nothing is sent. To record how another entity did, use `ep_submit_receipt`.
+Automatic receipts are not available with an API key. `EP_AUTO_RECEIPT_OPT_IN=true` only writes the reason to the server's log (stderr), and nothing is sent. To record what an approved action did, use `ep_report_outcome`. To record how another entity did, use `ep_submit_receipt`.
 
 Read-only operations — trust profiles, policy evaluation, trust gates, pre-action enforcement, search, leaderboard, dispute status, lineage — work without an API key.
 

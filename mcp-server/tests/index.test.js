@@ -4,7 +4,7 @@
  * EMILIA Protocol MCP Server — Test Suite
  *
  * Tests:
- *   - Tool definitions (36 tools, schema shape)
+ *   - Tool definitions (38 tools, schema shape)
  *   - maxItems: 50 on array-input tools
  *   - AutoReceiptMiddleware redaction logic, and what happens to a receipt
  *   - Tool handler return shapes (content[].type='text')
@@ -59,6 +59,8 @@ const { default: _indexModule, TOOLS: toolsExport } = await (async () => {
 const EXPECTED_TOOL_NAMES = [
     'ep_guard_action',
     'ep_check_signoff',
+    'ep_report_outcome',
+    'ep_consume_approval',
     'ep_trust_profile',
     'ep_trust_evaluate',
     'ep_submit_receipt',
@@ -144,6 +146,16 @@ const TOOLS = [
         name: 'ep_check_signoff',
         description: 'Poll a pending authorization after ep_guard_action returns BLOCKED.',
         inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' } }, required: ['receipt_id'] },
+    },
+    {
+        name: 'ep_report_outcome',
+        description: 'Record what ran, after an approved action was carried out.',
+        inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' }, target_resource_id: { type: 'string' }, amount: { type: 'number' }, currency: { type: 'string' }, destination: { type: 'string' }, reference: { type: 'string' } }, required: ['receipt_id'] },
+    },
+    {
+        name: 'ep_consume_approval',
+        description: 'Use an approval up, right before the approved action is run.',
+        inputSchema: { type: 'object', properties: { receipt_id: { type: 'string' }, action_hash: { type: 'string' } }, required: ['receipt_id', 'action_hash'] },
     },
     {
         name: 'ep_trust_profile',
@@ -358,8 +370,8 @@ describe('Tool definitions', () => {
         expect(registry.packages[0].identifier).toBe(packageJson.name);
         expect(registry.packages[0].version).toBe(packageJson.version);
     });
-    it('defines exactly 36 tools', () => {
-        expect(TOOLS).toHaveLength(36);
+    it('defines exactly 38 tools', () => {
+        expect(TOOLS).toHaveLength(38);
     });
     it('contains all expected tool names', () => {
         const names = TOOLS.map(t => t.name);
@@ -399,8 +411,14 @@ describe('Tool definitions', () => {
         expect(advertisedToolsFor().map((tool) => tool.name)).toEqual([
             'ep_guard_action',
             'ep_check_signoff',
+            'ep_report_outcome',
             'ep_verify_receipt',
         ]);
+    });
+    it('asks for the values that were used, and requires none of them', () => {
+        const { inputSchema } = advertisedToolsFor().find((tool) => tool.name === 'ep_report_outcome');
+        expect(Object.keys(inputSchema.properties)).toEqual(['receipt_id', 'target_resource_id', 'amount', 'currency', 'destination', 'reference']);
+        expect(inputSchema.required).toEqual(['receipt_id']);
     });
     it('lets an agent name the approver, without requiring it to', () => {
         const { inputSchema } = advertisedToolsFor()[0];
@@ -412,7 +430,13 @@ describe('Tool definitions', () => {
         expect(protocol).toContain('ep_initiate_handshake');
         expect(protocol).toContain('ep_issue_commit');
         expect(protocol).not.toContain('ep_trust_profile');
-        expect(advertisedToolsFor({ includeRegistryTools: true })).toHaveLength(36);
+        expect(advertisedToolsFor({ includeRegistryTools: true })).toHaveLength(37);
+    });
+    it('offers to use an approval up only where the operator allows it', () => {
+        const offered = (options) => advertisedToolsFor(options).filter((tool) => tool.name === 'ep_consume_approval');
+        expect(offered({})).toEqual([]);
+        expect(offered({ includeProtocolTools: true, includeRegistryTools: true })).toEqual([]);
+        expect(offered({ agentMayConsume: true })).toMatchObject([{ annotations: { readOnlyHint: false, destructiveHint: true } }]);
     });
 });
 // ---------------------------------------------------------------------------

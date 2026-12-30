@@ -91,6 +91,27 @@ Historical entries below retain the labels used when they were written.
 - `POST /api/entities/{entityId}/auto-receipt` refuses `enabled: true` with the same code.
   It used to store the setting, which nothing reads.
 
+### What an approved action did can be reported, and is shown
+
+- `POST /api/v1/trust-receipts/{receiptId}/execution` takes a report from a caller that does
+  not hold the complete canonical action, such as an agent: leave `executed_action` out and
+  send the values that were used as `observed_action`. Each is compared with the approved
+  value. A value that is left out is answered and recorded as `not_stated`, never as a match,
+  and `binding_status` is then `partly_stated`. Another value than the approved one is
+  refused with `409 execution_binding_mismatch` and recorded as a difference.
+- Reports with `executed_action` work as before. Their answer and record also say which
+  values were stated, as `as_approved` and `not_stated`.
+- `GET /api/v1/trust-receipts/{receiptId}/evidence` shows the approved values as
+  `action.approved_values`, and the report as `execution`. That is `null` while nobody has
+  reported.
+- A receipt takes one report, also when two arrive at the same moment. A second difference
+  sent at once could be recorded before.
+- A report is the statement of whoever makes it. The service compares it with the approval
+  and does not check that the action happened. It does not affect any trust score.
+- The MCP server has the tool `ep_report_outcome` for this, and `ep_check_signoff` shows
+  what was approved, by whom, when it was used and what was reported
+  (`mcp-server/CHANGELOG.md`).
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

@@ -42,8 +42,8 @@ const ONCE: Record<string, (event: Row) => string> = {
 const onceKey = (event: Row) => ONCE[event.event_type]?.(event);
 
 function add(table: string, ...rows: Row[]): Answer {
-  const taken = new Set(tables[table].map(onceKey));
-  if (rows.map(onceKey).some((key) => key && taken.has(key))) return refuse('duplicate key value', '23505');
+  const taken = new Set(tables[table].flatMap((row) => [row.id, onceKey(row)]));
+  if (rows.flatMap((row) => [row.id, onceKey(row)]).some((key) => key && taken.has(key))) return refuse('duplicate key value', '23505');
   tables[table].push(...rows.map((row) => ({ id: crypto.randomUUID(), created_at: now(), ...structuredClone(row) })));
   return { data: null, error: null };
 }
@@ -120,7 +120,7 @@ const functions: Record<string, (args: Row) => Answer> = {
     const consumed_at = now();
     const { error } = add('audit_events', {
       event_type: 'guard.trust_receipt.consumed', actor_id: args.p_actor_id, actor_type: 'system', target_type: 'trust_receipt',
-      target_id: args.p_receipt_id, action: 'consume', after_state: { consumed_at, executing_system: args.p_executing_system },
+      target_id: args.p_receipt_id, action: 'consume', after_state: { consumed_at, consumed_by_system: args.p_executing_system },
     });
     return error ? refuse('trust_receipt_already_consumed', '23505') : { data: { consumed_at }, error: null };
   },

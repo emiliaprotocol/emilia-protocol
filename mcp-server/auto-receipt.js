@@ -12,6 +12,11 @@
  * no key, receipts stay off and nothing is sent. The EMILIA service currently
  * refuses its own auto-submit secret as well.
  *
+ * To record what an approved action did, use the tool ep_report_outcome. For your
+ * own tool handlers, withMcpReceiptGuard in @emilia-protocol/mcp-guard asks for the
+ * approval, uses it up, runs the handler, and reports what ran when it is given
+ * observedAction in receiptParams.
+ *
  * Design principles:
  *   - Opt-in by default. Auto-receipt is disabled unless explicitly enabled.
  *   - Non-blocking. Receipt submission is fire-and-forget; it never delays the tool response.
@@ -85,8 +90,8 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const API_KEY = /^\W*(?:bearer\W+)?ept?_/i;
 /** Told to whoever turns receipts on with an API key, or with no key at all. */
 const NOT_WITH_AN_API_KEY = 'They are not available with an EMILIA API key: each one would be your own report about ' +
-    'your own entity, and EMILIA does not accept those. Nothing is sent. To record how another ' +
-    'entity did, use ep_submit_receipt.';
+    'your own entity, and EMILIA does not accept those. Nothing is sent. To record what an approved ' +
+    'action did, use ep_report_outcome. To record how another entity did, use ep_submit_receipt.';
 /** The reason in a server's answer: of the whole request, or of each refused receipt. */
 function reasonIn(answer, body = '') {
     const refused = [answer?.validation_errors, answer?.db_errors].flat()
