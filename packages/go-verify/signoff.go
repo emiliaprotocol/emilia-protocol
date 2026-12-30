@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 )
 
 const flagUP = 0x01
@@ -155,14 +154,6 @@ func sharedByAllContexts(contexts []map[string]any, field string) bool {
 		}
 	}
 	return first != "" && len(carried) == len(contexts)
-}
-
-func parseMillis(ts string) (int64, bool) {
-	t, err := time.Parse(time.RFC3339, ts)
-	if err != nil {
-		return 0, false
-	}
-	return t.UnixMilli(), true
 }
 
 // VerifyQuorum preserves the v2 fixed-arity API and verifies an EP-QUORUM-v1

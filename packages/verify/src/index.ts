@@ -21,6 +21,7 @@ import {
   mldsaRawPublicKeyFromSpki,
   type AgilityOptions,
 } from './pq-signature-agility.js';
+import { parseInstant } from './instant.js';
 import { verifyRevocation as verifyRevocationStatement } from './revocation.js';
 import { verifyOutcomeBindingCore, verifyOutcomeBindingSetCore } from './outcome-binding.js';
 
@@ -1065,26 +1066,6 @@ export function auditApproverKeyDirectoryTransition(
   }
 
   return { valid: errors.length === 0, errors, transitions };
-}
-
-// Canonical EP timestamp profile: RFC 3339 with an explicit UTC offset ("Z" or
-// ±hh:mm). No-timezone ("2026-07-01T12:00:00") and date-only ("2026-07-01")
-// forms are REJECTED — they are ambiguous (UTC vs local) and must never satisfy
-// a validity window. This is the single profile JS, Python, and Go all parse
-// identically and reject identically (fail-closed). Returns epoch ms or NaN.
-const RFC3339_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
-function parseInstant(value: any): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_OFFSET);
-  if (!match) return NaN;
-  const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
-  calendar.setUTCHours(Number(hour), Number(minute), Number(second), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${year}-${month}-${day}T${hour}:${minute}:${second}`) return NaN;
-  if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59)) return NaN;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : NaN;
 }
 
 function withinWindow(t: any, from: any, to: any): boolean {

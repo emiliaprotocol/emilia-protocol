@@ -9,14 +9,12 @@ import (
 	"math"
 	"regexp"
 	"strconv"
-	"time"
 )
 
 const ResolutionVersion = "EP-RESOLUTION-v1"
 const ResolutionContextType = "ep.resolution.v1"
 
 var resolutionHashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-var resolutionTimestampPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`)
 
 // ResolutionOptions are relying-party inputs. The wire object never supplies
 // its own authority: PrincipalKeys, BindingMoment, ExpectedActionHash, and RPID
@@ -268,14 +266,6 @@ func resolutionRefuse(reason string, checks map[string]bool, outcome string) Res
 	return ResolutionResult{Valid: false, AuthorizesAction: false, Outcome: outcome, RequiresSuccessor: false, Checks: checks, Reason: reason}
 }
 
-func resolutionInstant(value string) (time.Time, bool) {
-	if !resolutionTimestampPattern.MatchString(value) {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339Nano, value)
-	return t, err == nil
-}
-
 // VerifyResolutionReceipt verifies an EP-RESOLUTION-v1 object. It never panics;
 // malformed or hostile input returns a typed refusal.
 func VerifyResolutionReceipt(receipt map[string]any, opts ResolutionOptions) (result ResolutionResult) {
@@ -342,12 +332,12 @@ func VerifyResolutionReceipt(receipt map[string]any, opts ResolutionOptions) (re
 	if !checks["nonce_binding"] {
 		return resolutionRefuse("nonce_binding_mismatch", checks, outcome)
 	}
-	issued, issuedOK := resolutionInstant(getStr(context, "issued_at"))
-	expires, expiresOK := resolutionInstant(getStr(context, "expires_at"))
-	checks["time_window"] = issuedOK && expiresOK && issued.Before(expires)
+	issued, issuedOK := parseMillis(getStr(context, "issued_at"))
+	expires, expiresOK := parseMillis(getStr(context, "expires_at"))
+	checks["time_window"] = issuedOK && expiresOK && issued < expires
 	if checks["time_window"] && opts.EvaluationTime != "" {
-		evaluation, evaluationOK := resolutionInstant(opts.EvaluationTime)
-		checks["evaluation_time"] = evaluationOK && !evaluation.Before(issued) && !evaluation.After(expires)
+		evaluation, evaluationOK := parseMillis(opts.EvaluationTime)
+		checks["evaluation_time"] = evaluationOK && issued <= evaluation && evaluation <= expires
 		if !checks["evaluation_time"] {
 			return resolutionRefuse("resolution_outside_validity_window", checks, outcome)
 		}

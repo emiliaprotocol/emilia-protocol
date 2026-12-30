@@ -6,7 +6,9 @@
 // fail-closed behavior as packages/verify/quorum.js: a happy ordered quorum
 // authorizes; each adversarial mutation drives the whole quorum invalid.
 import { describe, it, expect } from 'vitest';
-import { verifyQuorum } from '../lib/quorum-web.js';
+import { readFileSync } from 'node:fs';
+import { parseInstant, verifyQuorum } from '../lib/quorum-web.js';
+import { parseInstant as parseNodeInstant } from '../packages/verify/instant.js';
 import { verifyQuorum as verifyNodeQuorum } from '../packages/verify/src/quorum.js';
 
 const HOST = 'emiliaprotocol.ai';
@@ -168,6 +170,13 @@ describe.each([
     expect(failing).not.toContain('all_signatures_valid');
   });
 
+  it('puts a member whose issued_at cannot be read inside no window', async () => {
+    expect(await judge({}, { issued_at: '2026-06-11T02:01:00.0000000001+02:00' })).toEqual([true, [], undefined]);
+    for (const issued_at of ['2026-06-11', '2026-06-11T00:01:00', '2026-06-11 00:01:00Z', 1781136060000, null]) {
+      expect(await judge({}, { issued_at })).toEqual([false, ['within_window'], undefined]);
+    }
+  });
+
   it.each([
     ['authorization_instance', 'authorization_instance_shared', 'quorum_authorization_instance_mismatch'],
     ['audience', 'audience_shared', 'quorum_audience_mismatch'],
@@ -176,6 +185,17 @@ describe.each([
       const extra = (value) => (value === undefined ? APPROVED : { ...APPROVED, [field]: value });
       expect(await judge(extra(first), extra(second))).toEqual([false, [check], reason]);
     }
+  });
+});
+
+describe('time text in the browser twin', () => {
+  it('reads the shared table exactly as the published package does', () => {
+    const table = JSON.parse(readFileSync(new URL('../conformance/vectors/time-text.v1.json', import.meta.url), 'utf8'));
+    for (const { text, ms } of table.cases) {
+      expect(parseInstant(text), JSON.stringify(text)).toBe(ms ?? NaN);
+      expect(parseNodeInstant(text), JSON.stringify(text)).toBe(ms ?? NaN);
+    }
+    for (const value of [...table.not_text, undefined]) expect(parseInstant(value)).toBeNaN();
   });
 });
 

@@ -28,6 +28,7 @@
 import crypto from 'node:crypto';
 import { evaluateAdmissibility } from '../evidence/admissibility.js';
 import { canonicalize } from '../canonical-json.js';
+import { parseInstant } from '../../packages/verify/instant.js';
 import {
   signAgileSet,
   verifyAgileSignatureSet,
@@ -89,21 +90,11 @@ const toKey = (b64url) => crypto.createPublicKey({ key: fromB64url(b64url), type
 export const authorityIssuerKeyId = (b64url) => (
   `ep:authority-issuer-key:sha256:${sha256hex(fromB64url(b64url))}`
 );
-const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const UNSTABLE_IDENTIFIER_CHAR = /[\s\u0000-\u001f\u007f]/u;
 
 /** Parse a strict RFC 3339 instant, returning NaN for malformed input. */
 export function authorityInstantMs(value) {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_INSTANT);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
+  return parseInstant(value);
 }
 
 /** Stable protocol identifiers are non-empty, bounded, and whitespace-free. */

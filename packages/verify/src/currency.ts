@@ -40,6 +40,7 @@
  * `freshHead` bounds RECENCY and can carry a revocation signal; it is not a
  * global-latest oracle.
  */
+import { parseInstant } from './instant.js';
 
 // Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
 // fail closed (never match a real digest) and stay cross-language consistent.
@@ -47,26 +48,12 @@ const hexOf = (h: unknown): string => {
   const s = String(h ?? '').replace(/^sha256:/, '').toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
-const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
-
-function instantMs(value: unknown): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_INSTANT);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
-}
 
 function referenceTimeMs(value: unknown): number {
   if (value === undefined) return Date.now();
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
-  return instantMs(value);
+  return parseInstant(value);
 }
 
 /** The two-valued currency status. 'fresh' is the ONLY value that asserts
@@ -223,8 +210,8 @@ export function evaluateCurrency(args: CurrencyArgs = {}): CurrencyResult {
   if (typeof freshHead !== 'object') {
     return result('unknown', CURRENCY_REASON.fresh_head_malformed);
   }
-  let headMs = instantMs(freshHead.observed_at);
-  if (!Number.isFinite(headMs)) headMs = instantMs(freshHead.issued_at);
+  let headMs = parseInstant(freshHead.observed_at);
+  if (!Number.isFinite(headMs)) headMs = parseInstant(freshHead.issued_at);
   if (!Number.isFinite(headMs)) {
     return result('unknown', CURRENCY_REASON.fresh_head_malformed);
   }

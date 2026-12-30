@@ -25,6 +25,21 @@ export async function completedSignoffHash(signoff) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** The time text packages/verify/src/instant.ts reads; everything else is NaN. */
+export function parseInstant(value) {
+  const match = typeof value === 'string'
+    && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!match) return NaN;
+  const [, year, month, day, hour, minute, second, fraction = '', sign, offsetHour = '0', offsetMinute = '0'] = match;
+  if (Number(offsetHour) > 23 || Number(offsetMinute) > 59) return NaN;
+  const local = new Date(0);
+  local.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  local.setUTCHours(Number(hour), Number(minute), Number(second), Number(fraction.slice(0, 3).padEnd(3, '0')));
+  if (local.toISOString().slice(0, 19) !== value.slice(0, 19)) return NaN;
+  const offsetMs = (Number(offsetHour) * 60 + Number(offsetMinute)) * 60_000;
+  return local.getTime() + (sign === '-' ? offsetMs : -offsetMs);
+}
+
 /** An approval says exactly `approved`, or predates typed decisions and carries none. */
 function isApprovalContext(context) {
   if (context === null || typeof context !== 'object' || Array.isArray(context)) return false;
@@ -126,7 +141,7 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
       memberResults.push({ approver: m?.signoff?.context?.approver ?? null, role: m?.role ?? null, valid: !!r.valid });
       if (!r.valid) allSigsValid = false;
       if (m?.signoff?.context?.action_hash !== actionHash) allBound = false;
-      const t = Date.parse(m?.signoff?.context?.issued_at ?? '');
+      const t = parseInstant(m?.signoff?.context?.issued_at);
       issuedAts.push(Number.isNaN(t) ? null : t);
     }
     checks.all_signatures_valid = allSigsValid;

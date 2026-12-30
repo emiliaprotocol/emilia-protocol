@@ -30,6 +30,7 @@
  */
 import crypto, { type KeyObject } from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import {
   verifyAgileSignatureSet,
   signAgileSet,
@@ -75,8 +76,7 @@ const hexOf = (h: unknown): string => {
 };
 
 function instantMs(s: unknown): number | null {
-  if (typeof s !== 'string' || s.length === 0) return null;
-  const t = Date.parse(s);
+  const t = parseInstant(s);
   return Number.isNaN(t) ? null : t;
 }
 

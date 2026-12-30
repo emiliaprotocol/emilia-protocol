@@ -85,17 +85,19 @@ func provReceiptApprovers(receipt map[string]any) map[string]bool {
 	return ids
 }
 
-// provLatestApprovalExpiry is the latest expiry among the approvals: the root's
-// own time limit for the chain.
-func provLatestApprovalExpiry(receipt map[string]any) (int64, bool) {
-	var mx int64
-	found := false
+// provLatestApprovalExpiry is the latest expiry among the approvals, as signed:
+// the root's own time limit for the chain. It is empty when none is readable.
+func provLatestApprovalExpiry(receipt map[string]any) string {
+	latest := ""
 	for _, approval := range provReceiptApprovals(receipt) {
-		if t, ok := parseMillis(getStr(approval.context, "expires_at")); ok && (!found || t > mx) {
-			mx, found = t, true
+		text := getStr(approval.context, "expires_at")
+		if t, ok := parseMillis(text); ok {
+			if previous, set := parseMillis(latest); !set || t > previous {
+				latest = text
+			}
 		}
 	}
-	return mx, found
+	return latest
 }
 
 func provWellFormedScopeToken(token string) bool {
@@ -372,8 +374,8 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		rootScope = []any{at}
 	}
 	parent := map[string]any{"scope": rootScope, "max_value_usd": nil}
-	if rExp, ok := provLatestApprovalExpiry(getMap(root["receipt"])); ok {
-		parent["expires_at"] = time.UnixMilli(rExp).UTC().Format("2006-01-02T15:04:05.000Z")
+	if expiry := provLatestApprovalExpiry(getMap(root["receipt"])); expiry != "" {
+		parent["expires_at"] = expiry
 	}
 
 	if len(chain) > 0 {

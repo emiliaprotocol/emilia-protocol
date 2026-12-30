@@ -70,6 +70,13 @@ terminal regardless of the receipt's claimed `issued_at`; when `now` is
 supplied, issuance more than five minutes in the future is refused. Omitting
 `now` retains offline historical verification.
 
+Dates and times are RFC 3339 text with an upper-case `T` and `Z` and an explicit
+offset, such as `2026-06-13T11:00:00Z` or `2026-06-13T13:00:00.25+02:00`. The date
+and the time must exist. A fraction may have any number of digits; what lies below
+a millisecond is cut off before two times are compared. The JavaScript, Python and
+Go verifiers are tested against one table of readable and unreadable texts,
+`conformance/vectors/time-text.v1.json`.
+
 ## Cross-language guarantee
 
 `go test ./...` verifies the **same JS-signed receipt fixture** that the Python

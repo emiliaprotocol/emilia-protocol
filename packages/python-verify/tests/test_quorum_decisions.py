@@ -82,6 +82,12 @@ def test_one_member_that_did_not_approve_invalidates_the_document(decision):
         False, ["decisions_approved"], "quorum_decision_not_approved")
 
 
+def test_a_member_whose_issued_at_cannot_be_read_is_inside_no_window():
+    assert _judge({}, {"issued_at": "2026-06-11T02:02:00.0000000001+02:00"}) == (True, [], None)
+    for issued_at in ("2026-06-11", "2026-06-11T00:02:00", "2026-06-11 00:02:00Z", "2026-06-11t00:02:00z", 1781136120000, None):
+        assert _judge({}, {"issued_at": issued_at}) == (False, ["within_window"], None), issued_at
+
+
 @pytest.mark.parametrize("field, check, reason", [
     ("authorization_instance", "authorization_instance_shared", "quorum_authorization_instance_mismatch"),
     ("audience", "audience_shared", "quorum_audience_mismatch"),
@@ -131,8 +137,8 @@ def test_a_provenance_root_counts_only_signed_approvals():
     for answer in (APPROVED, {}):
         assert emilia_verify._receipt_approvers(root(answer)) == {"person", "key:person", "service", "key:service"}
         assert emilia_verify._has_human_signoff(root(answer), ["A"]) is True
-        assert emilia_verify._latest_approval_expiry(root(answer)) == 1781373600000
+        assert emilia_verify._latest_approval_expiry(root(answer)) == "2026-06-13T18:00:00Z"
     for answer in ({"decision": "denied"}, {"decision": "later"}, {"decision": None}):
         assert emilia_verify._receipt_approvers(root(answer)) == {"service", "key:service"}
         assert emilia_verify._has_human_signoff(root(answer), ["A"]) is False
-        assert emilia_verify._latest_approval_expiry(root(answer)) == 1781359200000
+        assert emilia_verify._latest_approval_expiry(root(answer)) == "2026-06-13T14:00:00Z"

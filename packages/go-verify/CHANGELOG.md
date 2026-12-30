@@ -22,6 +22,18 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- Every verifier in this package reads time text by one rule:
+  `YYYY-MM-DDThh:mm:ss`, an optional fraction of any length, and `Z` or `+hh:mm` /
+  `-hh:mm`. The date and time must exist. Times are compared in whole
+  milliseconds; what lies below is cut off.
+- One-digit hours, a comma before the fraction and offsets of 24 hours or
+  60 minutes are now refused, as in JavaScript and Python. Authority documents,
+  outcome bindings and resolution receipts compare milliseconds instead of
+  nanoseconds, and no longer stop at nine fraction digits.
+  `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
+
 ## 2.5.0 (2026-10-04)
 
 ### Added

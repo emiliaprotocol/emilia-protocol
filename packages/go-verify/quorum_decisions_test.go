@@ -120,6 +120,17 @@ func TestQuorumMembersMustApprove(t *testing.T) {
 	}
 }
 
+func TestQuorumMemberWithUnreadableIssuedAtIsInsideNoWindow(t *testing.T) {
+	if got := judge(t, nil, map[string]any{"issued_at": "2026-06-11T02:02:00.0000000001+02:00"}); !reflect.DeepEqual(got, []any{true, []string{}, ""}) {
+		t.Errorf("a readable issued_at was refused: %v", got)
+	}
+	for _, issuedAt := range []any{"2026-06-11", "2026-06-11T00:02:00", "2026-06-11 00:02:00Z", "2026-06-11t00:02:00z", float64(1781136120000), nil} {
+		if got := judge(t, nil, map[string]any{"issued_at": issuedAt}); !reflect.DeepEqual(got, []any{false, []string{"within_window"}, ""}) {
+			t.Errorf("issued_at %#v: got %v", issuedAt, got)
+		}
+	}
+}
+
 func TestQuorumMembersShareOneInstanceAndOneAudience(t *testing.T) {
 	for field, name := range map[string][2]string{
 		"authorization_instance": {"authorization_instance_shared", "quorum_authorization_instance_mismatch"},
@@ -197,13 +208,13 @@ func TestProvenanceRootCountsOnlySignedApprovals(t *testing.T) {
 		answer    map[string]any
 		approvers map[string]bool
 		person    bool
-		expiry    int64
+		expiry    string
 	}{
-		{map[string]any{"decision": "approved"}, everyone, true, 1781373600000},
-		{nil, everyone, true, 1781373600000},
-		{map[string]any{"decision": "denied"}, serviceOnly, false, 1781359200000},
-		{map[string]any{"decision": "later"}, serviceOnly, false, 1781359200000},
-		{map[string]any{"decision": nil}, serviceOnly, false, 1781359200000},
+		{map[string]any{"decision": "approved"}, everyone, true, "2026-06-13T18:00:00Z"},
+		{nil, everyone, true, "2026-06-13T18:00:00Z"},
+		{map[string]any{"decision": "denied"}, serviceOnly, false, "2026-06-13T14:00:00Z"},
+		{map[string]any{"decision": "later"}, serviceOnly, false, "2026-06-13T14:00:00Z"},
+		{map[string]any{"decision": nil}, serviceOnly, false, "2026-06-13T14:00:00Z"},
 	} {
 		receipt := root(tc.answer)
 		if got := provReceiptApprovers(receipt); !reflect.DeepEqual(got, tc.approvers) {
@@ -212,8 +223,8 @@ func TestProvenanceRootCountsOnlySignedApprovals(t *testing.T) {
 		if got := provHasHumanSignoff(receipt, human); got != tc.person {
 			t.Errorf("%v: human signoff = %v", tc.answer, got)
 		}
-		if got, ok := provLatestApprovalExpiry(receipt); !ok || got != tc.expiry {
-			t.Errorf("%v: expiry = %d", tc.answer, got)
+		if got := provLatestApprovalExpiry(receipt); got != tc.expiry {
+			t.Errorf("%v: expiry = %s", tc.answer, got)
 		}
 	}
 }

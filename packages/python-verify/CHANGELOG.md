@@ -23,6 +23,21 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- Every verifier in this package reads time text by one rule:
+  `YYYY-MM-DDThh:mm:ss`, an optional fraction of any length, and `Z` or `+hh:mm` /
+  `-hh:mm`. The date and time must exist. Times are compared in whole
+  milliseconds; what lies below is cut off.
+- Trust receipts, time attestations, provenance chains, evidence chains, authority
+  documents and outcome bindings no longer refuse more than nine fraction digits.
+- `verify_quorum` and `evaluate_agent_binding` used to take whatever the Python
+  version could read. They now refuse a date alone, a time without an offset, a
+  space for the `T` and lower case. A trailing newline is refused everywhere.
+- The result no longer depends on the Python version, and the year 0000 is read
+  as in the other languages. `EP-RESOLUTION-BME04-v1` keeps the narrower form its
+  contract states.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

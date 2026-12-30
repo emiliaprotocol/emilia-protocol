@@ -1,0 +1,297 @@
+{
+  "suite": "EP-TIME-TEXT-v1",
+  "profile": "How the JavaScript, Python and Go verifiers read time text. `ms` is milliseconds since 1970 UTC, or null when the text is unreadable. A verifier never guesses: an unreadable date closes the window it bounds.",
+  "loaded_by": [
+    "packages/verify/instant.test.ts",
+    "tests/quorum-web.test.ts",
+    "packages/python-verify/tests/test_instant.py",
+    "packages/go-verify/instant_test.go"
+  ],
+  "cases": [
+    {
+      "text": "1970-01-01T00:00:00Z",
+      "ms": 0,
+      "why": "the epoch"
+    },
+    {
+      "text": "2026-06-13T11:00:00Z",
+      "ms": 1781348400000,
+      "why": "no fraction"
+    },
+    {
+      "text": "2026-06-13T11:00:00.5Z",
+      "ms": 1781348400500,
+      "why": "one fraction digit is tenths"
+    },
+    {
+      "text": "2026-06-13T11:00:00.999999999Z",
+      "ms": 1781348400999,
+      "why": "cut off below a millisecond, never rounded up"
+    },
+    {
+      "text": "2026-06-13T11:00:00.1234567890Z",
+      "ms": 1781348400123,
+      "why": "more than nine fraction digits"
+    },
+    {
+      "text": "2026-06-13T11:00:00.0602820626228Z",
+      "ms": 1781348400060,
+      "why": "a long fraction keeps its leading zero"
+    },
+    {
+      "text": "2026-06-13T11:00:00.0000000000000000000000000000000000000000000000000000000000001Z",
+      "ms": 1781348400000,
+      "why": "sixty-one fraction digits"
+    },
+    {
+      "text": "2026-06-13T13:00:00+02:00",
+      "ms": 1781348400000,
+      "why": "an offset ahead of UTC"
+    },
+    {
+      "text": "2026-06-13T05:30:00.250-05:30",
+      "ms": 1781348400250,
+      "why": "an offset behind UTC"
+    },
+    {
+      "text": "2026-06-13T11:00:00-00:00",
+      "ms": 1781348400000,
+      "why": "-00:00 is read as UTC"
+    },
+    {
+      "text": "2026-06-14T10:59:00+23:59",
+      "ms": 1781348400000,
+      "why": "the largest offset"
+    },
+    {
+      "text": "2024-02-29T23:59:59Z",
+      "ms": 1709251199000,
+      "why": "a leap day that exists"
+    },
+    {
+      "text": "1969-12-31T23:59:59.9999Z",
+      "ms": -1,
+      "why": "before 1970 a fraction still counts forward from its second"
+    },
+    {
+      "text": "0000-01-01T00:00:00Z",
+      "ms": -62167219200000,
+      "why": "the first readable year"
+    },
+    {
+      "text": "9999-12-31T23:59:59.999Z",
+      "ms": 253402300799999,
+      "why": "the last readable year"
+    },
+    {
+      "text": "",
+      "ms": null,
+      "why": "empty"
+    },
+    {
+      "text": " ",
+      "ms": null,
+      "why": "blank"
+    },
+    {
+      "text": "2026-06-13",
+      "ms": null,
+      "why": "a date alone"
+    },
+    {
+      "text": "2026-06-13T11:00:00",
+      "ms": null,
+      "why": "no offset: UTC or local time is anybody's guess"
+    },
+    {
+      "text": "2026-06-13T11:00Z",
+      "ms": null,
+      "why": "no seconds"
+    },
+    {
+      "text": "2026-06-13 11:00:00Z",
+      "ms": null,
+      "why": "a space for the T"
+    },
+    {
+      "text": "2026-06-13t11:00:00Z",
+      "ms": null,
+      "why": "a lower-case t"
+    },
+    {
+      "text": "2026-06-13T11:00:00z",
+      "ms": null,
+      "why": "a lower-case z"
+    },
+    {
+      "text": "2026-06-13T11:00:60Z",
+      "ms": null,
+      "why": "second 60"
+    },
+    {
+      "text": "2026-06-30T23:59:60Z",
+      "ms": null,
+      "why": "second 60 at the end of a month"
+    },
+    {
+      "text": "2026-06-13T11:60:00Z",
+      "ms": null,
+      "why": "minute 60"
+    },
+    {
+      "text": "2026-06-13T24:00:00Z",
+      "ms": null,
+      "why": "hour 24"
+    },
+    {
+      "text": "2026-02-29T11:00:00Z",
+      "ms": null,
+      "why": "29 February in a common year"
+    },
+    {
+      "text": "2026-02-30T11:00:00Z",
+      "ms": null,
+      "why": "30 February"
+    },
+    {
+      "text": "2026-06-31T11:00:00Z",
+      "ms": null,
+      "why": "31 June"
+    },
+    {
+      "text": "2026-06-00T11:00:00Z",
+      "ms": null,
+      "why": "day 0"
+    },
+    {
+      "text": "2026-00-13T11:00:00Z",
+      "ms": null,
+      "why": "month 0"
+    },
+    {
+      "text": "2026-13-13T11:00:00Z",
+      "ms": null,
+      "why": "month 13"
+    },
+    {
+      "text": "2026-06-13T11:00:00+24:00",
+      "ms": null,
+      "why": "an offset of 24 hours"
+    },
+    {
+      "text": "2026-06-13T11:00:00+02:60",
+      "ms": null,
+      "why": "an offset of 60 minutes"
+    },
+    {
+      "text": "2026-06-13T11:00:00+0200",
+      "ms": null,
+      "why": "an offset without a colon"
+    },
+    {
+      "text": "2026-06-13T11:00:00+02",
+      "ms": null,
+      "why": "an offset without minutes"
+    },
+    {
+      "text": "2026-06-13T11:00:00\u221202:00",
+      "ms": null,
+      "why": "a typographic minus"
+    },
+    {
+      "text": "2026-06-13T11:00:00.Z",
+      "ms": null,
+      "why": "a point without digits"
+    },
+    {
+      "text": "2026-06-13T11:00:00,5Z",
+      "ms": null,
+      "why": "a comma before the fraction"
+    },
+    {
+      "text": "2026-06-13T9:00:00Z",
+      "ms": null,
+      "why": "a one-digit hour"
+    },
+    {
+      "text": "26-06-13T11:00:00Z",
+      "ms": null,
+      "why": "a two-digit year"
+    },
+    {
+      "text": "+002026-06-13T11:00:00Z",
+      "ms": null,
+      "why": "an expanded year"
+    },
+    {
+      "text": " 2026-06-13T11:00:00Z",
+      "ms": null,
+      "why": "a leading space"
+    },
+    {
+      "text": "2026-06-13T11:00:00Z ",
+      "ms": null,
+      "why": "a trailing space"
+    },
+    {
+      "text": "2026-06-13T11:00:00Z\n",
+      "ms": null,
+      "why": "a trailing newline"
+    },
+    {
+      "text": "2026-06-13T11:00:00ZZ",
+      "ms": null,
+      "why": "a second offset"
+    },
+    {
+      "text": "\uff12\uff10\uff12\uff16-06-13T11:00:00Z",
+      "ms": null,
+      "why": "full-width digits"
+    },
+    {
+      "text": "2026-06-13T11:00:00.\u0665Z",
+      "ms": null,
+      "why": "an Arabic-Indic digit in the fraction"
+    },
+    {
+      "text": "2026-W24-6T11:00:00Z",
+      "ms": null,
+      "why": "a week date"
+    },
+    {
+      "text": "20260613T110000Z",
+      "ms": null,
+      "why": "the basic format"
+    },
+    {
+      "text": "Sat, 13 Jun 2026 11:00:00 GMT",
+      "ms": null,
+      "why": "an HTTP date"
+    },
+    {
+      "text": "1781348400000",
+      "ms": null,
+      "why": "milliseconds written as text"
+    },
+    {
+      "text": "not-a-time",
+      "ms": null,
+      "why": "words"
+    }
+  ],
+  "not_text": [
+    null,
+    0,
+    1781348400000,
+    true,
+    false,
+    [],
+    [
+      "2026-06-13T11:00:00Z"
+    ],
+    {},
+    {
+      "text": "2026-06-13T11:00:00Z"
+    }
+  ]
+}

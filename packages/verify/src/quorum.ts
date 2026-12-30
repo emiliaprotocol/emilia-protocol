@@ -80,6 +80,7 @@ import {
   webauthnSignatureAlgorithm,
   WEBAUTHN_SIGNATURE_ALGORITHMS,
 } from './index.js';
+import { parseInstant } from './instant.js';
 
 interface QuorumContext {
   approver?: unknown;
@@ -295,7 +296,7 @@ export function verifyQuorum(quorum: QuorumDocument | null | undefined, opts: Re
       // 2. Action binding: each member must have signed the quorum's action_hash.
       if (m?.signoff?.context?.action_hash !== actionHash) allBound = false;
       approverIds.push(approver);
-      const t = Date.parse(typeof m?.signoff?.context?.issued_at === 'string' ? m.signoff.context.issued_at : '');
+      const t = parseInstant(m?.signoff?.context?.issued_at);
       issuedAts.push(Number.isNaN(t) ? null : t);
     }
     checks.all_signatures_valid = allSigsValid;

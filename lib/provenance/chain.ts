@@ -37,6 +37,7 @@ import crypto from 'node:crypto';
 // — so this file uses the identical bytes as the published @emilia-protocol/*
 // packages by construction.
 import { verifyTrustReceipt } from '../../packages/verify/index.js';
+import { parseInstant } from '../../packages/verify/instant.js';
 import { isApprovalContext } from '../../packages/verify/quorum.js';
 import { canonicalize } from '../../packages/issue/index.js';
 import { canonicalizeStrictJson } from '../../packages/verify/strict-json.js';
@@ -105,19 +106,19 @@ function executedActionType(doc: any): string | null {
   return doc?.action_approval?.receipt?.action?.action_type ?? null;
 }
 
-/** Latest expiry among the approvals: the root's own time limit for the chain. */
-function latestApprovalExpiry(receipt: any): number | null {
-  let max: number | null = null;
+/** Latest expiry among the approvals, as signed: the root's own time limit for the chain. */
+function latestApprovalExpiry(receipt: any): string | undefined {
+  let latest: string | undefined;
   for (const { context } of receiptApprovals(receipt)) {
-    const t = Date.parse(context.expires_at);
-    if (!Number.isNaN(t) && (max === null || t > max)) max = t;
+    const t = parseInstant(context.expires_at);
+    if (!Number.isNaN(t) && !(t <= parseInstant(latest))) latest = context.expires_at;
   }
-  return max;
+  return latest;
 }
 
 /** committed_at of a receipt's consumption record (ms epoch, or null). */
 function committedAtMs(receipt: any): number | null {
-  const t = Date.parse(receipt?.consumption?.committed_at);
+  const t = parseInstant(receipt?.consumption?.committed_at);
   return Number.isNaN(t) ? null : t;
 }
 
@@ -221,8 +222,8 @@ function scopeContainmentViolations(parent: any, child: any): string[] {
   }
 
   // 3. temporal containment
-  const pExp = Date.parse(parent.expires_at);
-  const cExp = Date.parse(child.expires_at);
+  const pExp = parseInstant(parent.expires_at);
+  const cExp = parseInstant(child.expires_at);
   if (!Number.isNaN(pExp) && !Number.isNaN(cExp) && cExp > pExp) {
     violations.push(`child expires_at ${child.expires_at} is after parent expires_at ${parent.expires_at}`);
   }
@@ -536,12 +537,11 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
   const delegationKeys = opts.delegationKeys || {};
 
   const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-  const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
   const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
   const rootAuthority: any = {
     scope: rootScope,
     max_value_usd: null,
-    expires_at: rootExpiry !== null ? new Date(rootExpiry).toISOString() : undefined,
+    expires_at: latestApprovalExpiry(doc.root_signoff?.receipt),
     id: '(root human signoff)',
   };
   let parent = rootAuthority;
@@ -577,7 +577,7 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
       }
     }
 
-    const exp = Date.parse(link.expires_at);
+    const exp = parseInstant(link.expires_at);
     if (Number.isNaN(exp) || exp < now) {
       checks.delegations_not_expired = false;
       linkReport.ok = false;
@@ -658,7 +658,7 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
 
   {
     const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
-    const leafExp = Date.parse(parent.expires_at ?? '');
+    const leafExp = parseInstant(parent.expires_at);
     if (commit !== null && !Number.isNaN(leafExp) && commit > leafExp) {
       checks.temporal_containment = false;
       errors.push('per-action approval committed_at is after the leaf delegation expires_at');

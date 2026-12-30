@@ -40,6 +40,15 @@ node conformance/run.mjs     # or: npm run conformance
 Format, claiming conformance, and adding a new-language implementation:
 see [`../../CONFORMANCE.md`](../../CONFORMANCE.md).
 
+## `time-text.v1.json` — how time text is read
+
+A table of time texts with the millisecond each one means, or `null` when it is
+unreadable. The JavaScript, Python and Go packages load it in their own tests
+(`packages/verify/instant.test.ts`, `packages/python-verify/tests/test_instant.py`,
+`packages/go-verify/instant_test.go`), and so does the browser quorum verifier. It
+is data for those tests, not a verifier suite, so it is not in the JS/Python/Go
+vector totals.
+
 ## `canonicalization.v1.json` — EP-CANONICALIZATION-v1
 
 Differential canonicalization-malleability battery: raw JSON texts that pin

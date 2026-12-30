@@ -31,6 +31,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { verifyTimeAttestation, timeAttestationSignedBytes, type TimeAttestation } from './time-attestation.js';
 import {
   AGILE_SIGNATURE_ALGORITHMS,
@@ -145,13 +146,13 @@ function walkEvidenceRecord(
         if (cur.hex !== expected) fail('chain_linked', `renewal ${i} does not cover the previous attestation`);
       }
 
-      const time = typeof ta?.time === 'string' ? ta.time : '';
-      const t = Date.parse(time);
+      const time = ta?.time;
+      const t = parseInstant(time);
       if (Number.isNaN(t)) {
         fail('monotonic_time', `archive timestamp ${i} has no parseable time`);
       } else {
         if (prevTime !== null && !(t > prevTime)) fail('monotonic_time', `renewal ${i} time is not after the previous`);
-        if (firstTime === null) firstTime = time;
+        if (firstTime === null) firstTime = time as string; // parseInstant reads nothing but strings
         prevTime = t;
       }
     }
@@ -279,7 +280,7 @@ async function agileAttestationValid(
   const pin = tsaKeys[authorityId];
   if (att['@version'] !== 'EP-TIME-ATTESTATION-v1') return false;
   if (!pin || typeof pin !== 'object') return false;
-  if (typeof att.time !== 'string' || Number.isNaN(Date.parse(att.time))) return false;
+  if (Number.isNaN(parseInstant(att.time))) return false;
 
   let messageBytes: Uint8Array;
   try {
@@ -598,9 +599,7 @@ export async function verifyReattestationChain(
   // Monotonic time across the chain (oldest to newest strictly increasing).
   let prevMs: number | null = null;
   for (let i = 0; i < entries.length; i++) {
-    const t = typeof (entries[i] as Partial<ReattestationEntry>)?.reattested_at === 'string'
-      ? Date.parse((entries[i] as ReattestationEntry).reattested_at)
-      : NaN;
+    const t = parseInstant((entries[i] as Partial<ReattestationEntry>)?.reattested_at);
     const link = links.find((l) => l.index === i)!;
     if (Number.isNaN(t)) {
       fail(i, link, 'reattested_at is absent or not a well-formed instant');

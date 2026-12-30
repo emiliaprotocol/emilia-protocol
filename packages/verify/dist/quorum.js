@@ -75,6 +75,7 @@
  */
 import crypto from 'node:crypto';
 import { verifyWebAuthnSignoff, canonicalize, webauthnSignatureAlgorithm, WEBAUTHN_SIGNATURE_ALGORITHMS, } from './index.js';
+import { parseInstant } from './instant.js';
 export const SIGNOFF_CHAIN_PROFILE = 'EP-QUORUM-SIGNOFF-CHAIN-v1';
 /** Commits to the completed native signoff, including its signature bytes.
  * Unlike a precomputable context hash, this establishes a dependency on a
@@ -238,7 +239,7 @@ export function verifyQuorum(quorum, opts = {}) {
             if (m?.signoff?.context?.action_hash !== actionHash)
                 allBound = false;
             approverIds.push(approver);
-            const t = Date.parse(typeof m?.signoff?.context?.issued_at === 'string' ? m.signoff.context.issued_at : '');
+            const t = parseInstant(m?.signoff?.context?.issued_at);
             issuedAts.push(Number.isNaN(t) ? null : t);
         }
         checks.all_signatures_valid = allSigsValid;

@@ -15,6 +15,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize, isCanonicalizable, verifyWebAuthnSignoff } from './index.js';
+import { parseInstant } from './instant.js';
 import { strictJsonGate } from './strict-json.js';
 export const RESOLUTION_VERSION = 'EP-RESOLUTION-v1';
 export const RESOLUTION_CONTEXT_TYPE = 'ep.resolution.v1';
@@ -25,7 +26,6 @@ export const RESOLUTION_OUTCOMES = Object.freeze([
     'rejected',
 ]);
 const HASH = /^sha256:[0-9a-f]{64}$/;
-const RFC3339_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const RECEIPT_KEYS = new Set(['profile', 'signoff']);
 const SIGNOFF_KEYS = new Set(['@type', 'context', 'webauthn']);
 const CONTEXT_KEYS = new Set([
@@ -54,23 +54,6 @@ function hasExactKeys(value, allowed, required = allowed) {
 }
 function isHash(value) {
     return typeof value === 'string' && HASH.test(value);
-}
-function parseInstant(value) {
-    if (typeof value !== 'string')
-        return NaN;
-    const match = value.match(RFC3339_OFFSET);
-    if (!match)
-        return NaN;
-    const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] = match;
-    const calendar = new Date(0);
-    calendar.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
-    calendar.setUTCHours(Number(hour), Number(minute), Number(second), 0);
-    if (calendar.toISOString().slice(0, 19) !== `${year}-${month}-${day}T${hour}:${minute}:${second}`)
-        return NaN;
-    if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59))
-        return NaN;
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : NaN;
 }
 function sha256Canonical(value) {
     try {

@@ -30,6 +30,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { verifyAgileSignatureSet, signAgileSet, ML_DSA_65_PUBLIC_KEY_BYTES, ML_DSA_65_SECRET_KEY_BYTES, } from './pq-signature-agility.js';
 export const TIME_ATTESTATION_VERSION = 'EP-TIME-ATTESTATION-v1';
 // Validate to a well-formed 64-char SHA-256; malformed -> '' so comparisons
@@ -39,9 +40,7 @@ const hexOf = (h) => {
     return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
 function instantMs(s) {
-    if (typeof s !== 'string' || s.length === 0)
-        return null;
-    const t = Date.parse(s);
+    const t = parseInstant(s);
     return Number.isNaN(t) ? null : t;
 }
 /**

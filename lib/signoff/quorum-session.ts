@@ -24,6 +24,7 @@
  * next increment; this module is what it enforces with.
  */
 import { canonicalize, verifyQuorum, verifyWebAuthnSignoff } from '../../packages/verify/index.js';
+import { parseInstant } from '../../packages/verify/instant.js';
 import { completedSignoffHash, isApprovalContext, SIGNOFF_CHAIN_PROFILE } from '../../packages/verify/quorum.js';
 
 const ctxOf = (m) => m?.signoff?.context ?? {};
@@ -85,12 +86,12 @@ export function canAccept(policy, actionHash, existing, incoming, opts: Record<s
 
   // 5. Window — within window_sec of the first accepted signature.
   if (existing.length > 0) {
-    const t0 = Date.parse(ctxOf(existing[0]).issued_at ?? '');
-    const ti = Date.parse(cx.issued_at ?? '');
+    const t0 = parseInstant(ctxOf(existing[0]).issued_at);
+    const ti = parseInstant(cx.issued_at);
     if (Number.isNaN(t0) || Number.isNaN(ti) || Math.abs(ti - t0) > windowSec * 1000) {
       return { ok: false, reason: 'window_exceeded' };
     }
-    if (ordered && !(ti > Date.parse(ctxOf(existing[existing.length - 1]).issued_at ?? ''))) {
+    if (ordered && !(ti > parseInstant(ctxOf(existing[existing.length - 1]).issued_at))) {
       return { ok: false, reason: 'non_increasing_time' };
     }
   }

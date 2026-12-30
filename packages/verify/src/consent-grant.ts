@@ -46,6 +46,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { verifyRevocation } from './revocation.js';
 import {
   signAgileSet,
@@ -91,16 +92,6 @@ function sha256Hex(input: string): string {
 function hexOf(h: unknown): string {
   const s = String(h ?? '').replace(HASH_PREFIX, '').toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
-}
-
-// Canonical EP timestamp profile: RFC 3339 with an EXPLICIT UTC offset ("Z" or
-// ±hh:mm). No-timezone and date-only forms are REJECTED as ambiguous. Identical
-// to parseInstant() in index.js — the one profile JS, Python, and Go all parse
-// and reject identically (fail-closed). Returns epoch ms or NaN.
-const RFC3339_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-function parseInstant(value: unknown): number {
-  if (typeof value !== 'string' || !RFC3339_OFFSET.test(value)) return NaN;
-  return Date.parse(value);
 }
 
 function normalizeNow(now: unknown): number {

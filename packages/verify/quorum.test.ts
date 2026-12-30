@@ -277,6 +277,14 @@ test('EP-QUORUM-v1: one member that did not approve invalidates a document with 
   }
 });
 
+test('EP-QUORUM-v1: a member whose issued_at cannot be read is inside no window', () => {
+  const verify = (issued_at) => failing(verifyQuorum(signedQuorum([{}, { issued_at }]), OPTS).checks);
+  assert.deepEqual(verify('2026-06-11T02:02:00.0000000001+02:00'), []);
+  for (const issued_at of ['2026-06-11', '2026-06-11T00:02:00', '2026-06-11 00:02:00Z', '2026-06-11t00:02:00z', 1781136120000, null]) {
+    assert.deepEqual(verify(issued_at), ['within_window'], String(issued_at));
+  }
+});
+
 for (const [field, check, reason] of [
   ['authorization_instance', 'authorization_instance_shared', 'quorum_authorization_instance_mismatch'],
   ['audience', 'audience_shared', 'quorum_audience_mismatch'],

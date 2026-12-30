@@ -21,6 +21,7 @@
  */
 import crypto from 'node:crypto';
 import { verifyTrustReceipt, canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import { isApprovalContext } from './quorum.js';
 import { canonicalizeStrictJson } from './strict-json.js';
 import { verifyAgileSignatureSet, } from './pq-signature-agility.js';
@@ -84,18 +85,18 @@ function receiptApprovers(receipt) {
     return ids;
 }
 const executedActionType = (doc) => doc?.action_approval?.receipt?.action?.action_type ?? null;
-/** Latest expiry among the approvals: the root's own time limit for the chain. */
+/** Latest expiry among the approvals, as signed: the root's own time limit for the chain. */
 function latestApprovalExpiry(receipt) {
-    let max = null;
+    let latest;
     for (const { context } of receiptApprovals(receipt)) {
-        const t = Date.parse(context.expires_at);
-        if (!Number.isNaN(t) && (max === null || t > max))
-            max = t;
+        const t = parseInstant(context.expires_at);
+        if (!Number.isNaN(t) && !(t <= parseInstant(latest)))
+            latest = context.expires_at;
     }
-    return max;
+    return latest;
 }
 function committedAtMs(receipt) {
-    const t = Date.parse(receipt?.consumption?.committed_at);
+    const t = parseInstant(receipt?.consumption?.committed_at);
     return Number.isNaN(t) ? null : t;
 }
 // A scope is presenter input. Indexing it once makes a containment check cost the
@@ -180,8 +181,8 @@ function scopeContainmentViolations(parent, child) {
             violations.push(`child max_value_usd ${childCap} exceeds parent cap ${parentCap}; child is not a valid cap within parent cap`);
         }
     }
-    const pExp = Date.parse(parent.expires_at);
-    const cExp = Date.parse(child.expires_at);
+    const pExp = parseInstant(parent.expires_at);
+    const cExp = parseInstant(child.expires_at);
     if (!Number.isNaN(pExp) && !Number.isNaN(cExp) && cExp > pExp) {
         violations.push(`child expires_at ${child.expires_at} is after parent expires_at ${parent.expires_at}`);
     }
@@ -368,11 +369,10 @@ export function verifyProvenanceOffline(doc, opts = {}) {
     chain.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     const delegationKeys = opts.delegationKeys || {};
     const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-    const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
     const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
     let parent = {
         scope: rootScope, max_value_usd: null,
-        expires_at: rootExpiry !== null ? new Date(rootExpiry).toISOString() : undefined,
+        expires_at: latestApprovalExpiry(doc.root_signoff?.receipt),
         id: '(root human signoff)',
     };
     if (chain.length > 0) {
@@ -396,7 +396,7 @@ export function verifyProvenanceOffline(doc, opts = {}) {
                 errors.push(`delegation ${link.delegation_id}: parent_ref "${link.parent_ref}" / delegator "${link.delegator}" does not bind to prior delegatee "${prevDelegatee}"`);
             }
         }
-        const expM = Date.parse(link.expires_at);
+        const expM = parseInstant(link.expires_at);
         if (Number.isNaN(expM) || expM < now) {
             checks.delegations_not_expired = false;
             linkReport.ok = false;
@@ -470,7 +470,7 @@ export function verifyProvenanceOffline(doc, opts = {}) {
     }
     {
         const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
-        const leafExp = Date.parse(parent.expires_at ?? '');
+        const leafExp = parseInstant(parent.expires_at);
         if (commit !== null && !Number.isNaN(leafExp) && commit > leafExp) {
             checks.temporal_containment = false;
             errors.push('per-action approval committed_at is after the leaf delegation expires_at');
@@ -731,11 +731,10 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
     chain.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     const delegationKeys = opts.delegationKeys || {};
     const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-    const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
     const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
     let parent = {
         scope: rootScope, max_value_usd: null,
-        expires_at: rootExpiry !== null ? new Date(rootExpiry).toISOString() : undefined,
+        expires_at: latestApprovalExpiry(doc.root_signoff?.receipt),
         id: '(root human signoff)',
     };
     if (chain.length > 0) {
@@ -755,7 +754,7 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
                 errors.push(`delegation ${link.delegation_id}: parent_ref "${link.parent_ref}" / delegator "${link.delegator}" does not bind to prior delegatee "${prevDelegatee}"`);
             }
         }
-        const expM = Date.parse(link.expires_at);
+        const expM = parseInstant(link.expires_at);
         if (Number.isNaN(expM) || expM < now) {
             checks.delegations_not_expired = false;
             linkReport.ok = false;
@@ -823,7 +822,7 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
     }
     {
         const commit = approval?.receipt ? committedAtMs(approval.receipt) : null;
-        const leafExp = Date.parse(parent.expires_at ?? '');
+        const leafExp = parseInstant(parent.expires_at);
         if (commit !== null && !Number.isNaN(leafExp) && commit > leafExp) {
             checks.temporal_containment = false;
             errors.push('per-action approval committed_at is after the leaf delegation expires_at');

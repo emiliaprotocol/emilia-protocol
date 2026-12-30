@@ -574,6 +574,13 @@ fresh signatures. The result proves dependency on completed prior proofs,
 not trusted wall-clock time or human comprehension. Unpinned verification
 establishes only internal consistency; a supplied policy is not its own authority.
 
+Dates and times are RFC 3339 text with an upper-case `T` and `Z` and an explicit
+offset, such as `2026-06-13T11:00:00Z` or `2026-06-13T13:00:00.25+02:00`. The date
+and the time must exist. A fraction may have any number of digits; what lies below
+a millisecond is cut off before two times are compared. The JavaScript, Python and
+Go verifiers are tested against one table of readable and unreadable texts,
+`conformance/vectors/time-text.v1.json`.
+
 `valid_from` / `valid_to` express ordinary issuance and rotation windows.
 `compromised_at` is different: its presence is a terminal relying-party directory
 fact, so a stolen key cannot evade it by signing a backdated `issued_at`. When a

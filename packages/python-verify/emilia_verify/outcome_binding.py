@@ -13,13 +13,13 @@ import hashlib
 import hmac
 import re
 import time
-from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from . import canonicalize
+from ._instant import instant_ms
 
 OUTCOME_ATTESTATION_VERSION = "EP-OUTCOME-ATTESTATION-v1"
 OUTCOME_ATTESTATION_DOMAIN = "EP-OUTCOME-ATTESTATION-v1\0"
@@ -36,10 +36,6 @@ _NORMALIZED_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$", re.IGNORECASE)
 _KEY_ID_RE = re.compile(r"^ep:executor-key:sha256:[0-9a-f]{64}$")
 _DECIMAL_RE = re.compile(r"^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$")
 _COUNT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
-_RFC3339_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})"
-    r"(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$"
-)
 _TOP_KEYS = {
     "@version", "receipt_id", "receipt_digest", "action_hash", "consumption_nonce",
     "execution_id", "executor_id", "executed_at", "observed_effects",
@@ -515,30 +511,6 @@ def evaluate_predicted_effects(predicted: Any, observed: Any) -> dict:
     return {"outcome": outcome, "results": results, "reasons": reasons}
 
 
-def _strict_instant_ms(value: Any) -> Optional[int]:
-    if not isinstance(value, str):
-        return None
-    match = _RFC3339_RE.fullmatch(value)
-    if not match:
-        return None
-    year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
-    fraction = match.group(7) or ""
-    sign, offset_hour, offset_minute = match.group(8), match.group(9), match.group(10)
-    if offset_hour is not None and (int(offset_hour) > 23 or int(offset_minute) > 59):
-        return None
-    try:
-        zone = timezone.utc
-        if sign is not None:
-            offset = timedelta(hours=int(offset_hour), minutes=int(offset_minute))
-            zone = timezone(offset if sign == "+" else -offset)
-        instant = datetime(year, month, day, hour, minute, second, tzinfo=zone)
-        seconds = int(instant.timestamp())
-    except (OverflowError, ValueError):
-        return None
-    milliseconds = int((fraction + "000")[:3])
-    return seconds * 1000 + milliseconds
-
-
 def _decode_b64url(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
@@ -681,11 +653,11 @@ def verify_outcome_attestation(attestation: Any, opts: Optional[dict] = None) ->
     if not checks["signature"]:
         errors.append("executor_signature_invalid")
 
-    executed_at = _strict_instant_ms(attestation.get("executed_at"))
+    executed_at = instant_ms(attestation.get("executed_at"))
     now = (
         int(time.time() * 1000)
         if "now" not in opts
-        else _strict_instant_ms(opts.get("now"))
+        else instant_ms(opts.get("now"))
     )
     checks["execution_time"] = (
         executed_at is not None and now is not None and executed_at <= now

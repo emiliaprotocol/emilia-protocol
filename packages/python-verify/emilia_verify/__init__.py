@@ -25,6 +25,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from ._instant import instant_ms as _instant_ms, instant_text as _instant_text
+
 __all__ = [
     "canonicalize", "is_canonicalizable", "verify_receipt", "verify_merkle_anchor",
     "VerifyResult", "evaluate_agent_binding",
@@ -584,21 +586,11 @@ def verify_resolution_receipt(receipt: Any, opts: Optional[dict] = None) -> dict
         if not checks["nonce_binding"]:
             return _resolution_refuse("nonce_binding_mismatch", checks, outcome)
 
-        import datetime as _dt
-        import re as _regex
-        ts_re = _regex.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
-        def parse_ts(value):
-            if not isinstance(value, str) or not ts_re.fullmatch(value):
-                return None
-            try:
-                return _dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000
-            except Exception:
-                return None
-        issued, expires = parse_ts(context.get("issued_at")), parse_ts(context.get("expires_at"))
+        issued, expires = _instant_ms(context.get("issued_at")), _instant_ms(context.get("expires_at"))
         checks["time_window"] = issued is not None and expires is not None and issued < expires
         if checks["time_window"] and "evaluationTime" in opts:
             value = opts.get("evaluationTime")
-            evaluation = value if isinstance(value, (int, float)) and not isinstance(value, bool) else parse_ts(value)
+            evaluation = value if isinstance(value, (int, float)) and not isinstance(value, bool) else _instant_ms(value)
             checks["evaluation_time"] = evaluation is not None and issued <= evaluation <= expires
             if not checks["evaluation_time"]:
                 return _resolution_refuse("resolution_outside_validity_window", checks, outcome)
@@ -710,13 +702,6 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                 return {"valid": False, "checks": checks, "members": members_out,
                         "reason": "required_algorithms_ordered_unsupported"}
 
-        import datetime as _dt
-        def _parse(ts):
-            try:
-                return _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp() * 1000
-            except Exception:
-                return None
-
         all_sigs, all_bound, issued, member_alg = True, True, [], []
         for m in members:
             r = verify_webauthn_signoff(m.get("signoff"), m.get("approver_public_key"), opts)
@@ -727,7 +712,7 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                 all_sigs = False
             if ctx.get("action_hash") != action_hash:
                 all_bound = False
-            issued.append(_parse(ctx.get("issued_at")))
+            issued.append(_instant_ms(ctx.get("issued_at")))
         checks["all_signatures_valid"] = all_sigs
         checks["action_binding"] = all_bound
 
@@ -872,52 +857,8 @@ def _hex_of(h: Any) -> str:
     return value if _SHA256_HEX.fullmatch(value) else ""
 
 
-# Canonical EP timestamp profile: RFC 3339 with an explicit UTC offset ("Z" or
-# ±hh:mm). No-timezone ("2026-07-01T12:00:00") and date-only ("2026-07-01") forms
-# are REJECTED — they are ambiguous (UTC vs local) and must never satisfy a
-# validity window. Single profile, parsed and rejected identically by JS/Py/Go.
-_RFC3339_OFFSET = _re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})"
-    r"(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$"
-)
 _FULL_REVOKER_KEY_ID = _re.compile(r"^ep:revoker-key:sha256:[0-9a-f]{64}$")
 _LEGACY_REVOKER_KEY_ID = _re.compile(r"^(?!ep:revoker-key:sha256:)[A-Za-z0-9._:#-]{1,128}$")
-
-
-def _instant_ms(s: Any):
-    import datetime as _dt
-    if not isinstance(s, str):
-        return None
-    match = _RFC3339_OFFSET.fullmatch(s)
-    if not match:
-        return None
-    year, month, day, hour, minute, second = (
-        int(value) for value in match.groups()[:6]
-    )
-    fraction, sign, offset_hour, offset_minute = match.groups()[6:]
-    if offset_hour is not None and (
-        int(offset_hour) > 23 or int(offset_minute) > 59
-    ):
-        return None
-    try:
-        local = _dt.datetime(
-            year, month, day, hour, minute, second, tzinfo=_dt.timezone.utc
-        )
-        offset = _dt.timedelta()
-        if sign is not None:
-            offset = _dt.timedelta(
-                hours=int(offset_hour), minutes=int(offset_minute)
-            )
-            if sign == "-":
-                offset = -offset
-        utc = local - offset
-        epoch = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
-        delta = utc - epoch
-    except (OverflowError, ValueError):
-        return None
-    whole_ms = (delta.days * 86_400 + delta.seconds) * 1_000
-    fractional_ms = int((fraction or "").ljust(3, "0")[:3] or "0")
-    return whole_ms + fractional_ms
 
 
 def _ed25519_verify(data: bytes, pub_b64u: Any, sig_b64u: Any) -> bool:
@@ -1039,7 +980,10 @@ def verify_revocation(target: Any, statement: Any, opts: Optional[dict] = None) 
     if statement.get("reason") is not None and not isinstance(statement.get("reason"), str):
         fail("signature_binds_statement", "reason must be a string or null")
 
-    revoked_ms = _instant_ms(statement.get("revoked_at"))
+    # EP-REVOCATION-v1 admits at most nine fraction digits here.
+    revoked_at = statement.get("revoked_at")
+    over_precise = isinstance(revoked_at, str) and _re.search(r"\.[0-9]{10}", revoked_at) is not None
+    revoked_ms = None if over_precise else _instant_ms(revoked_at)
     if revoked_ms is None:
         fail("revoked_at_present", "revoked_at absent or malformed")
 
@@ -1484,12 +1428,11 @@ def _receipt_approvers(receipt):
 
 
 def _latest_approval_expiry(receipt):
-    mx = None
-    for _, ctx in _receipt_approvals(receipt):
-        t = _instant_ms(ctx.get("expires_at"))
-        if t is not None and (mx is None or t > mx):
-            mx = t
-    return mx
+    """Latest expiry among the approvals, as signed: the root's own time limit for
+    the chain."""
+    readable = [ctx["expires_at"] for _, ctx in _receipt_approvals(receipt)
+                if _instant_ms(ctx.get("expires_at")) is not None]
+    return max(readable, key=_instant_ms, default=None)
 
 
 def _well_formed_scope_token(token):
@@ -1690,12 +1633,10 @@ def verify_provenance_offline(doc, opts=None):
     chain = sorted(list(doc.get("delegation_chain") or []), key=lambda x: x.get("sequence") or 0)
     delegation_keys = opts.get("delegationKeys") or {}
     root_approvers = _receipt_approvers((doc.get("root_signoff") or {}).get("receipt")) if doc.get("root_signoff") else set()
-    root_expiry = _latest_approval_expiry((doc.get("root_signoff") or {}).get("receipt"))
     root_at = (((doc.get("root_signoff") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
     root_scope = [root_at] if isinstance(root_at, str) and root_at else []
-    from datetime import datetime, timezone
     parent = {"scope": root_scope, "max_value_usd": None,
-              "expires_at": (datetime.fromtimestamp(root_expiry / 1000, timezone.utc).isoformat().replace("+00:00", "Z") if root_expiry is not None else None)}
+              "expires_at": _latest_approval_expiry((doc.get("root_signoff") or {}).get("receipt"))}
 
     if chain:
         head = chain[0]
@@ -2427,11 +2368,6 @@ def evaluate_agent_binding(context, max_age_sec=None, at=None):
     Returns a dict: {present, agent_id?, delegation?, evidence_hash, observed_at,
     fresh (bool|None), age_seconds (int|None), reason}.
     """
-    from datetime import datetime, timezone
-
-    def _parse(s):
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
     binding = context.get("agent_binding") if isinstance(context, dict) else None
     if not isinstance(binding, dict):
         return {"present": False, "fresh": None, "age_seconds": None, "reason": "no_agent_binding"}
@@ -2460,14 +2396,17 @@ def evaluate_agent_binding(context, max_age_sec=None, at=None):
             out["fresh"] = False
             out["reason"] = "freshness_required_but_no_observed_at"
             return out
-        try:
-            obs = _parse(observed)
-            ref = _parse(at) if at else datetime.now(timezone.utc)
-        except Exception:
+        obs = _instant_ms(observed)
+        if at is None:
+            import time as _t
+            ref: Optional[float] = _t.time() * 1000
+        else:
+            ref = _instant_ms(at)
+        if obs is None or ref is None:
             out["fresh"] = False
-            out["reason"] = "unparseable_observed_at"
+            out["reason"] = "unparseable_observed_at" if obs is None else "freshness_reference_time_invalid"
             return out
-        age = (ref - obs).total_seconds()
+        age = (ref - obs) / 1000
         out["age_seconds"] = round(age)
         if age < -60:                       # observed in the future (allow 60s clock skew)
             out["fresh"] = False
@@ -2521,33 +2460,6 @@ def _currency_hex_of(h: Any) -> str:
     return s if _CURRENCY_HEX64.match(s) else ""
 
 
-# currency.js uses JS Date.parse (lenient). We accept the RFC 3339 forms that
-# new Date(...).toISOString() emits (always "Z") plus explicit-offset forms, and
-# return None on anything unparseable — matching currency.js for every realistic
-# head/now value (all produced by toISOString) and for the 'not-a-time' edge.
-_CURRENCY_RFC3339 = _re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
-)
-
-
-def _currency_instant_ms(s: Any):
-    import datetime as _dt
-    if not isinstance(s, str) or not _CURRENCY_RFC3339.match(s):
-        return None
-    try:
-        return _dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000
-    except Exception:
-        return None
-
-
-def _currency_iso(ms: float) -> str:
-    """Format epoch ms as new Date(ms).toISOString() does: millisecond-precision
-    UTC ("YYYY-MM-DDTHH:MM:SS.sssZ")."""
-    import datetime as _dt
-    dt = _dt.datetime.fromtimestamp(ms / 1000, _dt.timezone.utc)
-    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(round(ms)) % 1000:03d}Z"
-
-
 def _head_revokes_receipt(fresh_head: Any, receipt: Any) -> bool:
     """Does this signed head revoke the given receipt? Fail-safe: any malformed
     revocation field is treated as NON-revoking (mirrors currency.js)."""
@@ -2595,9 +2507,9 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
     elif isinstance(now, (int, float)) and not isinstance(now, bool):
         now_ms = float(now)
     else:
-        now_ms = _currency_instant_ms(now)
+        now_ms = _instant_ms(now)
     now_finite = now_ms is not None and math.isfinite(now_ms)
-    evaluated_at = _currency_iso(now_ms) if now_finite else None
+    evaluated_at = _instant_text(now_ms) if now_finite else None
 
     def result(status: str, reason: str) -> dict:
         return {
@@ -2618,9 +2530,9 @@ def evaluate_currency(args: Optional[dict] = None) -> dict:
     # The head must be a usable object carrying a well-formed observation instant.
     if not isinstance(fresh_head, dict):
         return result("unknown", CURRENCY_REASON["fresh_head_malformed"])
-    head_ms = _currency_instant_ms(fresh_head.get("observed_at"))
+    head_ms = _instant_ms(fresh_head.get("observed_at"))
     if head_ms is None:
-        head_ms = _currency_instant_ms(fresh_head.get("issued_at"))
+        head_ms = _instant_ms(fresh_head.get("issued_at"))
     if head_ms is None:
         return result("unknown", CURRENCY_REASON["fresh_head_malformed"])
 

@@ -31,6 +31,24 @@ What to change: leave signed denials out of the `members` of a quorum document
 and keep them as separate evidence. If your contexts name an instance or an
 audience, give every member of one quorum the same one.
 
+### Changed: one reading of time text in JavaScript, Python and Go
+
+- `verifyTrustReceipt`, `verifyQuorum`, `verifyProvenanceOffline` (v1 and v2),
+  `verifyTimeAttestation` (v1 and v2), evidence records, authorization evidence
+  chains, `evaluateCurrency`, outcome bindings, `verifyResolutionReceipt`, agent
+  bindings and consent grants read time text by one rule: `YYYY-MM-DDThh:mm:ss`,
+  an optional fraction of any length, and `Z` or `+hh:mm` / `-hh:mm`. The date and
+  time must exist, and what lies below a millisecond is cut off.
+- Quorums, provenance chains, time attestations and evidence records used to take
+  whatever the JavaScript engine could read. They now refuse a date alone, a time
+  without an offset, a space for the `T`, lower case, and dates such as
+  30 February.
+- Evidence chains, currency heads and outcome bindings no longer stop at nine
+  fraction digits, and a fraction longer than nine digits is read exactly.
+  `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
+
+What to change: write times as `Date.prototype.toISOString()` does.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

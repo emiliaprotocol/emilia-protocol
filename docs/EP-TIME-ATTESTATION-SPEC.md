@@ -50,7 +50,8 @@ any gap yields `valid: false`:
 2. **tsa_key_pinned** — `ts_authority_id` resolves to a key the verifier PINNED
    (`opts.tsaKeys`), and the proof's key equals the pinned key. An unpinned or
    self-asserted key confers nothing (identified-but-not-trusted).
-3. **time_present** — `time` is a well-formed RFC 3339 instant.
+3. **time_present** — `time` is a well-formed RFC 3339 instant with an explicit
+   offset (`conformance/vectors/time-text.v1.json` lists what is readable).
 4. **signature_valid** — the Ed25519 proof verifies, under the pinned key, over
    the verifier-recomputed SIGNED_FIELDS.
 5. **hash_bound** *(when `opts.expectedHash` is supplied)* — the attested
