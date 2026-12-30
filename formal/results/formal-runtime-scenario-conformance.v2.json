@@ -358,20 +358,28 @@
       "sha256": "eea75917c1542334463b046c1526f0cd47147390529f7416c6d765fcb2b89421"
     },
     {
+      "path": "lib/authority/registry-head.js",
+      "sha256": "d1b3b6d20e744d5d346a96de5d283dbb6ecfb6eee33d0da11a46d961f4fdce36"
+    },
+    {
+      "path": "lib/authority/registry-head.ts",
+      "sha256": "2127f69949610e5a849cb7625d6532cd566f98aeb7afefc6bd34a0fbe88b85c6"
+    },
+    {
       "path": "lib/authority/resolver.js",
-      "sha256": "4b682d5e44e529000192a021bd7171cc8573a994c6b7e5247eee85ac06f04379"
+      "sha256": "cbcf326c29cbf188c1423bd2f9118ddf028450c1d8559f85b90b961c3d29342d"
     },
     {
       "path": "lib/authority/resolver.ts",
-      "sha256": "4c79a62389219115b1b59539763f64515433f823808a1d47d7fe4613dc6c2f21"
+      "sha256": "451ff6b6512cdd385f409b00336a39d51666d463cf9e9872048edb23d387450b"
     },
     {
       "path": "lib/canonical-json.js",
-      "sha256": "63b81b13ea5724fb54e48d35847197d5ce42bd2f956a1a0a82c4299fae8a6361"
+      "sha256": "fd87e640ae78db14af66da3660020f6a8a9126f2f9fcad3b6f68659162d569fb"
     },
     {
       "path": "lib/canonical-json.ts",
-      "sha256": "94eda53260223a08a43417e3174a93dae380935bee3928708c22a2945d41a585"
+      "sha256": "e9f13eda28882cbf85dee948a96fbb1444889524e1ab33fedffa4a47338ae85b"
     },
     {
       "path": "lib/cbor-encode.js",
