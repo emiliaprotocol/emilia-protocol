@@ -109,6 +109,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/disbursement-release/precheck:
     post:
@@ -134,6 +147,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/grant-disbursement/precheck:
     post:
@@ -159,6 +185,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/provider-enrollment-change/precheck:
     post:
@@ -184,6 +223,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/health/hospice-claim/precheck:
     post:
@@ -402,6 +454,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/benefit-bank-change/precheck:
     post:
@@ -427,6 +492,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/benefit-address-change/precheck:
     post:
@@ -453,6 +531,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/adapters/gov/caseworker-override/precheck:
     post:
@@ -478,6 +569,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustReceipt'
+        '403':
+          description: |
+            The key is not allowed here (`insufficient_permissions`), names another
+            organization or actor, or has no sufficient entry in the authority registry
+            (`not_admissible:authority_*`). The registry decides in every enforcement
+            mode; only a self-serve pilot key may observe without an entry.
+        '422':
+          description: |
+            A quorum is required (`quorum_required`, `quorum_template_missing`), or the
+            supplied `quorum_policy` is below the organization's template
+            (`quorum_policy_below_template`), asks for fewer people than the amount
+            needs (`quorum_policy_below_tier`), or could never be met
+            (`invalid_quorum_policy`).
 
   /api/v1/trust-receipts:
     post:
@@ -1549,6 +1653,13 @@ components:
           description: |
             When true, fail closed if the evidence event cannot be durably
             recorded. Enforce mode is strict by default.
+        quorum_policy:
+          allOf:
+            - $ref: '#/components/schemas/GuardQuorumPolicy'
+          description: |
+            Several people who approve together. It is recorded with the receipt, and consume
+            demands exactly this quorum. It never asks for less than the organization's template or
+            the amount.
         target_changed_fields:
           type: array
           items: { type: string }

@@ -61,8 +61,15 @@ beforeEach(() => {
   mockGetGuardedClient.mockReset();
   mockGetGuardedClient.mockReturnValue({ from: (table: string) => new Query(table) });
   mockAuthenticateRequest.mockReset();
+  // The page runs the scenarios with a key from /api/pilot/sandbox/provision. Such a
+  // key has no entry in the authority registry, and here there is none either.
   mockAuthenticateRequest.mockResolvedValue({
-    entity: { entity_id: 'ep_entity_portfolio_lab', organization_id: 'ep_entity_portfolio_lab' },
+    entity: {
+      entity_id: 'ep_entity_portfolio_lab',
+      organization_id: 'ep_entity_portfolio_lab',
+      metadata: { pilot_sandbox: true, scope: 'observe' },
+    },
+    permissions: ['observe'],
   });
 });
 

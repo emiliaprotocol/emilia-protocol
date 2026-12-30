@@ -98,6 +98,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    // As at consume and execution: an observe receipt is telemetry. Nobody is asked
+    // to approve one, so nothing can present it as approved.
+    if (created.after_state?.enforcement_mode === 'observe') {
+      return epProblem(409, 'observe_receipt_not_authority', 'Observe-mode receipts record policy telemetry and cannot be approved');
+    }
+
     const nowMs = Date.now();
     const receiptExpiresAtMs = Date.parse(created.after_state?.expires_at);
     if (!Number.isFinite(receiptExpiresAtMs)) {

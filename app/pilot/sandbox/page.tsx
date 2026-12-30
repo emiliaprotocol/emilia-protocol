@@ -182,6 +182,10 @@ export default function SandboxPage(): React.ReactElement {
           the exact &ldquo;what would have been blocked before money moved&rdquo; artifact a controller, IG, or procurement
           team asks for. No sales call, no enforcement, no risk. The same engine that runs <a href="/try" style={lnk}>/try</a>.
         </p>
+        <p style={{ ...styles.body, maxWidth: 640, fontSize: 14 }}>
+          An ordinary API key needs an entry in your organization&rsquo;s authority registry, even in observe mode.
+          A guided pilot starts on a pilot key like the one below, which observes without an entry.
+        </p>
 
         {/* Step 1 — provision */}
         <section style={card}>

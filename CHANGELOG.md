@@ -32,6 +32,25 @@ Historical entries below retain the labels used when they were written.
   the new schema: `audience` is a required member now.
 - If your issuer signs only for you and its receipts name no audience, change nothing.
 
+### Breaking: the finance and government prechecks ask what the main endpoint asks
+
+- `/api/v1/adapters/fin/*/precheck` and `/api/v1/adapters/gov/*/precheck` run the checks of
+  `POST /api/v1/trust-receipts` through the same function and give the same answers: the
+  authority registry decides about the caller (`403 not_admissible:authority_*`), the
+  organization's quorum template and the amount about a supplied `quorum_policy` (`422`,
+  `503`), and `actor_id` may only repeat the caller (`403 actor_id_mismatch`). The receipt
+  binds the authority and records the quorum, and consume demands that quorum.
+- An ordinary key needs an authority entry, even in observe mode. A guided pilot starts on a
+  pilot key: a key from `/api/pilot/sandbox/provision` observes without an entry, and its
+  receipts say that there is none.
+- A `quorum_policy` that nobody could ever meet is refused with `422 invalid_quorum_policy`,
+  at the prechecks and at the main endpoint.
+- An observe receipt can be neither sent for approval nor approved
+  (`409 observe_receipt_not_authority`), as it can be neither consumed, attested nor signed.
+- **What to change if you call a precheck with an ordinary key:** have the operator add an
+  entry for the entity id of that key to the authority registry
+  (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`), for the action types and amounts it starts.
+
 ### An approval asked for through `POST /api/v1/approvals` reaches its approver
 
 - The route that asks the approver compared the tenant of the request with the id of the

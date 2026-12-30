@@ -57,6 +57,12 @@ export interface AuthorityResolveContext {
   resolveParent?: (id: string) => AuthorityRecord | null;
   snapshot: { epoch: number; head: string } | null;
   unavailable: boolean;
+  /**
+   * Set when the registry was read and holds nothing for this organization: no
+   * entry and no epoch. The verdict is `registry_unavailable`, as for a registry
+   * that cannot be read; only this tells the two apart.
+   */
+  uninitialized?: true;
 }
 
 export interface AuthorityStore {
@@ -178,7 +184,10 @@ export function supabaseAuthorityStore(supabase: any): AuthorityStore {
         if (error) return { unavailable: true, record: null, snapshot: null };
         const row = (data || [])[0];
         if (!row || !Number.isFinite(Number(row.epoch))) {
-          return { unavailable: true, record: null, snapshot: null };
+          return {
+            unavailable: true, record: null, snapshot: null,
+            ...(!row && rows.length === 0 ? { uninitialized: true as const } : {}),
+          };
         }
         epoch = Number(row.epoch);
       } catch {
@@ -202,6 +211,9 @@ export function supabaseAuthorityStore(supabase: any): AuthorityStore {
  *
  * @param store  a store (snapshotStore | supabaseAuthorityStore)
  * @param input  the resolver input (see evaluateAuthorityVerdict)
+ * @returns the pure verdict, with `registry_uninitialized: true` added when the
+ *   registry was read and holds nothing for the organization. That member is not part
+ *   of the bound result.
  */
 export async function resolveAuthority(store: AuthorityStore, input: AuthorityResolveInput): Promise<any> {
   let ctx: AuthorityResolveContext;
@@ -210,7 +222,8 @@ export async function resolveAuthority(store: AuthorityStore, input: AuthorityRe
   } catch {
     ctx = { unavailable: true, record: null, snapshot: null };
   }
-  return evaluateAuthorityVerdict(ctx, input);
+  const verdict = evaluateAuthorityVerdict(ctx, input);
+  return ctx.uninitialized ? { ...verdict, registry_uninitialized: true } : verdict;
 }
 
 const storeApi = { snapshotStore, supabaseAuthorityStore, resolveAuthority };
