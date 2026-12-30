@@ -384,6 +384,12 @@ Historical entries below retain the labels used when they were written.
 - What to change: treat a `503` as "ask again later", never as an answer about the record.
   Keep a cached key directory when the fetch fails.
 
+### A dispute change that was not saved is not reported as done
+
+- `POST /api/disputes/respond`, `/resolve`, `/withdraw` and `/appeal/resolve` answer `503`
+  when the database does not confirm the change to the dispute. They answered success.
+- What to change: on a `503`, look up the dispute before you send the request again.
+
 ### `POST /api/disputes/respond` accepts a response without evidence
 
 - A response without `evidence` was refused, although `evidence` is optional.

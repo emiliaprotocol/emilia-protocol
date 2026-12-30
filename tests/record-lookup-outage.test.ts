@@ -362,6 +362,41 @@ describe('the Cloud signoff dashboard', () => {
   });
 });
 
+describe('a dispute change that cannot be saved', () => {
+  const dispute = (id: string, status: string) => ({
+    id: 'd1', dispute_id: id, receipt_id: 'ep_r_1', entity_id: ENTITY.id, filed_by: ENTITY.id, status,
+    response_deadline: '2999-01-01T00:00:00Z', receipt: { submitted_by: ENTITY.id },
+  });
+  const CHANGES: [string, string, object, string][] = [
+    ['respond', 'open', { response: 'It was delivered.' }, ''],
+    ['resolve', 'under_review', { resolution: 'upheld', rationale: 'The receipt holds.' }, 'resolution_failed'],
+    ['withdraw', 'open', {}, ''],
+    ['appeal/resolve', 'appealed', { resolution: 'appeal_upheld', rationale: 'The first ruling stands.' }, 'appeal_resolution_failed'],
+  ];
+
+  it.each(CHANGES)('POST /api/disputes/%s answers 503, changes nothing else, and can be sent again', async (name, status, body, code) => {
+    const id = `ep_disp_unsaved_${name}`;
+    const writes: string[] = [];
+    let saving = false;
+    database = (table, _url, method) => {
+      if (method !== 'GET' && method !== 'HEAD') writes.push(`${method} ${table}`);
+      if (table !== 'disputes') return [];
+      return method === 'PATCH' && !saving ? { code: '57014', message: 'canceling statement due to statement timeout' } : [dispute(id, status)];
+    };
+    const send = async () => (await route(`disputes/${name}`)).POST(post(`/api/disputes/${name}`, { dispute_id: id, ...body }));
+
+    const failed = await send();
+    const text = await failed.text();
+
+    expect([failed.status, codeOf(text), writes]).toEqual([503, code, ['PATCH disputes']]);
+    expect(text).not.toMatch(/statement timeout/);
+    expect(logged()).toContain('statement timeout');
+
+    saving = true;
+    expect((await send()).status).toBe(200);
+  });
+});
+
 describe('an id that cannot exist', () => {
   it('is refused as a handshake id, and is no outage', async () => {
     const response = await (await route('handshake/[handshakeId]')).GET(get('/api/handshake/not-a-uuid'), at({ handshakeId: 'not-a-uuid' }));

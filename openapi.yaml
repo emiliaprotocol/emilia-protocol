@@ -2099,7 +2099,7 @@ paths:
         '200':
           description: Response recorded
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/resolve:
     post:
@@ -2139,7 +2139,7 @@ paths:
         '404':
           description: Dispute not found
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/{disputeId}/adjudicate:
     post:
@@ -2250,7 +2250,7 @@ paths:
         '404':
           description: Dispute not found
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   /api/disputes/withdraw:
     post:
@@ -2272,7 +2272,7 @@ paths:
         '200':
           description: Dispute withdrawn
         '503':
-          description: The API key or the dispute could not be read. Nothing was changed; try again later
+          description: The API key or the dispute could not be read, or the change could not be saved. Look up the dispute before you send it again
 
   # ===========================================================================
   # Delegations
