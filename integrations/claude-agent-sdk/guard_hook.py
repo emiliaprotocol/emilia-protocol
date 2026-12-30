@@ -115,16 +115,18 @@ _OTHER_RM = re.compile(rf"\b(?:git{_OPTIONS}|p?npm){_BLANK}rm(?=\s)", re.I)
 
 
 def _shell_texts(command: str) -> set[str]:
-    """The texts to match: the command as written, with the lines joined that a
-    backslash joins, and then without what is in $( ) or ` `. For the command around
-    it that is part of an argument, so a | in there does not end the command and an
-    -r in there is not its flag. Five levels of ( ) are enough, and a fixed number
-    keeps the cost linear.
+    """The texts to match: the command as written, then with the lines joined that a
+    backslash joins, then without the innermost ( ), again and again. For the command
+    around it a $( ) is part of an argument, so a | in there does not end the command
+    and an -r in there is not its flag. Every step counts, because a command can stand
+    in one $( ) and hold another. Five are enough, and a fixed number keeps the cost
+    linear.
     """
-    joined = outer = command.replace("\\\n", "")
+    # `…` is the older way to write $(…).
+    texts = [command, re.sub(r"`([^`]*)`", r"(\1)", command.replace("\\\n", ""))]
     for _ in range(5):
-        outer = re.sub(r"\([^()]*\)|`[^`]*`", "", outer)
-    return {command, joined, outer}
+        texts.append(re.sub(r"\([^()]*\)", "", texts[-1]))
+    return set(texts)
 
 
 def _is_destructive(command: str) -> bool:

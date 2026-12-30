@@ -136,18 +136,19 @@ const DESTRUCTIVE_SHELL = [
     commandWith(re `\b(?:cat|base64|curl)\b`, [re `\.env\b`], re `[^\n]`),
 ];
 /**
- * The texts to match: the command as written, with the lines joined that a
- * backslash joins, and then without what is in $( ) or ` `. For the command around
- * it that is part of an argument, so a | in there does not end the command and an
- * -r in there is not its flag. Five levels of ( ) are enough, and a fixed number
- * keeps the cost linear.
+ * The texts to match: the command as written, then with the lines joined that a
+ * backslash joins, then without the innermost ( ), again and again. For the command
+ * around it a $( ) is part of an argument, so a | in there does not end the command
+ * and an -r in there is not its flag. Every step counts, because a command can
+ * stand in one $( ) and hold another. Five are enough, and a fixed number keeps the
+ * cost linear.
  */
 function shellTexts(command) {
-    const joined = command.replace(/\\\n/g, '');
-    let outer = joined;
+    // `…` is the older way to write $(…).
+    const texts = [command, command.replace(/\\\n/g, '').replace(/`([^`]*)`/g, '($1)')];
     for (let level = 0; level < 5; level += 1)
-        outer = outer.replace(/\([^()]*\)|`[^`]*`/g, '');
-    return [...new Set([command, joined, outer])];
+        texts.push(texts[texts.length - 1].replace(/\([^()]*\)/g, ''));
+    return [...new Set(texts)];
 }
 const SENSITIVE_PATH = /(^|\/)(\.env|id_rsa|.*\.pem|credentials|secrets?)|\.aws\/|\.ssh\/|\/etc\/|\.github\/workflows\//i;
 const RISKY_MCP_VERB = /(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice|provision)/i;
