@@ -12,6 +12,8 @@
  *
  * Wire into .claude/settings.json (see settings.snippet.json), then:
  *   EMILIA_TRUSTED_KEYS=<b64url spki[,more]>   pinned approver keys (REQUIRED)
+ *   EMILIA_AUDIENCE=<value[,more]>             who you are in receipts; needed when a
+ *                                              pinned key signs for others too
  *   EMILIA_RECEIPT=<file>                      receipt for the next action
  *                                              (default .emilia/receipt.json)
  *   EMILIA_CONSUMED_LEDGER=<directory>         one marker file per spent receipt
@@ -194,7 +196,11 @@ async function decide() {
         rejected('malformed_receipt');
     // Only a plain `allow` will do. `allow_with_signoff` means a separate human
     // signoff still has to be verified, and nothing here verifies one.
-    const res = verifyEmiliaReceipt(doc, { trustedKeys, action: ACTION, maxAgeSec: MAX_AGE_SEC, allowedOutcomes: ['allow'] });
+    // A key can sign for many people. A receipt that says for whom it is counts only
+    // when EMILIA_AUDIENCE has exactly that value.
+    const named = (process.env.EMILIA_AUDIENCE ?? '').trim();
+    const audience = named === '' ? undefined : named.split(',').map((s) => s.trim()).filter(Boolean);
+    const res = verifyEmiliaReceipt(doc, { trustedKeys, audience, action: ACTION, maxAgeSec: MAX_AGE_SEC, allowedOutcomes: ['allow'] });
     if (!res.ok)
         rejected(res.reason ?? 'receipt_invalid', res.detail);
     // The signed claim restates the approved command. It must be this command,

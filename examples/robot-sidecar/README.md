@@ -35,6 +35,9 @@ loads an envelope only when:
   its `action_type` is `physical.envelope`. Verification uses
   the gate's own clock (`now`), the same one `permit` uses, never the host clock separately; a
   signed `expires_at` that has already passed on that clock is refused;
+- if it names an audience, `audience` has exactly that value. A trusted key can sign for others too;
+  without the setting, a receipt that names an audience is refused (`envelope_audience_unpinned`), and
+  with it one that names nobody is ([more on it](../../packages/require-receipt/README.md#only-receipts-that-are-for-you));
 - `receipt_id` is a non-empty string that this gate instance has not revoked;
 - `allowed_actions` is a non-empty list of distinct strings (an envelope that names no actions is refused,
   not read as "any action");
@@ -139,7 +142,7 @@ object does not clear it.
 
 ## API
 
-- `new EdgeActuatorGate({ trustedKeys, now? })` · `authorizeEnvelope(receipt)` · `permit(command)` · `revoke()` · `clearHalt()` · `halted` (read-only)
+- `new EdgeActuatorGate({ trustedKeys, audience?, now? })` · `authorizeEnvelope(receipt)` · `permit(command)` · `revoke()` · `clearHalt()` · `halted` (read-only)
 - `new SimulatedArm(gate).move(command)` — actuates only if `permit` allows; logs every decision.
 
 Reference implementation, experimental. Apache-2.0.

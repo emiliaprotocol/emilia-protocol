@@ -16,10 +16,17 @@ import { makeReceiptGate } from './emilia-gate.mjs';
 const trustedKeys = (process.env.EMILIA_TRUSTED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
 const demoMode = trustedKeys.length === 0;
 
+// Who you are in receipts. An issuer that signs for many customers with one key, like the
+// EMILIA hosted service, names the one it means. Set EMILIA_AUDIENCE to your own value;
+// without it every receipt that names an audience is refused.
+const audienceSetting = (process.env.EMILIA_AUDIENCE || '').trim();
+const audience = audienceSetting === '' ? undefined : audienceSetting.split(',').map((s) => s.trim()).filter(Boolean);
+
 /** Release funds — receipt bound to funds.release:<destination>. */
 export const releaseFundsGate = makeReceiptGate({
   action: 'funds.release',
   trustedKeys,
+  audience,
   allowInlineKey: demoMode,
   maxAgeSec: 900,
 });
@@ -28,6 +35,7 @@ export const releaseFundsGate = makeReceiptGate({
 export const deleteRepoGate = makeReceiptGate({
   action: 'repo.delete',
   trustedKeys,
+  audience,
   allowInlineKey: demoMode,
   maxAgeSec: 900,
 });

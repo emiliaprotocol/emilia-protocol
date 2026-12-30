@@ -590,6 +590,20 @@ test('real stdio MCP tools/list + tools/call execute once and refuse replay', as
   assert.equal(replay._emilia.provider_entry, 'NOT_ENTERED');
 });
 
+test('the server releases nothing on a receipt that does not name its own audience', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'emilia-muse-audience-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const generated = await generateDemoConfig(directory, { input: INPUT });
+  // The demo receipt names nobody: enough while the server does not say who it is.
+  const named = await createServerRuntime({ ...generated.config, audience: 'ep:org:acme:production' });
+  const refused = await named.invoke(generated.call.arguments);
+  assert.equal(refused._emilia.provider_entry, 'NOT_ENTERED');
+  assert.match(JSON.stringify(refused), /audience_missing/);
+  const released = await (await createServerRuntime(generated.config)).invoke(generated.call.arguments);
+  assert.equal(released._emilia.outcome, 'EXECUTED');
+  await assert.rejects(createServerRuntime({ ...generated.config, audience: '' }), { code: 'audience_option_invalid' });
+});
+
 test('provider reconciliation survives server restart while the original authority stays consumed', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'emilia-muse-reconcile-restart-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

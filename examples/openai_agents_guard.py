@@ -11,14 +11,15 @@ package with @function_tool:
 
     @function_tool
     @require_receipt("payment.release", trusted_keys=TRUSTED_ISSUER_KEYS,
-                     store=CONSUMPTION_STORE, assurance_class="class_a",
+                     audience=MY_AUDIENCE, store=CONSUMPTION_STORE, assurance_class="class_a",
                      verify_assurance=verify_human_receipt)
     def wire_transfer(amount: int, destination: str) -> str: ...
 
     agent = Agent(name="Treasury", tools=[wire_transfer])
 
-The pins, durable store, and independent human-evidence verifier are deployment
-configuration. See examples/README.md. This offline demo has no human verifier,
+The pins, the audience that names you in receipts, the durable store, and the
+independent human-evidence verifier are deployment configuration. See
+examples/README.md. This offline demo has no human verifier,
 so its large payment remains blocked. It never moves money.
 """
 import os

@@ -58,8 +58,13 @@ PASS — no receipt, no mutation; if it runs, the proof travels.
    export const releaseFundsGate = makeReceiptGate({
      action: 'funds.release',
      trustedKeys: (process.env.EMILIA_TRUSTED_KEYS || '').split(',').filter(Boolean),
+     audience: process.env.EMILIA_AUDIENCE, // who you are in receipts: ep:org:<organization id>:<environment>
    });
    ```
+   Set `EMILIA_AUDIENCE` when you pin the key of the EMILIA hosted service, which signs for all
+   its customers. A receipt for somebody else is refused then, and without the setting every
+   receipt that names an audience is ([where to find your
+   value](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
 3. **Wrap the tool's `execute`** (`agent/tools/release_funds.ts`):
    ```ts
    import { defineTool } from 'eve/tools';

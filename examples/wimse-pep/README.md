@@ -30,12 +30,12 @@ precise reason (`missing_receipt`, `wrong_issuer_key`, `action_mismatch`,
 ```js
 import { verifyEmiliaReceipt } from '../../packages/require-receipt/index.js';
 
-export function enforceHumanAuthorizationObligation({ action, presentedReceipt, pinnedIssuerKeys, now = Date.now(), maxAgeSec = 900 }) {
+export function enforceHumanAuthorizationObligation({ action, presentedReceipt, pinnedIssuerKeys, audience, now = Date.now(), maxAgeSec = 900 }) {
   if (!action) return { allow: false, reason: 'no_action_specified' };
   if (!Array.isArray(pinnedIssuerKeys) || pinnedIssuerKeys.length === 0) return { allow: false, reason: 'no_pinned_issuer_keys' };
   if (!presentedReceipt) return { allow: false, reason: 'missing_receipt' };
 
-  const v = verifyEmiliaReceipt(presentedReceipt, { trustedKeys: pinnedIssuerKeys, action, maxAgeSec });
+  const v = verifyEmiliaReceipt(presentedReceipt, { trustedKeys: pinnedIssuerKeys, audience, action, maxAgeSec });
   if (v.ok) return { allow: true, reason: 'authorized', receipt_id: v.receipt_id, subject: v.subject };
 
   const REASON = {
@@ -51,6 +51,10 @@ export function enforceHumanAuthorizationObligation({ action, presentedReceipt, 
   return { allow: false, reason: REASON[v.reason] || v.reason, detail: v.detail };
 }
 ```
+
+`audience` says who the PEP is in receipts. An issuer that signs for many customers with one
+key, like the EMILIA hosted service, names the one it means. Such a receipt is refused unless
+`audience` has exactly that value ([where to find yours](../../packages/require-receipt/README.md#only-receipts-that-are-for-you)).
 
 ## Run it
 

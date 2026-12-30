@@ -45,6 +45,7 @@ from emilia_crewai import require_receipt, using_receipt
 @require_receipt(
     "payment.release",
     trusted_keys=TRUSTED_ISSUER_KEYS,
+    audience=MY_AUDIENCE,
     store=CONSUMPTION_STORE,
     assurance_class="class_a",
     verify_assurance=verify_human_receipt,
@@ -59,7 +60,10 @@ with using_receipt(receipt):
 
 This is a configuration sketch, not a ready-to-run payment integration.
 `TRUSTED_ISSUER_KEYS` and the independent `verify_human_receipt` implementation must be pinned
-by the executor. The human verifier must check genuine signed affirmative Class-A evidence,
+by the executor, and so must `MY_AUDIENCE`, the value that names you in receipts,
+`ep:org:<organization id>:<environment>`
+([where to find it](../packages/crewai/README.md#only-receipts-that-are-for-you)). Leave it out
+only if your issuer signs for nobody else and names no audience. The human verifier must check genuine signed affirmative Class-A evidence,
 the exact action, enrolled approver and relying-party context; an operator's approval label
 does not establish a human ceremony. `CONSUMPTION_STORE` must provide atomic, persistent
 reserve/commit/release operations. The core binds the function name and complete arguments

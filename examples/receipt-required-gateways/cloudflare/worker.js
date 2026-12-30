@@ -129,6 +129,8 @@ export default {
                 flow: 'EP-APPROVAL-v1',
             },
             requiredFields,
+            // The handler itself asks for whom a verified receipt is.
+            audience: env.EP_RECEIPT_AUDIENCE ? parseJsonArray(env.EP_RECEIPT_AUDIENCE, 'EP_RECEIPT_AUDIENCE') : undefined,
             ...(env.EP_CAID_SELECTOR_FIELD ? { caidSelector: { field: env.EP_CAID_SELECTOR_FIELD } } : {}),
             maxAgeSec,
             maxBodyBytes: positiveInteger(env.EP_MAX_BODY_BYTES, 1024 * 1024),
