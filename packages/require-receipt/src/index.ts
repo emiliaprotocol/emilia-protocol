@@ -807,7 +807,7 @@ const verifiesApproval = (tier: AssuranceTier | undefined): boolean => tier === 
  * @param {string[]} [opts.trustedKeys] base64url SPKI-DER public keys you trust as issuers
  * @param {boolean} [opts.allowInlineKey=false] also accept the receipt's own inline key (proves integrity, NOT trust)
  * @param {string|null} [opts.action] require the receipt to be bound to this action_type
- * @param {number} [opts.maxAgeSec=900] reject receipts older than this
+ * @param {number} [opts.maxAgeSec=900] reject receipts older than this many seconds; 0 switches the limit off
  * @param {()=>number} [opts.now=Date.now] trusted clock used for freshness
  * @param {string[]} [opts.allowedOutcomes=['allow','allow_with_signoff']] acceptable
  *   claim.outcome values
@@ -876,9 +876,15 @@ export function verifyEmiliaReceipt(doc: any, opts: VerifyOptions = {}) {
   // EXPIRED (not skipped) so an undated receipt can never slip past the age
   // gate — matching what /api/v1/guarded enforces on the demand side.
   const nowMs = typeof now === 'function' ? now() : Number.NaN;
-  if (maxAgeSec) {
+  // 0, null and false switch the age limit off. Every other value is a limit, and
+  // one that cannot be compared, such as NaN from an unset variable, admits nothing.
+  const ageLimit: any = maxAgeSec;
+  if (ageLimit !== 0 && ageLimit !== null && ageLimit !== false) {
     const ageSec = (nowMs - parseInstant(payload.created_at)) / 1000;
-    if (!Number.isFinite(ageSec) || ageSec > maxAgeSec) return { ok: false, reason: 'receipt_expired' };
+    if (!Number.isFinite(ageSec) || !(ageSec <= ageLimit)) {
+      if (Number.isNaN(Number(ageLimit))) return { ok: false, reason: 'receipt_expired', detail: 'maxAgeSec is not a number of seconds' };
+      return { ok: false, reason: 'receipt_expired' };
+    }
     if (!Number.isFinite(maxFutureSkewSec) || maxFutureSkewSec < 0 || ageSec < -maxFutureSkewSec) {
       return { ok: false, reason: 'receipt_not_yet_valid' };
     }

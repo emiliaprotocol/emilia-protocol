@@ -41,6 +41,9 @@ on `<0.4` and does not move to it on its own.
   message now names the reason `assurance_class_unknown`.
 - `ReceiptGate` refuses a call when its `action` function returns no name
   (`action_not_named`).
+- `max_age_sec=float("nan")` raises `ValueError` when the gate is built, like every
+  other value that is no positive number. It switched the age limit off. `None` still
+  means no limit.
 
 ### Added
 

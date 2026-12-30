@@ -120,6 +120,13 @@ and keep them as separate evidence.
   action. Leaving the level or the risk out keeps its default. `createGate`
   already refused misspelled levels in a manifest.
 
+### Security: an age limit that cannot be read admits nothing
+
+- With `@emilia-protocol/require-receipt` 0.10.0, a gate whose `maxAgeSec` is no
+  number of seconds, such as `NaN` from an unset environment variable, refuses every
+  receipt as `receipt_rejected:receipt_expired`. It accepted receipts of any age.
+- What to change: pass a number, or `0` if you want no limit.
+
 ### Security: an approver key counts only as a named entry of your directory
 
 - `approverKeys` is matched by the names you put there yourself. An entry under

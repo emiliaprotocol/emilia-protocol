@@ -101,6 +101,22 @@ test('FAIL-CLOSED: unparseable created_at is rejected as expired when maxAgeSec 
   assert.equal(v.reason, 'receipt_expired');
 });
 
+test('REGRESSION: an age limit that cannot be read is not the absence of one', () => {
+  const now = () => Date.parse('2026-07-21T19:00:00.000Z');
+  const minted = (ageSec) => mint({ createdAt: new Date(now() - ageSec * 1000).toISOString() });
+  const verdict = ({ doc, pub }, maxAgeSec) => verifyEmiliaReceipt(doc, { trustedKeys: [pub], maxAgeSec, now });
+  // Number(process.env.MAX_AGE) is NaN when the variable is unset or says '15m'.
+  for (const limit of [NaN, 'abc', '15m', '', {}]) {
+    for (const ageSec of [1, 86_400]) assert.equal(verdict(minted(ageSec), limit).reason, 'receipt_expired', `${String(limit)}, ${ageSec} s old`);
+  }
+  assert.equal(verdict(minted(1), NaN).detail, 'maxAgeSec is not a number of seconds');
+  // What worked before works as before.
+  for (const limit of [900, '900', undefined]) {
+    assert.deepEqual([verdict(minted(1), limit).ok, verdict(minted(86_400), limit).ok], [true, false], String(limit));
+  }
+  for (const off of [0, null, false, Infinity]) assert.equal(verdict(minted(86_400), off).ok, true, String(off));
+});
+
 test('missing created_at is allowed only when age enforcement is disabled', () => {
   const { doc, pub } = mint({ omitCreatedAt: true });
   // maxAgeSec:0 (falsy) disables the age gate entirely — undated is fine then.

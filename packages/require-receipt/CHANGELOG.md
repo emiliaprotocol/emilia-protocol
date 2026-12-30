@@ -64,6 +64,15 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - What to change: if your program now stops at start-up with one of these
   reasons, correct the option. Leaving it out still means `software`.
 
+### Security: an age limit that cannot be read admits nothing
+
+- `maxAgeSec` is a number of seconds, and `0` switches the limit off. A value that is
+  no number, such as `NaN` from `Number(process.env.MAX_AGE)` when the variable is not
+  set, switched it off as well, so receipts of any age were accepted. Every gate and
+  verifier here now refuses with `receipt_expired`, and `detail` names the option.
+- What to change: if every receipt is now refused as expired, correct the option.
+  Numbers, numbers written as text, `0`, `null` and `false` work as before.
+
 ### Security: a call without an action name is refused
 
 - `makeReceiptGate` and `requireEmiliaReceipt` take `action` as text or as a

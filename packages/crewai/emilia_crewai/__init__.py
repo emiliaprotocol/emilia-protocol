@@ -329,7 +329,7 @@ class ReceiptGate:
         self._trusted = list(trusted_keys)
         self._allow_inline = allow_inline_key
         if max_age_sec is not None and (
-            isinstance(max_age_sec, bool) or not isinstance(max_age_sec, (int, float)) or max_age_sec <= 0
+            isinstance(max_age_sec, bool) or not isinstance(max_age_sec, (int, float)) or not max_age_sec > 0
         ):
             raise ValueError("ReceiptGate: max_age_sec must be positive or None")
         if isinstance(max_future_skew_sec, bool) or not isinstance(max_future_skew_sec, (int, float)) or max_future_skew_sec < 0:

@@ -534,6 +534,15 @@ def _iso(delta):
     return (datetime.now(timezone.utc) + delta).isoformat()
 
 
+def test_an_age_limit_that_is_no_positive_number_builds_no_gate():
+    for limit in (float("nan"), 0, -1, "900", True):
+        try:
+            gate(max_age_sec=limit)
+            assert False, f"{limit!r} must not build a gate"
+        except ValueError as e:
+            assert "max_age_sec must be positive or None" in str(e)
+
+
 def test_signed_expires_at_is_absolute_when_max_age_is_disabled():
     g = gate(max_age_sec=None)
     r = mint("payment.release", created_at=_iso(timedelta(days=-30)), expires_at=_iso(timedelta(days=-30)))
