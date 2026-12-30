@@ -36,8 +36,10 @@ export interface ExecutionBinding {
   required_fields: any[];
   signed_hash: string | null;
   observed_hash: string | null;
-  /** Fields outside a manifest's list that both sides state. Both digests cover them too. */
+  /** Fields outside a manifest's list that the receipt and the observation both state. */
   beside_list_fields?: PropertyKey[];
+  /** The digest of what the observation says in those fields; null when one is no plain data. */
+  beside_list_hash?: string | null;
   '@version'?: string;
   /** Present when no manifest listed the fields: then every field of the observation was compared. */
   field_source?: 'observed_action';
@@ -136,6 +138,20 @@ function signedFields(claim: unknown) {
       ...(isPlainObject(action) ? Reflect.ownKeys(action as object) : []),
     ]),
   };
+}
+
+/**
+ * The digest of what an observation says in the fields compared beside a list, so that a later
+ * look at the record notices a change there too. Null when one is missing or is no plain data.
+ */
+export function besideListDigest(observedAction: unknown, fields: readonly PropertyKey[]): string | null {
+  const values = Object.create(null);
+  for (const field of fields) {
+    const read = ownField(observedAction, field);
+    if (read.state !== 'valid') return null;
+    values[field] = JSON.parse(canonicalize(read.value)); // a record may hold one object twice
+  }
+  return hashCanonical(values);
 }
 
 export function materialFieldsFor(requirement) {
@@ -311,14 +327,6 @@ export function verifyExecutionBinding(input: {
       if (!invalidObserved.includes(field)) invalidObserved.push(field);
     }
   }
-  // Both digests cover what was compared beside the list, so a later look at the record
-  // notices a change there too. Copies: a record may hold one object under two names.
-  for (const key of beside) {
-    const expected = signed.stated(key);
-    const actual = ownField(observed, key);
-    if (expected.state === 'valid') signedValues[key] = JSON.parse(canonicalize(expected.value));
-    if (actual.state === 'valid') observedValues[key] = JSON.parse(canonicalize(actual.value));
-  }
 
   const problems = [
     refusal,
@@ -337,7 +345,7 @@ export function verifyExecutionBinding(input: {
     ok: problems.length === 0,
     required: true,
     required_fields: requiredFields,
-    ...(beside.length > 0 ? { beside_list_fields: beside } : {}),
+    ...(beside.length > 0 ? { beside_list_fields: beside, beside_list_hash: besideListDigest(observed, beside) } : {}),
     ...(byList ? {} : { field_source: 'observed_action' as const }),
     missing_signed_fields: missingSigned,
     missing_observed_fields: missingObserved,

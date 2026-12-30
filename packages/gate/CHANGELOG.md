@@ -90,7 +90,8 @@ change. Publish that first, then move this package's pin to it.
   `recordExecution()` yourself, give both the same `observedAction`, or the reliance packet
   says `do_not_rely` (`execution_fields_not_bound`). That holds for the fields compared
   beside a list as well, such as `counterparty_name`: `execution_binding` names them in
-  `beside_list_fields`, and its digests cover them.
+  `beside_list_fields` and holds their digest in `beside_list_hash`. `signed_hash` and
+  `observed_hash` cover the listed fields, as before.
 
 ### Breaking: a field that a receipt signs twice must have one value
 

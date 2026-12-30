@@ -6,8 +6,10 @@ export interface ExecutionBinding {
     required_fields: any[];
     signed_hash: string | null;
     observed_hash: string | null;
-    /** Fields outside a manifest's list that both sides state. Both digests cover them too. */
+    /** Fields outside a manifest's list that the receipt and the observation both state. */
     beside_list_fields?: PropertyKey[];
+    /** The digest of what the observation says in those fields; null when one is no plain data. */
+    beside_list_hash?: string | null;
     '@version'?: string;
     /** Present when no manifest listed the fields: then every field of the observation was compared. */
     field_source?: 'observed_action';
@@ -22,6 +24,11 @@ export interface ExecutionBinding {
     detail?: string;
     note?: string;
 }
+/**
+ * The digest of what an observation says in the fields compared beside a list, so that a later
+ * look at the record notices a change there too. Null when one is missing or is no plain data.
+ */
+export declare function besideListDigest(observedAction: unknown, fields: readonly PropertyKey[]): string | null;
 export declare function materialFieldsFor(requirement: any): any[];
 /** Why an observed action has no digest: name the members that are not plain data. */
 export declare function unreadableObservation(observedAction: unknown): string;
