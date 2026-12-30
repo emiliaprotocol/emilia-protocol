@@ -124,6 +124,11 @@ export default async function TrustReceiptSpecPage() {
           <H2>1. Document</H2>
           <P><code style={mono}>anchor</code> is optional; <code style={mono}>@version</code>, <code style={mono}>payload</code>, and <code style={mono}>signature</code> are required.</P>
           <Pre>{DOC}</Pre>
+          <P>
+            <code style={mono}>&quot;anchor&quot;: null</code> means that there is no anchor. An anchor that is present needs all
+            of <code style={mono}>leaf_hash</code>, <code style={mono}>merkle_proof</code> and <code style={mono}>merkle_root</code>. An
+            incomplete one makes the receipt invalid; a verifier never skips it.
+          </P>
 
           <H2>2. Payload</H2>
           <P>The payload is application-defined; the signature covers it whole. A receipt that is presented to authorize an action uses these member names, because the relying party&rsquo;s verifier reads them:</P>

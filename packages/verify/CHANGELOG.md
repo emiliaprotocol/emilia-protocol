@@ -22,17 +22,94 @@ This package follows [Semantic Versioning](https://semver.org/).
   refused as `unparseable_token`. It used to verify when it stayed inside the
   token.
 
-### A receipt anchor is either absent or complete
+### Security: a compromised or revoked operator key verifies nothing
 
-- `verifyReceipt`, in Node and in the browser build, treats `anchor` as absent
-  only when the member is missing or `null`. Any other value must be an object
-  with a string `leaf_hash`, an array `merkle_proof` and a string
-  `merkle_root`. Otherwise the receipt is refused with `checks.anchor: false`
-  and an `error` that names the expected shape.
-- Compatibility: until now a receipt with an incomplete or malformed `anchor`,
-  such as `{}`, could verify as if it had no anchor. It is now refused. Leave
-  `anchor` out, or set it to `null`, when there is nothing to anchor. Receipts
-  that have no anchor, or an anchor that verifies, are unaffected.
+- `verifyFederatedReceipt` and `verifyFederatedReceiptOffline` now read what the
+  operator's key document says about a key. A current or historical key marked
+  with `compromised_at`, `revoked_at`, or a `status` with that meaning verifies
+  no receipt, whatever `issued_at` the receipt claims, exactly as approver keys
+  are treated in `verifyTrustReceipt`. A marker that cannot be understood counts
+  as compromised, and one marker covers every copy of the key in the document.
+  The result is `verified: false` with an error that begins
+  `operator_key_compromised`. An entry in `keys` that says it is retired is held
+  to the rule for historical keys.
+- `resolveOperatorKeys` keeps such keys in its answer, with their markers and
+  with `unusable` saying why the key verifies nothing.
+- A match against a historical key is reported in `historical_key`, with
+  `time_basis: 'signer_claim'`, because `issued_at` is the signer's own
+  statement. `requireHistoricalKeyTimestamp` and `historicalKeyTimestamp` ask
+  for an RFC 3161 token over the new `federatedReceiptTimestampDigest(receipt)`
+  that is no later than `retired_at`.
+- What to change: an operator marks a stolen key as described in
+  `docs/FEDERATION-REGISTRY.md` sections 1.2 and 5, and uses only the `status`
+  words listed there. Callers of `resolveOperatorKeys` that verify by themselves
+  skip keys with `unusable`. Callers of the two verify functions change nothing.
+
+### Security: a time or single-use proof has to be about the receipt
+
+- `verifyTrustReceipt` computes the digests that a `timestampProof` may cover
+  from the receipt itself: its action hash, its EP-MERKLE-v2 leaf hash, or the
+  root of its verified checkpoint. A token about anything else fails
+  `checks.timestamp_proof`, also where current mode or `requireTimestampProof`
+  makes the proof mandatory. `expectedDigest` is now optional and picks one of
+  the three; another value is refused with `digest_not_derived_from_receipt`.
+  `timestamp_proof.bound_to` says which digest the token covers.
+- The nonce of a `consumptionProof` must be the receipt's `consumption.nonce`
+  (`nonce_not_signed_in_receipt`), and must equal the `authorization_instance`
+  wherever the approvers signed one
+  (`nonce_is_not_the_signed_authorization_instance`).
+  `consumption.nonce_signed_by_approvers` says whether the approvers signed the
+  number or only the log did.
+- What to change: stamp one of the three digests of the receipt, and issue the
+  consumption proof for the number in its `consumption.nonce`. Callers that did
+  so already change nothing. `verifyTimestampProof` and `verifyConsumptionProof`
+  on their own are unchanged: they do not know a receipt, so a caller compares
+  the digest and the nonce. The Python and Go verifiers have no such options on
+  the trust receipt check.
+
+### Security: one human approval is relied on once
+
+- When a profile requires `consumption_proof`, `evaluateReliance` asks
+  `isConsumed` about the receipt (`{ receipt_id, action_hash }`, as before) and
+  then once about every approval it counts:
+  `{ approval_id, action_hash, nonce?, authorization_instance? }`. `approval_id`
+  is the digest of the signed Authorization Context. The question about an
+  approval carries no receipt id, so a relying party that remembers the keys it
+  was given refuses a second receipt built around the same approval. Members of
+  a counted quorum are asked about as well.
+- A `rely` verdict under such a profile returns `consumption_keys`, everything
+  the relying party has to mark as used.
+- What to change: let `isConsumed` look up the whole key it is given (or its
+  `approval_id`), and before acting reserve all `consumption_keys` in one atomic
+  step. A callback that answers `false` for every key keeps working. A callback
+  that throws for a key without `receipt_id` now refuses until it handles
+  approval keys. Stored `{ receipt_id, action_hash }` keys stay valid.
+
+### Security: an incomplete anchor makes a receipt invalid
+
+- `verifyReceipt()` no longer skips an anchor that is present but incomplete. A receipt
+  whose `anchor` lacks `leaf_hash`, `merkle_proof` or `merkle_root`, has one that
+  is empty or of the wrong type, or is not an object, is invalid with
+  `checks.anchor: false` and an error that begins `anchor_incomplete`. The
+  JavaScript, browser, Python and Go verifiers now give one answer.
+- What to change: an issuer that has no anchor yet leaves `anchor` out or sets it
+  to `null`. Both stay valid, and so does every complete anchor.
+
+### Security: the claim and end date of a commitment proof are signed
+
+- `verifyCommitmentProof` (Node and browser) verifies the signature over the
+  canonical JSON of the whole EP-PROOF-v1 document without its `signature`
+  member. The claim, the commitment and `expires_at` are covered, and are read
+  only after the signature verified. A signature over `commitment` alone is
+  refused with `signature_covers_commitment_only`.
+- A valid result carries `signed` and `expires_at` beside `claim`. A result that is
+  not valid carries `claim: null`. An `expires_at` that is not an RFC 3339 instant
+  is refused. `allowUnsigned` results say `signed: false`.
+- The CLI names the signed end date, or says that the proof carries none, and the
+  `/verify` page no longer calls every proof unexpired.
+- What to change: nothing in this repository issues EP-PROOF-v1. An issuer
+  elsewhere signs the whole document; proofs signed over the commitment alone
+  have to be signed again.
 
 ## 8.0.1 (2026-12-30)
 

@@ -6,9 +6,11 @@
 // human) bound to a shared action_hash — so the vectors exercise the real verifier,
 // not hand-crafted signatures. Adversarial battery: one negative per quorum
 // predicate (threshold, distinct-humans, order, action-binding, window, signature,
-// role). Run: node generate-quorum.mjs
+// role). Keys and signatures are random. A vector whose id is already in the file
+// is therefore kept as it is, byte for byte; delete it from the file to mint it
+// anew. Run: node generate-quorum.mjs
 import crypto from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const canon = (v) => v === null || v === undefined ? JSON.stringify(v)
     : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
         : typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
@@ -281,13 +283,38 @@ const mixedFirst = member({ ...PO, issuedAt: t(1), contextOverride: {
     } });
 const mixed = [mixedFirst, member({ ...AO, issuedAt: t(2), prevSignoffHash: signoffHash(mixedFirst.signoff) })];
 add('reject_first_predecessor_null', 'The first member must omit the predecessor field, not supply null', 'chain', false, { '@type': 'ep.quorum', action_hash: ACTION, policy: orderedTwoOfThreePolicy, members: mixed });
+// ── One predicate per vector ────────────────────────────────────────────────
+// Most vectors above break the threshold as well, because a member that fails is
+// not counted. In each vector below exactly ONE check fails, so a verifier that
+// lost it accepts the vector: a threshold quorum one approval short, and complete
+// quorums with a third member, or a policy, that has to spoil them all the same.
+add('reject_threshold_2of3_with_one_approval', 'Threshold quorum: 2 of 3 eligible approvers are required and only one signed', 'threshold', false, {
+    '@type': 'ep.quorum', action_hash: ACTION, policy: thresholdPolicy,
+    members: [member({ ...PO, issuedAt: t(1) })],
+});
+const besideCompleteQuorum = (third) => ({
+    '@type': 'ep.quorum', action_hash: ACTION, policy: thresholdPolicy,
+    members: [member({ ...PO, issuedAt: t(1) }), member({ ...IG, issuedAt: t(2) }), member({ issuedAt: t(3), ...third })],
+});
+add('reject_outsider_beside_complete_quorum', 'Two eligible approvers complete the 2-of-3 quorum, and somebody who is not on the roster signed as a third member', 'role', false, besideCompleteQuorum({ role: 'intern', approver: 'ep:approver:not_on_roster' }));
+add('reject_one_human_twice_beside_complete_quorum', 'Two eligible approvers complete the 2-of-3 quorum, and one of them signed a second time with another key', 'distinct-humans', false, besideCompleteQuorum(PO));
+add('reject_other_action_beside_complete_quorum', 'Two eligible approvers complete the 2-of-3 quorum, and the third signed another action', 'action-binding', false, besideCompleteQuorum({ ...AO, actionHash: 'f'.repeat(64) }));
+add('reject_bad_signature_beside_complete_quorum', 'Two eligible approvers complete the 2-of-3 quorum, and the signature of the third is not genuine', 'cryptographic', false, besideCompleteQuorum({ ...AO, wrongKey: true }));
+{
+    const q = structuredClone(V.find((v) => v.id === 'accept_threshold_2of3').quorum);
+    q.policy.required_algorithms = ['ES256', 'ML-DSA-65'];
+    add('reject_required_algorithm_missing', 'The policy requires every approver to sign with ES256 and with ML-DSA-65. Both signed with ES256 only', 'required-algorithms', false, q);
+}
+const file = new URL('./quorum.v1.json', import.meta.url);
+const published = new Map((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).vectors : []).map((vector) => [vector.id, vector]));
+const vectors = V.map((vector) => published.get(vector.id) ?? vector);
 const suite = {
     suite: 'EP-QUORUM-v1',
     profile: 'Multi-party (M-of-N / ordered) human approval over EP-SIGNOFF-v1 members',
     vectors_version: '1.1.0',
     description: 'Adversarial quorum vectors with real WebAuthn assertions. The EP-QUORUM-SIGNOFF-CHAIN-v1 profile binds each successor context to the domain-separated hash of its completed predecessor signoff, including signature bytes. Legacy context-only links cannot satisfy this profile. This establishes causal proof dependence, not trusted wall-clock time or human comprehension. A conformant verifier MUST return expect.valid for every vector.',
-    count: V.length,
-    vectors: V,
+    count: vectors.length,
+    vectors,
 };
-writeFileSync(new URL('./quorum.v1.json', import.meta.url), JSON.stringify(suite, null, 2) + '\n');
-console.log(`wrote quorum.v1.json — ${V.length} vectors`);
+writeFileSync(file, JSON.stringify(suite, null, 2) + '\n');
+console.log(`wrote quorum.v1.json — ${vectors.length} vectors, ${vectors.filter((vector) => published.has(vector.id)).length} of them unchanged`);

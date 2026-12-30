@@ -546,14 +546,15 @@ async function main() {
   // This verifier takes its clock as an RFC 3339 instant, not as epoch ms.
   const trust = verifyTrustReceipt(receipt, { approverKeys: APPROVER_KEYS, logPublicKey: logKey.pub, rpId: RP_ID, allowedOrigins: ALLOWED_ORIGINS, now: NOW_ISO } as any);
 
-  const consumedActions = new Set<string>();      // the RP's own atomic state
+  const consumedKeys = new Set<string>();         // the RP's own atomic state
   const consumedCaids = new Set<string>();        // the determination fence
   const relianceOpts = {
     approverKeys: APPROVER_KEYS,
     logPublicKey: logKey.pub,
     rpId: RP_ID,
     allowedOrigins: ALLOWED_ORIGINS,
-    isConsumed: ({ action_hash }: any) => consumedActions.has(action_hash),
+    // Asked about the receipt and about the reviewer's signed approval.
+    isConsumed: (key: any) => consumedKeys.has(JSON.stringify(key)),
   };
   const presented = { action_type: 'health.adverse_determination.issue', organization_id: ORG_ID, policy_hash: POLICY.policy_digest, action_hash: receipt.action_hash };
   const relianceInput = {
@@ -582,7 +583,7 @@ async function main() {
   await pause(2200);
   line(`        evaluateReliance(...)              → ${firstReliance.verdict}`);
   line(`        verifyDavinciPasReviewBinding(...) → valid: ${detVerify.valid}`);
-  consumedActions.add(receipt.action_hash.replace(/^sha256:/, ''));
+  for (const key of (firstReliance as any).consumption_keys) consumedKeys.add(JSON.stringify(key));
   consumedCaids.add(binding.caid);
   line('        consumed: this CAID is now spent at this boundary.');
   await pause(2200);

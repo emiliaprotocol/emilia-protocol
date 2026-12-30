@@ -41,6 +41,7 @@ func main() {
 3. **Anchor** *(if present)* — `alg` must be `EP-MERKLE-v2`. The leaf must equal hex `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and the inclusion proof must fold back to the claimed root. Each step is hex `SHA-256(0x01 || left || right)` over the hex strings themselves; `position` says which side the sibling is on. An anchor without that `alg` is the legacy `EP-MERKLE-v1` form (sorted pairs, not bound to the payload), which is refused unless the caller passes `WithAllowLegacyMerkle()`.
 
 `Valid` is true when the version and signature pass and the anchor is either absent or valid.
+An anchor that is present but incomplete is not absent: it makes the receipt invalid.
 
 Also exported: `VerifyMerkleAnchor` and `Canonicalize` for lower-level use.
 `VerifyMerkleAnchor` folds only the legacy sorted-pair form. To check an

@@ -27,7 +27,8 @@ return each vector's `expect.valid`.
 - **Self-contained:** each vector carries its own `public_key` (base64url SPKI)
   and `document`. No EP server, no shared state.
 - **Adversarial:** the `reject` vectors each pin one invariant (tamper, wrong
-  key, replay-by-version, malformed signature, broken Merkle anchor, …).
+  key, replay-by-version, malformed signature, broken or incomplete Merkle
+  anchor, …).
 - **Deterministic:** regenerate byte-identically with `node generate.mjs`
   (fixed Ed25519 seeds).
 
@@ -51,6 +52,32 @@ canonical bytes. The duplicate-name, surrogate, and depth gates are enforced at
 the parse boundary of each runner (see `../runners/strict-json.mjs` for the
 shared contract); the profile predicate, canonicalization, and digests exercise
 the verify packages. Regenerate with `node generate-canonicalization.mjs`.
+
+## `trust-receipt.exec.v1.json` and `quorum.v1.json` — one rule per vector
+
+A vector file only notices that a verifier lacks a rule if it holds a vector in
+which that rule is the only thing wrong. In a vector with two mistakes the other
+rule still refuses, and the missing one goes unseen.
+
+- In `trust-receipt.exec.v1.json` every vector with a `failure_class` breaks one
+  rule of the §6.2 verification algorithm. `failure_class` is the check the rule
+  belongs to (`action_hash`, `context_commitments`, `signoff_signatures`, `sod`,
+  `inclusion`, `windows`), and `description` says in a sentence what is wrong.
+  The tests of the three packages pin that no other check fails, except that
+  without a valid signoff nothing is left to count (`sod`) or to date
+  (`windows`).
+- In `quorum.v1.json` each check of the quorum verifier has a vector in which it
+  is the only one that fails.
+
+A new rule needs a vector of that kind. Remove the rule from a private copy of a
+verifier and run the file: the vector has to give a wrong answer.
+
+`node generate-trustreceipt.mjs` and `node generate-quorum.mjs` use random keys.
+They keep every vector whose id is already in the file, byte for byte, and mint
+only the new ones. To mint a vector anew, delete it from the file first.
+
+What passing these files shows, and what it does not, is set out in
+[`../../CONFORMANCE.md`](../../CONFORMANCE.md#what-passing-shows-and-what-it-does-not).
 
 ## `jws.json` — EP-RECEIPT-JWS-PROFILE-v1
 

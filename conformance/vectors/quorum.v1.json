@@ -3,7 +3,7 @@
   "profile": "Multi-party (M-of-N / ordered) human approval over EP-SIGNOFF-v1 members",
   "vectors_version": "1.1.0",
   "description": "Adversarial quorum vectors with real WebAuthn assertions. The EP-QUORUM-SIGNOFF-CHAIN-v1 profile binds each successor context to the domain-separated hash of its completed predecessor signoff, including signature bytes. Legacy context-only links cannot satisfy this profile. This establishes causal proof dependence, not trusted wall-clock time or human comprehension. A conformant verifier MUST return expect.valid for every vector.",
-  "count": 24,
+  "count": 30,
   "vectors": [
     {
       "id": "accept_ordered_3of3",
@@ -2216,6 +2216,559 @@
                 "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
                 "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiOW55YnV2LUI2a3V5WlByNU1NMWJpOVNMNjg3NHk1T2pzT0dpSUhDZkNKcyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
                 "signature": "MEUCICPXcfTP_0EoakBE8Fq1f7xy_k9R8w2DAHo2u6bj8q0mAiEA3NS0PgNGs6eKz3q_yhvb1Hs2eyR6P-yrycbNLeSJJQk"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_threshold_2of3_with_one_approval",
+      "description": "Threshold quorum: 2 of 3 eligible approvers are required and only one signed",
+      "failure_class": "threshold",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEjka4fAEND_ig-KSYXKIP1V-ZNkNwuYThlgdblf9toVvfwepG0LHYoghDw69AMXvmkiwxj1bEgOoTrqdBJxyrA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_ddbfc796f53f92e896aceb1616ea7fdd",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiTGFwZ25OVGdxVEFzVWFrejRZVFlYcHplb01yd1ZBa0FkSEpEQ3FWTnp2ZyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIFQ4kHJsN5jrtLKZDLTw0r2uVje1IAgkcDCZUz2LuJwGAiEAo6bZecDVqXW-TqtJc3IRvuiuAwKpgzBghxKMo3ZK_9Y"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_outsider_beside_complete_quorum",
+      "description": "Two eligible approvers complete the 2-of-3 quorum, and somebody who is not on the roster signed as a third member",
+      "failure_class": "role",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEle1D-DfKxGRJ8n8pefqccHHaSZTp2uE-p4KJBPcRnX_SZpkBjnr6d2AdBdsv9qUf2LkUqGrN8w1q2w_VjKKRUg",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_111c9522163df5907370cf2340084078",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoidGxlUGdvXzlLSnJ3VXAyR1Y3TkpPZ00wRkhkSV9LaWRmRkpJMDRQd3NpWSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCICd08SSjjDrEfOqYaUMDKVG-MYwbjUD8_zYjf76dRWGWAiEA_9H3io6ziGCBjBlXfHjarSkwRy0rjMUpeClG6WtJHMg"
+              }
+            }
+          },
+          {
+            "role": "inspector_general",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9OeOgqHIIX36mUrm5DlQ8HoIto2xAQQVGyqF-3tlDZSe6tQdAaym4Kw9FA51P1c-0XcNSMk52xTno8HEnJntUw",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_8dc3940eded037fe78eeed00f3acf4f6",
+                "approver": "ep:approver:ig_okafor",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:02:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiYXEzY3ZqRDN3cjJGMDBwRmZ2eTZXVHdXZDhNS1phaEFYRW8xa2RNU2tPayIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDEQXLKUqkQORieBkiTE-qhXOYuIcw0A8UZ0bOBovXRugIgXfnTu8tKnXtlusCuVd9o9lDTPk7i0AQYo95Q4zbkS9Y"
+              }
+            }
+          },
+          {
+            "role": "intern",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErpHd6JSUldB4AEDZB-vFRhqv9eMR8WCs7vsgPFEr-Ctf9Ti9krOsOHctOrmy0WheyTvO6-BMwBuAIsbrDbAbzw",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_bf27354bcd183749c8ea0cf554a8a3c4",
+                "approver": "ep:approver:not_on_roster",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:03:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiNUxGaUpOYzhVWlpYdHd4azZyWHFudFdCWm1EOWpwWlBSYmoybnhYbk5lYyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEYCIQC3EW7Eq5gEvAhoArbdwXmjdX_vhNsJi_cznYGAJ79w3wIhANvNwwX3iHWWopjGHHC_27otEF46ybmXNLbnohcH1-WU"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_one_human_twice_beside_complete_quorum",
+      "description": "Two eligible approvers complete the 2-of-3 quorum, and one of them signed a second time with another key",
+      "failure_class": "distinct-humans",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEmcIr7R6rc72Y86xpuxnrsI9HxYfzR88LI-qlIUC_hhpS5yFOQlLabjAYbfFVv98xLFDY0svWr3-93TtoukczA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_f6ed057318bba8142f46857be4ff2ccb",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiRXRNZ01oUmhTWnhvR3FTVjJ5bXFlS1c3Vk9fV0VNaEZhbDYtTlk3aXlqcyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEQCIGhrPUMckWUtw6m3uyfvIiDCc9CelA3tBW933RSrRuDtAiA6X-o_bcuXuM_5X2rHfmRMFHX5JfRtALMk95TCPFPt_Q"
+              }
+            }
+          },
+          {
+            "role": "inspector_general",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPQR7OAJDCciZqOWx-OqjvLet1ALMT8U9XnJEV30GvGivK3-sxohg8gEjWNBIRljBRTto_M3RabJfzJPjwF6xvQ",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_179724fb7d75b172742075c807f881b7",
+                "approver": "ep:approver:ig_okafor",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:02:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSnVSM2x1RjlKaHB5SldSbkxFdkRYYWNnaU9jUWJIY0Rla1l0RTJtUUdvTSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEYCIQC1crxcencZkfceQHXgsoABbVg4sO0X45oKZ4NaoqlmLwIhALpgzcX5sEh3d7hQgy98PccquTeW2Vn8l2XHJSYMSK_g"
+              }
+            }
+          },
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEu8x0Cyd6OVw5zuNCO8SgH914FJ0OAD7y3rjBqBtsOFAD5KzJwD1wPnPn5jWndQUyoMoTzy0yJYBu0_6CDhZxJA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_d6d250630702b8cb55ef366278d65c15",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:03:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiYkpKQ1JOOVpicmxwRzczSDAzMGdSNGIwb3o0TDJqREpaTElYMk8tNkltayIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIF35HD2T28QckV_4Sy-nBLhrybai43DHpsvwF27VI1pZAiEAj9AaAtlu9St2AxMt2x4_yR3rRMM4irC93qf4EyAAsL8"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_other_action_beside_complete_quorum",
+      "description": "Two eligible approvers complete the 2-of-3 quorum, and the third signed another action",
+      "failure_class": "action-binding",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEskx7I1QawV0fH0C-9TclBho_Rao07nrnUBXWvmJrq4wHKehgcTKp8AuDBKfDlVXv_ueuo45MJfIaSNZnAQcDwg",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_244375f67a7365e04347b27bb9be56c3",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiYXUzTTV2bFRHRnB0M3VhbmJNTlBoZVV2b1lMZFZHT3NZOGFTN0tybk5hayIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIGjMAQCW8cnAPCREzOW7Nk0LlZi0V6lRjVtbMxo51EdgAiEAkP5gWW84nVSBcR9ynwtYt5BuSq1PRF3l0V6NY-wzBq4"
+              }
+            }
+          },
+          {
+            "role": "inspector_general",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAbvwYPo3ut7MkVL2NFf75QlDY9VA06p11fLlBpsQErAORmkHUsHcG6m6ozxTREo5HaSRkPjZ65Ui3Lvo_4JiBA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_5b4de5583693c71960b5ca1025d4c16a",
+                "approver": "ep:approver:ig_okafor",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:02:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoidGJRTFR5ejZWbTc4aV9MZ1hYRTVteFZvMlhBUDhVSG9leU8zdk5KaHhSbyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEYCIQCwvB_z-UN1F47lDFWUM2MtgJ-fH9dNQT4Y_QKl8vnETAIhAIAKKSqrThLCpS1cyC1nr5zAdVmZ3LefjODVLbMQ4cAl"
+              }
+            }
+          },
+          {
+            "role": "authorizing_official",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEoL7QO0W2evGp-jA459n9OuzH0FiYFe3mAT8kpD-XgeXVXQKavJvoTkdx-F1ibGxT7H1L8bBRaUceBqKP8BXWJA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_104786263bff341d5db871e463dd3dd8",
+                "approver": "ep:approver:ao_chen",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:03:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiNG5zZTZ1and2cDVURzNaOVN4bXBzZ25GdXlIWGYwUWlFUDltNE4ySlpJRSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIGbRhQGGAtng497MYu3tYX5xXTfOL9bcbIsrzbBs4tfRAiEAkT4B_yWZb9it7ghV2MaL9sdiKunyeJD_o7dZxzaPGDQ"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_bad_signature_beside_complete_quorum",
+      "description": "Two eligible approvers complete the 2-of-3 quorum, and the signature of the third is not genuine",
+      "failure_class": "cryptographic",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeZiq6DlvI9Gx2thpOuX-lQUhD98ZAiICAUhLD0LFxUQDtX9eK_kavJ1gKULbc0gNX5UKPKrK0Neow_KNybUYJQ",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_4b091abe33c3b42ffd41845b7ac6fb7a",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibVpIbTFwb2s1VUw1SXQ4RnBnb1J4dmFhSFRfMGdWQnpwUFdsOVVkeGFGSSIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEQCIERx0LgiQCvhCLZwe_u5mDNvSbcVaMjrM_pzI45IPPOBAiARjpizz3e30JXTVB5ItyqKrmQo8uCU2xT0l2uvPJ_jdQ"
+              }
+            }
+          },
+          {
+            "role": "inspector_general",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEO43Pr3OToE8lxAEAlYe0ZK_gZwx7CrDAxsazvpVaNuW987tJ1_1N-1sGShvKN79InzeXhEXocGiXpsHHvQj_jA",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_6ecd9fb45a43973601c513f7e68be83e",
+                "approver": "ep:approver:ig_okafor",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:02:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiaEdoVXp3REtyNmtwY0FPckYyQ2NvYmFMd2Z4aGxPYWxJbUk1MXhYM3NDbyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDyrV7q37bjXf1v7J_WBqrW5AlBB3TRp0mkSsZiKAXKQgIgHpCX4QqtOQoPG9Jf-_grUXnq8t-faTZcQJRmRGXABmk"
+              }
+            }
+          },
+          {
+            "role": "authorizing_official",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMarovwo1PNlVINdf69cq_WiRyolKGgo3pHSQKeaYsiiramAB-u5aoDOfyfaA10kHyuMFRrbtBxkx5v7MFKikFw",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_23111b7aa7d9fa7e9f10b7bd0896b57f",
+                "approver": "ep:approver:ao_chen",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:03:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWVlCck1uNU1LR1ROcVhmYXBmX0xrM0MyU1lPaGZOQXdwNlpJRWVFMnpwayIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIFfn7nKZp41prXilSnAokcjREtWFACgMANJ-0BhETxbCAiEAozKhGWggdwB2IKS3kBbvNUB36Q1DEulZfUyBQd1_H5o"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "reject_required_algorithm_missing",
+      "description": "The policy requires every approver to sign with ES256 and with ML-DSA-65. Both signed with ES256 only",
+      "failure_class": "required-algorithms",
+      "expect": {
+        "valid": false
+      },
+      "quorum": {
+        "@type": "ep.quorum",
+        "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+        "policy": {
+          "mode": "threshold",
+          "required": 2,
+          "approvers": [
+            {
+              "role": "program_officer",
+              "approver": "ep:approver:po_rivera"
+            },
+            {
+              "role": "authorizing_official",
+              "approver": "ep:approver:ao_chen"
+            },
+            {
+              "role": "inspector_general",
+              "approver": "ep:approver:ig_okafor"
+            }
+          ],
+          "distinct_humans": true,
+          "window_sec": 900,
+          "required_algorithms": [
+            "ES256",
+            "ML-DSA-65"
+          ]
+        },
+        "members": [
+          {
+            "role": "program_officer",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE-e2j3kFFJklQeq4qGrbstwi2CfhurVIw7TjE7e227-xfdpEHpAgTYGaPbTvPa6Q-ncpASTMJrCf5WeuSaNR1Cg",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_d7c42b8d2e568309080fbbd7cd178472",
+                "approver": "ep:approver:po_rivera",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:01:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibDlvdlZuSkt4N3hWYmwxNjhCS3pEUW9kOHA3eGo4NHJxRDJsSWFzSWF0ayIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDR3pnCxijlkL4smtNdW5PnswRzE5bnbSEiSrmC6XqMlQIgCXamDOhz49-sBa9SQ1euj7_pakYPQDZr5ZWr19C554A"
+              }
+            }
+          },
+          {
+            "role": "inspector_general",
+            "approver_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETDgxbaClfiKO9_RXq4cUz-zbZqjnNsXxWKPgN6ApiyyLOnswl__qRBJ_wbeG61mJrFazEuZU0grNsI53sebf8A",
+            "signoff": {
+              "@type": "ep.signoff",
+              "context": {
+                "ep_version": "1.0",
+                "context_type": "ep.signoff.v1",
+                "action_hash": "91cb3692ad26ad9c5af65863af146ebfbf4e31678f1a3875d431cbdc658dad8f",
+                "policy": "policy_aegis_quorum",
+                "nonce": "sig_24c5f11b3e4d0ef54b34492500bdd72d",
+                "approver": "ep:approver:ig_okafor",
+                "initiator": "ent_agent_7",
+                "issued_at": "2026-06-11T00:02:00.000Z",
+                "expires_at": "2026-06-11T01:00:00.000Z"
+              },
+              "webauthn": {
+                "authenticator_data": "4OsNEivxwEn2vZAs6g8sWNWPuNWuq1bZWRCDs968rCUFAAAACQ",
+                "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWlFZSzlKQjYwYldiRkpmMVN4YkNNcWJJVkZJT3ZsYnpYaG5Da0MwQTJVZyIsIm9yaWdpbiI6Imh0dHBzOi8vd3d3LmVtaWxpYXByb3RvY29sLmFpIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEQCICxFw6C1sZ7DN8v2Iu2SYecbpfScqSHzYB4dR0tSkhpaAiAZqkDSzoU7y4-2TEgSCxjtfM97wQ2iBaclYGZczYBDbQ"
               }
             }
           }

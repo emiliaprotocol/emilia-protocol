@@ -98,7 +98,8 @@ export declare const MERKLE_V2_ALG = "EP-MERKLE-v2";
  * Performs up to three independent checks:
  *   1. Version — document format is EP-RECEIPT-v1
  *   2. Signature — Ed25519 over the canonical payload
- *   3. Anchor (if present) — Merkle proof reconstructs the claimed root
+ *   3. Anchor (if present) — Merkle proof reconstructs the claimed root. An
+ *      anchor that is present but incomplete is invalid, not skipped.
  *
  * @param {object} doc - EP receipt document (EP-RECEIPT-v1)
  * @param {string} publicKeyBase64url - Signer's Ed25519 public key (base64url SPKI DER)
@@ -176,12 +177,20 @@ export declare function webauthnSignatureAlgorithm(approverPublicKeySpkiB64u: un
  */
 export declare function verifyWebAuthnSignoff(signoff: any, approverPublicKeySpkiB64u: string, opts?: any): Obj;
 /**
- * Verify an EP commitment proof.
+ * Verify an EP commitment proof (EP-PROOF-v1).
+ *
+ * The Ed25519 signature covers the canonical JSON of the whole document without
+ * its `signature` member. The claim, the commitment and the end date are
+ * therefore what the signer signed; changing any of them breaks the signature.
+ * They are read only after the signature verified, and a result that is not
+ * valid carries no claim.
  *
  * @param {object} proof - EP commitment proof document (EP-PROOF-v1)
  * @param {string} publicKeyBase64url - Entity's Ed25519 public key
- * @param {{ allowUnsigned?: boolean }} options - Set allowUnsigned only for structure/expiry checks.
- * @returns {{ valid: boolean, claim: object, error?: string }}
+ * @param {{ allowUnsigned?: boolean }} options - allowUnsigned checks the structure
+ *   and the stated end date of a document without signature and key. Its result
+ *   says `signed: false`: nobody vouches for anything in it.
+ * @returns {{ valid: boolean, claim: object|null, signed?: boolean, expires_at?: string|null, error?: string }}
  */
 export declare function verifyCommitmentProof(proof: any, publicKeyBase64url?: string | null | undefined, options?: any): Obj;
 /**
@@ -261,14 +270,17 @@ export declare function auditApproverKeyDirectoryTransition(previousApproverKeys
  *   elsewhere (that cross-view gossip is the deployment's responsibility).
  *   Fail-closed: missing receipt checkpoint, bad k, or < k distinct valid
  *   cosignatures each refuse.
- * @param {{token:(string|Buffer), expectedDigest:(string|Buffer), pinnedTsaKeys:(string|string[]|object)}} [opts.timestampProof]
- *   OPT-IN (RFC 3161): verify a TSA timestamp token over a caller-chosen
- *   `expectedDigest` (e.g. the checkpoint root or action digest) against a
- *   PINNED TSA key. Adds fail-closed `checks.timestamp_proof` and surfaces
- *   result.timestamp_proof (tsa_key_id, gen_time, reason). HONESTY: proves a
- *   TSA asserted the digest existed at gen_time; it does NOT prove the action
- *   was correct/authorized and is authentic-as-of-token only (says nothing
- *   about current TSA-cert validity).
+ * @param {{token:(string|Buffer), pinnedTsaKeys:(string|string[]|object), expectedDigest?:(string|Buffer)}} [opts.timestampProof]
+ *   OPT-IN (RFC 3161): verify a TSA timestamp token about THIS receipt against a
+ *   PINNED TSA key. The verifier derives the digests such a token may cover from
+ *   the receipt itself: its action hash, its EP-MERKLE-v2 leaf hash, or the root
+ *   of its signed checkpoint. `expectedDigest` is optional and can only pick one
+ *   of the three; any other value is refused (`digest_not_derived_from_receipt`).
+ *   Adds fail-closed `checks.timestamp_proof` and surfaces result.timestamp_proof
+ *   (tsa_key_id, gen_time, bound_to, reason). HONESTY: proves a TSA asserted the
+ *   digest existed at gen_time; it does NOT prove the action was correct or
+ *   authorized and is authentic-as-of-token only (says nothing about current
+ *   TSA-cert validity).
  * @param {boolean} [opts.requireTimestampProof=false]
  *   Require trusted-time evidence regardless of action type. Current-mode
  *   financial actions at or above USD 100,000 require it automatically.
@@ -293,10 +305,13 @@ export declare function auditApproverKeyDirectoryTransition(previousApproverKeys
  * @param {object} [opts.consumptionProof]
  *   OPT-IN (EP-SMT-CONSUME-v1): a third-party bundle proving a one-time nonce
  *   went absent -> present exactly once across two append-only-linked heads.
- *   Adds fail-closed `checks.consumption` and surfaces result.consumption.
- *   HONESTY: proves the tree-shaped consumption facts only; checkpoint
- *   SIGNATURES are the caller's responsibility and it does NOT establish
- *   currency of the later head.
+ *   The nonce must be this receipt's `consumption.nonce`, and must equal the
+ *   `authorization_instance` wherever the approvers signed one. Adds fail-closed
+ *   `checks.consumption` and surfaces result.consumption, whose
+ *   `nonce_signed_by_approvers` says whether the approvers signed that number or
+ *   only the log did. HONESTY: proves the tree-shaped consumption facts only;
+ *   checkpoint SIGNATURES are the caller's responsibility and it does NOT
+ *   establish currency of the later head.
  * @param {boolean} [opts.requireInitiatorAttestation]
  *   OPT-IN (EP-INITIATOR-ATTESTATION-v1): when true, structurally validate the
  *   self-asserted initiating-software attestation at
@@ -340,7 +355,7 @@ export declare function verifyOutcomeBindingSet(receipt: any, observations: any[
  *   fresh:(boolean|null), age_seconds:(number|null), reason:string}}
  */
 export declare function evaluateAgentBinding(context: any, opts?: Obj): Obj;
-export { resolveOperatorKeys, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
+export { resolveOperatorKeys, federatedReceiptTimestampDigest, verifyFederatedReceiptOffline, verifyFederatedReceipt, } from './federation.js';
 export { verifyQuorum } from './quorum.js';
 export { AEB_CROSSING_RECORD_REQUIRED_ALGORITHMS, AEB_CROSSING_LIFECYCLE_INDEX_V2_DOMAIN, AEB_CROSSING_LIFECYCLE_INDEX_V2_VERSION, AEB_CROSSING_RECORD_VERSION, AEB_CROSSING_RECORD_V2_VERSION, BCR_CROSSING_ADAPTER, BCR_CROSSING_MAPPING_PROFILE, WIMSE_OAUTH_CROSSING_ADAPTER, WIMSE_OAUTH_CROSSING_MAPPING_PROFILE, aebCrossingEvaluationReference, crossingRecordContractDigest, crossingRecordDigest, crossingRecordSignedBytes, crossingRecordV2AdmissionDomainDigest, crossingRecordV2ContractDigest, crossingRecordV2Digest, crossingRecordV2SignedBytes, crossingLifecycleIndexV2AdmissionDomainDigest, crossingLifecycleIndexV2ContractDigest, crossingLifecycleIndexV2Digest, crossingLifecycleIndexV2SignedBytes, issueAebCrossingLifecycleIndexV2, issueAebCrossingRecord, issueAebCrossingRecordV2, mapBcrCrossingAuthority, mapWimseOAuthCrossingAuthority, upgradeAebCrossingRecordV1ToLifecycleIndexV2, verifyAebCrossingLifecycleIndexV2, verifyAebCrossingRecord, verifyAebCrossingRecordV2, } from './aeb-crossing-record.js';
 export type { AebCrossingCustodyReference, AebCrossingCustodyReferencePhase, AebCrossingEvaluationBinding, AebCrossingEvaluationProfile, AebCrossingEvaluationReference, AebCrossingLifecycleIndexConversionStatus, AebCrossingLifecycleIndexV2, AebCrossingLifecycleIndexV2Body, AebCrossingLifecycleIndexV2Context, AebCrossingLifecycleIndexV2Draft, AebCrossingLifecycleIndexV2VerifyOptions, AebCrossingLifecycleIndexV2VerifyResult, AebCrossingRecordV1UpgradeOptions, } from './aeb-crossing-record.js';

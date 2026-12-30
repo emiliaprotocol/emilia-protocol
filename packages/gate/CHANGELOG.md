@@ -25,6 +25,17 @@ then move this package's pin to it.
 - Re-performance does not re-judge an unrecorded approval, just as it does not
   re-judge freshness. Both were the relying party's policy at decision time.
 
+### Security: the reliance kernel names every approval that is used up
+
+- `createRelianceKernel().check()` returns `consumption_keys` with an allowed
+  verdict when the profile requires one-time use, and writes them to the evidence
+  log: the receipt, and every approval a human signed for it. `isConsumed` is
+  asked about each of them, so one approval in a second receipt is refused.
+- What to change: `isConsumed` looks up the whole key it is given, and the caller
+  reserves all `consumption_keys` in one atomic step before the action; see
+  `docs/EP-RELIANCE-KERNEL-SPEC.md`. This needs the `@emilia-protocol/verify`
+  release that carries the same change.
+
 ## 0.30.3
 
 - Pin `@emilia-protocol/verify` 8.0.1 and `@emilia-protocol/require-receipt`

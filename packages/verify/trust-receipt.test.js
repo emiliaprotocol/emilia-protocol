@@ -20,6 +20,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { REVOCATION_VERSION, auditApproverKeyDirectoryTransition, canonicalize as canonicalizeVerifier, isCanonicalizable, verifyReceipt, verifyTrustReceipt, } from './index.js';
 import { buildConsistencyProof, merkleRoot } from './consistency.js';
 // ── canonicalize + sha256: must match index.js ───────────────────────────────
@@ -731,6 +732,29 @@ test('step 6 — committed_at outside the context window fails', () => {
     const receipt = buildReceipt({ committed_at: '2026-06-10T00:00:00Z' });
     const r = verifyTrustReceipt(receipt, OPTS);
     assert.equal(r.checks.windows, false);
+});
+// ── Official vectors: one broken rule each ───────────────────────────────────
+// A vector with a failure_class has to fail in that check and nowhere else. Only
+// then does a verifier that lost the rule accept it, and the conformance run
+// notices. Without a single valid signoff nothing is left to count or to date,
+// so `sod` and `windows` follow.
+test('official vectors — each rule vector breaks one rule and no other', () => {
+    const suite = JSON.parse(readFileSync(new URL('../../conformance/vectors/trust-receipt.exec.v1.json', import.meta.url), 'utf8'));
+    const covered = new Set();
+    for (const { id, failure_class: failureClass, trust_receipt: receipt, verification, verify_opts: verifyOpts } of suite.vectors) {
+        if (failureClass === undefined)
+            continue;
+        covered.add(failureClass);
+        const r = verifyTrustReceipt(receipt, {
+            approverKeys: verification.approver_keys, logPublicKey: verification.log_public_key, ...(verifyOpts ?? {}),
+        });
+        const onlySignoffFailed = failureClass === 'signoff_signatures' && receipt.signoffs.length === 1;
+        assert.equal(r.valid, false, id);
+        assert.deepEqual(Object.keys(r.checks).filter((name) => r.checks[name] !== true), onlySignoffFailed ? ['signoff_signatures', 'sod', 'windows'] : [failureClass], id);
+        const reasons = r.errors.filter((error) => !error.startsWith('approval count 0 '));
+        assert.equal(reasons.length, 1, `${id}: ${JSON.stringify(r.errors)}`);
+    }
+    assert.deepEqual([...covered], ['action_hash', 'context_commitments', 'signoff_signatures', 'sod', 'inclusion', 'windows']);
 });
 // ── fail-closed on missing inputs ────────────────────────────────────────────
 test('fails closed on a receipt with no contexts/signoffs', () => {

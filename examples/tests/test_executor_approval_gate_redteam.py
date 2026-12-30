@@ -21,6 +21,7 @@ The six vectors (red-team finding -> expected verdict after hardening):
   5a. anchor stripped/partial when require_anchor=True  -> anchor_required
   5b. same receipt presented twice / consumed status    -> replay / already_consumed
   6. hostile evidence bodies (str/int/list/junk/raise)  -> verified=False, never raises
+  7. key document marks a key compromised/revoked/retired -> key is not pinned
 Plus CONTROL: genuine fixture + matching expected + fixture key pinned (+ anchor)
    -> verified/proceed True.
 """
@@ -49,6 +50,7 @@ from examples.executor_approval_gate import (  # noqa: E402
     VerifiedReceipt,
     _verify_evidence_offline,
     expected_from_args,
+    fetch_well_known_signer_keys,
     load_trusted_signer_keys,
 )
 
@@ -574,6 +576,35 @@ def test_vector6_verifier_raise_is_verifier_error():
     assert "verifier raised" in (r.detail or "")
 
 
+# ── Vector 7: a key the operator withdrew is never pinned ─────────────────────
+def test_vector7_withdrawn_keys_are_not_pinned():
+    """The bootstrap pins the keys the operator still stands behind. A marker on
+    any copy of a key leaves it out; ordinary entries stay in."""
+    import io
+    from unittest import mock
+
+    def pinned(**doc):
+        body = io.BytesIO(json.dumps(doc).encode("utf-8"))
+        with mock.patch("urllib.request.urlopen", return_value=body):
+            return fetch_well_known_signer_keys("https://operator.example")
+
+    good = {
+        "operator_signing_keys": {"ep-signing-key-1": {"public_key": "OPERATOR", "algorithm": "Ed25519"}},
+        "keys": {"acme": {"public_key": "ACME", "status": "active", "compromised_at": None}},
+        "historical_keys": {"acme": [{"public_key": "OLD", "retired_at": "2026-07-01T00:00:00Z"}]},
+    }
+    assert pinned(**good) == ["OPERATOR", "ACME"]
+
+    for marker in (
+        {"compromised_at": "2026-06-30T00:00:00Z"}, {"compromised_at": "yesterday"},
+        {"revoked_at": "2026-06-30T00:00:00Z"}, {"status": "compromised"}, {"status": "suspended"},
+        {"revoked": True}, {"retired_at": "2026-06-30T00:00:00Z"},
+    ):
+        assert pinned(keys={"acme": {"public_key": "ACME", **marker}}) == [], marker
+        elsewhere = {**good, "historical_keys": {"acme": [{"public_key": "ACME=", **marker}]}}
+        assert pinned(**elsewhere) == ["OPERATOR"], marker
+
+
 # ── Direct runner (mirrors packages/python-verify/tests/test_verify.py) ──────
 def _run_all():
     tests = [
@@ -598,6 +629,7 @@ def _run_all():
         ("Vector 5b: consumed status partition", test_vector5b_consumed_status_blocked),
         ("Vector 6: hostile bodies fail closed", test_vector6_hostile_bodies_fail_closed_never_raise),
         ("Vector 6: verifier raise -> verifier_error", test_vector6_verifier_raise_is_verifier_error),
+        ("Vector 7: withdrawn keys are not pinned", test_vector7_withdrawn_keys_are_not_pinned),
     ]
     failures = 0
     for name, fn in tests:

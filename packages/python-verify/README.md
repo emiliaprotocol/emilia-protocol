@@ -28,6 +28,7 @@ else:
 `verify_receipt(doc, public_key_base64url) -> VerifyResult(valid, checks, error)` checks
 the version, the Ed25519 signature over the canonical payload, and (when present) the
 Merkle anchor. It never raises on bad input — a malformed receipt returns `valid=False`.
+So does a receipt that carries an incomplete anchor; one without an anchor is complete.
 
 An anchor's `alg` must be `EP-MERKLE-v2`. Its `leaf_hash` must equal hex
 `SHA-256(0x00 || canonicalize(payload))`, which binds the anchor to this receipt, and its

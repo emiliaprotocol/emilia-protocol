@@ -24,7 +24,9 @@
  * DETERMINISTIC. FAIL-CLOSED. Cryptographic checks are offline and delegated to
  * the frozen verifiers. A profile that requires one-time-use also injects the
  * relying party's synchronous local consumption lookup; presenter state can
- * never prove the negative "unconsumed" claim.
+ * never prove the negative "unconsumed" claim. The lookup is asked about the
+ * receipt and about every approval a human signed for it, because a receipt id
+ * is chosen by whoever assembles the receipt.
  */
 import crypto from 'node:crypto';
 import { verifyTrustReceipt, verifyQuorum, canonicalize } from './index.js';
@@ -53,6 +55,29 @@ export const RELIANCE_VERDICTS = Object.freeze([
     'do_not_rely_already_consumed',
     'do_not_rely_registry_unavailable',
 ]);
+/** SHA-256 over the canonical context: the digest the approver's key signed. */
+function contextDigestHex(context) {
+    return crypto.createHash('sha256').update(canonicalize(context), 'utf8').digest('hex');
+}
+/** What the consumption lookup is asked: the receipt, then each approval once. */
+function consumptionKeys(receipt, approvalContexts, actionHash) {
+    const approvals = new Map();
+    for (const context of approvalContexts) {
+        const approvalId = `sha256:${contextDigestHex(context)}`;
+        approvals.set(approvalId, {
+            approval_id: approvalId,
+            action_hash: actionHash,
+            ...(context.nonce !== undefined ? { nonce: context.nonce } : {}),
+            ...(context.authorization_instance !== undefined
+                ? { authorization_instance: context.authorization_instance } : {}),
+        });
+    }
+    return [{ receipt_id: receipt.receipt_id ?? null, action_hash: actionHash }, ...approvals.values()];
+}
+/** What the members of a satisfied quorum signed as their approval. */
+function quorumApprovalContexts(quorum) {
+    return quorum.members.map((member) => member?.signoff?.context).filter(isApprovalContext);
+}
 const ASSURANCE_LEVELS = Object.freeze(['signed', 'class_a', 'quorum']);
 const REQUIRED_EVIDENCE_TYPES = Object.freeze([
     'receipt',
@@ -239,8 +264,11 @@ function signedActionMaterial(receipt, approvalContexts) {
  * @param {object} [input.relying_party_profile] EP-RELIANCE-PROFILE-v1 (the pins)
  * @param {number|string|Date} [input.now]
  * @param {object} [opts]                     { approverKeys, logPublicKey, rpId, revokerKeys,
- *                                              isConsumed({receipt_id, action_hash}): boolean }
- * @returns {{ verdict:string, rely:boolean, reasons:string[], checks:object, profile:object }}
+ *                                              isConsumed(key: RelianceConsumptionKey): boolean }
+ *   `isConsumed` is asked once about the receipt and once about every counted
+ *   approval. `rely` needs `false` to each. A relying party that acts on `rely`
+ *   records every key in the result's `consumption_keys`, in one atomic step.
+ * @returns {{ verdict:string, rely:boolean, reasons:string[], checks:object, profile:object, consumption_keys?:RelianceConsumptionKey[] }}
  */
 export function evaluateReliance(input = {}, opts = {}) {
     // The `= {}` default only fires for undefined; a literal null (e.g. JSON.parse('null'))
@@ -350,7 +378,7 @@ export function evaluateReliance(input = {}, opts = {}) {
     const ctxByHash = new Map();
     for (const c of contexts) {
         try {
-            ctxByHash.set(crypto.createHash('sha256').update(canonicalize(c), 'utf8').digest('hex'), c);
+            ctxByHash.set(contextDigestHex(c), c);
         }
         catch { /* skip uncanonicalizable */ }
     }
@@ -408,6 +436,7 @@ export function evaluateReliance(input = {}, opts = {}) {
     }
     // ── 3. ASSURANCE — the ceremony the RP demands ─────────────────────────────
     let quorumMembers = []; // verified quorum members, for authority subject binding
+    let quorumContexts = []; // what those members signed, for one-time consumption
     let quorumResult;
     let achievedAssurance = 'signed';
     const boundQuorum = () => {
@@ -447,6 +476,7 @@ export function evaluateReliance(input = {}, opts = {}) {
         if (!quorumOk)
             return deny('do_not_rely_quorum_unsatisfied', 'a satisfied EP-QUORUM-v1 bound to this action is required');
         quorumMembers = q.members.map((m) => m.approver);
+        quorumContexts = quorumApprovalContexts(quorum);
         achievedAssurance = 'quorum';
     }
     else if (requiredEvidence.has('class_a_or_quorum')) {
@@ -460,6 +490,7 @@ export function evaluateReliance(input = {}, opts = {}) {
                 return deny('do_not_rely_no_class_a', 'required evidence demands a valid Class-A signoff or quorum, but neither is present');
             checks.assurance = 'quorum';
             quorumMembers = q.members.map((m) => m.approver);
+            quorumContexts = quorumApprovalContexts(quorum);
             achievedAssurance = 'quorum';
         }
     }
@@ -597,6 +628,7 @@ export function evaluateReliance(input = {}, opts = {}) {
         checks.revocation = 'not_required';
     }
     // ── 7. ONE-TIME CONSUMPTION — the authorization must be UNCONSUMED ─────────
+    let unconsumedKeys = null;
     if (requiredEvidence.has('consumption_proof')) {
         // A valid EP-SMT-CONSUME bundle is EVIDENCE a consumption event occurred, so
         // it fails the "still unconsumed" gate; a malformed bundle cannot establish
@@ -618,23 +650,43 @@ export function evaluateReliance(input = {}, opts = {}) {
         if (typeof opts.isConsumed !== 'function') {
             return deny('do_not_rely_already_consumed', 'relying-party consumption state is unavailable');
         }
-        let locallyConsumed;
-        try {
-            locallyConsumed = opts.isConsumed({ receipt_id: receipt.receipt_id ?? null, action_hash: receiptActionHash });
+        const approvalContexts = [...verifiedApprovals.map((approval) => approval.context), ...quorumContexts];
+        if (approvalContexts.length === 0) {
+            return deny('do_not_rely_already_consumed', 'no signed approval to look up in the relying-party consumption state');
         }
-        catch {
-            return deny('do_not_rely_already_consumed', 'relying-party consumption lookup failed');
+        // Ask about the receipt, and about every approval it is built around. Asking
+        // only about the receipt would let one human approval be relied on once per
+        // receipt id, and the receipt id is not something the human signed.
+        const keys = consumptionKeys(receipt, approvalContexts, receiptActionHash);
+        for (const key of keys) {
+            const subject = 'approval_id' in key ? ` for approval ${key.approval_id}` : '';
+            let locallyConsumed;
+            try {
+                locallyConsumed = opts.isConsumed({ ...key });
+            }
+            catch {
+                return deny('do_not_rely_already_consumed', `relying-party consumption lookup failed${subject}`);
+            }
+            if (locallyConsumed !== false) {
+                return deny('do_not_rely_already_consumed', `relying-party consumption state is consumed or indeterminate${subject}`);
+            }
         }
-        if (locallyConsumed !== false) {
-            return deny('do_not_rely_already_consumed', 'relying-party consumption state is consumed or indeterminate');
-        }
+        unconsumedKeys = keys;
         checks.consumption = 'unconsumed';
     }
     else {
         checks.consumption = 'not_required';
     }
     reasons.push('all pinned reliance requirements are satisfied');
-    return { verdict: 'rely', rely: true, reasons, checks, profile: profileMeta };
+    return {
+        verdict: 'rely',
+        rely: true,
+        reasons,
+        checks,
+        profile: profileMeta,
+        // What a relying party that acts on this verdict has to record as used.
+        ...(unconsumedKeys ? { consumption_keys: unconsumedKeys } : {}),
+    };
 }
 /** Structural validation of an EP-RELIANCE-PROFILE-v1. Evaluation gates on this. */
 export function validateRelianceProfile(profile) {

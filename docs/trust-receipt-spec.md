@@ -24,6 +24,10 @@ the format precisely enough to implement a verifier in any language.
 }
 ```
 `anchor` is OPTIONAL. `@version`, `payload`, and `signature` are REQUIRED.
+A receipt without an anchor is complete, and `"anchor": null` means the same. An anchor that is
+present needs all of `leaf_hash`, `merkle_proof` and `merkle_root` (§5): if a member is missing, empty
+or of the wrong type, the receipt is invalid. A verifier MUST NOT skip an incomplete anchor and report
+the receipt as if it had none.
 
 ## 2. Payload
 The payload is application-defined; the signature covers it whole. A receipt that is

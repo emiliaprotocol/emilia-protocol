@@ -8,6 +8,51 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### The official vectors notice a missing safety rule
+
+- `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`
+  from 14 to 21 and `quorum.v1.json` from 24 to 30; the corpus now has 385
+  vectors in the same 21 suites. Before, a verifier could leave out expiry, the
+  named approver, the validity of a key, the approved action or policy,
+  self-approval, the number of approvals, or user presence and still pass. Now
+  each of these rules has a vector in which nothing else is wrong. The vectors
+  published earlier are unchanged, byte for byte.
+- `CONFORMANCE.md` says what passing a vector file shows and what it does not.
+  The former claim "EP-RECEIPT-v1 conformant — vectors v1.0.0" is replaced by one
+  that names the file, the number of vectors and the SHA-256 of the file.
+- What to change: run your verifier against the three files again. A claim made
+  over the earlier files still holds for those files only. The
+  verifiers in this repository passed the new §6.2 and quorum vectors unchanged;
+  the three vectors with an incomplete anchor need their next release.
+
+### An incomplete anchor makes a receipt invalid
+
+- `docs/trust-receipt-spec.md` and `/spec/trust-receipt` say that an anchor needs
+  `leaf_hash`, `merkle_proof` and `merkle_root`, that a receipt with an incomplete
+  one is invalid, and that `null` means no anchor. All verifiers follow the rule;
+  see the changelogs of `packages/verify`, `packages/python-verify` and
+  `packages/go-verify`.
+
+### A stolen operator key verifies nothing
+
+- The federation verifier honours `compromised_at`, `revoked_at` and `status` in
+  an operator's key document; see `packages/verify/CHANGELOG.md`.
+- `/.well-known/ep-keys.json` publishes `retired_at` for a key retired by
+  rotation, so receipts from before a rotation verify again. A key retired for
+  any other reason is published with `status: "compromised"` and `revoked_at`,
+  and without `retired_at`.
+- The `verify-receipt` GitHub Action applies the same rules to the key set it
+  fetches: a key marked as compromised or revoked verifies nothing, and a
+  retired key verifies only receipts with an `issued_at` up to its `retired_at`.
+  A workflow that pins `public-key` is not affected.
+- `fetch_well_known_signer_keys` in `examples/executor_approval_gate.py` leaves
+  out keys that the document marks as compromised, revoked or retired.
+- `conformance/federation.mjs`, the check an operator runs to join, gives its
+  pre-rotation receipt the `issued_at` that the retirement rule needs, and checks
+  the compromised case.
+- What to change: operators follow `docs/FEDERATION-REGISTRY.md` sections 1.2
+  and 5 for keys that were stolen or retired.
+
 ### Action-bearing request bodies (CAID -04 Section 2.4)
 
 - The hospice-claim precheck, execute and reconcile routes read their bodies

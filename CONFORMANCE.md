@@ -12,15 +12,18 @@ to prove it.
 This is the core of the protocol: a signed, offline-verifiable authorization
 receipt. An implementation is **EP-RECEIPT-v1 conformant** if, for every vector
 in [`conformance/vectors/receipts.v1.json`](conformance/vectors/receipts.v1.json),
-its verifier returns `expect.valid`.
+its verifier returns `expect.valid`. That is a statement about this one format
+and these vectors; [what it shows and what it does not](#what-passing-shows-and-what-it-does-not)
+is set out below.
 
 The vectors are an adversarial battery — each one pins a single protocol
 invariant:
 
 | Class | Vectors |
 |---|---|
-| **accept** | minimal receipt · deeply-nested payload (recursive canonicalization) · key-order-independence · valid Merkle anchor |
-| **reject** | unsupported version · missing signature · tampered payload · wrong key · malformed signature · tampered Merkle anchor |
+| **accept** | minimal receipt · deeply-nested payload (recursive canonicalization) · key-order-independence · valid Merkle anchor · `anchor: null` |
+| **reject** | unsupported version · other signature algorithm · missing signature · tampered payload · wrong key · malformed signature |
+| **reject (anchor)** | legacy form · leaf of another receipt · proof that does not reach the root · more than 20 steps · incomplete anchor (empty `leaf_hash`, no `merkle_root`, empty object) |
 
 ### Three cross-language reference verifiers, proven to agree
 
@@ -42,16 +45,16 @@ node conformance/run.mjs
 ```
 
 ```
-EP-RECEIPT-v1                   — 14 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-RECEIPT-v1                   — 21 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-SIGNOFF-v1                   — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-RESOLUTION-v1                — 33 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-QUORUM-v1                    — 24 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-QUORUM-v1                    — 30 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-REVOCATION-v1               — 19 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 semantic — 35 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 real-crypto — 10 vectors JavaScript ✓   Python ✓   Go ✓
 EP-AUTHORITY-DOC-PROOF-JOIN-v1 — 26 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIME-ATTESTATION-v1         —  6 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-TRUST-RECEIPT-v1 (§6.2)     — 16 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-TRUST-RECEIPT-v1 (§6.2)     — 48 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TRUST-RECEIPT-v1 ts-profile —  7 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-PROVENANCE-CHAIN-v1         — 14 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-EVIDENCE-RECORD-v1          —  5 vectors   JavaScript ✓   Python ✓   Go ✓
@@ -64,7 +67,7 @@ EP-SMT-CONSUME-v1              —  6 vectors   JavaScript ✓   Python ✓   Go
 EP-WITNESS-v1                  —  6 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIMESTAMP-PROOF-v1          — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 
-✅ 340 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
+✅ 385 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
    (One team's three-language ports in one repository: a consistency check,
     not independent reimplementations.)
 ```
@@ -228,13 +231,63 @@ refuse unless the caller opts in.
 
 1. Implement `verifyReceipt(document, publicKeyBase64url) → { valid }` for the
    format above.
+   An anchor that is present has to be complete: `leaf_hash` and `merkle_root` are
+   non-empty strings and `merkle_proof` is a list, which may be empty. Otherwise
+   the receipt is invalid. Only an absent anchor or `anchor: null` means that
+   there is none.
 2. Run your verifier against every vector in `receipts.v1.json`; return
    `expect.valid` for each.
 3. Add a runner under `conformance/runners/` and wire it into `conformance/run.mjs`
    so your implementation is proven against the others on every push.
 
 Conformance is self-certified against the published vectors. An implementation
-that passes all vectors may state: **"EP-RECEIPT-v1 conformant — vectors v1.0.0."**
+that passes all of them may state, with its own values:
+
+> **EP-RECEIPT-v1 conformant: 21 of 21 vectors, `receipts.v1.json` with SHA-256 `<digest of the file>`.**
+
+Name the number and the digest. Vectors are added without a new
+`vectors_version`, so "vectors v1.0.0" alone does not say which ones were run,
+and a claim made over 14 vectors stays a claim about those 14.
+
+Do not carry the claim over to another format. A verifier that passes
+`receipts.v1.json` may not call itself conformant for the §6.2 Trust Receipt,
+for EP-SIGNOFF-v1 or for EP-QUORUM-v1, nor simply "EMILIA conformant". Each has
+its own vectors, and each claim names its own file in the same way.
+
+### What passing shows, and what it does not
+
+Passing a vector file shows one thing: this verifier gave the expected answer to
+every input in that file. It is evidence, not proof, about any other input, and
+each file speaks for its own format only.
+
+| File | A verifier that passes it | What it does not show |
+|---|---|---|
+| [`receipts.v1.json`](conformance/vectors/receipts.v1.json) (EP-RECEIPT-v1) | tells a receipt signed by the given key from one that was changed, signed by another key, labelled with another algorithm, or anchored wrongly | Whether anybody approved anything. The format is a signed envelope; it has no rule about approvals, expiry, self-approval or counting people. |
+| [`signoffs.v1.json`](conformance/vectors/signoffs.v1.json) (EP-SIGNOFF-v1) | tells one genuine passkey approval of an exact context from a changed, misdirected or unattended one | Whether that one approval is enough, was still valid, or had been used before. |
+| [`trust-receipt.exec.v1.json`](conformance/vectors/trust-receipt.exec.v1.json) (§6.2 Trust Receipt) | refuses a receipt that breaks one of the rules in the next table | Whether the receipt was used before, whether a key was withdrawn later, in which order people signed, and whether they signed before the action was committed. The additional rules for receipts made from an authorization bundle have no vector. |
+| [`quorum.v1.json`](conformance/vectors/quorum.v1.json) (EP-QUORUM-v1) | refuses a quorum with a signature that is not genuine, a member who signed another action, one person or one key in two seats, the requester as a member, somebody who is not on the roster, too few approvals, a wrong order or chain, an exceeded window, or a missing required algorithm | Whether roster and policy are the right ones. No vector covers a member who signed a refusal, or members who come from different ceremonies. |
+
+These rules of the §6.2 Trust Receipt have a vector, by step of the verification
+algorithm (draft-schrock-ep-authorization-receipts, Section 7.3):
+
+| Step | Refused |
+|---|---|
+| 1. Action hash | the hash of another action |
+| 2. Contexts | an approval of another action · approvals under different policies · a context without a policy or without a person |
+| 3. Signoffs | the key of another person · a key that is unknown, names nobody, is marked compromised, or was not valid when the approval was issued · a signature by another key or over another context · a passkey ceremony without user presence or user verification, for another relying party, on another origin, in a cross-origin frame, or of the wrong type · a pinned passkey answered with a plain signature · one bad signoff beside enough good ones |
+| 4. Separation of duties | the requester as an approver beside a real second one · one person in two seats · fewer approvals than required · a signed refusal or an unknown decision |
+| 5. Log | a receipt changed after logging · a broken inclusion path · another log key · an empty path outside a one-entry log · the legacy tree |
+| 6. Time | signed or committed before the approval was issued, or after it ran out · no commit time |
+
+For every rule named in this table and in the quorum row above it there is a
+vector in which nothing else is wrong. A verifier that lacks the rule accepts that
+vector, so it cannot pass.
+
+No vector file shows that a relying party uses its verifier rightly. It still has
+to pin the right keys, people, origins and roster, use its own clock, compare the
+approved action with the one it is about to carry out, and spend an approval only
+once. Nor does a vector file show who wrote an implementation, or that anybody
+else checked it.
 
 ### Class A (device signoff) conformance — EP-SIGNOFF-v1
 

@@ -54,10 +54,6 @@ SUPPORTED_VERSIONS = ("EP-RECEIPT-v1",)
 #: (docs/trust-receipt-spec.md) shows "ed25519". Any value that is not this one
 #: name is refused.
 RECEIPT_V1_SIGNATURE_ALGORITHM = "Ed25519"
-_RECEIPT_ANCHOR_SHAPE_ERROR = (
-    "Anchor must be an object with a string leaf_hash, "
-    "an array merkle_proof, and a string merkle_root"
-)
 _SAFE_INT = 2 ** 53 - 1
 
 
@@ -190,17 +186,10 @@ def verify_merkle_anchor(leaf_hash: Any, proof: Any, expected_root: Any, v2: boo
     return current == expected_root
 
 
-def _is_receipt_anchor(value: Any) -> bool:
-    """True for a complete anchor object. Checks member types only, not hashes.
-
-    An empty merkle_proof is complete: it is the proof for a one-leaf tree.
-    """
-    return (
-        isinstance(value, dict)
-        and isinstance(value.get("leaf_hash"), str)
-        and isinstance(value.get("merkle_proof"), list)
-        and isinstance(value.get("merkle_root"), str)
-    )
+ANCHOR_INCOMPLETE = (
+    "anchor_incomplete: an anchor must be an object with a string leaf_hash, "
+    "an array merkle_proof and a string merkle_root"
+)
 
 
 @dataclass
@@ -219,7 +208,8 @@ def verify_receipt(
     """Verify an EP-RECEIPT-v1 document against a signer's Ed25519 public key.
 
     Checks version, Ed25519 signature over the canonical payload, and (if
-    present) the Merkle anchor. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
+    present) the Merkle anchor. An anchor that is present but incomplete is
+    invalid, not skipped. For a v2 anchor (alg == EP-MERKLE-v2) the leaf is
     required to equal SHA-256(0x00 || canonical(payload)) — the anchor is bound to
     THIS receipt. By default (and in every production gate) a legacy v1 anchor is
     refused; pass ``allow_legacy_merkle=True`` to verify pre-v2 artifacts
@@ -275,26 +265,24 @@ def verify_receipt(
     except Exception as e:  # noqa: BLE001 - report any decode/key error as a failed check
         return VerifyResult(False, checks, f"Signature verification failed: {e}")
 
-    # The anchor is absent only when the member is missing or None. Any other
-    # value has to be a complete anchor object, or the receipt is refused.
+    # No anchor (absent, or None) is a complete receipt. A receipt that carries
+    # one is valid only if the anchor holds: an unfinished anchor, with a member
+    # missing, empty or of the wrong type, fails like a wrong one. An empty proof
+    # list is complete: it is the path of a one-leaf tree.
     anchor = doc.get("anchor")
-    if anchor is not None and not _is_receipt_anchor(anchor):
-        checks["anchor"] = False
-        return VerifyResult(False, checks, _RECEIPT_ANCHOR_SHAPE_ERROR)
     if anchor is not None:
-        if anchor.get("alg") == MERKLE_V2_ALG:
-            expected_leaf = _leaf_hash_v2(canonicalize(doc["payload"]))
-            checks["anchor"] = (anchor["leaf_hash"] == expected_leaf) and verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"], v2=True
-            )
+        checks["anchor"] = False
+        members = anchor if isinstance(anchor, dict) else {}
+        leaf, proof, root = (members.get(k) for k in ("leaf_hash", "merkle_proof", "merkle_root"))
+        if not (isinstance(leaf, str) and leaf and isinstance(root, str) and root and isinstance(proof, list)):
+            return VerifyResult(False, checks, ANCHOR_INCOMPLETE)
+        if members.get("alg") == MERKLE_V2_ALG:
+            checks["anchor"] = leaf == _leaf_hash_v2(canonicalize(doc["payload"])) \
+                and verify_merkle_anchor(leaf, proof, root, v2=True)
         elif allow_legacy_merkle:
             # Dormant legacy path: pre-v2 anchors verify only on explicit opt-in.
-            checks["anchor"] = verify_merkle_anchor(
-                anchor["leaf_hash"], anchor["merkle_proof"], anchor["merkle_root"]
-            )
-        else:
-            # Default (and every production gate): require EP-MERKLE-v2.
-            checks["anchor"] = False
+            # Without it (and at every production gate) a v1 anchor is refused.
+            checks["anchor"] = verify_merkle_anchor(leaf, proof, root)
 
     valid = checks["version"] and checks["signature"] and checks["anchor"] in (None, True)
     return VerifyResult(valid, checks)
@@ -3018,7 +3006,11 @@ def verify_consumption_proof(bundle: Any) -> dict:
     """Verify a third-party CONSUMPTION proof bundle: a nonce transitioned ABSENT
     -> PRESENT exactly once between two witnessed, append-only-linked heads.
     Mirrors consumption-proof.js verifyConsumptionProof. FAIL-CLOSED with a
-    distinct reason; the ``present`` flag is never inferred."""
+    distinct reason; the ``present`` flag is never inferred.
+
+    It does not know any receipt. A caller that uses it for one MUST require
+    ``bundle["nonce"] == receipt["consumption"]["nonce"]``: a proof about another
+    number says nothing about that receipt."""
     checks = {"non_inclusion": False, "inclusion": False, "consistency": False}
 
     def fail(reason: str) -> dict:
@@ -3823,7 +3815,9 @@ def verify_timestamp_proof(timestamp_proof: Any, expected_digest: Any, pinned_ts
 
     :param timestamp_proof: DER TimeStampToken as base64/base64url str or bytes.
     :param expected_digest: the digest the token MUST timestamp ("sha256:<hex>",
-        bare hex, or raw digest bytes).
+        bare hex, or raw digest bytes). For a receipt, derive it from that receipt
+        (its action hash, leaf hash or checkpoint root); never take it from
+        whoever presents the token.
     :param pinned_tsa_keys: the caller-supplied trust set — a single SPKI-DER key
         (base64/base64url) or PEM, a list of such, or a dict {id: key}. The token
         REFUSES unless its signature verifies under one of these pinned keys.

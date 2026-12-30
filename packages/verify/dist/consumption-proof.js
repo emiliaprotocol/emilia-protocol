@@ -22,9 +22,10 @@
  *   (c) APPEND-ONLY h1 -> h2: h2 is a consistency-proven extension of h1 (reuses
  *       verifyCheckpointConsistency from consistency.js — the SAME EP-MERKLE-v2
  *       branch construction; this module does NOT invent a second Merkle scheme).
- * Together: the nonce went absent -> present exactly once between two heads that
- * are provably the same append-only log. There is no valid bundle in which the
- * nonce is BOTH absent-at-h1 under this log AND was already consumed earlier.
+ * Together: the nonce went absent -> present between two consumption-tree roots,
+ * presented with two heads that are provably the same append-only log. For an
+ * operator whose log records its tree root at each head, there is no bundle in
+ * which the nonce is BOTH absent at h1 AND was already consumed earlier.
  *
  * HONESTY / SCOPE (this is a house rule, stated in code on purpose):
  *   - This module ships BOTH sides at reference level: the VERIFIER
@@ -44,9 +45,12 @@
  *     non-equivocation need a fresh signed head plus independent witnesses /
  *     gossip. See docs/security/TRANSPARENCY-LAYER-DESIGN.md.
  *   - The sparse-tree construction here binds VALUES to leaves. It does NOT by
- *     itself verify the two checkpoints' log SIGNATURES; that is the caller's
- *     job (verifyTrustReceipt checks checkpoint_signature). This function proves
- *     the tree-shaped facts; pass it roots you have independently authenticated.
+ *     itself verify the two checkpoints' log SIGNATURES, and nothing in a bundle
+ *     shows that the log recorded these two tree roots at h1 and h2. Both are the
+ *     caller's job. This function proves the tree-shaped facts; pass it roots you
+ *     have independently authenticated, or anyone can build a bundle.
+ *   - It does not know any receipt. verifyTrustReceipt compares the nonce with
+ *     the one signed in the receipt before a bundle satisfies its check.
  *
  * DOMAIN SEPARATION (reuses EP-MERKLE-v2 branch bytes; adds distinct LEAF bytes):
  *   - Branch  = SHA-256(0x01 || leftHex || rightHex) -> hex   [SAME as EP-MERKLE-v2]
