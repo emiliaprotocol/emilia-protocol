@@ -160,7 +160,9 @@ const addR = (id, expectValid, vec) => RVEC.push({ id, expect: { valid: expectVa
 }
 {
     const s = newSigner();
-    addR('reject_timestamp_with_more_than_nine_fractional_digits', false, {
+    // RFC 3339 allows any number of fraction digits. A signed revocation is never
+    // ignored because its clock was more precise than the verifier.
+    addR('accept_timestamp_with_more_than_nine_fractional_digits', true, {
         target: TARGET,
         revocation: revStatement({ signer: s, revokedAt: '2026-06-20T12:00:00.1234567890Z' }),
         revoker_keys: pinR(s),
@@ -192,7 +194,7 @@ for (const vector of RVEC) {
 const revSuite = {
     suite: 'EP-REVOCATION-v1',
     profile: 'Executable revocation-statement vectors (real Ed25519, closed schema, full digest-derived revoker key identifiers, exact-pinned historical-v1 compatibility). Conformance requires the complete typed valid/check/reason/input/result-digest expectation.',
-    vectors_version: '2.3.0',
+    vectors_version: '2.4.0',
     count: RVEC.length,
     vectors: RVEC,
 };

@@ -61,6 +61,13 @@ What to change: leave a date out, or set it to `null`, when there is no limit.
 
 What to change: write times as `Date.prototype.toISOString()` does.
 
+### Security: a signed revocation is honored however precise its clock
+
+- `verifyRevocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
 ### Security: a misplaced value is refused, never thrown
 
 - `verifyProvenanceOffline`, `verifyProvenanceOfflineV2` and `verifyTrustReceipt`

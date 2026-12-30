@@ -1,7 +1,7 @@
 {
   "suite": "EP-REVOCATION-v1",
   "profile": "Executable revocation-statement vectors (real Ed25519, closed schema, full digest-derived revoker key identifiers, exact-pinned historical-v1 compatibility). Conformance requires the complete typed valid/check/reason/input/result-digest expectation.",
-  "vectors_version": "2.3.0",
+  "vectors_version": "2.4.0",
   "count": 19,
   "vectors": [
     {
@@ -886,27 +886,24 @@
       }
     },
     {
-      "id": "reject_timestamp_with_more_than_nine_fractional_digits",
+      "id": "accept_timestamp_with_more_than_nine_fractional_digits",
       "expect": {
-        "valid": false,
+        "valid": true,
         "checks": {
           "version": true,
           "structure": true,
           "target_bound": true,
           "revoker_key_pinned": true,
           "revoker_key_bound": true,
-          "revoked_at_present": false,
-          "effective_at_or_before_T": false,
+          "revoked_at_present": true,
+          "effective_at_or_before_T": true,
           "revoker_signature_valid": true,
           "signature_binds_statement": true
         },
-        "reasons": [
-          "revoked_at_present",
-          "effective_at_or_before_T"
-        ],
+        "reasons": [],
         "target_digest": "sha256:a575168bd231dd291fba548b2d8d28faeb71c0ca6279082391e0934b5d74c41a",
         "revocation_digest": "sha256:ddf2919e885e5269dc059c0b88da901576d73a19f68e4fe81bd6fc68af4f7ee9",
-        "result_digest": "sha256:ea1f9a1d018f1542809a9f7220a4ed3057a6a8cbdd613dbfe6b9a4468c5db648"
+        "result_digest": "sha256:c2a631f32e37a47f6562132919d47b73ad0c5c19f82ca2490a355d36f2245061"
       },
       "target": {
         "target_type": "receipt",

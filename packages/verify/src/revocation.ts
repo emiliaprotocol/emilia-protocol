@@ -24,6 +24,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize } from './index.js';
+import { parseInstant } from './instant.js';
 import {
   verifyAgileSignatureSet,
   ML_DSA_65_PUBLIC_KEY_BYTES,
@@ -32,7 +33,6 @@ import {
 
 export const REVOCATION_VERSION = 'EP-REVOCATION-v1';
 const TARGET_TYPES = Object.freeze(['receipt', 'commit', 'delegation']);
-const RFC3339_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const STATEMENT_KEYS = new Set([
   '@version', 'target_type', 'target_id', 'action_hash', 'revoker_id',
   'revoked_at', 'reason', 'proof',
@@ -76,24 +76,11 @@ const hexOf = (h: unknown): string => {
   return /^[0-9a-f]{64}$/.test(s) ? s : '';
 };
 
-function instantMs(value: unknown): number {
-  if (typeof value !== 'string') return NaN;
-  const match = value.match(RFC3339_INSTANT);
-  if (!match) return NaN;
-  const [, y, mo, d, h, mi, s, , oh, om] = match;
-  const calendar = new Date(0);
-  calendar.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
-  calendar.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  if (calendar.toISOString().slice(0, 19) !== `${y}-${mo}-${d}T${h}:${mi}:${s}`) return NaN;
-  if (oh !== undefined && (Number(oh) > 23 || Number(om) > 59)) return NaN;
-  return Date.parse(value);
-}
-
 function decisionTimeMs(value: unknown): number {
   if (value === undefined) return Date.now();
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
-  return instantMs(value);
+  return parseInstant(value);
 }
 
 // The fixed SIGNED_FIELDS set, independently recomputed by the verifier so a
@@ -262,7 +249,7 @@ export function verifyRevocation(target: RevocationTarget | null | undefined, st
     fail('signature_binds_statement', 'reason must be a string or null');
   }
 
-  const revokedAtMs = instantMs(statement.revoked_at);
+  const revokedAtMs = parseInstant(statement.revoked_at);
   if (!Number.isFinite(revokedAtMs)) {
     fail('revoked_at_present', 'revoked_at is absent or not a well-formed RFC 3339 instant');
   }
@@ -627,7 +614,7 @@ export async function verifyRevocationV2(
 
   // 7. Effective-time anchor: identical to v1. A terminal revocation never
   //    ages out; only a future effective instant is refused.
-  const revokedAtMs = instantMs(statement.revoked_at);
+  const revokedAtMs = parseInstant(statement.revoked_at);
   if (!Number.isFinite(revokedAtMs)) {
     fail('revoked_at_present', 'revoked_at is absent or not a well-formed RFC 3339 instant');
   }

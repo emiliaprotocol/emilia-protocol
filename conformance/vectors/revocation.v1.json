@@ -102,12 +102,6 @@
       "title": "Structured revoker_id must not become a map key or crash",
       "attack": "revoker_id is an object rather than a non-empty string. The verifier must refuse without indexing a trust map with an unvalidated value and without throwing.",
       "expected": { "valid": false, "failing_check": "revoker_key_pinned" }
-    },
-    {
-      "id": "q_timestamp_over_precision",
-      "title": "More than nine fractional timestamp digits",
-      "attack": "revoked_at carries ten fractional digits. All implementations enforce the same one-to-nine-digit RFC 3339 profile rather than accepting language-specific parser extensions.",
-      "expected": { "valid": false, "failing_check": "revoked_at_present" }
     }
   ],
   "must_accept": [
@@ -133,6 +127,12 @@
       "id": "z4_historical_v1_key_label_exact_pin",
       "title": "Historical v1 local key label remains valid only under the exact pinned SPKI",
       "shape": "A previously emitted EP-REVOCATION-v1 statement carries a bounded local revoker_key_id such as rk1. The proof public key is non-empty, parseable Ed25519 SPKI, and exactly equals the relying-party pin; an optional pin key_id exactly repeats rk1. This narrow compatibility path preserves deployed v1 artifacts without trusting a truncated digest or a self-asserted key.",
+      "expected": { "valid": true }
+    },
+    {
+      "id": "z5_long_fraction_is_honored",
+      "title": "More than nine fractional timestamp digits",
+      "shape": "A genuine, pinned, exactly-bound revocation whose revoked_at carries ten fractional digits. RFC 3339 allows any number of them. Every implementation reads the instant to the millisecond and honors the revocation; ignoring it would leave a revoked target acceptable.",
       "expected": { "valid": true }
     }
   ]

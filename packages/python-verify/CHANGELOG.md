@@ -50,6 +50,13 @@ What to change: leave a date out, or set it to `None`, when there is no limit.
   as in the other languages. `EP-RESOLUTION-BME04-v1` keeps the narrower form its
   contract states.
 
+### Security: a signed revocation is honored however precise its clock
+
+- `verify_revocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
 ### Security: a misplaced value is refused, never raised
 
 - `verify_provenance_offline` and `verify_trust_receipt` return a refusal for a

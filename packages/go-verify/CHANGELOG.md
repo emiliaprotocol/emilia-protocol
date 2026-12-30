@@ -47,6 +47,13 @@ time and an offset. Leave a date out, or set it to null, when there is no limit.
   nanoseconds, and no longer stop at nine fraction digits.
   `EP-RESOLUTION-BME04-v1` keeps the narrower form its contract states.
 
+### Security: a signed revocation is honored however precise its clock
+
+- `VerifyRevocation` accepts a `revoked_at` with more than nine fraction digits, as RFC 3339
+  allows. All three languages used to call such a statement malformed, and so
+  ignored a genuine revocation. The time is read to the millisecond. The spec, the
+  JSON Schema and the vectors say the same.
+
 ### Security: a misplaced value in a delegation chain is refused
 
 - `VerifyProvenanceOffline` refuses a `delegation_chain` that is present but is not

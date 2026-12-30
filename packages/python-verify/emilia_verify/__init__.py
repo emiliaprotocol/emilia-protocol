@@ -980,10 +980,7 @@ def verify_revocation(target: Any, statement: Any, opts: Optional[dict] = None) 
     if statement.get("reason") is not None and not isinstance(statement.get("reason"), str):
         fail("signature_binds_statement", "reason must be a string or null")
 
-    # EP-REVOCATION-v1 admits at most nine fraction digits here.
-    revoked_at = statement.get("revoked_at")
-    over_precise = isinstance(revoked_at, str) and _re.search(r"\.[0-9]{10}", revoked_at) is not None
-    revoked_ms = None if over_precise else _instant_ms(revoked_at)
+    revoked_ms = _instant_ms(statement.get("revoked_at"))
     if revoked_ms is None:
         fail("revoked_at_present", "revoked_at absent or malformed")
 
