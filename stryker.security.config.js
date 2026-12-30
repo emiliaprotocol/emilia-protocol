@@ -79,7 +79,7 @@ const config = {
     mutationRange(
       'packages/gate/src/observed-action.ts',
       'function ownField(container: unknown, field: PropertyKey): FieldRead {',
-      'names: () => new Set([claim, action]',
+      '...(isPlainObject(action) ? Reflect.ownKeys(action as object) : []),',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
