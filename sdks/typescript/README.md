@@ -702,11 +702,21 @@ console.log(`${stats.mcp_tools} MCP tools`);
 
 #### `ep.health()`
 
-Health check.
+Readiness check. It resolves only when the API is ready. When the API is not ready it answers `503`, and `ep.health()` throws an `EPError` like any other failed request (see [Error Handling](#error-handling)). The error does not carry the response body, `{"status":"not_ready"}`, so check `err.status`.
 
 ```typescript
-const health = await ep.health();
-console.log(health.status); // "ok"
+import { EPError } from '@emilia-protocol/sdk';
+
+try {
+  const health = await ep.health();
+  console.log(health.status); // "ready"
+} catch (err) {
+  if (err instanceof EPError && err.status === 503) {
+    console.error('The API is not ready');
+  } else {
+    throw err;
+  }
+}
 ```
 
 ---

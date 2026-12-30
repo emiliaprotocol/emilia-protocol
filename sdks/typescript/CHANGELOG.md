@@ -12,6 +12,9 @@
   `approvals_counted`, `approval_refusal` and the list of approvals in the
   evidence packet. `receipt_status` is `approved_pending_consume` only when
   everyone who must approve has.
+- Correct what the README and the method comment say about `health()`. It
+  resolves with status `ready`, not `ok`, and throws an `EPError` with HTTP
+  status 503 when the API is not ready. The code is unchanged.
 
 ## 0.11.1 (2026-10-04)
 

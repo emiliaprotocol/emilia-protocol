@@ -11,7 +11,7 @@
 - Supabase: local instance via `supabase start` or a dedicated dev project
 - Rate limiting: in-memory fallback (does not persist across restarts, does not work across multiple instances)
 - Commit signing: ephemeral key auto-generated if `EP_COMMIT_SIGNING_KEY` is not set
-- Missing required env vars produce console warnings but do not block startup (`assertServerEnv` in `lib/env.js` logs instead of throwing)
+- Missing env vars do not block startup, and nothing reports them at startup. Each feature handles its own missing variables when it is first used (see [Fail Modes by Environment](#fail-modes-by-environment))
 - Write guard is active (same enforcement as production)
 - `EP_AUTO_SUBMIT_SECRET`: if not set, auto-submit requests are rejected with 401
 
@@ -43,9 +43,9 @@ npm run dev
 
 **Characteristics**:
 - `NODE_ENV=production`
-- `assertServerEnv()` throws on missing required variables (hard failure)
-- `EP_COMMIT_SIGNING_KEY` is required (fatal error if absent)
-- `EP_COMMIT_SIGNING_KEYS` must be valid JSON if set (fatal error if malformed)
+- Missing required variables do not block startup: `assertServerEnv()` in `lib/env.ts` throws on them, but nothing calls it. `GET /api/health` returns `503` when a variable it checks is missing (see [HEALTH_PROBES.md](HEALTH_PROBES.md))
+- `EP_COMMIT_SIGNING_KEY` is required. Without it the application starts, but signing fails when it is first used
+- `EP_COMMIT_SIGNING_KEYS` must be valid JSON if set. If it is not, the application starts, but signing fails and `GET /api/health` does not detect it
 - Rate limiting: Upstash Redis (distributed across all serverless instances)
 - Write-sensitive rate limit categories (`submit`, `protocol_write`, `dispute_write`, `report_write`, `register`, `anchor`, `cloud_write`, `cloud_admin`) fail-closed if Redis is unavailable (return 503 rather than allowing unthrottled writes)
 - Read rate limits fail-open if Redis is unavailable (availability over throttling)
@@ -83,12 +83,12 @@ npm run dev
 ### Missing `EP_COMMIT_SIGNING_KEY`
 
 - **Development**: Ephemeral key generated. Commits are signed but not verifiable across restarts.
-- **Production**: Fatal startup error. Application does not start.
+- **Production**: The application starts. `GET /api/live` returns `200`, and `GET /api/health` returns `503` with `{"status":"not_ready"}`. Signing fails when it is first used: issuing a commit, or verifying an active one, returns `500`. Evidence packets for trust receipts are still returned, but unsigned (`"signed": false`).
 
 ### Missing `UPSTASH_REDIS_REST_URL`
 
 - **Development**: Rate limiting uses in-memory sliding window. Works for a single process. State is lost on restart.
-- **Production**: Same fallback, but rate limit state is per-serverless-instance. Effectively no global rate limiting. `GET /api/health` returns `503` with `{"status":"not_ready"}`, because production readiness requires Redis.
+- **Production**: Almost every write route is refused. A request in a fail-closed category (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`), such as `POST /api/handshake`, gets `429` from the first request on, not the `503` it gets when Redis is configured but unreachable. Other categories, including `read`, use the same fallback as development, counted per serverless instance, so they have effectively no global limit. `GET /api/health` returns `503` with `{"status":"not_ready"}`, because readiness requires Redis to be configured.
 
 ### Missing `EP_AUTO_SUBMIT_SECRET`
 
