@@ -137,11 +137,19 @@ Filter application logs by `_ep_telemetry` to isolate protocol write events from
 
 **Why**: The procedural justice layer (`lib/procedural-justice.js`) detects abuse patterns.
 
+A report or a dispute is refused (`rate_limit`, `429`) only for what its filer
+did. What others did refuses nothing: the request is accepted, and a warning
+`Accepted, for operator review` with the pattern is logged (`flag_for_review`).
+Otherwise an entity could silence reports about itself and disputes against it.
+When the address of a reporter is unknown, no daily limit per address applies.
+Self-hosted: set `EP_TRUSTED_CLIENT_IP_HEADER`. Without it all callers share the
+hourly limits above.
+
 **Patterns to monitor** (from `ABUSE_PATTERNS`):
 
 | Pattern | Threshold | Action |
 |---|---|---|
-| `repeated_identical_reports` | 5 identical reports in 24h | `rate_limit` |
+| `repeated_identical_reports` | 5 reports of one type about one entity from same IP in 24h | `rate_limit` |
 | `brigading` | 10 reports against same entity in 24h | `flag_for_review` |
 | `ip_report_flooding` | 10 reports from same IP in 24h | `rate_limit` |
 | `retaliatory_filing` | Dispute filed against entity that recently filed against filer | `flag_for_review` |
@@ -293,6 +301,8 @@ All EP telemetry logs are JSON with `_ep_telemetry: true`. Configure your log ag
 3. Create a saved search for `_ep_telemetry: true`
 4. Create a separate saved search for `WRITE_DISCIPLINE_VIOLATION`
 5. Create a separate saved search for `EVENT_PERSISTENCE_FAILED`
+
+An error passed to the logger adds `name`, `message`, `code`, `status`, `cause`, `errors` and `stack` to its log line, or nests them under the key it was passed as. Causes are followed for at most three levels, messages are cut at 500 characters and stacks at eight frames. Other properties of an error are not logged. Text that matches a known secret pattern is replaced with `[REDACTED]` on every line.
 
 ### Vercel Log Drain
 

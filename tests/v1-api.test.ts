@@ -2046,6 +2046,7 @@ describe('GET /api/v1/trust-receipts/:id/evidence', () => {
     ];
     mockGetGuardedClient.mockReturnValue(makeSupabase({
       audit_events: { resolve: { data: events, error: null } },
+      revoked_commit_keys: { resolve: { data: [], error: null } },
     }));
     const res = await readEvidence(req(), { params: Promise.resolve({ receiptId: 'tr_signed' }) });
     expect(res.status).toBe(200);
@@ -2738,6 +2739,105 @@ describe('POST /api/v1/trust-receipts/:id/execution', () => {
       { event_type: 'guard.trust_receipt.executed', after_state: {} },
     ]);
     expect((await attestExecution(req({ executed_action: EXECUTED, executing_system: 's' }), P)).status).toBe(409);
+  });
+
+  describe('a report that states values instead of the canonical action', () => {
+    /**
+     * A consumed payment receipt. `inserted` lists what requests add to the audit log. No
+     * request sees what another one added, as when two arrive at once.
+     */
+    function consumedPayment(binding: unknown = HIGH_RISK_BINDING) {
+      const inserted: any[] = [];
+      const events = [
+        created({ after_state: { action_hash: HIGH_RISK_HASH, execution_binding: binding } }),
+        { event_type: 'guard.trust_receipt.consumed', after_state: { consumed_by_system: 'payments_core' } },
+      ];
+      const query: any = {
+        select: () => query, eq: () => query, order: () => query,
+        insert: async (row: any) => {
+          if (inserted.some(({ id }) => id === row.id)) return { error: { code: '23505' } };
+          inserted.push(row);
+          return { error: null };
+        },
+        then: (resolve: any) => resolve({ data: events, error: null }),
+      };
+      mockGetGuardedClient.mockReturnValue({ from: () => query });
+      authedAs('sys');
+      return inserted;
+    }
+    const report = (observed_action: unknown) => attestExecution(req({ observed_action }), P);
+
+    it('records which values are as approved and which are not stated', async () => {
+      const inserted = consumedPayment();
+      const { target_resource_id, amount } = HIGH_RISK_EXECUTED;
+      const res = await report({ target_resource_id, amount });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ status: 'executed', binding_status: 'partly_stated', as_approved: ['target_resource_id', 'amount'] });
+      expect(body.not_stated).toContain('currency');
+      // No canonical action was reported, so no hash of one may be claimed.
+      expect(body).not.toHaveProperty('executed_action_hash');
+      expect(inserted).toMatchObject([{
+        event_type: 'guard.trust_receipt.executed',
+        after_state: { executed_action_hash: null, binding_status: 'partly_stated', executing_system: 'payments_core', stated_values: { target_resource_id, amount } },
+      }]);
+    });
+
+    it.each([
+      ['a value that differs', { amount: 75000 }, ['amount']],
+      ['a value the approval does not name', { amount: HIGH_RISK_EXECUTED.amount, iban: 'DE02120300000000202051' }, ['iban']],
+    ])('records %s as drift', async (_case, stated, different) => {
+      const inserted = consumedPayment();
+      const res = await report(stated);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ type: expect.stringContaining('execution_binding_mismatch'), binding_status: 'drift', different });
+      expect(inserted).toMatchObject([{ event_type: 'guard.trust_receipt.execution_drift', after_state: { different, stated_values: stated } }]);
+    });
+
+    // A receipt takes one report. A slip in its form must not use that one up.
+    it.each([
+      ['no value', {}, undefined, /states no value/],
+      ['only empty values', { amount: null }, undefined, /states no value/],
+      ['an unknown member', { amount: 1, amonut: 2 }, undefined, /does not know: amonut/],
+      ['a member of Object.prototype', JSON.parse('{"__proto__": 1}'), undefined, /does not know: __proto__/],
+      ['another type', { amount: '82000' }, undefined, /amount must be a number, as in the approved action/],
+      ['a currency in another form', { currency: 'usd' }, undefined, /currency must be a three-letter uppercase code/],
+      ['an empty text', { target_resource_id: '' }, undefined, /target_resource_id is empty\. Leave out what is not known\./],
+      ['a receipt that keeps no approved values', { amount: 1 }, null, /keeps no approved values/],
+    ])('refuses %s before anything is recorded', async (_case, stated, binding, detail) => {
+      const inserted = consumedPayment(binding);
+      const res = await report(stated);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ type: expect.stringContaining('invalid_observed_action'), detail: expect.stringMatching(detail) });
+      expect(inserted).toEqual([]);
+    });
+
+    it.each([
+      ['two differences', { observed_action: { amount: 1 } }, { observed_action: { amount: 2 } }],
+      ['a difference and a match', { observed_action: { amount: 1 } }, { observed_action: { amount: HIGH_RISK_EXECUTED.amount } }],
+      ['a report with the canonical action and one without', { observed_action: { amount: 1 } },
+        { executed_action: HIGH_RISK_EXECUTED, observed_action: HIGH_RISK_EXECUTED, executing_system: 'payments_core' }],
+    ])('keeps the first of %s that arrive at once', async (_case, first, second) => {
+      const inserted = consumedPayment();
+      expect((await attestExecution(req(first), P)).status).toBe(409);
+      const res = await attestExecution(req(second), P);
+      expect(res.status).toBe(409);
+      expect((await res.json()).type).toContain('execution_already_attested');
+      expect(inserted).toMatchObject([{ after_state: { stated_values: first.observed_action } }]);
+      expect(inserted[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    });
+
+    it('says in a report with the canonical action, too, what the executor did not observe', async () => {
+      const inserted = consumedPayment();
+      const res = await attestExecution(req({
+        executed_action: HIGH_RISK_EXECUTED, observed_action: { amount: HIGH_RISK_EXECUTED.amount }, executing_system: 'payments_core',
+      }), P);
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ binding_status: 'match', as_approved: ['amount'] });
+      expect(body.not_stated).toContain('currency');
+      expect(inserted[0].after_state.not_stated).toEqual(body.not_stated);
+    });
   });
 
   it('refuses execution attestation from a different organization even when the receipt id is known', async () => {

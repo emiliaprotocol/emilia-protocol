@@ -58,11 +58,13 @@ export function epDbError(
   error: unknown,
   logContext?: string | null,
 ): NextResponse {
-  const err = error as { message?: string; detail?: string; code?: string } | null | undefined;
+  const err = error as { message?: string; detail?: string; details?: string; code?: string } | null | undefined;
   logger.error(`[${logContext || code}] datastore error`, {
     code,
     message: err?.message ?? String(error),
-    detail: err?.detail ?? null,
+    // supabase-js puts the reason of an unreachable database in `details`, with
+    // an empty code. Beside a real SQL code, `details` can quote row values.
+    detail: err?.detail ?? (err?.code ? null : err?.details) ?? null,
     dbCode: err?.code ?? null,
   });
   return epProblem(status, code, 'The request could not be completed due to a server-side error.');
@@ -77,8 +79,25 @@ export const EP_ERRORS = {
   CONFLICT: (reason?: string | null, details?: unknown): NextResponse => epProblem(409, 'conflict', reason, details ? { details } : {}),
   RATE_LIMITED: (): NextResponse => epProblem(429, 'rate_limited', 'Rate limit exceeded. Try again later.'),
   INTERNAL: (): NextResponse => epProblem(500, 'internal_error', 'Internal server error'),
+  // The key could not be looked up (authenticateRequest() answers status 503).
+  // Never report that as an invalid key: the caller would replace one that works.
+  AUTH_UNAVAILABLE: (): NextResponse => epProblem(503, 'auth_service_unavailable', 'Authentication service unavailable'),
+  // Trust data could not be read (TrustEvaluationError). Never report that as a
+  // missing entity: nobody knows whether it is missing.
+  TRUST_UNAVAILABLE: (): NextResponse => epProblem(503, 'trust_evaluation_unavailable', 'Trust evaluation is temporarily unavailable. Try again later.'),
   GONE: (reason?: string | null): NextResponse => epProblem(410, 'gone', reason),
 };
+
+/**
+ * Thrown when nobody could look an API key up. Routes answer
+ * EP_ERRORS.AUTH_UNAVAILABLE(); a route that forgets to still refuses the caller.
+ */
+export class AuthUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('Authentication service unavailable', { cause });
+    this.name = 'AuthUnavailableError';
+  }
+}
 
 // ── Trust-critical error classes ─────────────────────────────────────────────
 // These are thrown (not returned) when trust-bearing operations fail.
@@ -103,6 +122,20 @@ export class ProtocolWriteError extends Error {
     this.code = code;
     if (cause) this.cause = cause;
   }
+}
+
+/** Codes of protocolWrite() whose message is written for the caller. */
+const MESSAGE_FOR_CALLER = new Set(['VALIDATION_ERROR', 'ABUSE_DETECTED']);
+
+/**
+ * The HTTP answer to an error that protocolWrite() threw, with the status that
+ * docs/api/ERRORS.md gives it. The message of other errors can carry details of
+ * the database, so the caller gets only the code.
+ */
+export function protocolWriteProblem(err: unknown, action: string): NextResponse {
+  if (!(err instanceof ProtocolWriteError)) return EP_ERRORS.INTERNAL();
+  return epProblem(err.status, err.code.toLowerCase(),
+    MESSAGE_FOR_CALLER.has(err.code) ? err.message : `${action} failed`);
 }
 
 /**

@@ -41,7 +41,7 @@ Behavior:
 
 | Call | Decision |
 |---|---|
-| money/external `mcp__*` tool (pay, wire, send, publish, delete, …) that does more than read | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
+| money/external `mcp__*` tool (pay, buy, book, wire, send, publish, delete, …) that does more than read | mint receipt → device signoff → `allow` only on a real signature; `deny` on rejection, if policy denies the call, or if the approval was already used; `ask` if policy requires no signoff, and on timeout/error (**fail-closed**) |
 | `mcp__*` tool that makes a commitment, or changes who may do what, a limit, a key, pay or where something is sent (`sign_contract`, `add_approver`, `raise_credit_limit`, `create_api_key`, `update_webhook_url`, …) | `ask` (never sent to the policy engine, which has no action type for it) |
 | destructive `Bash` (`rm -r`, `git push --force`, `terraform apply`, `kubectl delete`, `aws … delete`, …) | `ask` (never sent to the policy engine) |
 | everything else | passes through untouched |
@@ -102,12 +102,19 @@ somebody earns (`set_salary`). It needs such a word and a verb that changes
 something, so `list_roles` and `get_api_key` pass. `add_user`, `update_contact` and
 `share_file` pass too, because they are routine.
 
+## Tools that spend money
+
+Held as well is a tool that spends, lends or gives away money under a name without
+"pay": `buy_token`, `checkout`, `book_flight`, `deposit_funds`, `approve_loan`,
+`leave_tip`. Harmless twins of these words pass: `git_checkout`, `book_meeting`,
+`reorder_list`.
+
 ## Tools that only read
 
 A tool only reads if the first verb of its own name does, and nothing after that
-verb acts. `get_invoice`, `list_orders` and `mcp__postgres__list_tables` pass,
-although "invoice", "order" and "post" are words the guard looks for. `list_delete`
-is held, and so is `validate_invoice`, because some systems post an invoice by
-validating it.
+verb acts. `get_invoice`, `list_orders`, `grid_get_orders` and
+`mcp__postgres__list_tables` pass, although "invoice", "order" and "post" are words
+the guard looks for. `list_delete` is held, and so is `validate_invoice`, because
+some systems post an invoice by validating it.
 
 Apache-2.0 · [emiliaprotocol.ai](https://www.emiliaprotocol.ai)

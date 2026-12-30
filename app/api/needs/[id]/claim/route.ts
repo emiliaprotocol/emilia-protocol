@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityDbId, authEntityScore } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { logger } from '../../../../../lib/logger.js';
 
 /**
@@ -20,6 +20,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -33,9 +34,10 @@ export async function POST(
       .from('needs')
       .select('*')
       .eq('need_id', id)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !need) {
+    if (fetchError) return epDbError(503, 'need_lookup_failed', fetchError, 'needs/claim');
+    if (!need) {
       return epProblem(404, 'need_not_found', 'Need not found');
     }
 
@@ -104,9 +106,10 @@ export async function POST(
       .eq('id', need.id)
       .eq('status', 'open') // optimistic lock
       .select()
-      .single();
+      .maybeSingle();
 
-    if (claimError || !claimed) {
+    if (claimError) return epDbError(503, 'need_claim_failed', claimError, 'needs/claim');
+    if (!claimed) {
       return epProblem(409, 'need_already_claimed', 'Need was already claimed by another entity');
     }
 
@@ -125,6 +128,7 @@ export async function POST(
     });
   } catch (err) {
     logger.error('Need claim error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return epProblem(500, 'internal_error', 'Internal server error');
   }
 }

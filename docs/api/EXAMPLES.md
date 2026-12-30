@@ -46,7 +46,7 @@ POST /api/handshake
 ```json
 {
   "mode": "basic",
-  "policy_id": "standard",
+  "policy_id": "<policy_id from GET /api/handshake-policies>",
   "parties": [
     { "role": "initiator", "entity_ref": "acme-tools" },
     { "role": "verifier", "entity_ref": "ep-system" }
@@ -63,8 +63,9 @@ Response (201):
   "handshake_id": "hs_a1b2c3d4",
   "status": "initiated",
   "mode": "basic",
-  "policy_id": "standard",
-  "policy_hash": "sha256:e3b0c44298fc...",
+  "policy_id": "<policy_id from GET /api/handshake-policies>",
+  "action_hash": "b32e054c2afc...",
+  "policy_hash": "45847e40f0e5...",
   "action_type": "install",
   "resource_ref": "npm:acme-widget@1.2.0",
   "binding": {
@@ -127,8 +128,15 @@ Response (201):
 POST /api/handshake/hs_a1b2c3d4/verify
 ```
 
+A handshake is verified once. A value that is missing or wrong rejects it for good.
+
 ```json
-{}
+{
+  "nonce": "<binding.nonce from the answer that started the handshake>",
+  "action_hash": "<action_hash from the same answer>",
+  "policy_hash": "<policy_hash from the same answer>",
+  "payload": {}
+}
 ```
 
 Response (200):
@@ -138,10 +146,8 @@ Response (200):
   "handshake_id": "hs_a1b2c3d4",
   "outcome": "accepted",
   "reason_codes": [],
-  "binding_consumed": true,
-  "consumed_at": "2025-01-01T00:01:30.000Z",
-  "consumed_by": "acme-tools",
-  "consumed_for": "handshake_verified:hs_a1b2c3d4"
+  "assurance_achieved": null,
+  "policy_version": "<policy_id>"
 }
 ```
 
@@ -203,7 +209,7 @@ POST /api/handshake
 ```json
 {
   "mode": "mutual",
-  "policy_id": "standard",
+  "policy_id": "<policy_id from GET /api/handshake-policies>",
   "parties": [
     { "role": "initiator", "entity_ref": "vendor-corp" },
     { "role": "responder", "entity_ref": "buyer-inc" }
@@ -283,6 +289,15 @@ Response (201): Presentation with `issuer_status: "authority_signature_valid"`, 
 
 ```
 POST /api/handshake/hs_m1m2m3m4/verify
+```
+
+```json
+{
+  "nonce": "<binding.nonce from the answer that started the handshake>",
+  "action_hash": "<action_hash from the same answer>",
+  "policy_hash": "<policy_hash from the same answer>",
+  "payload": {}
+}
 ```
 
 Response (200): `outcome: "accepted"`, binding consumed.
@@ -435,7 +450,7 @@ POST /api/handshake
 ```json
 {
   "mode": "delegated",
-  "policy_id": "standard",
+  "policy_id": "<policy_id from GET /api/handshake-policies>",
   "parties": [
     { "role": "initiator", "entity_ref": "alice" },
     { "role": "delegate", "entity_ref": "alice-bot" }
@@ -480,6 +495,15 @@ Response (201): Presentation with delegation claims verified.
 
 ```
 POST /api/handshake/hs_d1d2d3d4/verify
+```
+
+```json
+{
+  "nonce": "<binding.nonce from the answer that started the handshake>",
+  "action_hash": "<action_hash from the same answer>",
+  "policy_hash": "<policy_hash from the same answer>",
+  "payload": {}
+}
 ```
 
 Response (200): `outcome: "accepted"`. Delegation scope and expiry validated as part of the verification pipeline (step 9 in HANDSHAKE.md).

@@ -11,7 +11,7 @@ EMILIA Gate Cloud is the managed control plane for teams that want the fastest p
 - audit exports
 - tenant administration
 - rollout controls and environment separation
-- observability and alerting
+- observability (alerting is planned)
 
 ## Why teams buy it
 

@@ -49,7 +49,9 @@ vi.mock('../lib/delegation.js', () => ({
 }));
 
 vi.mock('../lib/env.js', () => ({
-  getCommitSigningConfig: () => ({ signingKey: null, isProduction: false, trustedKeys: null }),
+  DEFAULT_SIGNING_KEY_ID: 'ep-signing-key-1',
+  getCommitSigningConfig: () => ({ signingKeyId: 'ep-signing-key-1', signingKey: null, isProduction: false, trustedKeys: null }),
+  signingKeyIdConflict: () => null,
   getKeyCustodyConfig: () => ({
     mode: 'local-dev',
     keyId: null,
@@ -287,72 +289,6 @@ describe('Operational Failure Modeling', () => {
       );
     });
 
-    it('protocol event append fails gracefully (non-truth-bearing) but logs', async () => {
-      const makeFullChain = (overrides = {}) => {
-        const chain = {};
-        for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'in', 'contains', 'order', 'limit', 'or', 'lt', 'gte', 'is']) {
-          chain[m] = vi.fn().mockReturnValue(chain);
-        }
-        chain.single = vi.fn().mockResolvedValue({ data: null, error: null });
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        Object.assign(chain, overrides);
-        return chain;
-      };
-
-      const client = {
-        from: vi.fn((table) => {
-          if (table === 'protocol_events') {
-            return {
-              insert: vi.fn().mockRejectedValue(new Error('relation "protocol_events" does not exist')),
-            };
-          }
-          if (table === 'receipts') {
-            return makeFullChain({
-              single: vi.fn().mockResolvedValue({
-                data: {
-                  receipt_id: 'r-1', entity_id: 'ent-1', submitted_by: 'other-ent',
-                  bilateral_status: 'pending_confirmation', confirmation_deadline: null,
-                },
-                error: null,
-              }),
-              maybeSingle: vi.fn().mockResolvedValue({
-                data: {
-                  receipt_id: 'r-1',
-                  bilateral_status: 'confirmed',
-                  provenance_tier: 'bilateral',
-                },
-                error: null,
-              }),
-            });
-          }
-          if (table === 'entities') {
-            return makeFullChain({
-              single: vi.fn().mockResolvedValue({
-                data: ENTITY_DATA,
-                error: null,
-              }),
-            });
-          }
-          return makeFullChain();
-        }),
-        rpc: vi.fn().mockResolvedValue({ data: 75, error: null }),
-      };
-      mockGetServiceClient.mockReturnValue(client);
-
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const { canonicalBilateralConfirm } = await import('../lib/canonical-writer.js');
-
-      // The operation should succeed even though event persistence fails.
-      // canonicalBilateralConfirm triggers emitEvent -> persistEvent internally,
-      // which catches errors and logs a warning (non-truth-bearing).
-      const result = await canonicalBilateralConfirm('r-1', 'ent-1', true);
-      expect(result).toBeDefined();
-      expect(result.bilateral_status).toBe('confirmed');
-
-      warnSpy.mockRestore();
-    });
-
     it('commit issuance fails closed when commits table is unavailable', async () => {
       const client = buildEvaluationClient({
         commits: () => ({
@@ -411,7 +347,7 @@ describe('Operational Failure Modeling', () => {
       expect(typeof result.valid).toBe('boolean');
     });
 
-    it('evaluation still works when dispute table is unavailable (non-blocking dispute fetch)', async () => {
+    it('evaluation works when the disputes lookup finds nothing', async () => {
       const client = buildEvaluationClient({
         disputes: () => ({
           select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
@@ -427,6 +363,23 @@ describe('Operational Failure Modeling', () => {
       const result = await canonicalEvaluate('test-entity', { includeDisputes: true });
       expect(result.entity_id).toBe('test-entity');
       expect(result.score).toBeDefined();
+    });
+
+    it('evaluation fails closed when the disputes lookup fails', async () => {
+      const client = buildEvaluationClient({
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+          in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, count: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { canonicalEvaluate } = await import('../lib/canonical-evaluator.js');
+
+      await expect(canonicalEvaluate('test-entity', { includeDisputes: true }))
+        .rejects.toMatchObject({ name: 'TrustEvaluationError', code: 'DISPUTES_LOOKUP_FAILED' });
     });
 
     it('system clearly distinguishes trust-bearing failures from telemetry failures', () => {

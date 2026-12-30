@@ -278,6 +278,8 @@ paths:
           description: Authenticated entity does not match requested entity
         '404':
           description: Entity not found
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/evaluate:
     post:
@@ -314,6 +316,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustDecision'
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/install-preflight:
     post:
@@ -344,7 +348,9 @@ paths:
                   type: object
       responses:
         '200':
-          description: Preflight decision (allow/review/deny)
+          description: Preflight decision. `allow` only if the trust policy and every software check pass, otherwise `deny`
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/gate:
     post:
@@ -389,6 +395,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustDecision'
+        '503':
+          description: The API key or trust data could not be read. Nothing is known about the entity; try again later
 
   /api/trust/zk-proof:
     post:
@@ -1280,6 +1288,7 @@ paths:
         and optional signed EP-RECEIPT-v1 document. A creator may export its
         receipt; a same-organization peer needs `receipt.evidence` or `admin`.
         The packet is evidence, not proof that an external effect occurred.
+        `execution` is what was reported to have run.
 
         The document is present only once everyone who must approve has. Its
         `authorization` states `approvals_required`, every counted approval in
@@ -1370,6 +1379,15 @@ paths:
         a consumed trust receipt. The endpoint refuses to attest execution until
         the receipt has already passed the consume gate, then binds the action
         that actually executed to the action hash that was approved.
+
+        A reporter that does not hold the complete canonical action, such as an
+        agent, leaves `executed_action` out and sends only the values it used,
+        as `observed_action`. Each is compared with the approved value. A value
+        that is left out is answered and recorded as `not_stated`, never as a
+        match.
+
+        Either way it is the reporter's statement: the service does not check
+        that the action happened. A receipt takes one report.
       security:
         - BearerAuth: []
       parameters:
@@ -1385,7 +1403,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [executed_action, executing_system]
+              anyOf:
+                - required: [executed_action, executing_system]
+                - required: [observed_action]
+                  not: { required: [executed_action] }
               properties:
                 executed_action:
                   type: object
@@ -1397,10 +1418,17 @@ paths:
                     system-of-record boundary. Required when the stored receipt
                     carries `execution_binding.required=true`; otherwise the
                     route falls back to `executed_action`.
+
+                    Without `executed_action`: the values that were really used,
+                    under the field names of the approved action, for example
+                    `target_resource_id`, `amount` and `currency`. At least one.
                   x-emilia-conditionally-required: execution_binding.required=true
                 executing_system:
                   type: string
-                  description: System or adapter that executed the mutation.
+                  description: |
+                    System or adapter that executed the mutation. Without
+                    `executed_action` it may be left out. The record then names
+                    the system that consumed the receipt.
                 execution_id:
                   type: string
                   description: Optional external execution reference.
@@ -1423,21 +1451,50 @@ paths:
                     enum: [executed]
                   binding_status:
                     type: string
-                    enum: [match, drift]
+                    enum: [match, partly_stated]
+                    description: |
+                      `partly_stated` when every stated value is the approved
+                      one and others were left out.
+                  as_approved:
+                    type: array
+                    nullable: true
+                    items: { type: string }
+                    description: |
+                      Fields that were stated with the approved value. Null for a
+                      receipt that keeps no approved values.
+                  not_stated:
+                    type: array
+                    nullable: true
+                    items: { type: string }
+                    description: Approved fields that the report left out. Null as above.
                   executed_action_hash:
                     type: string
+                    description: Only when `executed_action` was sent.
                   approved_action_hash:
                     type: string
+                  execution_binding_check:
+                    type: object
+                    description: Only when `executed_action` was sent.
                   execution_integrity:
                     type: object
+                    description: Only when `executed_action` was sent.
         '400':
-          description: Missing executed action or executing system.
+          description: |
+            Nothing was recorded: executed action or executing system is
+            missing, or `observed_action` states no value, a field this action
+            does not know, or a value in the wrong form
+            (`invalid_observed_action`).
         '401':
           description: Authentication required.
         '404':
           description: Receipt not found.
         '409':
-          description: Receipt not consumed or execution already attested.
+          description: |
+            Receipt not consumed, or execution already attested. Also when
+            something else ran than was approved (`execution_action_drift` or
+            `execution_binding_mismatch`): that is recorded as execution drift,
+            not as executed. For a report without `executed_action`, `different`
+            names the fields.
 
   /api/v1/rx-reliance/evaluate:
     post:
@@ -1593,25 +1650,30 @@ paths:
   /api/receipts/auto-submit:
     post:
       tags: [Receipts]
-      summary: Batch auto-submit behavioral receipts
+      summary: Submit a batch of receipts about other entities
       description: |
-        Lightweight, high-throughput endpoint for ingesting auto-generated behavioral
-        receipts from the EMILIA Protocol MCP server's AutoReceiptMiddleware.
+        Takes up to 100 receipts from the entity that owns the API key. A receipt about
+        that entity itself is refused. An invalid receipt never blocks the rest of the
+        batch.
 
-        No bearer-token authentication. Entity identity comes from the receipt body.
-        Rate-limiting is enforced per entity_id via the X-EP-Auto-Key header.
+        The automatic receipts of the EMILIA Protocol MCP server are not available here:
+        each one is an entity's report about itself.
 
-        All auto-generated receipts are forced to provenance='unilateral'. They cannot
-        claim bilateral status without counterparty confirmation.
-
-        Accepts up to 100 receipts per batch. Invalid receipts never block the batch.
+        Every receipt is stored with provenance_tier self_attested and cannot ask for
+        bilateral confirmation. Requests are rate limited by client address.
+      security:
+        - BearerAuth: []
       parameters:
         - name: X-EP-Auto-Key
           in: header
           required: false
+          deprecated: true
           schema:
             type: string
-          description: Auto-receipt attribution key for rate limiting
+          description: |
+            Refused, and ignored when an API key is sent as a Bearer token. This header does
+            not take an API key. The server's own auto-submit secret gets 403, and any other
+            value gets 401.
       requestBody:
         required: true
         content:
@@ -1630,24 +1692,57 @@ paths:
                       entity_id:
                         type: string
                         maxLength: 200
+                        description: The entity the receipt is about. Not the caller's own.
                       transaction_ref:
                         type: string
                         maxLength: 500
+                      transaction_type:
+                        type: string
+                        default: service
+                      agent_behavior:
+                        type: string
+                        enum: [completed, retried_same, retried_different, abandoned, disputed]
+                        description: |
+                          Each receipt needs at least one signal: this, an outcome, a
+                          recognized claim or an accuracy score.
+                      claims:
+                        type: object
                       context:
                         type: object
-                        description: Structured metadata from the MCP tool call
+                        description: Stored with the receipt.
                       outcome:
                         type: object
-                        description: Observable signals from the tool invocation
+                        description: Used when agent_behavior is absent.
+                        properties:
+                          completed:
+                            type: boolean
+                            description: true counts as completed.
+                          error_occurred:
+                            type: boolean
+                            description: true counts as abandoned, unless completed is true.
       responses:
         '207':
-          description: Multi-status — some receipts accepted, some rejected
+          description: At least one receipt was stored. Refused ones are listed with the reason.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AutoSubmitResponse'
+        '400':
+          description: The body is not valid JSON, or it has no receipts or more than 100.
+        '401':
+          description: No valid API key, or a wrong value in X-EP-Auto-Key.
+        '403':
+          description: X-EP-Auto-Key was the server's own auto-submit secret. Automatic receipts are not available.
+        '413':
+          description: The body is larger than 1 MiB.
         '422':
-          description: All receipts rejected
+          description: No receipt was stored. Each is listed with the reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoSubmitResponse'
+        '429':
+          description: Too many requests from this client address.
 
   /api/verify/{receiptId}:
     get:
@@ -1739,6 +1834,7 @@ paths:
       summary: Get auto-receipt configuration
       description: |
         Returns the auto-receipt configuration for the specified entity.
+        Automatic receipts are not available, and nothing reads this configuration.
         The caller must authenticate as that entity (API key entity_id must
         match the path parameter). Entity-scoped access only.
       security:
@@ -1765,6 +1861,7 @@ paths:
       summary: Update auto-receipt configuration
       description: |
         Updates the auto-receipt configuration for the specified entity.
+        Automatic receipts are not available, so enabled true is refused.
         Entity-scoped access — callers may only update their own config.
       security:
         - BearerAuth: []
@@ -1784,6 +1881,7 @@ paths:
               properties:
                 enabled:
                   type: boolean
+                  description: true is refused with 403.
                 redact_fields:
                   type: array
                   items:
@@ -1800,10 +1898,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AutoReceiptConfig'
+        '400':
+          description: enabled is missing, or a field has the wrong type
         '401':
           description: Authentication required
         '403':
-          description: Can only update your own configuration
+          description: Not your own configuration, or enabled is true
 
   # ===========================================================================
   # Disputes
@@ -2487,6 +2587,8 @@ paths:
                 $ref: '#/components/schemas/NeedBroadcastResponse'
         '401':
           description: Authentication required
+        '503':
+          description: The API key could not be looked up; try again later
 
   /api/needs/{id}/claim:
     post:
@@ -2519,6 +2621,8 @@ paths:
           description: Need already claimed or not open
         '410':
           description: Need has expired
+        '503':
+          description: The API key, the need or trust data could not be read, or the claim could not be stored; try again later
 
   /api/needs/{id}/complete:
     post:
@@ -2673,6 +2777,12 @@ paths:
           description: Validation error
         '401':
           description: Authentication required
+        '503':
+          description: >-
+            Nothing can be signed at the moment, for example because the signing
+            key is revoked (`commit_signing_key_revoked`) and not yet replaced. Or
+            the API key or trust data could not be read; then nothing is known
+            about the entity. Try again later.
 
   /api/commit/verify:
     post:
@@ -2876,11 +2986,12 @@ paths:
       tags: [Commits]
       summary: Public signing key discovery
       description: |
-        Returns the current Ed25519 public key(s) used to sign EP Commits.
+        Returns the Ed25519 public key(s) that EP Commits are verified with: the
+        current one, and those the operator keeps for a rotation.
         No authentication required — this is a trust root discovery endpoint
-        (JWKS-style). Consumers SHOULD cache this response and re-fetch
-        periodically (e.g., every hour or on signature verification failure)
-        to pick up key rotations.
+        (JWKS-style). Consumers SHOULD NOT keep this response for longer than a
+        minute, the time /.well-known/ep-keys.json allows: until they fetch it
+        again they go on trusting a key that was revoked.
       responses:
         '200':
           description: Current signing key set
@@ -2890,6 +3001,10 @@ paths:
                 $ref: '#/components/schemas/CommitKeySet'
         '500':
           description: Failed to retrieve signing keys
+        '503':
+          description: >-
+            It cannot be read at the moment which keys are revoked, so none is
+            listed. Retry later.
 
   # ===========================================================================
   # Handshake
@@ -2915,21 +3030,28 @@ paths:
               properties:
                 mode:
                   type: string
-                  description: Handshake mode (e.g. "mutual", "one-way", "delegated")
+                  enum: [basic, mutual, selective, delegated]
+                  description: Handshake mode
                 policy_id:
                   type: string
-                  description: Trust policy governing the handshake
+                  format: uuid
+                  description: Handshake policy, by the `policy_id` that `GET /api/handshake-policies` lists. A name is not accepted.
                 parties:
                   type: array
                   minItems: 2
                   items:
                     type: object
+                    required: [entity_ref, role]
                     properties:
                       entity_ref:
                         type: string
                       role:
                         type: string
-                  description: Parties involved in the handshake (minimum 2)
+                        enum: [initiator, responder, verifier, delegate]
+                  description: Parties involved in the handshake (minimum 2). Exactly one is the initiator, and that is the caller.
+                payload:
+                  type: object
+                  description: Optional payload to bind. The same payload has to be sent to verify the handshake.
                 binding:
                   type: object
                   description: Optional binding constraints for the handshake
@@ -2938,7 +3060,9 @@ paths:
                   description: Optional external interaction reference
       responses:
         '201':
-          description: Handshake initiated
+          description: |
+            Handshake initiated. Keep `binding.nonce`, `action_hash` and
+            `policy_hash`: they have to be sent to verify the handshake.
           content:
             application/json:
               schema:
@@ -2965,7 +3089,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, active, accepted, rejected, revoked]
+            enum: [initiated, pending_verification, verified, rejected, expired, revoked]
           description: Filter by handshake status
         - name: mode
           in: query
@@ -2974,13 +3098,25 @@ paths:
           description: Filter by handshake mode
       responses:
         '200':
-          description: List of handshakes
+          description: List of handshakes, newest first. Parties, presentations, binding and result are in the handshake itself.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/HandshakeResponse'
+                type: object
+                required: [handshakes]
+                properties:
+                  handshakes:
+                    type: array
+                    items:
+                      type: object
+                      required: [handshake_id, mode, policy_id, status, interaction_id, created_at]
+                      properties:
+                        handshake_id: { type: string, format: uuid }
+                        mode: { type: string }
+                        policy_id: { type: string, format: uuid }
+                        status: { type: string, enum: [initiated, pending_verification, verified, rejected, expired, revoked] }
+                        interaction_id: { type: string, nullable: true }
+                        created_at: { type: string, format: date-time }
         '401':
           description: Authentication required
 
@@ -3044,7 +3180,8 @@ paths:
                   description: Role of the presenting party in this handshake
                 presentation_type:
                   type: string
-                  description: Type of identity presentation (e.g. "verifiable_credential", "ep_trust_profile", "attestation")
+                  enum: [self_asserted, verifiable_credential, certificate, attestation, delegation_proof]
+                  description: Type of identity presentation
                 issuer_ref:
                   type: string
                   description: Optional reference to the registered issuer's key_id. This is not proof by itself.
@@ -3076,7 +3213,11 @@ paths:
                       description: Canonical unpadded base64url encoding of the 64-byte signature.
                 claims:
                   type: object
-                  description: Identity claims being presented
+                  description: |
+                    Identity claims being presented. Only these count for the
+                    policy: `legal_entity`, `legal_name`, `authorized_signer`,
+                    `sanctions_screened`, `aml_verified`, `kyc_verified`,
+                    `role_authority` and `delegation_proof`.
                 disclosure_mode:
                   type: string
                   enum: [full, selective, commitment]
@@ -3101,7 +3242,11 @@ paths:
       summary: Verify handshake
       description: |
         Evaluate all presentations in a handshake against the governing policy.
-        Returns a result: accepted, rejected, or partial (awaiting more presentations).
+
+        **A handshake is verified once.** Whatever the outcome, it is closed
+        afterwards, so call this only when every party has presented. The body
+        shows that the caller means this very handshake: a value that is missing
+        or wrong rejects it for good.
       security:
         - BearerAuth: []
       parameters:
@@ -3111,6 +3256,26 @@ paths:
           schema:
             type: string
           description: Handshake ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nonce, action_hash, policy_hash, payload]
+              properties:
+                nonce:
+                  type: string
+                  description: '`binding.nonce` from the answer that started the handshake'
+                action_hash:
+                  type: string
+                  description: '`action_hash` from the same answer'
+                policy_hash:
+                  type: string
+                  description: '`policy_hash` from the same answer'
+                payload:
+                  type: object
+                  description: The payload the handshake was started with, `{}` if there was none. The service hashes it itself.
       responses:
         '200':
           description: Verification result
@@ -3118,17 +3283,39 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [handshake_id, outcome, reason_codes]
                 properties:
                   handshake_id:
                     type: string
-                  result:
+                  outcome:
                     type: string
-                    enum: [accepted, rejected, partial]
+                    enum: [accepted, rejected, partial, expired]
+                    description: |
+                      `partial` when everything is there, but a presentation is
+                      not verified as strongly as the policy asks. A party that
+                      has not presented leads to `rejected`.
                   reason_codes:
                     type: array
                     items:
                       type: string
-                  evaluated_at:
+                    description: |
+                      Why it is not accepted. `binding_already_consumed` means that
+                      the handshake was accepted before.
+                  assurance_achieved:
+                    type: string
+                    nullable: true
+                  policy_version:
+                    type: string
+                    nullable: true
+                  consumed_at:
+                    type: string
+                    format: date-time
+                    description: Only with `binding_already_consumed`.
+                  expires_at:
+                    type: string
+                    format: date-time
+                    description: Only when the binding expired during the check. `server_now` is then the time of the database.
+                  server_now:
                     type: string
                     format: date-time
         '401':
@@ -4809,8 +4996,9 @@ paths:
       tags: [Cloud]
       summary: Send signoff notification
       description: |
-        Trigger a notification for a signoff challenge to remind a party
-        that attestation is needed.
+        Remind a party that attestation is needed. Sends the event
+        `signoff.challenge.notification_requested` to every active webhook
+        endpoint of the tenant that subscribes to it.
         Requires write permission.
       security:
         - BearerAuth: []
@@ -4828,35 +5016,39 @@ paths:
                   type: string
                   enum: [email, webhook]
                   default: webhook
+                  description: Email is not configured and returns 501
                 message:
                   type: string
+                  maxLength: 500
       responses:
         '200':
-          description: Notification queued
+          description: Every subscribed endpoint accepted the notification
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  challenge_id:
-                    type: string
-                  channel:
-                    type: string
-                  notification_queued:
-                    type: boolean
-                  queued_at:
-                    type: string
-                    format: date-time
-                  tenant_id:
-                    type: string
+                $ref: '#/components/schemas/CloudSignoffNotification'
+        '202':
+          description: At least one endpoint has not accepted the notification yet; it is sent again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudSignoffNotification'
         '400':
-          description: challenge_id is required
+          description: Invalid challenge_id, channel, or message
         '401':
           description: Cloud API authentication required
         '403':
           description: Write permission required
+        '404':
+          description: Signoff challenge not found
+        '409':
+          description: The challenge is no longer open, or no active webhook endpoint subscribes to the event
         '500':
           description: Notification failed
+        '501':
+          description: Email is not configured
+        '502':
+          description: The notification could not be delivered
 
   /api/cloud/signoff/pending:
     get:
@@ -5010,7 +5202,7 @@ paths:
                 url:
                   type: string
                   format: uri
-                  description: Webhook destination URL (must use HTTPS or HTTP)
+                  description: Webhook destination URL (must use HTTPS and a public address)
                 events:
                   type: array
                   items:
@@ -8824,7 +9016,10 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      description: EP API key (ep_live_...)
+      description: |
+        EP API key (ep_live_...). A key that is not valid is answered with `401`. When the
+        key cannot be looked up, every endpoint answers `503 auth_service_unavailable`;
+        that says nothing about the key, so keep it and try again later.
     ArenaSessionAuth:
       type: http
       scheme: bearer
@@ -9401,7 +9596,8 @@ components:
               enum: [C]
             key_id:
               type: string
-              enum: [ep-signing-key-1]
+              description: Label of the operator key that signed the receipt, as published in /.well-known/ep-keys.json. ep-signing-key-1 unless the operator configured another one.
+              pattern: '^(?!(?:constructor|prototype)$)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'
             key_source:
               type: string
               enum: [operator-commit-signing-key]
@@ -9453,6 +9649,34 @@ components:
             type: string
             enum: [payment.release]
 
+
+    CloudSignoffNotification:
+      type: object
+      properties:
+        challenge_id:
+          type: string
+        channel:
+          type: string
+        notification_state:
+          type: string
+          enum: [delivered, retrying, failed]
+        deliveries:
+          type: array
+          items:
+            type: object
+            properties:
+              endpoint_id:
+                type: string
+              delivery_id:
+                type: string
+                nullable: true
+              status:
+                type: string
+              error:
+                type: string
+                nullable: true
+        tenant_id:
+          type: string
 
     CloudApprovalCreateRequest:
       type: object
@@ -11050,6 +11274,7 @@ components:
         - policy
         - signoff
         - consume
+        - execution
         - replay_attempts
       properties:
         document:
@@ -11069,12 +11294,75 @@ components:
             that trusts the operator key has to be set to exactly this value. Null
             when it is not known, and then nothing is signed.
         actor: { type: object }
-        action: { type: object }
+        action:
+          type: object
+          properties:
+            type: { type: string }
+            action_hash: { type: string }
+            approved_values:
+              type: object
+              nullable: true
+              description: |
+                The values that were approved, by field name. Null for a receipt
+                that keeps only their hash.
         policy: { type: object }
         signoff:
           $ref: '#/components/schemas/EvidenceSignoff'
         consume: { type: object }
+        execution:
+          $ref: '#/components/schemas/OutcomeReport'
         replay_attempts: { type: integer, minimum: 0 }
+
+    OutcomeReport:
+      type: object
+      nullable: true
+      description: |
+        What was reported to have run. Null while nobody has reported, which
+        says nothing about whether the action ran. It is the statement of
+        whoever reported. The service compared it with the approval and checked
+        nothing else.
+      required:
+        [status, basis, reported_by, reported_at, executing_system, execution_id,
+         executed_at, binding_status, as_approved, not_stated, different]
+      properties:
+        status:
+          type: string
+          enum: [executed, execution_drift]
+          description: |
+            `execution_drift` when something else was reported than was approved.
+            Other values may be added. Do not read one you do not know as done.
+        basis: { type: string, enum: [reporter_statement] }
+        reported_by: { type: string, nullable: true }
+        reported_at: { type: string, format: date-time, nullable: true }
+        executing_system: { type: string, nullable: true }
+        execution_id: { type: string, nullable: true }
+        executed_at:
+          type: string
+          nullable: true
+          description: As reported, or else the time of the report.
+        binding_status: { type: string, enum: [match, partly_stated, drift] }
+        as_approved:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: |
+            Fields that were stated with the approved value. Null when the
+            record does not say which values were stated.
+        not_stated:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: Approved fields that the report left out. Null as above.
+        different:
+          type: array
+          description: Fields that were stated with another value than the approved one.
+          items:
+            type: object
+            required: [field, approved, stated]
+            properties:
+              field: { type: string }
+              approved: { description: The approved value. Null when the approval does not name this field. }
+              stated: { description: The value that was reported. }
 
     EvidenceSignoff:
       type: object
@@ -11516,21 +11804,48 @@ components:
           type: array
           items:
             type: string
+        receipts:
+          type: array
+          description: The stored receipts, in the order of receipt_ids.
+          items:
+            type: object
+            properties:
+              receipt_id:
+                type: string
+              idempotency_key:
+                type: string
+              deduplicated:
+                type: boolean
+                description: true when this receipt was already stored before.
         validation_errors:
           type: array
+          description: Receipts with a missing or overlong field. Absent when there are none.
           items:
             type: object
             properties:
               index:
                 type: integer
+                description: Position in the batch.
               reason:
                 type: string
               entity_id:
                 type: string
+                nullable: true
         db_errors:
           type: array
+          description: Receipts that could not be stored, for example one about the caller. Absent when there are none.
           items:
             type: object
+            properties:
+              index:
+                type: integer
+                description: Position in the batch.
+              reason:
+                type: string
+              entity_id:
+                type: string
+              idempotency_key:
+                type: string
 
     AutoReceiptConfig:
       type: object
@@ -11546,6 +11861,9 @@ components:
         privacy_mode:
           type: string
           enum: [standard, anonymous]
+        last_updated:
+          type: string
+          format: date-time
 
     AdjudicationResponse:
       type: object
@@ -11810,6 +12128,10 @@ components:
               status:
                 type: string
                 enum: [active, rotated, revoked]
+                description: >-
+                  `revoked`: accept nothing this key signed, whenever it was
+                  signed. `active`: any other listed key, including one kept
+                  after a rotation. `rotated` is not returned at present.
               created_at:
                 type: string
                 format: date-time
@@ -11825,40 +12147,67 @@ components:
 
     HandshakeResponse:
       type: object
-      description: EP Handshake state including parties, presentations, binding, and result.
+      description: |
+        EP Handshake state including parties, presentations, binding, and result.
+        The answer that starts a handshake has no presentations and no result yet.
+      required: [handshake_id, mode, policy_id, status, action_hash, policy_hash, parties, binding]
       properties:
         handshake_id:
           type: string
+          format: uuid
         mode:
           type: string
         policy_id:
           type: string
+          format: uuid
         status:
           type: string
-          enum: [pending, active, accepted, rejected, revoked]
+          enum: [initiated, pending_verification, verified, rejected, expired, revoked]
+        action_hash:
+          type: string
+          nullable: true
+        policy_hash:
+          type: string
+          nullable: true
         parties:
           type: array
           items:
             type: object
+            required: [entity_ref, party_role, verified_status]
             properties:
               entity_ref:
                 type: string
-              role:
+              party_role:
                 type: string
-              presented:
-                type: boolean
+                enum: [initiator, responder, verifier, delegate]
+              verified_status:
+                type: string
+                enum: [pending, verified, rejected, expired]
         presentations:
           type: array
           items:
             $ref: '#/components/schemas/HandshakePresentationResponse'
         binding:
           type: object
+          nullable: true
+          required: [nonce, payload_hash, expires_at, binding_hash]
+          properties:
+            nonce:
+              type: string
+            payload_hash:
+              type: string
+            expires_at:
+              type: string
+              format: date-time
+            binding_hash:
+              type: string
         result:
           type: object
+          nullable: true
           properties:
             outcome:
               type: string
-              enum: [accepted, rejected, partial]
+              enum: [accepted, rejected, partial, expired]
             reason_codes:
               type: array
               items:
@@ -11868,19 +12217,19 @@ components:
               format: date-time
         interaction_id:
           type: string
+          nullable: true
         created_at:
-          type: string
-          format: date-time
-        updated_at:
           type: string
           format: date-time
 
     HandshakePresentationResponse:
       type: object
       description: An identity presentation within a handshake.
+      required: [id, handshake_id, party_role, presentation_type, issuer_ref, issuer_status, verified, disclosure_mode]
       properties:
-        presentation_id:
+        id:
           type: string
+          format: uuid
         handshake_id:
           type: string
         party_role:
@@ -11889,20 +12238,16 @@ components:
           type: string
         issuer_ref:
           type: string
+          nullable: true
         issuer_status:
           type: string
           description: Explicit issuer validation result. `authority_signature_valid` is the only proof-backed success value.
         verified:
           type: boolean
           description: True only after issuer-proof verification and the transactional authority recheck both succeed.
-        claims:
-          type: object
         disclosure_mode:
           type: string
-          enum: [full, selective, zk]
-        created_at:
-          type: string
-          format: date-time
+          enum: [full, selective, commitment]
 
   responses:
     ApprovalProblem:

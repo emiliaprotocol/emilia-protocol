@@ -775,6 +775,7 @@ describe('ADVERSARIAL BENCHMARK 7: Commit Replay Protection', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -882,6 +883,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };
@@ -909,6 +911,7 @@ describe('ADVERSARIAL BENCHMARK 8: Score Scale Integrity', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        ...makeChain({ data: null, error: null }), // no signing key is revoked
         insert: vi.fn().mockResolvedValue({ error: null }),
       })),
     };

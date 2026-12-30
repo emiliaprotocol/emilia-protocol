@@ -48,6 +48,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   try {
     // 1. Authenticate — entity must hold a valid API key
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return EP_ERRORS.UNAUTHORIZED();
 
     // readEpJson's return shape isn't a native TS annotation yet; cast to its

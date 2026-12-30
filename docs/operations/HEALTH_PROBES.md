@@ -18,11 +18,13 @@ Agent Record dependency failure must not turn liveness into a restart loop.
 ## Application readiness
 
 `GET /api/health` is the traffic-readiness contract. In production it checks
-the Agent Record signing and durable rate-limit configuration, Supabase
-configuration, the one-way database creation capability match, and all bounded
-Agent Record RPC entry points. It also checks the private storage ACL, forced
-RLS, source-reader policy, and immutable-trigger contract. Results are briefly coalesced per process, but
-the HTTP response itself is `no-store`.
+that the commit signing key can sign under its label and that every key in
+`EP_COMMIT_SIGNING_KEYS` is usable, then the Agent Record signing and durable
+rate-limit configuration, Supabase configuration, the one-way database creation
+capability match, and all bounded Agent Record RPC entry points. It also checks
+the private storage ACL, forced RLS, source-reader policy, and immutable-trigger
+contract. Results are briefly coalesced per process, but the HTTP response
+itself is `no-store`.
 
 Ready response (HTTP 200):
 
@@ -36,6 +38,13 @@ Any false, missing, malformed, unavailable, or thrown dependency response
 ```json
 { "status": "not_ready" }
 ```
+
+When the commit signing configuration is the reason, the server log says what is
+wrong with it, for example which label is listed with another key.
+
+A revoked signing key does not make the service unready. Nothing is signed under
+its label until a key with a new label is deployed, but the routes that do not
+sign, including the one that revokes a key, stay in traffic.
 
 A healthy check makes five Data API calls and waits at most three seconds for
 all of them. Three return HTTP 200. Two return HTTP 400 because they send input

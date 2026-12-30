@@ -23,10 +23,12 @@ import {
   evaluateReceiptApprovals,
   receiptNeedsSeveralPeople,
 } from '@/lib/guard-approvals.js';
+import { approvedValues, describeOutcomeReport } from '@/lib/execution/outcome-report';
 import { signEvidenceReceipt } from '@/lib/guard-evidence-receipt.js';
 import { findBoundSignoffDecision } from '@/lib/guard-signoff-binding.js';
 import { loadReceiptAudience } from '@/lib/receipt-audience.js';
 import { buildPortableSignoffDecision } from '@/lib/signoff/decision-evidence.js';
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import { canReadReceipt } from '@/lib/tenant-binding';
 
 export async function GET(
@@ -117,7 +119,8 @@ export async function GET(
     // receipt requires — for a two-person receipt also when the deployment does
     // not enforce the second person at consume); in that case we keep
     // returning the existing unsigned ep-guard-evidence-v1 packet below and
-    // fabricate nothing. The signed payload also says for whom the receipt is.
+    // fabricate nothing. The same goes for a signature under a revoked key, which
+    // nobody may accept. The signed payload also says for whom the receipt is.
     // That is the account that CREATED it, not the one that reads it here.
     let audience: string | null = null;
     let signed: ReturnType<typeof signEvidenceReceipt> = null;
@@ -133,6 +136,7 @@ export async function GET(
         approval,
         audience,
       });
+      if (signed) await assertSigningKeyNotRevoked(signed.document.signature.key_id);
     } catch (e) {
       // Never let signing failure break evidence retrieval — degrade to the
       // unsigned packet. Log so SIEM sees a key/material problem.
@@ -164,6 +168,7 @@ export async function GET(
         action_hash: base.action_hash,
         before_state_hash: base.before_state_hash,
         after_state_hash: base.after_state_hash,
+        approved_values: approvedValues(base.execution_binding),
       },
       policy: {
         id: base.policy_id,
@@ -206,6 +211,9 @@ export async function GET(
         consumed_by_system: consumed?.after_state?.consumed_by_system || null,
         execution_reference_id: consumed?.after_state?.execution_reference_id || null,
       },
+      // What was reported to have run. Null while nobody has reported, which says
+      // nothing about whether the action ran.
+      execution: describeOutcomeReport(events, base.execution_binding),
       replay_attempts: replays.length,
       timeline: events.map((e) => ({
         timestamp: e.created_at,

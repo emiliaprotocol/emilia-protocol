@@ -70,7 +70,6 @@ import {
   canonicalResolveAppeal,
   canonicalFileReport,
   materializeTrustProfile,
-  WRITE_EVENTS,
 } from '../lib/canonical-writer.js';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -100,19 +99,6 @@ function makeSupabase(handlers = {}) {
     rpc: vi.fn().mockResolvedValue({ data: 75, error: null }),
   };
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// WRITE_EVENTS constant
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('WRITE_EVENTS', () => {
-  it('exports known event type keys', () => {
-    expect(WRITE_EVENTS.RECEIPT_SUBMITTED).toBeTruthy();
-    expect(WRITE_EVENTS.DISPUTE_FILED).toBeTruthy();
-    expect(WRITE_EVENTS.ENTITY_REGISTERED).toBeTruthy();
-    expect(WRITE_EVENTS.TRUST_RECOMPUTED).toBeTruthy();
-  });
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // canonicalSubmitReceipt
@@ -267,7 +253,8 @@ describe('canonicalBilateralConfirm', () => {
       update: vi.fn(() => { mode = 'update'; return receipts; }),
       eq: vi.fn(() => receipts),
       neq: vi.fn(() => receipts),
-      or: vi.fn(() => receipts),
+      is: vi.fn(() => receipts),
+      gte: vi.fn(() => receipts),
       order: vi.fn(() => receipts),
       limit: vi.fn().mockResolvedValue({ data: [], error: null }),
       single: vi.fn().mockResolvedValue({ data: receipt, error: null }),
@@ -315,7 +302,8 @@ describe('canonicalBilateralConfirm', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             neq: vi.fn().mockReturnThis(),
-            or: vi.fn().mockReturnThis(),
+            is: vi.fn().mockReturnThis(),
+            gte: vi.fn().mockReturnThis(),
             lt: vi.fn().mockReturnThis(),
             update: vi.fn().mockReturnThis(),
             order: vi.fn().mockReturnThis(),

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityReceiptSubmitter } from '@/lib/auth-projections.js';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { buildAttributionChain, applyAttributionChain } from '@/lib/attribution';
 import { logger } from '../../../../lib/logger.js';
@@ -25,6 +25,7 @@ type ReadLimitedJsonResult =
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) {
       return epProblem(401, 'unauthorized', auth.error);
     }
@@ -130,6 +131,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(response, { status: 201 });
   } catch (err) {
     logger.error('Receipt submission error:', err);
-    return epProblem(500, 'internal_error', 'Internal server error');
+    return protocolWriteProblem(err, 'Receipt submission');
   }
 }

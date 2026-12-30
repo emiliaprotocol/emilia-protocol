@@ -93,7 +93,7 @@ export default function AlertsPage(): React.ReactElement {
       <div style={s.container}>
         <div style={s.eyebrow}>Cloud / Alerts</div>
         <h1 style={s.h1}>Alert Center</h1>
-        <p style={s.subtitle}>Monitor policy violations, system alerts, and escalations.</p>
+        <p style={s.subtitle}>Planned. These alerts are sample data; nothing raises alerts yet.</p>
 
         {error && <div style={s.error}>{error}</div>}
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { parseCommitVerificationKeys } from '@/lib/env';
+
 export type AgentRecordReadinessDependency =
   | 'signing_key'
   | 'durable_rate_limiting'
@@ -40,6 +42,18 @@ function validSigningSeed(value: string | undefined): boolean {
   }
 }
 
+// The signer and the verifier read this map too, and refuse everything while it
+// cannot be parsed. Same parser, so this gate cannot call that state ready.
+function readableVerificationKeys(value: string | undefined): boolean {
+  if (!value) return true;
+  try {
+    parseCommitVerificationKeys(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Secret-free production configuration gate for Agent Record surfaces.
  *
@@ -51,10 +65,13 @@ export function getAgentRecordConfigurationReadiness(
   environment: RuntimeEnvironment = process.env,
 ): AgentRecordConfigurationReadiness {
   const enforced = environment.NODE_ENV === 'production';
-  const signingKeyId = environment.EP_AGENT_RECORD_SIGNING_KEY_ID || 'ep-signing-key-1';
+  const signingKeyId = environment.EP_AGENT_RECORD_SIGNING_KEY_ID
+    || environment.EP_COMMIT_SIGNING_KEY_ID
+    || 'ep-signing-key-1';
   const checks = Object.freeze({
     signing_key: validSigningSeed(environment.EP_COMMIT_SIGNING_KEY)
-      && validSigningKeyId(signingKeyId),
+      && validSigningKeyId(signingKeyId)
+      && readableVerificationKeys(environment.EP_COMMIT_SIGNING_KEYS),
     // The Postgres limiter uses the database configuration checked below.
     durable_rate_limiting: environment.EP_RATE_LIMIT_BACKEND === 'postgres' || Boolean(
       environment.UPSTASH_REDIS_REST_URL && environment.UPSTASH_REDIS_REST_TOKEN,

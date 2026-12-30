@@ -68,9 +68,9 @@ export default function CloudPage(): React.ReactElement {
             <div style={s.cardBody}>Multi-tenant isolation with per-tenant policies, keys, quotas, and audit trails. Operator-level access controls.</div>
           </div>
           <div style={s.card}>
-            <div style={s.label}>Alerts</div>
-            <div style={s.cardTitle}>Alerting and webhooks</div>
-            <div style={s.cardBody}>Configurable alerts on policy violations, signoff timeouts, and consumption anomalies. Webhook delivery with retry.</div>
+            <div style={s.label}>Webhooks</div>
+            <div style={s.cardTitle}>Signoff webhooks</div>
+            <div style={s.cardBody}>Signoff reminders, signed and sent to your own HTTPS endpoint, with retry.</div>
           </div>
         </div>
 

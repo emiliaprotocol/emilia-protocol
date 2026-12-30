@@ -28,7 +28,7 @@ Managed infrastructure for organizations that adopt the open protocol.
 | Event Explorer | Search, filter, and inspect every action decision in real time |
 | Audit Exports | Structured export of evidence records for compliance review |
 | Tenant Controls | Multi-tenant isolation, per-tenant policy, per-tenant retention |
-| Webhooks | Real-time notifications on policy violations, signoff events, blocked actions |
+| Webhooks | Signoff reminders, signed and sent to the customer's own HTTPS endpoint |
 
 ## EMILIA Gate Enterprise
 

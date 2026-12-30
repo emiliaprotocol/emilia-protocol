@@ -28,6 +28,7 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epError(EP_ERROR_CODES.UNAUTHORIZED);
 
     const { handshakeId } = await params;
@@ -90,6 +91,9 @@ export async function POST(
   } catch (err) {
     if (err.name === 'HandshakeError' && err.status === 403) {
       return epError(EP_ERROR_CODES.FORBIDDEN, err.message);
+    }
+    if (err.name === 'HandshakeError' && err.status === 400) {
+      return epError(EP_ERROR_CODES.INVALID_INPUT, err.message);
     }
     logger.error('Handshake presentation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);

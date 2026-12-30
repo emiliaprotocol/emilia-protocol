@@ -11,7 +11,7 @@ import { generateRegistrationOptions } from '@simplewebauthn/server';
 import { authenticateRequest } from '@/lib/supabase';
 import { resolveAuthorizedOrg } from '@/lib/tenant-binding';
 import { getGuardedClient } from '@/lib/write-guard';
-import { epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { getRpConfig, APPROVER_ID_PATTERN, CHALLENGE_TTL_MS } from '@/lib/webauthn';
 import { readLimitedJson } from '@/lib/http/body-limit';
@@ -23,6 +23,7 @@ const MAX_WEBAUTHN_REGISTER_OPTIONS_BYTES = 32 * 1024;
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const auth = await authenticateRequest(request);
+    if (auth.status === 503) return EP_ERRORS.AUTH_UNAVAILABLE();
     if (auth.error) return epProblem(401, 'unauthorized', auth.error);
 
     // readLimitedJson's inferred parameter/return types don't yet reflect its

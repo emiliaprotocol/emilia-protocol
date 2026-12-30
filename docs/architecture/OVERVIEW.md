@@ -79,7 +79,7 @@ EP has two event systems:
 
 2. **`handshake_events`**: Written by `requireHandshakeEvent()` (mandatory) or `emitHandshakeEvent()` (best-effort). Covers handshake-specific lifecycle events: `initiated`, `presentation_added`, `status_changed`, `verified`, `rejected`, `expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
 
-Events are written **before** the corresponding state change. If the event write fails, the state change does not proceed. If the event write succeeds but the state change fails, the event log records an attempted transition that can be retried.
+Handshakes and sign-offs write a change and its event in one transaction. For receipts, commits, disputes and reports, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
 
 Both tables are append-only. Database triggers prevent UPDATE and DELETE operations.
 
@@ -120,5 +120,5 @@ flowchart TD
 
 **Write discipline summary:**
 - Route handlers receive a guarded Supabase client (`getGuardedClient()`) that blocks mutations on trust tables at the proxy level.
-- All trust-changing mutations route through `protocolWrite()`, which enforces invariant checks, idempotency, event-first logging, and telemetry.
+- All trust-changing mutations route through `protocolWrite()`, which enforces invariant checks, idempotency, event logging, and telemetry.
 - CI scripts verify at build time that no route imports a service client directly.

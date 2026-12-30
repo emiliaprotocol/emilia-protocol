@@ -570,7 +570,7 @@ export async function createReceipt(params: CreateReceiptParams): Promise<Create
     // so it cannot be the client-signable input. Verify a separate canonical
     // submission digest against the authenticated entity's enrolled key. An
     // inline key in `evidence` is only a consistency hint and confers no trust.
-    const identifiedSubmission = buildIdentifiedSubmissionDigest({
+    const identifiedSubmissionDigest = () => buildIdentifiedSubmissionDigest({
       targetEntityRef: targetEntitySlug,
       transactionRef,
       transactionType,
@@ -580,10 +580,10 @@ export async function createReceipt(params: CreateReceiptParams): Promise<Create
       evidence,
       context,
       requestBilateral,
-    });
+    }).digest;
     const provenanceResolution = resolveProvenanceTier(
       provenanceTier,
-      identifiedSubmission.digest,
+      identifiedSubmissionDigest,
       evidence,
       // resolveProvenanceTier treats a falsy key as "no enrolled key" either way
       // (`if (!trustedPublicKey)`), so an absent public_key maps to '' here with

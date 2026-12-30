@@ -101,7 +101,6 @@ These operations are explicitly excluded from the critical path. They run asynch
 
 | Operation | Trigger | Impact on Trust Path |
 |---|---|---|
-| `persistEvent()` in `canonical-writer.js` | Fire-and-forget after canonical writes | None. Event persistence is audit/observability. Failure does not block trust writes. |
 | Trust score recomputation | After receipt submission or dispute resolution | None. Scores are materialized projections, not live computations on the trust path. |
 | Blockchain anchoring (`lib/blockchain.js`) | Explicit call to `/api/blockchain/anchor` | None. Optional integrity proof. Never on the handshake hot path. |
 | Feed generation (`/api/feed`) | User request | None. Reads materialized data. |

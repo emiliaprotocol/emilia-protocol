@@ -126,7 +126,7 @@ export EP_GUARD_PATTERNS=$'wire\nproduction\nacme-corp\ninternal-prod-db'
 |---|---|
 | `Bash` | `rm -r` with or without `-f`, `git push` with `--force`, `-f`, `+ref` or `--mirror`, `git reset --hard`, `DROP/TRUNCATE/DELETE FROM`, `dd`, `mkfs`, `shutdown/reboot/halt`, a fork bomb, `curl` or `wget` piped to `sh` or `bash`, `chmod -R 777`, `npm publish`, `terraform apply/destroy`, `kubectl delete`, `aws … delete/terminate/remove`, `aws s3 rm/rb`, `sudo`, reading `.env` |
 | `Write`/`Edit` | paths under `.env`, `.ssh/`, `.aws/`, `*.pem`, `credentials`, `secrets`, `/etc/`, `.github/workflows/` |
-| `mcp__*` | tool names implying money/external action (pay, transfer, wire, send, email, publish, deploy, delete, revoke, …), and tool names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read |
+| `mcp__*` | tool names implying money/external action (pay, buy, sell, purchase, checkout, book, deposit, approve a loan or an expense, transfer, wire, send, email, publish, deploy, delete, revoke, …), and tool names that change where money goes (bank account, IBAN, routing number, wallet, funding source, payee, vendor, supplier, …), both unless they only read |
 | `mcp__*` | tool names that make a commitment, or change who may do what, up to which amount, with which key, where something is sent or what somebody earns: `sign_contract`, `create_subscription`, `add_approver`, `update_permissions`, `raise_credit_limit`, `create_api_key`, `reset_password`, `update_dns_record`, `update_webhook_url`, `update_shipping_address`, … Always a local prompt, because EMILIA's policy has no action type for them |
 | anything | your `EP_GUARD_PATTERNS` substrings |
 
@@ -137,11 +137,12 @@ For `mcp__*` tools the guard goes by the name. A general tool such as
 is compared with the name and the input, so add the field names your system uses,
 such as `iban`.
 
-A tool only reads if the first verb of its own name does, and nothing after that verb
-acts: `get_invoice`, `list_orders` and `mcp__postgres__list_tables` pass, `list_delete`
-is held. So is `validate_invoice`, because some systems post an invoice by validating
-it. To be asked about reading as well, add a word of those names to
-`EP_GUARD_PATTERNS`.
+A tool only reads if the first verb of its own name does, and nothing after that
+verb acts: `get_invoice`, `list_orders`, `grid_get_orders` and
+`mcp__postgres__list_tables` pass, `list_delete` is held. So is `validate_invoice`,
+because some systems post an invoice by validating it. Harmless twins of the words
+above pass as well: `git_checkout`, `book_meeting`, `reorder_list`. To be asked
+about such tools too, add a word of those names to `EP_GUARD_PATTERNS`.
 
 ---
 

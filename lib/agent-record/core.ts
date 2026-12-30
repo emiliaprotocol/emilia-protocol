@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 
 import { canonicalize } from '@/lib/canonical-json';
-import { getAgentRecordSigningConfig, isAgentRecordSigningKeyId } from '@/lib/env';
+import { getAgentRecordSigningConfig, isAgentRecordSigningKeyId, signingKeyIdConflict } from '@/lib/env';
 import {
   signAgileSet,
   verifyAgileSignatureSet,
@@ -169,10 +169,22 @@ function signingConfig(): ReturnType<typeof getAgentRecordSigningConfig> {
 function configuredSigner(): Readonly<{ keyId: string; privateKey: crypto.KeyObject }> {
   const config = signingConfig();
   if (config.signingKey) {
-    return {
-      keyId: config.signingKeyId,
-      privateKey: derivePrivateKey(config.signingKey),
-    };
+    const privateKey = derivePrivateKey(config.signingKey);
+    // A record signed under another key's id would stop verifying, for the rest of
+    // its public year, as soon as the operator gives this key an id of its own.
+    const conflict = signingKeyIdConflict(config, crypto
+      .createPublicKey(privateKey as unknown as crypto.PublicKeyInput)
+      .export({ type: 'spki', format: 'der' })
+      .subarray(ED25519_SPKI_DER_PREFIX.length)
+      .toString('base64'));
+    if (conflict) {
+      fail(
+        'agent_record_operator_key_id_invalid',
+        'The current Agent Record signing key id is invalid.',
+        new Error(conflict),
+      );
+    }
+    return { keyId: config.signingKeyId, privateKey };
   }
   if (config.isProduction) {
     fail(
@@ -186,13 +198,15 @@ function configuredSigner(): Readonly<{ keyId: string; privateKey: crypto.KeyObj
 function configuredPublicKey(keyId: unknown): crypto.KeyObject | null {
   if (!isAgentRecordSigningKeyId(keyId)) return null;
   const config = signingConfig();
+  // A listed key comes first: it is either the current key or, when the operator
+  // replaced the key and kept its id, the one that signed the existing records.
+  const trusted = config.trustedKeys?.[keyId];
+  if (trusted) return publicKeyFromRaw(trusted);
   if (keyId === config.signingKeyId && config.signingKey) {
     return crypto.createPublicKey(
       derivePrivateKey(config.signingKey) as unknown as crypto.PublicKeyInput,
     );
   }
-  const trusted = config.trustedKeys?.[keyId];
-  if (trusted) return publicKeyFromRaw(trusted);
   if (!config.isProduction && keyId === config.signingKeyId && !config.signingKey) {
     return developmentKeys().publicKey;
   }

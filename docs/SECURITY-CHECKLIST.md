@@ -32,7 +32,7 @@ This checklist is for verifying EP's security posture. Each item references the 
 
 ## Audit Integrity
 - [ ] Audit events are insert-only (no UPDATE/DELETE on audit_events)
-- [ ] Every trust-changing write emits a durable event via `persistEvent()`
+- [ ] Every trust-changing write goes through `protocolWrite()`, which records its event in `protocol_events`
 - [ ] Event types are semantically distinct (appeal filing ≠ dispute resolution)
 - [ ] `eventLog` in-memory array is removed (no unbounded state)
 
