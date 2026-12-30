@@ -34,11 +34,12 @@ from langchain_core.tools import BaseTool, ToolException
 from .client import EmiliaGateClient, EmiliaConfigError, EmiliaUnreachable, GateResult
 from .digest import action_digest, canonicalize
 
-# Same irreversible-action heuristic as the Claude Agent SDK hook.
+# Same irreversible-action heuristic as the Claude Agent SDK hook. Tools about bank
+# accounts and payees are decided by _changes_destination below: changing one waits
+# for a person, reading one does not.
 DEFAULT_MATCH = re.compile(
     r"(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post"
-    r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice"
-    r"|bank|beneficiary|payee)", re.I)
+    r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice)", re.I)
 
 _BANKISH = re.compile(r"bank|account|payee|beneficiary|remittance", re.I)
 _AMOUNT_KEYS = ("amount", "value", "total", "amount_usd")

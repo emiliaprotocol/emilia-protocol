@@ -8,6 +8,11 @@
   does not know is gated too. A name that says it only reads, such as
   `get_vendor`, is no reason to gate a tool. Your own `match` replaces all of
   this, as before.
+- **Reading a bank account is no longer gated.** Until now every tool with
+  "bank", "beneficiary" or "payee" in its name was, so `get_bank_balance` would
+  wait for a person now that the hosted policy asks one for every change of a
+  bank account. To keep the old behavior, pass a `match` that also returns true
+  for these words.
 - Such a call is reported as `vendor_bank_account_change`, and the request names
   the changed field, so that every version of the hosted policy asks a person.
 

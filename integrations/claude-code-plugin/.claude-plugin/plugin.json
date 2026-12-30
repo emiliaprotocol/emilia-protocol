@@ -1,7 +1,7 @@
 {
   "name": "emilia-guard",
   "description": "Require a named human's signed approval before Claude does anything irreversible — money movement, destructive shell, external sends. High-risk tool calls are held until a person approves on their own device (Face ID / passkey), producing an offline-verifiable Trust Receipt. Fail-closed.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": { "name": "EMILIA Protocol", "url": "https://www.emiliaprotocol.ai" },
   "homepage": "https://www.emiliaprotocol.ai",
   "repository": "https://github.com/emiliaprotocol/emilia-protocol",

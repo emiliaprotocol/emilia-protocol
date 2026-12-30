@@ -43,8 +43,16 @@ def test_a_tool_that_changes_where_money_goes_does_not_run_before_a_person_appro
 @pytest.mark.parametrize("name", TABLE["passes"] + ["get_vendor", "list_suppliers", "search_vendors"])
 def test_a_tool_that_only_reads_is_held_for_no_more_than_before(name):
     assert not _changes_destination(name)
-    # The default list has always held every tool with "bank", "beneficiary" or "payee" in its name.
+    # A name can still contain one of the verbs of the default list: "pay" in get_payee.
     assert EmiliaGuard(client=HoldingGate()).match(name) == bool(DEFAULT_MATCH.search(name))
+
+
+@pytest.mark.parametrize("name, held", [
+    ("get_bank_balance", False), ("list_bank_transactions", False), ("get_beneficiary", False),
+    ("update_bank_account", True), ("add_beneficiary", True), ("bank_details", True), ("get_or_create_bank_account", True),
+])
+def test_reading_a_bank_account_needs_nobody_and_changing_one_does(name, held):
+    assert EmiliaGuard(client=HoldingGate()).match(name) is held
 
 
 def test_a_match_of_your_own_replaces_the_default():
