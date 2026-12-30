@@ -624,7 +624,7 @@ Response (200):
 
 The commit records both `entity_id: "alice"` (principal) and `delegation_id` (proof of authority chain).
 
-When a receipt about `alice-bot` is later submitted with this `delegation_id` and `"context": { "principal_id": "alice" }`, the attribution chain will write:
+When `alice-bot` later submits a receipt for this action with this `delegation_id` and `"context": { "principal_id": "alice" }`, the attribution chain will write:
 - Agent `alice-bot`: weight 1.0 (primary attribution)
 - Principal `alice`: weight 0.15 (delegation authority signal to `principal_delegation_signals`)
 

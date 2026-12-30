@@ -22,6 +22,7 @@
  */
 
 import { getServiceClient } from '@/lib/supabase';
+import { verifyDelegation } from '@/lib/delegation';
 import { logger } from './logger.js';
 
 /** Weight applied to the principal's delegation authority signal. */
@@ -159,6 +160,30 @@ export async function applyAttributionChain(receipt: any, attributionChain: any[
   }
 
   return result;
+}
+
+/**
+ * Let the outcome of a newly stored receipt count for the person who delegated
+ * the work. Call it once for each receipt.
+ *
+ * What a receipt says about a delegation is only a claim, so the delegation
+ * itself decides: it must be valid now, and it must name this person as the
+ * principal and the submitting entity (receipt.entity_id) as the agent.
+ * Otherwise nobody's record changes, and the receipt stands without a signal.
+ */
+export async function attributeToPrincipal(receipt: any): Promise<void> {
+  const chain = buildAttributionChain(receipt);
+  const principal = chain.find((entry) => entry.role === 'principal');
+  if (!principal) return;
+
+  const delegation = await verifyDelegation(receipt.delegation_id);
+  if (!delegation.valid
+      || delegation.principal_id !== principal.entity_id
+      || delegation.agent_entity_id !== receipt.entity_id) {
+    logger.warn('[EP Attribution] No signal: the delegation does not cover this receipt', { receipt_id: receipt.receipt_id });
+    return;
+  }
+  await applyAttributionChain(receipt, chain);
 }
 
 /**

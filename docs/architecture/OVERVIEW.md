@@ -47,7 +47,7 @@ Every trust-changing write flows through `protocolWrite()` (defined in `lib/prot
 11. return result                 -- projection to caller
 ```
 
-If step 8 (event persistence) fails, the entire operation is rejected. An unlogged trust-changing transition is never acceptable.
+If step 8 (event persistence) fails, the command fails. What became of the change depends on the command (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)), and the error says it.
 
 ## How Policy Binds
 
@@ -69,7 +69,7 @@ Five mechanisms work together:
 2. **Expiry**: Binding TTL clamped to [60s, 1800s]. Expired bindings are rejected.
 3. **Binding hash**: `SHA-256` of all canonical binding fields (action, policy, parties, payload, nonce, expiry). Content-addresses the exact action context.
 4. **One-time consumption**: Upon accepted verification, the binding's `consumed_at` is set. The `consumed_at IS NULL` filter on update ensures only unconsumed bindings can be consumed. A hard gate at the top of `_handleVerifyHandshake` rejects already-consumed bindings before any processing.
-5. **Idempotency key**: `SHA-256(command.type + actor + JSON.stringify(input))` provides content-addressed dedup with a 10-minute TTL cache.
+5. **Idempotency key**: `SHA-256(command.type + actor + JSON.stringify(input))` provides content-addressed dedup of the commands in `IDEMPOTENT_COMMANDS`, with a 10-minute TTL cache per server. Every other command runs on every call (see [Idempotency](../api/COMMANDS.md#idempotency)).
 
 ## Where Events Fit
 
@@ -77,9 +77,9 @@ EP has two event systems:
 
 1. **`protocol_events`**: Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers every command type across all aggregate types (receipt, commit, dispute, report, handshake, signoff, continuity, eye). Each event records: `event_id`, `aggregate_type`, `aggregate_id`, `command_type`, `parent_event_hash`, `payload_hash`, `actor_authority_id`, `idempotency_key`, `created_at`.
 
-2. **`handshake_events`**: Written by `requireHandshakeEvent()` (mandatory) or `emitHandshakeEvent()` (best-effort). Covers handshake-specific lifecycle events: `initiated`, `presentation_added`, `status_changed`, `verified`, `rejected`, `expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
+2. **`handshake_events`**: Written by the database functions that change a handshake. Covers handshake-specific lifecycle events: `handshake_created`, `presentation_added`, `status_changed`, `handshake_verified`, `handshake_rejected`, `handshake_expired`, `revoked`. Each event records: `event_id`, `handshake_id`, `event_type`, `actor_entity_ref`, `detail`, `created_at`.
 
-Handshakes and sign-offs write a change and its event in one transaction. For receipts, commits, disputes and reports, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
+Handshakes and sign-offs write a change and its event in one transaction. `issue_commit` writes the event first. For receipts, revoked commits, disputes and reports, `protocolWrite()` appends the event after the change is stored. If that fails, the request fails, but the change stays, and the error says where to look it up (see [Ordering Principle](EVENT_MODEL.md#ordering-principle)).
 
 Both tables are append-only. Database triggers prevent UPDATE and DELETE operations.
 

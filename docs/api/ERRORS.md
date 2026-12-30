@@ -112,7 +112,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 | `UNKNOWN_COMMAND_TYPE` | 400 | Command type is not in COMMAND_TYPES |
 | `ABUSE_DETECTED` | 429 | Abuse detection blocked the action |
 | `NO_HANDLER` | 500 | No handler registered for this command type (should never occur if invariant check passes) |
-| `EVENT_PERSISTENCE_FAILED` | 500 | Failed to write to `protocol_events` table. The state transition is REJECTED. This is a hard failure -- an unlogged trust-changing transition is never acceptable |
+| `EVENT_PERSISTENCE_FAILED` | 500 | The event could not be written to `protocol_events`. The command fails. The change may have been made all the same (see [Event Persistence Failures](#event-persistence-failures)) |
 
 ### ProtocolWriteError (from `lib/errors.js`)
 
@@ -192,15 +192,18 @@ These errors occur during EP-IX identity continuity claim operations.
 
 ## Event Persistence Failures
 
-When `appendProtocolEvent()` fails, the error message follows this pattern:
+No command succeeds without its event. When `appendProtocolEvent()` fails, the error message follows this pattern:
 
 ```
-EVENT_WRITE_REQUIRED: Failed to persist protocol event for {command_type}
-on {aggregate_type}/{aggregate_id}: {db_error_message}.
-State transition REJECTED -- every transition must be logged.
+EVENT_WRITE_REQUIRED: The event of {command_type} for {aggregate_type}/{aggregate_id}
+could not be recorded. {what that means}
 ```
 
-This is a hard failure. The entire `protocolWrite()` operation is rejected. The trust-changing state transition does not proceed. This is intentional: an unlogged trust-changing transition is never acceptable.
+The last sentence says what became of the change:
+
+- `The check was not answered.` Ask again.
+- `Nothing was changed.` Send the request again.
+- `The change may have been made. Look it up before you try again: GET /api/commit/{id}` (or the path of the receipt, dispute or handshake). Most commands store the change before its event, so the change may stand although the request failed.
 
 ## Dispute State Machine Errors
 

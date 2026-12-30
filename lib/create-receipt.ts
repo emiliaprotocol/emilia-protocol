@@ -370,18 +370,6 @@ export async function createReceipt(params: CreateReceiptParams): Promise<Create
     return { error: 'An entity cannot submit receipts for itself', status: 403 };
   }
 
-  // === PER-ENTITY DAILY QUOTA ===
-  const quotaCheck = await checkEntityDailyQuota(supabase, targetEntityId);
-  if (!quotaCheck.allowed) {
-    if (quotaCheck.unavailable) {
-      return { error: 'Receipt quota service unavailable', status: 503 };
-    }
-    return {
-      error: `Daily receipt limit reached for this entity (${quotaCheck.limit}/day). Try again tomorrow.`,
-      status: 429,
-    };
-  }
-
   // === IDEMPOTENCY / DEDUPLICATION (TOCTOU-safe) ===
   // Layer 1: acquire a short-lived mutex so concurrent requests with the same
   // key cannot both pass the check and both insert.
@@ -451,6 +439,20 @@ export async function createReceipt(params: CreateReceiptParams): Promise<Create
 
   // Lock is held from here through the insert. Released in the finally block.
   try {
+    // === PER-ENTITY DAILY QUOTA ===
+    // Counted after the lookups above, so that a repeat of a stored receipt
+    // neither uses up the quota nor is refused for it.
+    const quotaCheck = await checkEntityDailyQuota(supabase, targetEntityId);
+    if (!quotaCheck.allowed) {
+      if (quotaCheck.unavailable) {
+        return { error: 'Receipt quota service unavailable', status: 503 };
+      }
+      return {
+        error: `Daily receipt limit reached for this entity (${quotaCheck.limit}/day). Try again tomorrow.`,
+        status: 429,
+      };
+    }
+
     // === FRAUD CHECKS (graph analysis wired in) ===
     const fraudCheck = await runReceiptFraudChecks(supabase, targetEntityId, submitter.id);
     if (!fraudCheck.allowed) {

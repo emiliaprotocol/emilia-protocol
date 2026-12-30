@@ -2891,6 +2891,7 @@ paths:
               properties:
                 commit_id:
                   type: string
+                  pattern: '^epc_[0-9a-f]{32}$'
       responses:
         '200':
           description: Verification result
@@ -2899,7 +2900,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommitVerifyResponse'
         '400':
-          description: Missing commit_id
+          description: Missing commit_id, or a value that cannot be the id of a commit
 
   /api/commit/{commitId}:
     get:
@@ -2977,7 +2978,7 @@ paths:
         '404':
           description: Commit not found
         '409':
-          description: Commit is in a terminal state
+          description: Commit is in a terminal state, or is a gate decision that was already used
 
   /api/commit/{commitId}/receipt:
     post:
@@ -3104,8 +3105,8 @@ paths:
         trust policies of `GET /api/policies`.
 
         A new install has two. Both accept only claims that a registered issuer has
-        signed, and each sets the lowest `assurance_level` that a handshake may ask
-        of a party.
+        signed, and each sets the lowest `assurance_level` that may be stated for a
+        party.
 
         | `policy_key` | The initiator presents | At least | The responder presents | At least |
         |---|---|---|---|---|
@@ -3214,9 +3215,9 @@ paths:
                         type: string
                         enum: [low, medium, substantial, high]
                         description: |
-                          The level that the handshake asks of this party. If given, every
-                          presentation of the party has to be verified, and `/verify` compares
-                          the level with the minimum that the policy has for the role.
+                          The level that the initiator states for this party. Nothing proves it yet.
+                          `/verify` compares it with the minimum that the policy has for the role. A
+                          party without one counts as `low`.
                       delegation_chain:
                         type: object
                         description: |
@@ -3252,9 +3253,10 @@ paths:
                 idempotency_key:
                   type: string
                   description: |
-                    A second request with the same key returns the first handshake instead of
-                    creating another. Use a value that cannot occur twice, such as a random
-                    UUID.
+                    Makes it safe to send the request again: a second request of the same caller
+                    with the same key returns the first handshake instead of creating another.
+                    Use a new value for every new handshake. The same key of another caller is
+                    another key.
       responses:
         '201':
           description: Handshake initiated
@@ -3480,7 +3482,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: The handshake has its verdict or was revoked (`EP-3003`)
+          description: The handshake has its verdict or was revoked, or this party has already made a presentation of this type (`EP-3003`)
           content:
             application/json:
               schema:
@@ -3508,10 +3510,10 @@ paths:
         | `rejected` | Something is missing or does not match | `rejected` |
         | `expired` | The binding had expired | `expired` |
 
-        For ten minutes, the same request can get the same answer again, marked
-        `_idempotent`. Otherwise a request after the verdict gets 409, or, if the
-        handshake is accepted, `rejected` with `binding_already_consumed`. That does
-        not change the verdict: `GET /api/handshake/{handshakeId}` has it.
+        A handshake is accepted once. The same request again, and every other one
+        after the verdict, gets 409, or, if the handshake was accepted, `rejected`
+        with `binding_already_consumed`, also after it was revoked. That does not
+        change the verdict: `GET /api/handshake/{handshakeId}` has it.
       security:
         - BearerAuth: []
       parameters:
@@ -3559,7 +3561,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: The handshake was not accepted, or was revoked (`EP-3003`)
+          description: The handshake was rejected, expired or revoked without being accepted (`EP-3003`)
           content:
             application/json:
               schema:
@@ -4215,6 +4217,10 @@ paths:
           description: Authentication required
         '403':
           description: Not authorized to deny this challenge
+        '404':
+          description: Challenge not found
+        '409':
+          description: Challenge was already approved, denied, revoked or used
         '500':
           description: Denial failed
 
@@ -4307,6 +4313,10 @@ paths:
           description: Authentication required
         '403':
           description: Not authorized to consume this signoff
+        '404':
+          description: Signoff not found
+        '409':
+          description: Signoff was already used or revoked
         '500':
           description: Consumption failed
 
@@ -11268,6 +11278,13 @@ components:
           type: string
         transaction_ref:
           type: string
+        delegation_id:
+          type: string
+          description: |
+            The delegation under which the caller acted. If it is valid now and
+            names context.principal_id as the principal and the caller as the
+            agent, the outcome also counts as a weak signal for the principal.
+            Otherwise the receipt is stored without that signal.
         transaction_type:
           type: string
         agent_behavior:
@@ -12604,10 +12621,9 @@ components:
     HandshakeResponse:
       type: object
       description: |
-        A new handshake. When `idempotent` is true it is the first one with this
-        `idempotency_key`, and `policy_version_number`, `action_hash` and `policy_hash`
-        are left out: read them with `GET /api/handshake/{handshakeId}`.
-      required: [handshake_id, mode, policy_id, policy_version, status, parties, binding]
+        A new handshake. When `idempotent` is true it is the one that the caller opened
+        first with this `idempotency_key`, as it is now, with everything `/verify` needs.
+      required: [handshake_id, mode, policy_id, policy_version, policy_version_number, action_hash, policy_hash, status, parties, binding]
       properties:
         handshake_id:
           type: string
@@ -12681,6 +12697,7 @@ components:
         idempotency_key:
           type: string
           nullable: true
+          description: A hash over the caller and the key that it sent
         initiated_at:
           type: string
           format: date-time
@@ -12793,14 +12810,17 @@ components:
             - `nonce_mismatch`, `action_hash_mismatch`, `policy_hash_mismatch`,
               `payload_hash_mismatch`: the value is not that of the handshake.
             - `binding_expired`: the handshake was not verified in time.
-            - `binding_already_consumed`: the handshake was accepted before.
+            - `binding_already_consumed`: the handshake was accepted before. It may have been
+              revoked since.
             - `missing_presentation_<role>`: the party has not presented.
             - `unverified_presentation_<role>`, `issuer_revoked_<role>`: no registered
               issuer vouches for a presentation, or its key was revoked.
-            - `policy_claims_missing_<role>`: a claim that the policy requires is missing.
-            - `assurance_not_met_<role>`, `policy_assurance_below_minimum_<role>`: the
-              party has an `assurance_level`, but an unverified presentation or a level
-              below the minimum of the policy.
+            - `policy_claims_missing_<role>`: a claim that the policy requires is missing,
+              false or empty.
+            - `assurance_not_met_<role>`: the party has an `assurance_level`, but an
+              unverified presentation.
+            - `policy_assurance_below_minimum_<role>`: the `assurance_level` of the party is
+              below the minimum of the policy. A party without one counts as `low`.
             - `delegation_chain_missing`, `delegation_chain_malformed`,
               `delegation_missing_scope`, `delegation_out_of_scope`,
               `delegation_missing_expiry`, `delegation_expired`: what is wrong with the
@@ -12826,9 +12846,6 @@ components:
         server_now:
           type: string
           format: date-time
-        _idempotent:
-          type: boolean
-          description: The same request was answered before, and this is that answer
 
     HandshakePresentationResponse:
       type: object

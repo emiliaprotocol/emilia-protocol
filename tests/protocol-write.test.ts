@@ -26,6 +26,7 @@ function makeChain(resolveValue) {
     limit: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
     insert: vi.fn().mockResolvedValue(resolveValue),
+    upsert: vi.fn().mockResolvedValue(resolveValue),
     update: vi.fn().mockReturnThis(),
     single: vi.fn().mockResolvedValue(resolveValue),
     maybeSingle: vi.fn().mockResolvedValue(resolveValue),
@@ -219,53 +220,55 @@ describe('command validation', () => {
 
 describe('idempotency', () => {
   it('returns cached result with _idempotent flag on duplicate command', async () => {
-    const receiptResult = {
-      receipt: { receipt_id: 'r_123', entity_id: 'ent_1' },
-      deduplicated: false,
-    };
-    mockCanonicalSubmitReceipt.mockResolvedValue(receiptResult);
+    const confirmation = { receipt_id: 'r_123', bilateral_status: 'confirmed' };
+    mockCanonicalBilateralConfirm.mockResolvedValue(confirmation);
 
     const command = {
-      type: COMMAND_TYPES.SUBMIT_RECEIPT,
-      input: { entity_id: 'test-entity', transaction_ref: 'tx_1' },
-      actor: { id: 'submitter_1', entity_id: 'submitter_1' },
+      type: COMMAND_TYPES.CONFIRM_RECEIPT,
+      input: { receipt_id: 'r_123', confirming_entity_id: 'ent_1', confirm: true },
+      actor: { id: 'ent_1', entity_id: 'ent_1' },
     };
 
     // First call — should execute handler
     const first = await protocolWrite(command);
-    expect(first).toEqual(receiptResult);
-    expect(mockCanonicalSubmitReceipt).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(confirmation);
+    expect(mockCanonicalBilateralConfirm).toHaveBeenCalledTimes(1);
 
     // Second call — same command — should return cached
     const second = await protocolWrite(command);
-    expect(second._idempotent).toBe(true);
-    expect(second.receipt).toEqual(receiptResult.receipt);
+    expect(second).toEqual({ ...confirmation, _idempotent: true });
     // Handler should NOT have been called again
-    expect(mockCanonicalSubmitReceipt).toHaveBeenCalledTimes(1);
+    expect(mockCanonicalBilateralConfirm).toHaveBeenCalledTimes(1);
   });
 
   it('does not return cached result for different commands', async () => {
-    const result1 = { receipt: { receipt_id: 'r_1' }, deduplicated: false };
-    const result2 = { receipt: { receipt_id: 'r_2' }, deduplicated: false };
-    mockCanonicalSubmitReceipt
-      .mockResolvedValueOnce(result1)
-      .mockResolvedValueOnce(result2);
+    mockCanonicalBilateralConfirm.mockResolvedValue({ bilateral_status: 'confirmed' });
 
-    const command1 = {
+    for (const receipt_id of ['r_1', 'r_2']) {
+      await protocolWrite({
+        type: COMMAND_TYPES.CONFIRM_RECEIPT,
+        input: { receipt_id, confirming_entity_id: 'ent_1', confirm: true },
+        actor: { id: 'ent_1' },
+      });
+    }
+
+    expect(mockCanonicalBilateralConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for a repeated receipt again, and records nothing when it was already stored', async () => {
+    const from = vi.fn().mockReturnValue(makeChain({ data: null, error: null }));
+    mockGetServiceClient.mockReturnValue({ from });
+    const receipt = { receipt_id: 'r_1' };
+    mockCanonicalSubmitReceipt.mockResolvedValueOnce({ receipt }).mockResolvedValue({ receipt, deduplicated: true });
+    const submit = () => protocolWrite({
       type: COMMAND_TYPES.SUBMIT_RECEIPT,
-      input: { entity_id: 'entity-a' },
+      input: { entity_id: 'ent_1' },
       actor: { id: 'sub_1' },
-    };
-    const command2 = {
-      type: COMMAND_TYPES.SUBMIT_RECEIPT,
-      input: { entity_id: 'entity-b' },
-      actor: { id: 'sub_1' },
-    };
+    });
 
-    await protocolWrite(command1);
-    await protocolWrite(command2);
-
-    expect(mockCanonicalSubmitReceipt).toHaveBeenCalledTimes(2);
+    expect(await submit()).toEqual({ receipt });
+    expect(await submit()).toEqual({ receipt, deduplicated: true });
+    expect(from.mock.calls).toEqual([['protocol_events']]);
   });
 });
 
@@ -348,11 +351,11 @@ describe('command routing', () => {
     });
 
     expect(result).toEqual(expected);
-    expect(mockIssueCommit).toHaveBeenCalledWith({ entity_id: 'ent_1', action_type: 'install' });
+    expect(mockIssueCommit).toHaveBeenCalledWith({ entity_id: 'ent_1', action_type: 'install' }, expect.any(Function));
   });
 
   it('verify_commit routes to verifyCommit', async () => {
-    const expected = { valid: true, status: 'active', decision: 'allow' };
+    const expected = { valid: true, status: 'active', decision: 'allow', reasons: [] };
     mockVerifyCommit.mockResolvedValue(expected);
 
     const result = await protocolWrite({

@@ -125,7 +125,7 @@ export class ProtocolWriteError extends Error {
 }
 
 /** Codes of protocolWrite() whose message is written for the caller. */
-const MESSAGE_FOR_CALLER = new Set(['VALIDATION_ERROR', 'ABUSE_DETECTED']);
+const MESSAGE_FOR_CALLER = new Set(['VALIDATION_ERROR', 'ABUSE_DETECTED', 'EVENT_PERSISTENCE_FAILED']);
 
 /**
  * The HTTP answer to an error that protocolWrite() threw, with the status that

@@ -139,7 +139,7 @@ Initiate a new handshake.
 | `resource_ref` | string | No | Target resource reference |
 | `intent_ref` | string | No | Intent reference |
 | `binding_ttl_ms` | number | No | Binding TTL in ms (default 600s, clamped to 60s--1800s) |
-| `idempotency_key` | string | No | Client-provided dedup key. Use a random value, such as a UUID |
+| `idempotency_key` | string | No | Client-provided dedup key, a new one for every new handshake. It belongs to the caller: a repeat with the same key returns the caller's own handshake, with everything `verify` needs and `idempotent: true`. The handshake record shows a hash of the key |
 
 **Party object**:
 
@@ -147,7 +147,7 @@ Initiate a new handshake.
 |---|---|---|
 | `role` | string | Yes (`initiator`, `responder`, `verifier`, `delegate`) |
 | `entity_ref` | string | Yes |
-| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`) |
+| `assurance_level` | string | No (`low`, `medium`, `substantial`, `high`). The level that the initiator states for this party. Nothing proves it yet. A party without one counts as `low`, and a policy that asks for more does not accept the handshake |
 | `delegation_chain` | object | For a `delegate` (`scope`, `expires_at`) |
 
 **Response** (201): Handshake record with parties and binding. `verify` needs its `action_hash`, `policy_hash` and `binding.nonce`.
@@ -221,7 +221,7 @@ statement from the authenticated actor and canonicalized request data. An
 issuer reference without a valid proof is retained for audit but is stored as
 unverified.
 
-**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked, or this party has already made a presentation of this type)
 
 ---
 
@@ -242,9 +242,9 @@ Evaluate presentations against the policy. Every verdict is final and closes the
 
 A request that lacks one of them is answered, with `outcome: "rejected"`.
 
-**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`.
+**Response** (200): `handshake_id`, `outcome` (`accepted`, `partial`, `rejected`, `expired`), `reason_codes[]`, `assurance_achieved` and `policy_version`. A handshake that was accepted before gets `rejected` with `binding_already_consumed`, also after it was revoked.
 
-**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was not accepted, or was revoked)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake was rejected, expired or revoked without being accepted)
 
 ---
 
@@ -262,7 +262,7 @@ Revoke a handshake that is open, or that is accepted and not used yet.
 
 **Response** (200): `handshake_id`, `status: "revoked"` and `reason`.
 
-**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409)
+**Error codes**: `bad_request` (400), `unauthorized` (401), `not_party` (403), `invalid_state` (409, the handshake was used, was not accepted, or was revoked before)
 
 ---
 
@@ -320,7 +320,7 @@ Verify a commit's validity. Public endpoint.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `commit_id` | string | Yes | Commit to verify |
+| `commit_id` | string | Yes | Commit to verify: `epc_` and 32 hexadecimal digits |
 
 **Response** (200):
 
@@ -336,7 +336,7 @@ Verify a commit's validity. Public endpoint.
 
 Minimum disclosure: verification does not expose the full commit payload (no scope, entity_id, action_type, or context).
 
-**Error codes**: `missing_commit_id` (400)
+**Error codes**: `missing_commit_id` (400), `invalid_commit_id` (400, the value cannot be the id of a commit)
 
 ---
 
@@ -372,6 +372,8 @@ Get full commit status and metadata.
 
 Revoke an active commit.
 
+A decision of the trust gate can be revoked until it is used. Afterwards the commit that was made from it is the one to revoke, and the answer names it.
+
 **Auth**: Required. Only the issuing entity or principal may revoke.
 
 **Request body**:
@@ -390,7 +392,7 @@ Revoke an active commit.
 }
 ```
 
-**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404)
+**Error codes**: `missing_reason` (400), `unauthorized` (401), `not_authorized` (403), `commit_not_found` (404), `invalid_state_transition` (409, the commit is used, revoked or expired), `gate_already_consumed` (409, the gate decision was already used)
 
 ---
 

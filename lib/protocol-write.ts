@@ -66,6 +66,21 @@ export interface ProtocolCommand {
   requestMeta?: { role?: string; source?: string; [key: string]: unknown };
 }
 
+/** Appends the event of the current run. A handler may call it before it changes state. */
+type RecordEvent = (aggregateId: string) => Promise<void>;
+
+/** What a handler hands back to protocolWrite(). */
+interface HandlerResult {
+  result: any;
+  aggregateId: string;
+  /** The answer of a check. Its event holds this instead of the input. */
+  _answer?: Record<string, unknown>;
+  /** The event is already stored, in one transaction with the change. */
+  _protocolEventWritten?: boolean;
+  /** Nothing happened that an event could record. */
+  _skipProtocolEvent?: boolean;
+}
+
 // ── Command Type Constants ──────────────────────────────────────────────────
 
 /**
@@ -191,25 +206,22 @@ export { ProtocolWriteError };
 // ── Crypto Helpers ──────────────────────────────────────────────────────────
 
 /**
- * Compute an idempotency key from the command.
- * Same command type + same actor + same input = same key.
+ * The canonical form of a command: the same command from the same actor is the
+ * same text, whatever the insertion order of its keys. An input may carry
+ * decimals: a rating, an amount.
  *
- * Uses canonicalizeFinite to ensure deterministic key computation regardless of
- * object key insertion order. An input may carry decimals: a rating, an amount.
- *
- * @param {{ type: string, actor: string|object, input: object }} command - The protocol command
- * @returns {string} Hex-encoded SHA-256 hash used as idempotency key
+ * @throws {ProtocolWriteError} 400 if the input could not be recorded exactly
  */
-function computeIdempotencyKey(command: ProtocolCommand): string {
+function canonicalCommand(command: ProtocolCommand): string {
   const authority = resolveAuthority(command);
   try {
-    return sha256(canonicalizeFinite({
+    return canonicalizeFinite({
       command_type: command.type,
       actor_authority_id: authority.id,
       actor_role: authority.role,
       actor_source: authority.source,
       input: command.input ?? null,
-    }));
+    });
   } catch (error: any) {
     // For example a whole number above 2^53, which has already lost digits. The
     // cause names the field.
@@ -220,8 +232,83 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
   }
 }
 
+/**
+ * Compute an idempotency key from the command.
+ * Same command type + same actor + same input = same key.
+ *
+ * @param {{ type: string, actor: string|object, input: object }} command - The protocol command
+ * @returns {string} Hex-encoded SHA-256 hash used as idempotency key
+ */
+function computeIdempotencyKey(command: ProtocolCommand): string {
+  return sha256(canonicalCommand(command));
+}
+
 // ── Idempotency Cache ───────────────────────────────────────────────────────
-// In-memory cache supplemented by DB check. Entries expire after 10 minutes.
+// In memory, one per server process. Entries expire after 10 minutes.
+
+/**
+ * Commands that may be answered from the cache: an identical retry gets the
+ * first result back instead of running the write a second time. Every other
+ * command runs on every call, so a new command is not cached until it is added
+ * here.
+ *
+ * Only add a command whose first result stays the right answer to a retry. Not
+ * listed, because their answer depends on the state at the time of the call:
+ *   - checks (see CHECKS): what was good a minute ago may since have been
+ *     revoked, used or expired;
+ *   - issue_commit: every request is evaluated again, because the trust in the
+ *     entity may have changed and the first commit may be used or revoked;
+ *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
+ *     to be refused;
+ *   - submit_receipt, submit_auto_receipt, initiate_handshake: each finds what
+ *     an earlier identical request made by its own key, in the database;
+ *   - add_presentation, file_dispute, signoff_challenge_issue, signoff_attest:
+ *     what the first request made may since have been withdrawn, denied or
+ *     revoked, and while it stands the repeat is a conflict.
+ */
+const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
+  COMMAND_TYPES.CONFIRM_RECEIPT,
+  COMMAND_TYPES.REVOKE_COMMIT,
+  COMMAND_TYPES.RESOLVE_DISPUTE,
+  COMMAND_TYPES.FILE_REPORT,
+  COMMAND_TYPES.RESPOND_DISPUTE,
+  COMMAND_TYPES.APPEAL_DISPUTE,
+  COMMAND_TYPES.RESOLVE_APPEAL,
+  COMMAND_TYPES.WITHDRAW_DISPUTE,
+  COMMAND_TYPES.REVOKE_HANDSHAKE,
+  COMMAND_TYPES.SIGNOFF_DENY,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_REVOKE,
+  COMMAND_TYPES.SIGNOFF_ATTESTATION_REVOKE,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_EXPIRE,
+  COMMAND_TYPES.SIGNOFF_ATTESTATION_EXPIRE,
+  COMMAND_TYPES.EXPIRE_RECEIPTS,
+  COMMAND_TYPES.ESCALATE_DISPUTES,
+  COMMAND_TYPES.EXPIRE_CONTINUITY_CLAIMS,
+  COMMAND_TYPES.EYE_RECORD_OBSERVATION,
+  COMMAND_TYPES.EYE_ISSUE_ADVISORY,
+  COMMAND_TYPES.EYE_CREATE_SUPPRESSION,
+  COMMAND_TYPES.EYE_REVOKE_SUPPRESSION,
+]);
+
+/**
+ * Commands that only answer a question. They run on every call, and their event
+ * holds the answer, never what the caller sent along.
+ */
+const CHECKS: ReadonlySet<string> = new Set([
+  COMMAND_TYPES.VERIFY_COMMIT,
+  COMMAND_TYPES.VERIFY_HANDSHAKE,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW,
+]);
+
+/**
+ * Event key of a check. Anyone may repeat a check as often as they like, so the
+ * same answer to the same actor is one event per hour: the key is unique in
+ * protocol_events. A changed answer or a new hour has a key of its own.
+ */
+function answerKey(commandType: string, actorId: string, aggregateId: string, answer: Record<string, unknown>): string {
+  const hour = new Date().toISOString().slice(0, 'YYYY-MM-DDTHH'.length);
+  return sha256(canonicalizeFinite([commandType, actorId, aggregateId, answer, hour]));
+}
 
 interface IdempotencyCacheEntry {
   result: any;
@@ -611,12 +698,13 @@ const VALIDATORS: Record<string, (command: ProtocolCommand) => void> = {
 // Each handler delegates to the existing canonical function and returns
 // { result, aggregateId } so the protocol layer can build the event.
 
-const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
+const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEvent) => Promise<HandlerResult>> = {
   async [COMMAND_TYPES.SUBMIT_RECEIPT](command: ProtocolCommand) {
     const result = await canonicalSubmitReceipt(command.input, command.actor);
     return {
       result,
       aggregateId: result.receipt?.receipt_id || result.receipt?.entity_id || 'unknown',
+      _skipProtocolEvent: result.deduplicated,
     };
   },
 
@@ -625,6 +713,7 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
     return {
       result,
       aggregateId: result.receipt?.receipt_id || result.receipt?.entity_id || 'unknown',
+      _skipProtocolEvent: result.deduplicated,
     };
   },
 
@@ -637,8 +726,8 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
     };
   },
 
-  async [COMMAND_TYPES.ISSUE_COMMIT](command: ProtocolCommand) {
-    const result = await issueCommit(command.input);
+  async [COMMAND_TYPES.ISSUE_COMMIT](command: ProtocolCommand, recordEvent?: RecordEvent) {
+    const result = await issueCommit(command.input, recordEvent);
     return {
       result,
       aggregateId: result.commit_id || 'unknown',
@@ -646,10 +735,15 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
   },
 
   async [COMMAND_TYPES.VERIFY_COMMIT](command: ProtocolCommand) {
-    const result = await verifyCommit(command.input.commit_id);
+    const { commit_id } = command.input;
+    const result = await verifyCommit(commit_id);
     return {
       result,
-      aggregateId: command.input.commit_id,
+      aggregateId: commit_id,
+      _answer: { commit_id, valid: result.valid, status: result.status, reasons: [...result.reasons].sort() },
+      // Anyone may ask about any id. An unknown one is not a commit, so there
+      // is nothing to record an event about.
+      _skipProtocolEvent: result.status === 'not_found',
     };
   },
 
@@ -742,7 +836,12 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
 
   async [COMMAND_TYPES.VERIFY_HANDSHAKE](command: ProtocolCommand) {
     const { _handleVerifyHandshake } = await import('@/lib/handshake/verify.js');
-    return _handleVerifyHandshake(command as any);
+    const handled = await _handleVerifyHandshake(command as any);
+    const { outcome, reason_codes } = handled.result;
+    return {
+      ...handled,
+      _answer: { handshake_id: command.input.handshake_id, outcome, reason_codes: [...reason_codes].sort() },
+    };
   },
 
   async [COMMAND_TYPES.REVOKE_HANDSHAKE](command: ProtocolCommand) {
@@ -766,7 +865,8 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
 
   async [COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW](command: ProtocolCommand) {
     // View is a read-through-write for audit logging
-    return { result: { challenge_id: command.input.challenge_id }, aggregateId: command.input.challenge_id };
+    const { challenge_id } = command.input;
+    return { result: { challenge_id }, aggregateId: challenge_id, _answer: { challenge_id } };
   },
 
   async [COMMAND_TYPES.SIGNOFF_ATTEST](command: ProtocolCommand) {
@@ -1020,27 +1120,49 @@ function resolveAuthority(command: ProtocolCommand): { id: string; role: string;
 
 // ── Event Persistence ───────────────────────────────────────────────────────
 
+/** Where a caller can look up what became of a change. */
+const LOOK_UP: Readonly<Record<string, string>> = {
+  receipt: '/api/verify/',
+  commit: '/api/commit/',
+  dispute: '/api/disputes/',
+  handshake: '/api/handshake/',
+};
+
+/** What an event is about, and so what is lost with it. */
+type EventOf = 'an answer' | 'a change to come' | 'a change that was made';
+
 /**
  * Append a protocol event to the protocol_events table.
- * This is a HARD requirement — if the event cannot be written, the entire
- * operation must fail. An unlogged trust-changing transition is never acceptable.
+ * This is a HARD requirement: without its event, no command succeeds. The error
+ * says what that means for the caller. A change that was stored before its event
+ * stays in place, so the caller has to look it up.
  *
  * @param {ProtocolEvent} event - The protocol event record to persist
+ * @param {EventOf} of - An answer is recorded once under its key, so it may already be stored
  * @returns {Promise<void>}
  * @throws {ProtocolWriteError} If the event cannot be persisted (code: 'EVENT_PERSISTENCE_FAILED', status: 500)
  */
-async function appendProtocolEvent(event: ProtocolEvent): Promise<void> {
-  const supabase = getServiceClient();
-  const { error } = await supabase.from('protocol_events').insert(event);
+async function appendProtocolEvent(event: ProtocolEvent, of: EventOf): Promise<void> {
+  const events = getServiceClient().from('protocol_events');
+  const { error } = of === 'an answer'
+    ? await events.upsert(event, { onConflict: 'idempotency_key', ignoreDuplicates: true })
+    : await events.insert(event);
+  if (!error) return;
 
-  if (error) {
-    throw new ProtocolWriteError(
-      `EVENT_WRITE_REQUIRED: Failed to persist protocol event for ${event.command_type} ` +
-      `on ${event.aggregate_type}/${event.aggregate_id}: ${error.message}. ` +
-      `State transition REJECTED — every transition must be logged.`,
-      { code: 'EVENT_PERSISTENCE_FAILED', status: 500 },
-    );
-  }
+  const { command_type, aggregate_type, aggregate_id } = event;
+  logger.error('[protocolWrite] Event not recorded', {
+    command_type, aggregate_type, aggregate_id, code: error.code, message: error.message,
+  });
+  const where = LOOK_UP[aggregate_type] ? `GET ${LOOK_UP[aggregate_type]}${aggregate_id}` : `${aggregate_type} ${aggregate_id}`;
+  const outcome = {
+    'an answer': 'The check was not answered.',
+    'a change to come': 'Nothing was changed.',
+    'a change that was made': `The change may have been made. Look it up before you try again: ${where}`,
+  }[of];
+  throw new ProtocolWriteError(
+    `EVENT_WRITE_REQUIRED: The event of ${command_type} for ${aggregate_type}/${aggregate_id} could not be recorded. ${outcome}`,
+    { code: 'EVENT_PERSISTENCE_FAILED', status: 500, cause: error },
+  );
 }
 
 // ── The Protocol Write Function ─────────────────────────────────────────────
@@ -1054,13 +1176,17 @@ async function appendProtocolEvent(event: ProtocolEvent): Promise<void> {
  *   1. Validate command (type-specific schema validation)
  *   2. Assert invariants (protocol-level invariants that must hold)
  *   3. Resolve authority (who is the actor, what can they do)
- *   4. Evaluate (canonical policy evaluation for this command)
+ *   4. Detect abuse (disputes and reports)
  *   5. Ensure idempotency (check idempotency key)
- *   6. Build protocol event (append-only event record)
- *   7. Append event to protocol_events table
- *   8. Materialize projection (update current-state tables — done by canonical functions)
- *   9. Emit telemetry
- *  10. Return projection
+ *   6. Execute the handler (evaluates, and updates the current-state tables)
+ *   7. Build protocol event (append-only event record)
+ *   8. Append event to protocol_events table
+ *   9. Cache the result for an identical retry
+ *  10. Emit telemetry
+ *  11. Return projection
+ *
+ * Some handlers do steps 7 and 8 themselves: issue_commit before it stores the
+ * commit, and handshakes in one database transaction with the change.
  *
  * @param {object} command
  * @param {string} command.type - One of COMMAND_TYPES
@@ -1081,6 +1207,9 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   if (validator) {
     validator(command);
   }
+  // The event of a write holds its input, so an input that cannot be recorded
+  // is refused before anything changes.
+  if (!CHECKS.has(command.type)) canonicalCommand(command);
 
   // ── Step 3: Resolve authority ──
   const authority = resolveAuthority(command);
@@ -1124,10 +1253,12 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 5: Ensure idempotency ──
-  const idempotencyKey = computeIdempotencyKey(command);
-  const cachedResult = checkIdempotencyCache(idempotencyKey);
-  if (cachedResult !== null) {
-    return { ...cachedResult, _idempotent: true };
+  const commandKey = IDEMPOTENT_COMMANDS.has(command.type) ? computeIdempotencyKey(command) : null;
+  if (commandKey) {
+    const cachedResult = checkIdempotencyCache(commandKey);
+    if (cachedResult !== null) {
+      return { ...cachedResult, _idempotent: true };
+    }
   }
 
   // ── Step 6: Execute handler (delegates to canonical function) ──
@@ -1138,8 +1269,29 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
     throw new ProtocolWriteError(`No handler for command type: ${command.type}`, { code: 'NO_HANDLER', status: 500 });
   }
 
-  const handlerResult = await handler(command);
-  const { result, aggregateId, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
+  let protocolEvent = null as ProtocolEvent | null;
+  let handled = false;
+  const recordEvent = async (eventAggregateId: string, answer?: Record<string, unknown>) => {
+    const event = buildProtocolEvent({
+      aggregateType: COMMAND_TO_AGGREGATE[command.type],
+      aggregateId: eventAggregateId,
+      commandType: command.type,
+      payload: answer ?? (command.input || {}),
+      actorAuthorityId: authority.id,
+      // idempotency_key is UNIQUE in protocol_events, and an identical write can
+      // run again. So every run records its event under its own key.
+      idempotencyKey: answer
+        ? answerKey(command.type, authority.id, eventAggregateId, answer)
+        : crypto.randomUUID(),
+      parentEventHash: null,
+    });
+    await appendProtocolEvent(event, answer ? 'an answer' : handled ? 'a change that was made' : 'a change to come');
+    protocolEvent = event;
+  };
+
+  const handlerResult = await handler(command, recordEvent);
+  handled = true;
+  const { result, aggregateId, _answer, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
 
   // If the canonical function returned an error (not thrown), propagate it
   if (result && result.error) {
@@ -1147,23 +1299,14 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 7-8: Build and append protocol event ──
-  // Skip if the handler already wrote the event atomically (e.g., via RPC).
-  let protocolEvent: ProtocolEvent | null = null;
-  if (!_protocolEventWritten && !_skipProtocolEvent) {
-    protocolEvent = buildProtocolEvent({
-      aggregateType: COMMAND_TO_AGGREGATE[command.type],
-      aggregateId,
-      commandType: command.type,
-      payload: command.input || {},
-      actorAuthorityId: authority.id,
-      idempotencyKey,
-      parentEventHash: null,
-    });
-    await appendProtocolEvent(protocolEvent);
+  // Skip if the handler already recorded the event, before the state change or
+  // atomically with it (e.g., via RPC).
+  if (!protocolEvent && !_protocolEventWritten && !_skipProtocolEvent) {
+    await recordEvent(aggregateId, _answer);
   }
 
   // ── Step 9: Cache for idempotency ──
-  setIdempotencyCache(idempotencyKey, result);
+  if (commandKey) setIdempotencyCache(commandKey, result);
 
   // ── Step 10: Emit telemetry ──
   const durationMs = Date.now() - startTime;
@@ -1187,5 +1330,6 @@ export const _internals = {
   HANDLERS,
   VALID_COMMAND_TYPES,
   COMMAND_TO_AGGREGATE,
+  IDEMPOTENT_COMMANDS,
   _idempotencyCache,
 };

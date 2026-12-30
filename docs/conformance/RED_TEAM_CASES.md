@@ -59,10 +59,10 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 ### RT-007: Revoked authority used for presentation
 
 - **Threat class**: Stale authority root
-- **Attack description**: Presentation references an authority whose status has been set to `revoked` in the registry.
+- **Attack description**: Presentation references an authority whose status has been set to `revoked` in the registry, before or after the presentation was made.
 - **Expected result**: Presentation marked unverified; verification adds `issuer_revoked_{role}` reason code, handshake rejected.
-- **Test coverage**: `handshake-attack.test.js` line 785 -- "presentation from revoked authority is rejected"; line 835 -- "authority revoked before presentation is added"
-- **Code mitigation**: `lib/handshake/invariants.js` `checkAuthorityNotRevoked()`; `lib/handshake/verify.js` revocation_status check
+- **Test coverage**: `handshake-attack.test.js` line 785 -- "presentation from revoked authority is rejected"; line 835 -- "authority revoked before presentation is added"; `live-state-postgres.test.ts` -- "does not accept a presentation whose issuer was revoked after it was made"
+- **Code mitigation**: `lib/handshake/invariants.js` `checkAuthorityNotRevoked()`; `lib/handshake/verify.js` asks the registry again and checks revocation_status
 
 ### RT-007A: Registered key reference without issuer proof
 
@@ -355,9 +355,9 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 
 - **Threat class**: Event omission
 - **Attack description**: A state transition occurs but no event is recorded to `handshake_events` or `protocol_events`.
-- **Expected result**: `EVENT_WRITE_REQUIRED` error thrown; state change rolled back.
-- **Test coverage**: Event recording tests; `handshake-adversarial.test.js` D.4 event reconstruction tests
-- **Code mitigation**: `lib/handshake/events.js` `requireHandshakeEvent()`; `lib/protocol-write.js` `appendProtocolEvent()`; Invariant 9 (INVARIANTS.md)
+- **Expected result**: For handshakes and sign-offs, the state change is rolled back. Every other command fails with `EVENT_PERSISTENCE_FAILED`, which says whether the change may have been made.
+- **Test coverage**: Event recording tests; `handshake-adversarial.test.js` D.4 event reconstruction tests; `live-state-postgres.test.ts` "a change whose event cannot be recorded"
+- **Code mitigation**: Change and event in one database function (`create_handshake_atomic` and its siblings); `lib/protocol-write.js` `appendProtocolEvent()`; Invariant 9 (INVARIANTS.md)
 
 ### RT-041: Event tampering detection via reconstruction
 
@@ -377,7 +377,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Attack description**: 100 concurrent requests attempt to create the same handshake (identical idempotency key) simultaneously.
 - **Expected result**: Exactly 1 handshake created; all callers receive the same `handshake_id`.
 - **Test coverage**: `concurrency-warfare.test.js` line 442 -- "100 concurrent creates with same idempotency_key -> exactly 1 handshake created"; line 476 -- "all successful callers receive identical handshake_id"; line 503 -- "no duplicate rows exist after storm"
-- **Code mitigation**: DB unique constraint on `handshakes.idempotency_key` (23505); `lib/protocol-write.js` idempotency cache
+- **Code mitigation**: DB unique constraint on `handshakes.idempotency_key` (23505), which holds a hash over the caller and the key; `lib/handshake/create.js` returns the caller's earlier handshake
 
 ### RT-043: Revoke/consume race
 
@@ -417,7 +417,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Attack description**: 100 concurrent creates must each produce exactly 1 event. No lost or duplicate events.
 - **Expected result**: Exactly 100 events; each `event_id` is unique; ordering is consistent.
 - **Test coverage**: `concurrency-warfare.test.js` line 992 -- "100 concurrent creates produce exactly 100 events"; line 1013 -- "no duplicate events"; line 1032 -- "event ordering is consistent"
-- **Code mitigation**: `lib/handshake/events.js` `requireHandshakeEvent()`; DB append-only triggers
+- **Code mitigation**: `create_handshake_atomic` writes the event in the transaction of the change; DB append-only triggers
 
 ### RT-048: Concurrent protocolWrite idempotency
 

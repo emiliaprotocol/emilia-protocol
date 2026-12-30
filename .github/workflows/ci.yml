@@ -2358,6 +2358,7 @@ jobs:
           tests/protocol-event-types-postgres.test.ts
           tests/write-routes-postgres.test.ts
           tests/policy-rollout-decimals.test.ts
+          tests/live-state-postgres.test.ts
           tests/consequence-actuator-provider-record-postgres.test.ts
           tests/rollout-attempt-role-graph-postgres.test.ts
           tests/schema-gate-ci-role-postgres.test.ts

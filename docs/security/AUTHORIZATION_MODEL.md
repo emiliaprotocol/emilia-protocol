@@ -115,7 +115,7 @@ Authorization is not a standalone gate -- it is woven into the handshake verific
 **At verification**: All invariants run (`runAllInvariants()`):
 - Binding validity (expiry, nonce, payload hash).
 - All required parties present.
-- All issuers trusted and not revoked.
+- All issuers trusted and not revoked at this moment, according to the registry.
 - Assurance levels met.
 - No duplicate or immutable results.
 

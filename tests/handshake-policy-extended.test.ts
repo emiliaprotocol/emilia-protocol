@@ -352,15 +352,13 @@ describe('checkClaimsAgainstPolicy — extended', () => {
     expect(result.missing).toContain('email');
   });
 
-  it('returns satisfied: true when claim value is 0 (falsy but present)', () => {
-    // 0 is a valid claim value (not null/undefined) — should not be missing
-    const result = checkClaimsAgainstPolicy({ count: 0 }, { required_claims: ['count'] });
-    // 0 is not null/undefined, so it should be satisfied
-    expect(result.missing).not.toContain('count');
+  it.each([false, 0, '', ' ', [], {}])('counts a required claim with the value %j as missing', (value) => {
+    expect(checkClaimsAgainstPolicy({ verified: value }, { required_claims: ['verified'] }))
+      .toEqual({ satisfied: false, missing: ['verified'] });
   });
 
-  it('returns satisfied: true when claim value is false (falsy but present)', () => {
-    const result = checkClaimsAgainstPolicy({ verified: false }, { required_claims: ['verified'] });
-    expect(result.missing).not.toContain('verified');
+  it.each([true, 7, 'Acme Ltd', ['director'], { number: 7 }])('accepts a required claim with the value %j', (value) => {
+    expect(checkClaimsAgainstPolicy({ verified: value }, { required_claims: ['verified'] }))
+      .toEqual({ satisfied: true, missing: [] });
   });
 });

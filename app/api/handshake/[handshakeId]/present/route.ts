@@ -20,7 +20,9 @@ const MAX_BODY_BYTES = 100 * 1024;
  * POST /api/handshake/[handshakeId]/present
  *
  * Add an identity presentation (proof) to a handshake.
- * Each party presents their identity claims for evaluation.
+ * Each party presents their identity claims for evaluation. A second
+ * presentation of the same type by the same party is answered with 409, and so
+ * is one for a handshake that was already checked, revoked or has expired.
  */
 export async function POST(
   request: NextRequest,

@@ -113,17 +113,16 @@ const gate = (changes) => call('/api/trust/gate', agent, { entity_id: agent.id, 
 
 console.log('\nWhat the reference says about repeated requests');
 const passed = await accepted();
-const same = await call(at(passed, '/verify'), agent, values(passed));
-check('verify: the same request gets the same answer', same.body.outcome === 'accepted' && same.body._idempotent === true, JSON.stringify(same));
-const again = await call(at(passed, '/verify'), other, values(passed));
+const again = [await call(at(passed, '/verify'), agent, values(passed)), await call(at(passed, '/verify'), other, values(passed))];
 const { body: stored } = await call(at(passed), agent);
-check('verify: any other one gets binding_already_consumed, and the handshake stays accepted',
-  again.body.outcome === 'rejected' && again.body.reason_codes.join() === 'binding_already_consumed'
-    && stored.status === 'verified' && stored.result.outcome === 'accepted', JSON.stringify([again.body, stored]));
+check('verify: the same request again gets binding_already_consumed, and the handshake stays accepted',
+  again.every(({ body }) => body.outcome === 'rejected' && body.reason_codes.join() === 'binding_already_consumed')
+    && stored.status === 'verified' && stored.result.outcome === 'accepted', JSON.stringify([...again, stored]));
 const key = { idempotency_key: `order-${agent.id}` };
 const [first, second] = [await initiate(key), await initiate(key)];
 check('create: the same idempotency_key returns the first handshake',
-  second.handshake_id === first.handshake_id && second.idempotent === true, JSON.stringify(second));
+  second.handshake_id === first.handshake_id && second.idempotent === true && second.action_hash === first.action_hash
+    && second.policy_hash === first.policy_hash, JSON.stringify(second));
 
 console.log('\nWhat it says about closed handshakes');
 const empty = await initiate();

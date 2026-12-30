@@ -269,6 +269,11 @@ function newCommitId(): string {
   return `${COMMIT_PREFIX}${crypto.randomUUID().replace(/-/g, '')}`;
 }
 
+/** Whether a value has the form of the ids that newCommitId() makes. */
+export function isCommitId(value: unknown): value is string {
+  return typeof value === 'string' && /^epc_[0-9a-f]{32}$/.test(value);
+}
+
 function newNonce(): string {
   return crypto.randomBytes(32).toString('hex');
 }
@@ -490,6 +495,9 @@ interface CustodySigner {
 /**
  * Issue a new EP Commit: evaluate policy, sign, and store.
  *
+ * @param recordEvent - Records the issue. Called before the commit is stored, so
+ *   that no commit exists without its event (docs/architecture/EVENT_MODEL.md).
+ *   If it fails, no commit is stored.
  * @returns The signed commit object
  */
 export async function issueCommit({
@@ -503,7 +511,7 @@ export async function issueCommit({
   context = null,
   policy = null,
   expiry_ms = DEFAULT_EXPIRY_MS,
-}: IssueCommitParams): Promise<CommitRecord> {
+}: IssueCommitParams, recordEvent?: (commit_id: string) => Promise<void>): Promise<CommitRecord> {
   // ── Validate inputs ──
   if (!entity_id) {
     throw new CommitError('entity_id is required', 400, 'VALIDATION_ERROR');
@@ -702,6 +710,7 @@ export async function issueCommit({
   // ── Store in DB — trust-bearing, MUST fail closed ──
   // A commit that exists only in memory cannot be verified, revoked, or audited.
   const supabase = requireServiceClient();
+  await recordEvent?.(commit_id);
   const { error } = await supabase
     .from('commits')
     .insert(commitRecord);
@@ -1002,7 +1011,7 @@ export async function revokeCommit(
   // Fetch current state
   const { data: commit, error: fetchError } = await supabase
     .from('commits')
-    .select('status')
+    .select('status, entity_id, scope')
     .eq('commit_id', commit_id)
     .maybeSingle();
 
@@ -1024,15 +1033,42 @@ export async function revokeCommit(
     );
   }
 
+  // A gate decision is used up by the commit that was made from it. That commit
+  // would stay valid, so it is the one to revoke.
+  if (commit.scope?.gate_binding_hash) {
+    const { data: made, error: madeError } = await supabase
+      .from('commits')
+      .select('commit_id')
+      .eq('entity_id', commit.entity_id)
+      .contains('context', { gate_ref: commit_id })
+      .limit(1);
+    if (madeError) {
+      throw new CommitError(`Failed to look up the use of the gate decision: ${madeError.message}`, 500, 'DB_ERROR');
+    }
+    if (made?.length) {
+      throw new CommitError(
+        `This gate decision was already used to issue commit ${made[0].commit_id}. Revoke that commit instead.`,
+        409, 'GATE_ALREADY_CONSUMED'
+      );
+    }
+  }
+
   const now = new Date().toISOString();
-  const { error: updateError } = await supabase
+  const { data: revoked, error: updateError } = await supabase
     .from('commits')
     .update({ status: 'revoked', revoked_reason: reason, revoked_at: now })
     .eq('commit_id', commit_id)
-    .eq('status', 'active'); // Optimistic concurrency: only update if still active
+    .eq('status', 'active') // Postgres checks this again under the row lock
+    .select('commit_id');
 
   if (updateError) {
     throw new CommitError(`Failed to revoke commit: ${updateError.message}`, 500, 'DB_ERROR');
+  }
+  if (!revoked?.length) {
+    throw new CommitError(
+      'Cannot revoke commit: it was used, revoked or expired in the meantime',
+      409, 'INVALID_STATE_TRANSITION'
+    );
   }
 
   return { success: true, commit_id };

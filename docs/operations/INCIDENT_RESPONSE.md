@@ -139,7 +139,7 @@ Key columns:
 - `command_type`: which of the 17 command types produced this event
 - `payload_hash`: SHA-256 of the canonical input payload
 - `actor_authority_id`: who performed the action
-- `idempotency_key`: SHA-256 of `type:actor:input` for dedup detection
+- `idempotency_key`: Unique per event. To find repeated writes, compare `command_type`, `actor_authority_id` and `payload_hash`. Checks with the same answer to the same actor share one event per hour
 - `created_at`: timestamp
 
 ### Handshake Event Log

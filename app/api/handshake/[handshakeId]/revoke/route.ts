@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { revokeHandshake } from '@/lib/handshake';
-import { EP_ERRORS, epProblem, epDbError } from '@/lib/errors';
+import { EP_ERRORS, epProblem, epDbError, protocolWriteProblem } from '@/lib/errors';
 import { validateRevokeBody } from '@/lib/handshake/schema';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../../lib/logger.js';
@@ -14,6 +14,7 @@ const MAX_BODY_BYTES = 32 * 1024;
  * POST /api/handshake/[handshakeId]/revoke
  *
  * Revoke an active handshake. Only parties to the handshake may revoke it.
+ * One that is revoked, expired or used is answered with 409.
  */
 export async function POST(
   request: NextRequest,
@@ -71,6 +72,6 @@ export async function POST(
       return epProblem(err.status, err.code.toLowerCase(), err.message);
     }
     logger.error('Handshake revocation error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Handshake revocation');
   }
 }

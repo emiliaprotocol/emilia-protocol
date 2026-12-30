@@ -152,7 +152,7 @@ function createTableSim() {
   function applyFilters(rows, filters) {
     let result = rows;
     for (const f of filters) {
-      result = result.filter((r) => r[f.col] === f.val);
+      result = result.filter((r) => (f.vals ? f.vals.includes(r[f.col]) : r[f.col] === f.val));
     }
     return result;
   }
@@ -163,6 +163,10 @@ function createTableSim() {
       select: vi.fn().mockImplementation(() => chain),
       eq: vi.fn().mockImplementation((col, val) => {
         filters.push({ col, val });
+        return chain;
+      }),
+      in: vi.fn().mockImplementation((col, vals) => {
+        filters.push({ col, vals });
         return chain;
       }),
       neq: vi.fn().mockImplementation(() => chain),

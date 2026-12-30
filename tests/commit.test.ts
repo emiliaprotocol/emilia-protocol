@@ -85,7 +85,7 @@ function buildMockDb(commitRecord = null, {
       error: updateError,
     }),
     maybeSingle: vi.fn().mockResolvedValue({ data: null, error: updateError }),
-    then: (resolve) => Promise.resolve({ data: null, error: updateError }).then(resolve),
+    then: (resolve) => Promise.resolve({ data: updateError ? null : [commitRecord], error: updateError }).then(resolve),
   };
 
   const fromFn = vi.fn((table) => {

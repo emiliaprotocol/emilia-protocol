@@ -21,6 +21,7 @@ import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { HandshakeError } from './errors.js';
 import { ASSURANCE_RANK, checkAssuranceLevel } from './invariants.js';
 import { checkBinding, checkDelegation } from './bind.js';
+import { issuerProblem } from './issuer-proof.js';
 import { resolvePolicy, checkClaimsAgainstPolicy, getRequiredPartiesForMode } from './policy.js';
 import { computePolicyHash, hashBinding, canonicalizeBinding, computePayloadHash } from './binding.js';
 import { logger } from '@/lib/logger.js';
@@ -103,6 +104,32 @@ export async function verifyHandshake(
   });
 
   return result;
+}
+
+/**
+ * Ask the authority registry about the issuer of every verified presentation
+ * again. It was valid when the party presented, and may have been revoked
+ * since. A presentation whose issuer is no longer valid counts as unverified.
+ */
+async function withCurrentIssuers(supabase: any, presentations: VerifyRecords): Promise<VerifyRecords> {
+  const isVouchedFor = (pres: VerifyRecord) => pres.verified && pres.issuer_ref;
+  const issuers = new Set(presentations.filter(isVouchedFor).map((pres) => pres.issuer_ref));
+  if (issuers.size === 0) return presentations;
+
+  const { data: authorities, error } = await supabase
+    .from('authorities')
+    .select('key_id, status, valid_from, valid_to, revoked_at')
+    .in('key_id', [...issuers]);
+  if (error) {
+    throw new HandshakeError(`Failed to check issuer authority: ${error.message}`, 500, 'DB_ERROR');
+  }
+
+  return presentations.map((pres) => {
+    if (!isVouchedFor(pres)) return pres;
+    const problem = issuerProblem(authorities?.find((row: VerifyRecord) => row.key_id === pres.issuer_ref));
+    if (!problem) return pres;
+    return { ...pres, verified: false, ...(problem === 'authority_revoked' ? { revocation_status: 'revoked' } : {}) };
+  });
 }
 
 /**
@@ -201,7 +228,6 @@ export async function _handleVerifyHandshake(command: {
 
   const handshake = ctx.handshake;
   const parties: VerifyRecords = Array.isArray(ctx.parties) ? ctx.parties : [];
-  const presentations: VerifyRecords = Array.isArray(ctx.presentations) ? ctx.presentations : [];
   const binding: VerifyBindingRecord | null = ctx.binding || null;
 
   if (handshake.status !== 'initiated' && handshake.status !== 'pending_verification') {
@@ -210,6 +236,8 @@ export async function _handleVerifyHandshake(command: {
       409, 'INVALID_STATE',
     );
   }
+
+  const presentations = await withCurrentIssuers(supabase, Array.isArray(ctx.presentations) ? ctx.presentations : []);
 
   // Check action_hash: if handshake has an action_hash, verify it matches
   if (handshake.action_hash) {
@@ -393,10 +421,11 @@ export async function _handleVerifyHandshake(command: {
         }
       }
 
-      // 6b: Check assurance level against policy minimum
-      if (roleReqs.minimum_assurance && party && party.assurance_level) {
+      // 6b: Check assurance level against policy minimum. No stated level, or no
+      // party in this role, counts as the lowest.
+      if (roleReqs.minimum_assurance) {
         const assuranceResult = checkAssuranceLevel(
-          party.assurance_level,
+          party?.assurance_level || 'low',
           roleReqs.minimum_assurance,
           ASSURANCE_RANK,
         );
@@ -450,7 +479,9 @@ export async function _handleVerifyHandshake(command: {
     : outcome === 'expired' ? 'handshake_expired'
     : 'handshake_rejected';
   const policyVersion = handshake.policy_version || handshake.policy_id;
-  const eventDetail = { outcome, reason_codes, assurance_achieved, policy_version: policyVersion };
+  // The caller sent a payload and a nonce along. Neither belongs in an
+  // append-only log, and the rest of the result is in handshake_results.
+  const eventDetail = { handshake_id, outcome, reason_codes };
 
   // Build party updates
   const partyUpdates = parties.map((party) => {

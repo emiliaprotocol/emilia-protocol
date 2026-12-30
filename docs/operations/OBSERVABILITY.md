@@ -33,7 +33,7 @@ Filter application logs by `_ep_telemetry` to isolate protocol write events from
 **Alert threshold**:
 - Error rate > 5% on any command type over a 5-minute window: **S3**
 - Error rate > 20% or all commands failing: **S1**
-- `EVENT_PERSISTENCE_FAILED` errors (step 8 failure): **S1** -- this means events cannot be logged, and all writes are being rejected
+- `EVENT_PERSISTENCE_FAILED` errors (step 8 failure): **S1** -- this means events cannot be logged. All commands fail, and changes that were stored before their event stay without one (see [Incident Response](INCIDENT_RESPONSE.md) for how to find them)
 
 ### 2. Event Emission Latency
 

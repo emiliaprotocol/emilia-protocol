@@ -34,6 +34,7 @@ vi.mock('@/lib/supabase', () => {
       })),
       insert: vi.fn().mockResolvedValue({ error: null }),
       in: vi.fn(async () => routeDbState.revokedKeys()),
+      upsert: vi.fn().mockResolvedValue({ error: null }),
     })),
     rpc: vi.fn(async () => ({
       data: routeDbState.consumeData,
@@ -47,7 +48,8 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 
-vi.mock('@/lib/commit', () => ({
+vi.mock('@/lib/commit', async (importOriginal) => ({
+  isCommitId: ((await importOriginal()) as any).isCommitId,
   issueCommit: vi.fn(),
   verifyCommit: vi.fn(),
   getCommitStatus: vi.fn(),
@@ -406,6 +408,8 @@ describe('POST /api/commit/issue — response shape', () => {
 // POST /api/commit/verify
 // ============================================================================
 
+const COMMIT_ID = `epc_${'0'.repeat(32)}`;
+
 describe('POST /api/commit/verify — response shape', () => {
   it('returns { valid: boolean, status: string, commit_id is NOT present, ... }', async () => {
     verifyCommit.mockResolvedValue({
@@ -413,12 +417,13 @@ describe('POST /api/commit/verify — response shape', () => {
       status: 'active',
       decision: 'allow',
       expires_at: '2026-03-19T00:00:00.000Z',
+      reasons: [],
       entity_id: 'test-entity',
       action_type: 'transact',
       scope: null,
     });
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
 
@@ -445,7 +450,7 @@ describe('POST /api/commit/verify — response shape', () => {
       { status: 500, code: 'COMMIT_VERIFY_DB_ERROR' },
     ));
 
-    const req = makeRequest({ commit_id: 'epc_test_123' });
+    const req = makeRequest({ commit_id: COMMIT_ID });
     const res = await verifyRoute(req);
     const data = await res.json();
     const serialized = JSON.stringify(data);
@@ -528,7 +533,7 @@ describe('commit events name the authenticated caller', () => {
   /** [command, actor] of every event the routes appended. */
   const loggedActors = () => mockServiceClient.from.mock.calls.flatMap(([table], call) => (
     table === 'protocol_events'
-      ? mockServiceClient.from.mock.results[call].value.insert.mock.calls
+      ? ['insert', 'upsert'].flatMap((write) => mockServiceClient.from.mock.results[call].value[write].mock.calls)
         .map(([event]) => [event.command_type, event.actor_authority_id])
       : []
   ));

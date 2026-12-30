@@ -111,8 +111,8 @@ Revoke a previously issued commit.
 
 **Aggregate type**: `commit`
 **Handler**: `revokeCommit(commit_id, reason)`
-**Success response**: Revocation result
-**Error codes**: `VALIDATION_ERROR` (400)
+**Success response**: Revocation result. It is given only when this call changed the commit
+**Error codes**: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `INVALID_STATE_TRANSITION` (409), `GATE_ALREADY_CONSUMED` (409)
 
 ## Dispute Commands
 
@@ -323,11 +323,11 @@ Every command passes through these stages in `protocolWrite()`:
 2. `VALIDATORS[command.type](command)` -- type-specific input validation
 3. `resolveAuthority(command)` -- normalize actor identity to `{ id, role, source }`
 4. `checkAbuse()` -- abuse detection (for `file_dispute` and `file_report` only)
-5. `computeIdempotencyKey()` -- SHA-256 of `type:actor:JSON(input)`, checked against 10-minute TTL cache
+5. `computeIdempotencyKey()` -- for a command that may be cached (see [Idempotency](#idempotency)): SHA-256 of `type:actor:JSON(input)`, checked against a 10-minute TTL cache
 6. `HANDLERS[command.type](command)` -- delegate to canonical function
 7. `buildProtocolEvent()` -- construct append-only event record
-8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected)
-9. `setIdempotencyCache()` -- cache result for dedup
+8. `appendProtocolEvent()` -- persist to `protocol_events`. If this fails, the command fails, and the error says whether the change may have been made (see [Event Persistence Failures](ERRORS.md#event-persistence-failures)). For `issue_commit`, steps 7 and 8 run inside step 6, before the commit is stored. For `initiate_handshake`, `add_presentation` and `verify_handshake`, the database function of step 6 writes the event with the change
+9. `setIdempotencyCache()` -- cache result for dedup, for the same commands as step 5
 10. `emitTelemetry()` -- structured observability log (fire-and-forget)
 11. Return result projection
 
@@ -335,4 +335,26 @@ Every command passes through these stages in `protocolWrite()`:
 
 Idempotency key: `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(input))`
 
-If the same command is submitted within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+`IDEMPOTENT_COMMANDS` in `lib/protocol-write.ts` lists the commands that may be cached. If one of them is submitted to the same server again within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+
+Every other command runs on every call, because its answer depends on the current state:
+
+- `verify_commit` and `verify_handshake`: a commit or handshake may have been revoked, used or expired since the last check.
+- `issue_commit`: every request is evaluated again and gets its own commit, also through `/api/trust/gate`. A commit that nobody uses ends by itself, within 15 minutes.
+- `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
+- `submit_receipt`, `submit_auto_receipt`, and `initiate_handshake` with an `idempotency_key`: the database keeps the key of the first request. A repeat finds what that request made and returns it, on any server and at any time. It does not count against the daily limit of receipts. Without an `idempotency_key`, every request opens a handshake of its own.
+- `add_presentation`, `file_dispute`, `signoff_challenge_issue` and `signoff_attest`: while the result of the first request stands, a repeat is answered with 409. Once a dispute was withdrawn, the same request opens a new one. Once a signoff was denied, the action needs a new handshake.
+
+A new command is not cached until it is added to the list.
+
+## What Is Recorded
+
+Every write is recorded as its own event, with a random UUID as its `idempotency_key`. An identical command therefore also works on another server and after 10 minutes. Decimal amounts are recorded as they are. An input that has no canonical form (see `canonicalizeFinite()` in `lib/canonical-json.ts`) could not be recorded, so it is refused with 400 before anything changes.
+
+`verify_commit`, `verify_handshake` and `signoff_challenge_view` are checks. They are answered live on every call, and the log keeps one event for each answer and hour:
+
+- The `idempotency_key` is SHA-256 over the command, the actor, the aggregate, the answer and the UTC hour. The database ignores a second event with the same key. A changed answer, another actor or a new hour is a new event.
+- The event holds the answer: the status or outcome and the reasons. It never holds what the caller sent along, such as the payload and the nonce of a handshake check.
+- If the event log cannot be written, the check is not answered.
+
+Three kinds of run record nothing: a check of an unknown commit, a repeated request that finds the earlier receipt or handshake, and a scheduled run that finds nothing to change.

@@ -33,6 +33,7 @@ function makeChain(resolveValue = { data: null, error: null }) {
     gte: vi.fn().mockReturnThis(),
     lt: vi.fn().mockReturnThis(),
     insert: vi.fn().mockResolvedValue(resolveValue),
+    upsert: vi.fn().mockResolvedValue(resolveValue),
     update: vi.fn().mockReturnThis(),
     single: vi.fn().mockResolvedValue(resolveValue),
     maybeSingle: vi.fn().mockResolvedValue(resolveValue),

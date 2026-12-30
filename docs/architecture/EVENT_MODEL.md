@@ -5,9 +5,9 @@
 **A state change must not exist without its event.** Two ways ensure that:
 
 1. **One transaction.** Handshakes and sign-offs write the change and its event in one database function. Either both exist or neither does.
-2. **Event first.** The event is written before the change. If it fails, nothing changes. If the change fails afterwards, the event log shows an attempt that can be retried. The event log is then a superset of the actual changes, never a subset.
+2. **Event first.** The event is written before the change, as `issue_commit` does. If it fails, nothing changes. If the change fails afterwards, the event log shows an attempt that can be retried. The event log is then a superset of the actual changes, never a subset.
 
-**Where it is not ensured yet:** for receipts, commits, disputes, reports and scheduled expirations, the canonical function stores the change first, and `protocolWrite()` appends the event afterwards. If that fails, the request fails with `EVENT_PERSISTENCE_FAILED`, but the change stays without an event. New code must use one of the two ways above.
+**Where it is not ensured yet:** for receipts, revoked commits, disputes, reports and scheduled expirations, the canonical function stores the change first, and `protocolWrite()` appends the event afterwards. A revoked handshake and a sign-off get their row in `protocol_events` the same way, besides the one in `handshake_events` or `signoff_events`. If that fails, the request fails with `EVENT_PERSISTENCE_FAILED`, but the change stays without that event. The error says that the change may have been made and where to look it up. New code must use one of the two ways above.
 
 ## Two Event Systems
 
@@ -26,24 +26,29 @@ Written by `appendProtocolEvent()` inside `protocolWrite()`. Covers all 17 comma
 | `parent_event_hash` | string | Hash of previous event for this aggregate (reserved for event chaining) |
 | `payload_hash` | string | `SHA-256(JSON.stringify(payload, sorted_keys))` |
 | `actor_authority_id` | string | Resolved actor ID from command |
-| `idempotency_key` | string | `SHA-256(command.type + actor + JSON.stringify(input))` |
+| `idempotency_key` | string | A random UUID for a write. For a check, SHA-256 over command, actor, aggregate, answer and UTC hour, so that the same answer is one event per hour (see [What Is Recorded](../api/COMMANDS.md#what-is-recorded)) |
 | `created_at` | ISO 8601 string | Timestamp of event creation |
 
 #### Persistence Guarantee
 
-`appendProtocolEvent()` throws `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED` if the insert fails. The error message:
+No command succeeds without its event. `appendProtocolEvent()` throws `ProtocolWriteError` with code `EVENT_PERSISTENCE_FAILED` if the insert fails. The error message:
 
 ```
-EVENT_WRITE_REQUIRED: Failed to persist protocol event for {command_type}
-on {aggregate_type}/{aggregate_id}: {db_error}.
-State transition REJECTED -- every transition must be logged.
+EVENT_WRITE_REQUIRED: The event of {command_type} for {aggregate_type}/{aggregate_id}
+could not be recorded. {what that means}
 ```
 
-This is a hard requirement. The entire `protocolWrite()` operation fails if the event cannot be persisted.
+| The event is about | What that means |
+|---|---|
+| An answer: `verify_commit`, `verify_handshake`, `signoff_challenge_view` | `The check was not answered.` |
+| A change to come: `issue_commit` | `Nothing was changed.` |
+| A change that was made: every other command | `The change may have been made. Look it up before you try again: GET /api/commit/{id}`, or the path of the receipt, dispute or handshake |
+
+The error of the database is in the server log and in `cause`, not in the message.
 
 ### `handshake_events` Table
 
-Written by handshake lifecycle functions. Provides a handshake-specific audit trail separate from the general protocol event log.
+Written by the database functions that change a handshake, in the same transaction. Provides a handshake-specific audit trail separate from the general protocol event log.
 
 #### Fields
 
@@ -58,29 +63,16 @@ Written by handshake lifecycle functions. Provides a handshake-specific audit tr
 
 #### Event Types
 
-From `HANDSHAKE_EVENT_TYPES` in `lib/handshake/events.js`:
+The database functions write these event_type values:
 
 ```
-handshake_created
-handshake_presented
-handshake_verification_started
-handshake_verified
-handshake_rejected
-handshake_expired
-handshake_cancelled
-handshake_revoked
-```
-
-Additionally, the lifecycle functions emit these event_type values directly:
-
-```
-initiated              -- emitted by _handleInitiateHandshake
-presentation_added     -- emitted by _handleAddPresentation
-status_changed         -- emitted by _handleAddPresentation (initiated -> pending_verification)
-verified               -- emitted by _handleVerifyHandshake (on accepted outcome)
-rejected               -- emitted by _handleVerifyHandshake (on rejected outcome)
-expired                -- emitted by _handleVerifyHandshake (on expired outcome)
-revoked                -- emitted by _handleRevokeHandshake
+handshake_created      -- create_handshake_atomic
+presentation_added     -- present_handshake_writes
+status_changed         -- present_handshake_writes (initiated -> pending_verification)
+handshake_verified     -- verify_handshake_writes (on accepted outcome)
+handshake_rejected     -- verify_handshake_writes (on rejected or partial outcome)
+handshake_expired      -- verify_handshake_writes (on expired outcome)
+revoked                -- revoke_handshake_atomic
 ```
 
 ## Append-Only Enforcement
@@ -89,31 +81,8 @@ Both `protocol_events` and `handshake_events` tables are append-only. Database t
 
 This ensures:
 - Events cannot be retroactively altered.
-- The event log is a complete, immutable history of all state transitions.
+- The event log is an immutable history of the recorded state transitions.
 - Any state can be reconstructed by replaying events in order.
-
-## `requireHandshakeEvent` vs `emitHandshakeEvent`
-
-### `requireHandshakeEvent()`
-
-**Mandatory event recorder for state-transition events.** If this fails, the caller MUST reject the operation.
-
-- Throws on failure with message: `EVENT_WRITE_REQUIRED: Failed to record mandatory event "{event_type}" for handshake {handshake_id}: {error}. State transition REJECTED -- every transition must be logged.`
-- Used for: `initiated`, `presentation_added`, `status_changed`, `verified`, `rejected`, `expired`, `revoked`.
-- Returns the inserted event record on success.
-
-### `emitHandshakeEvent()`
-
-**Best-effort event emitter for non-critical telemetry.** Degrades gracefully if the table does not exist (pre-migration scenarios).
-
-- Catches all errors. If the table is missing, suppresses silently. Other errors are logged as warnings.
-- Used for informational/telemetry events that do not represent state transitions.
-- Does NOT throw on failure.
-
-### Decision Rule
-
-If the event represents a state transition that changes trust state: use `requireHandshakeEvent()`.
-If the event is informational or telemetry: use `emitHandshakeEvent()`.
 
 ## `recordHandshakeEvent()` (Legacy API)
 
@@ -125,7 +94,7 @@ The `recordHandshakeEvent()` function in `lib/handshake/events.js` is the origin
 - Inserts if no duplicate exists.
 - Throws `HandshakeEventError` on failure.
 
-This function accepts a Supabase client as its first argument (dependency injection), unlike `requireHandshakeEvent()` which creates its own client internally.
+This function accepts a Supabase client as its first argument (dependency injection). No command uses it: a new state transition writes its event in the database function that makes the change.
 
 ## Reconstruction Principle
 
