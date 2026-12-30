@@ -355,20 +355,23 @@ Historical entries below retain the labels used when they were written.
 
 ### A failed lookup is not a missing record
 
-- When a receipt, dispute, commit, need, handshake, delegation, principal or proof cannot be
-  read, the endpoints that look it up answer `503` and log the reason; the codes are in
-  `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`, `500`, or `200`
-  with an empty or negative result. The `500` came from reading, listing and revoking
-  handshakes and from filing a report. `GET /api/verify/{receiptId}`, which needs no key,
-  said "Receipt not found" about a genuine receipt. A record that is not there is answered as
-  before.
+- When the record cannot be read, these answer `503` and log the reason: the public receipt
+  check, the dispute, need, delegation and principal endpoints, reading, listing and revoking
+  a handshake, filing a report or a dispute about a commit, and checking a commitment proof.
+  The codes are in `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`,
+  `500`, or `200` with an empty or negative result. `GET /api/verify/{receiptId}`, which needs
+  no key, said "Receipt not found" about a genuine receipt. A record that is not there is
+  answered as before. Some other endpoints still answer `500` in this case, among them
+  handshake verification and `GET /api/commit/{commitId}`.
 - `GET /.well-known/ep-keys.json` answers `503` with `Cache-Control: no-store` when the keys
   cannot be read. It answered `200` with no keys.
 - The pages `/r/{receiptId}` and `/signoff/{signoffId}` say that the record cannot be loaded
   right now. They said that it does not exist.
 - Dispute adjudication stores no recommendation when the shared history cannot be read; it
-  stored "inconclusive". A commitment proof gets no verdict when the receipts cannot be read;
-  it was called invalid.
+  stored "inconclusive".
+- Issuing a commitment proof, and verifying one that has expired or whose entity is active,
+  still answer `500` also with a healthy database, because the proof cannot be saved. This
+  has not changed.
 - `GET /api/trust/domain-score/{entityId}` returns data. It looked receipts up by the wrong
   id and answered with an empty result.
 - `GET /api/identity/lineage/{entityId}` no longer needs the database to declare a reference
