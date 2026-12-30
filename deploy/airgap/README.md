@@ -104,7 +104,8 @@ $compose up -d --wait app              # closes registration again
 ```
 
 The answer contains the key (`api_key`) once. Store it. It belongs to the software
-that will ask for actions, here called `payments-agent`.
+that will ask for actions, here called `payments-agent`. If somebody else may have it,
+`./authority.sh agent-key payments-agent` ends it and prints a new one.
 
 ### Let a person approve
 
@@ -154,7 +155,8 @@ ID `jane.chen` and her name, and let her create the passkey.
 ```bash
 AGENT_KEY=ep_live_...                  # the first API key
 EP=http://172.30.250.10:3000           # from another machine: your https address
-ask() { curl -sS -H "authorization: Bearer $AGENT_KEY" -H 'content-type: application/json' "$EP$1" ${2:+-d "$2"}; echo; }
+# The key goes to curl on standard input, so that other users cannot see it.
+ask() { echo "authorization: Bearer $AGENT_KEY" | curl -sS -H @- -H 'content-type: application/json' "$EP$1" ${2:+-d "$2"}; echo; }
 ask /api/v1/trust-receipts '{"action_type":"vendor_bank_account_change","target_resource_id":"vendor-4021",
   "payee_name":"Northwind Paper","bank_account":"NW-778-4021","target_changed_fields":["bank_account"]}'
 ```

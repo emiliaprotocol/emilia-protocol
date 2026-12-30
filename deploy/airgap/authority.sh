@@ -30,6 +30,8 @@ Usage:
   ./authority.sh admin-key AGENT NAME
       Prints an API key with which NAME can enroll the passkeys of AGENT's
       approvers, and do nothing else. NAME's earlier key stops working.
+  ./authority.sh agent-key AGENT
+      Ends AGENT's API keys and prints a new one.
   ./authority.sh end AGENT [PERSON]
       Ends what AGENT may ask for, or what PERSON may approve and all of the
       person's passkeys, at once.
@@ -55,7 +57,7 @@ wrong() { echo "✗ $1" >&2; echo "  ./authority.sh without arguments shows how 
 [ $# -gt 0 ] || { usage; exit; }
 command="$1"; shift
 case "$command" in
-  agent | list) names=(AGENT) ;;
+  agent | agent-key | list) names=(AGENT) ;;
   approver) names=(AGENT PERSON) ;;
   admin-key) names=(AGENT NAME) ;;
   end) names=(AGENT); if [ $# -gt 1 ]; then names+=(PERSON); fi ;;
@@ -115,11 +117,14 @@ format=(-At)
 
 # People are asked, keys are issued and entries are looked up within one organization.
 organization="$(query agent="$agent" <<'SQL'
-SELECT organization_id FROM public.entities WHERE entity_id = :'agent' AND status = 'active';
+SELECT organization_id FROM public.entities
+WHERE entity_id = :'agent' AND status = 'active' AND metadata ->> 'airgap' IS DISTINCT FROM 'admin-key';
 SQL
 )"
 [ -n "$organization" ] || die "no agent is registered as $agent (README.md, \"The first API key\")"
 by="host:${SUDO_USER:-$(id -un)}"
+new_key() { echo "ep_live_$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; }
+hash_of() { printf %s "$1" | sha256sum | cut -d' ' -f1; }
 
 # The service looks at one entry of an agent and ignores the others, whichever is in
 # force. So there is exactly one for each agent and person, and it is replaced.
@@ -174,9 +179,8 @@ SELECT count(*) FROM public.entities
 WHERE entity_id = :'name' AND (organization_id, metadata ->> 'airgap') IS DISTINCT FROM (:'organization', 'admin-key');
 SQL
     )" = 0 ] || die "$other is the name of another account"
-    key="ep_live_$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-    query name="$other" organization="$organization" by="$by" prefix="${key:0:16}" \
-      hash="$(printf %s "$key" | sha256sum | cut -d' ' -f1)" <<'SQL'
+    key="$(new_key)"
+    query name="$other" organization="$organization" by="$by" prefix="${key:0:16}" hash="$(hash_of "$key")" <<'SQL'
 INSERT INTO public.entities (entity_id, organization_id, owner_id, display_name, entity_type, description, metadata)
 VALUES (:'name', :'organization', 'ep_owner_' || gen_random_uuid(), :'name', 'service_provider',
   'Enrolls the passkeys of approvers', '{"airgap": "admin-key"}')
@@ -190,6 +194,22 @@ VALUES ('airgap.admin_key.issued', :'by', 'system', 'entity', :'name', 'issue_ke
   jsonb_build_object('organization_id', :'organization', 'key_prefix', :'prefix', 'permissions', '["approver.enroll"]'::jsonb));
 SQL
     echo "✓ $other can enroll approvers for $agent with this key. It is shown only now:" >&2
+    echo "$key"
+    ;;
+
+  agent-key)
+    # Without permissions of its own, a key gets what a key from registration has.
+    key="$(new_key)"
+    query name="$agent" organization="$organization" by="$by" prefix="${key:0:16}" hash="$(hash_of "$key")" <<'SQL'
+UPDATE public.api_keys SET revoked_at = now(), revocation_reason = 'replaced by authority.sh agent-key'
+WHERE entity_id = (SELECT id FROM public.entities WHERE entity_id = :'name') AND revoked_at IS NULL;
+INSERT INTO public.api_keys (entity_id, key_hash, key_prefix, label)
+SELECT id, :'hash', :'prefix', 'Default key' FROM public.entities WHERE entity_id = :'name';
+INSERT INTO public.audit_events (event_type, actor_id, actor_type, target_type, target_id, action, after_state)
+VALUES ('airgap.agent_key.issued', :'by', 'system', 'entity', :'name', 'issue_key',
+  jsonb_build_object('organization_id', :'organization', 'key_prefix', :'prefix'));
+SQL
+    echo "✓ $agent has a new API key, and the old one has stopped working. It is shown only now:" >&2
     echo "$key"
     ;;
 

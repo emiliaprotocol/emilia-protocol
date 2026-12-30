@@ -2356,6 +2356,7 @@ jobs:
           tests/agent-record-postgres.test.ts
           tests/agent-record-acl-repair-postgres.test.ts
           tests/airgap-rate-limit-postgres.test.ts
+          tests/airgap-authority-postgres.test.ts
           tests/hosted-schema-drift-postgres.test.ts
           tests/declared-schema-postgres.test.ts
           tests/release-lock-postgres.test.ts
