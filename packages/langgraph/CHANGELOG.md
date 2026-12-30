@@ -15,6 +15,12 @@
 - What to change: if your program now stops at start-up with one of these
   reasons, correct the option. Leaving it out still means `software`.
 
+### Fixed
+
+- The README example resumes the graph with `command: { resume: [...] }`. It used
+  `input`, which starts the graph again instead of resuming it, after the receipt
+  had been used up. If you copied the example, change that line.
+
 ## 0.1.4 (2026-12-24)
 
 - Use `@emilia-protocol/require-receipt` 0.9.1 or a compatible patch to check approval against the exact action. The unpublished 0.1.3 candidate had the same change. Its release tag remains unchanged.

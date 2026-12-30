@@ -102,6 +102,7 @@ For every pending tool-approval interruption:
 
 ## Production note
 
+- **Mark every irreversible tool with `needsApproval: true`.** The adapter sees only the calls that OpenAI pauses. A tool without it runs without a receipt.
 - **Pin `trustedKeys`** to your real issuer key(s). **Drop `allowInlineKey`** (it only proves integrity, never trust).
 - **Ask for a person when you need one.** Without `assuranceClass` the gate accepts any receipt your issuer signed (`software`). Set `assuranceClass: 'class_a'` for a named person's approval or `'quorum'` for several, with the matching `approverKeys`, `rpId`, `allowedOrigins` and `quorumPolicy`. Any other spelling, such as `Class-A`, throws when the gate is built.
 - **Exact binding is mandatory.** The adapter hashes the complete arguments and OpenAI call ID. `actionFor` may choose a semantic base but cannot weaken that binding.
