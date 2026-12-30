@@ -67,6 +67,15 @@ Historical entries below retain the labels used when they were written.
   environment, the receipt and the request have to match as before.
 - What to change: nothing.
 
+### Reports and disputes are accepted
+
+- `POST /api/disputes/report`, `POST /api/disputes/file` and
+  `POST /api/commit/{commitId}/dispute` answered every request with `500`. The abuse check
+  compared the public id of an entity, or none, with internal ids, and the database refused
+  that. It looks the internal ids up now.
+- A request that the abuse check refuses gets `429` with the name of the rule.
+- What to change: nothing.
+
 ### Requests may contain decimal numbers
 
 - A receipt rated 92.5, a commit with `max_value_usd` 49.99 and a gate request for 49.99

@@ -260,6 +260,8 @@ function makeSupabaseMock(countsByCall = []) {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
+    // The entity or the receipt that the check looks up.
+    maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'e1-id', entity_id: 'e1', submitted_by: 'e2' } }),
     then: (resolve) => Promise.resolve({ count: countsByCall[callIndex++] ?? 0 }).then(resolve),
   };
   return {
@@ -312,7 +314,7 @@ describe('checkAbuse — dispute action', () => {
     const db = makeSupabaseMock([0, 0]);
     const result = await checkAbuse(db, 'dispute', {
       filer_entity_id: 'e1',
-      target_entity_id: 'e2',
+      receipt_id: 'r1',
     });
     expect(result.allowed).toBe(true);
   });
@@ -321,7 +323,7 @@ describe('checkAbuse — dispute action', () => {
     const db = makeSupabaseMock([1, 0]);
     const result = await checkAbuse(db, 'dispute', {
       filer_entity_id: 'e1',
-      target_entity_id: 'e2',
+      receipt_id: 'r1',
     });
     expect(result.allowed).toBe(false);
     expect(result.pattern).toBe('retaliatory_filing');
@@ -331,7 +333,7 @@ describe('checkAbuse — dispute action', () => {
     const db = makeSupabaseMock([0, 10]);
     const result = await checkAbuse(db, 'dispute', {
       filer_entity_id: 'e1',
-      target_entity_id: 'e2',
+      receipt_id: 'r1',
     });
     expect(result.allowed).toBe(false);
     expect(result.pattern).toBe('dispute_flooding');
@@ -355,6 +357,7 @@ describe('checkAbuse — graceful DB error handling', () => {
     const rejectingChain = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'e1-id' } }),
       gte: vi.fn().mockReturnValue(Promise.reject(new Error('DB error'))),
     };
     const db = { from: vi.fn().mockReturnValue(rejectingChain) };
@@ -366,6 +369,7 @@ describe('checkAbuse — graceful DB error handling', () => {
     const rejectingChain = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'e1-id' } }),
       gte: vi.fn().mockReturnValue(Promise.reject(new Error('DB error'))),
     };
     const db = { from: vi.fn().mockReturnValue(rejectingChain) };
@@ -382,6 +386,7 @@ describe('checkAbuse — graceful DB error handling', () => {
     const failingChain = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'e1-id' } }),
       gte: vi.fn().mockResolvedValue({ count: null, error: new Error('query failed') }),
     };
     const db = { from: vi.fn().mockReturnValue(failingChain) };
@@ -392,6 +397,15 @@ describe('checkAbuse — graceful DB error handling', () => {
       { entity_id: 'e1', report_type: 'fraud' },
       { failClosed: true },
     )).rejects.toThrow('query failed');
+  });
+
+  it.each(['report', 'dispute'])('refuses a strict %s check when the look-up fails, and skips it otherwise', async (type) => {
+    const db = makeSupabaseMock([0, 0, 0]);
+    db._chain.maybeSingle.mockResolvedValue({ data: null, error: new Error('look-up failed') });
+    const params = { entity_id: 'e1', report_type: 'fraud', filer_entity_id: 'e1', receipt_id: 'r1' };
+
+    await expect(checkAbuse(db, type, params, { failClosed: true })).rejects.toThrow('look-up failed');
+    expect(await checkAbuse(db, type, params)).toEqual({ allowed: true });
   });
 });
 

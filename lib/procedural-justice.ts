@@ -422,11 +422,14 @@ export const ABUSE_PATTERNS: Record<string, AbusePatternDefinition> = {
  * cannot be interpreted as evidence that an action is safe.
  */
 export interface CheckAbuseParams {
+  /** Reports: the public id of the entity. */
   entity_id?: string;
   report_type?: string;
   reporter_ip_hash?: string;
+  /** Disputes: the internal id of the entity that files. */
   filer_entity_id?: string;
-  target_entity_id?: string;
+  /** Disputes: the disputed receipt. */
+  receipt_id?: string;
 }
 
 export interface CheckAbuseResult {
@@ -441,91 +444,70 @@ export async function checkAbuse(
   params: CheckAbuseParams,
   { failClosed = false }: { failClosed?: boolean } = {},
 ): Promise<CheckAbuseResult> {
-  const now = new Date();
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
   function handleCheckFailure(error: unknown): void {
     if (failClosed) throw error;
   }
 
+  /** The row with this id. There may be none: then the writer answers 404. */
+  async function find(table: string, columns: string, idColumn: string, id?: string): Promise<any> {
+    try {
+      const { data, error } = await supabase.from(table).select(columns).eq(idColumn, id).maybeSingle();
+      if (error) throw error;
+      return data;
+    } catch (error) {
+      handleCheckFailure(error);
+      return null;
+    }
+  }
+
+  /** Whether the last 24 hours brought as many matching rows as the pattern allows. */
+  async function reached(pattern: string, table: string, match: Record<string, unknown>): Promise<boolean> {
+    try {
+      let query = supabase.from(table).select('id', { count: 'exact', head: true });
+      for (const [column, value] of Object.entries(match)) query = query.eq(column, value);
+      const { count, error } = await query.gte('created_at', dayAgo);
+      if (error) throw error;
+      return (count || 0) >= ABUSE_PATTERNS[pattern].threshold;
+    } catch (error) {
+      handleCheckFailure(error);
+      return false;
+    }
+  }
+
+  const refuse = (pattern: string): CheckAbuseResult => (
+    { allowed: false, pattern, action: ABUSE_PATTERNS[pattern].action });
+
   if (actionType === 'report') {
-    const window24h = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const { report_type, reporter_ip_hash } = params;
+    // A request names an entity by its public id, trust_reports by its internal one.
+    const entity_id = (await find('entities', 'id', 'entity_id', params.entity_id))?.id;
 
-    // Check repeated identical reports: same entity + same report_type in 24h
-    try {
-      const { count, error } = await supabase
-        .from('trust_reports')
-        .select('report_id', { count: 'exact', head: true })
-        .eq('entity_id', params.entity_id)
-        .eq('report_type', params.report_type)
-        .gte('created_at', window24h);
-      if (error) throw error;
-
-      if ((count || 0) >= ABUSE_PATTERNS.repeated_identical_reports.threshold) {
-        return { allowed: false, pattern: 'repeated_identical_reports', action: 'rate_limit' };
-      }
-    } catch (error) { handleCheckFailure(error); }
-
-    // Check brigading: too many total reports against same entity in 24h
-    try {
-      const { count, error } = await supabase
-        .from('trust_reports')
-        .select('report_id', { count: 'exact', head: true })
-        .eq('entity_id', params.entity_id)
-        .gte('created_at', window24h);
-      if (error) throw error;
-
-      if ((count || 0) >= ABUSE_PATTERNS.brigading.threshold) {
-        return { allowed: false, pattern: 'brigading', action: 'flag_for_review' };
-      }
-    } catch (error) { handleCheckFailure(error); }
-
-    // Check IP-based flooding: same reporter_ip_hash filing too many reports in 24h
-    if (params.reporter_ip_hash) {
-      try {
-        const { count, error } = await supabase
-          .from('trust_reports')
-          .select('report_id', { count: 'exact', head: true })
-          .eq('reporter_ip_hash', params.reporter_ip_hash)
-          .gte('created_at', window24h);
-        if (error) throw error;
-
-        if ((count || 0) >= ABUSE_PATTERNS.ip_report_flooding.threshold) {
-          return { allowed: false, pattern: 'ip_report_flooding', action: 'rate_limit' };
-        }
-      } catch (error) { handleCheckFailure(error); }
+    if (entity_id && await reached('repeated_identical_reports', 'trust_reports', { entity_id, report_type })) {
+      return refuse('repeated_identical_reports');
+    }
+    if (entity_id && await reached('brigading', 'trust_reports', { entity_id })) {
+      return refuse('brigading');
+    }
+    if (reporter_ip_hash && await reached('ip_report_flooding', 'trust_reports', { reporter_ip_hash })) {
+      return refuse('ip_report_flooding');
     }
   }
 
   if (actionType === 'dispute') {
-    // Check retaliatory filing
-    const window24h = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-    try {
-      const { count, error } = await supabase
-        .from('disputes')
-        .select('id', { count: 'exact', head: true })
-        .eq('entity_id', params.filer_entity_id)
-        .eq('filed_by', params.target_entity_id)
-        .gte('created_at', window24h);
-      if (error) throw error;
+    const filer = params.filer_entity_id;
+    const receipt = await find('receipts', 'entity_id, submitted_by', 'receipt_id', params.receipt_id);
+    // The other side of the receipt: whoever submitted it when it is about the
+    // filer, otherwise the entity it is about.
+    const otherSide = receipt?.entity_id === filer ? receipt?.submitted_by : receipt?.entity_id;
 
-      if ((count || 0) >= ABUSE_PATTERNS.retaliatory_filing.threshold) {
-        return { allowed: false, pattern: 'retaliatory_filing', action: 'flag_for_review' };
-      }
-    } catch (error) { handleCheckFailure(error); }
-
-    // Check dispute flooding
-    try {
-      const { count, error } = await supabase
-        .from('disputes')
-        .select('id', { count: 'exact', head: true })
-        .eq('filed_by', params.filer_entity_id)
-        .gte('created_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString());
-      if (error) throw error;
-
-      if ((count || 0) >= ABUSE_PATTERNS.dispute_flooding.threshold) {
-        return { allowed: false, pattern: 'dispute_flooding', action: 'rate_limit' };
-      }
-    } catch (error) { handleCheckFailure(error); }
+    if (otherSide && await reached('retaliatory_filing', 'disputes', { entity_id: filer, filed_by: otherSide })) {
+      return refuse('retaliatory_filing');
+    }
+    if (await reached('dispute_flooding', 'disputes', { filed_by: filer })) {
+      return refuse('dispute_flooding');
+    }
   }
 
   return { allowed: true };

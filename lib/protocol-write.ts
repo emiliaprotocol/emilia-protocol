@@ -1092,7 +1092,7 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
       const supabase = getServiceClient();
       const abuseType = command.type === COMMAND_TYPES.FILE_DISPUTE ? 'dispute' : 'report';
       const abuseParams = command.type === COMMAND_TYPES.FILE_DISPUTE
-        ? { filer_entity_id: authority.id, target_entity_id: command.input.entity_id }
+        ? { filer_entity_id: authority.id, receipt_id: command.input.receipt_id }
         : { entity_id: command.input.entity_id, report_type: command.input.report_type, reporter_ip_hash: command.input.reporter_ip_hash };
 
       const abuseCheck = await checkAbuse(supabase, abuseType, abuseParams, { failClosed: true });

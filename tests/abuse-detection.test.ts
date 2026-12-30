@@ -45,6 +45,8 @@ function mockSupabase({ count = 0, data = [] } = {}) {
       single: () => {
         return { data: data[0] || null };
       },
+      // The entity or the receipt that the check looks up.
+      maybeSingle: async () => ({ data: { id: 'internal-id', entity_id: 'subject', submitted_by: 'submitter' } }),
       then: (resolve) => {
         if (query.isCount) {
           resolve({ count, data: null });
@@ -97,10 +99,19 @@ describe('checkAbuse for reports', () => {
       reporter_ip_hash: 'abcdef1234567890',
     });
 
-    // The first query should filter on report_type
-    const firstQuery = supabase._queries[0];
-    expect(firstQuery.filters).toHaveProperty('report_type', 'fraudulent_entity');
-    expect(firstQuery.filters).not.toHaveProperty('reason');
+    const query = supabase._queries.find(q => q.filters.report_type);
+    expect(query).toMatchObject({ table: 'trust_reports', filters: { report_type: 'fraudulent_entity' } });
+    expect(query.filters).not.toHaveProperty('reason');
+  });
+
+  it('looks up the public id and compares the internal one', async () => {
+    const supabase = mockSupabase({ count: 0 });
+
+    await checkAbuse(supabase, 'report', { entity_id: 'entity-123', report_type: 'other' });
+
+    const [lookup, ...reports] = supabase._queries;
+    expect(lookup).toMatchObject({ table: 'entities', filters: { entity_id: 'entity-123' } });
+    expect(reports.map(q => q.filters.entity_id)).toEqual(['internal-id', 'internal-id']);
   });
 
   it('does not use reporter_ip column (trust_reports does not have it)', async () => {
@@ -174,6 +185,7 @@ describe('checkAbuse throttling thresholds for reports', () => {
           select: () => query,
           eq: () => query,
           gte: () => query,
+          maybeSingle: async () => ({ data: { id: 'internal-id' } }),
           then: (resolve) => {
             callCount++;
             // First call: under repeated threshold; second call: at brigading threshold
@@ -214,6 +226,7 @@ describe('checkAbuse IP hash flooding for reports', () => {
           select: () => query,
           eq: () => query,
           gte: () => query,
+          maybeSingle: async () => ({ data: { id: 'internal-id' } }),
           then: (resolve) => {
             callCount++;
             const count = callCount <= 2 ? 0 : ABUSE_PATTERNS.ip_report_flooding.threshold;
@@ -261,8 +274,8 @@ describe('checkAbuse for disputes (regression)', () => {
     const supabase = mockSupabase({ count: 0 });
 
     await checkAbuse(supabase, 'dispute', {
-      filer_entity_id: 'entity-A',
-      target_entity_id: 'entity-B',
+      filer_entity_id: 'subject',
+      receipt_id: 'receipt-1',
     });
 
     const tables = supabase._queries.map(q => q.table);
@@ -270,12 +283,26 @@ describe('checkAbuse for disputes (regression)', () => {
     expect(tables).not.toContain('trust_reports');
   });
 
+  it.each([
+    ['subject', 'submitter'],
+    ['submitter', 'subject'],
+    ['third-party', 'subject'],
+  ])('looks for a dispute about the filer by the other side of the receipt: %s and %s', async (filer, otherSide) => {
+    const supabase = mockSupabase({ count: 0 });
+
+    await checkAbuse(supabase, 'dispute', { filer_entity_id: filer, receipt_id: 'receipt-1' });
+
+    const [lookup, retaliation] = supabase._queries;
+    expect(lookup).toMatchObject({ table: 'receipts', filters: { receipt_id: 'receipt-1' } });
+    expect(retaliation).toMatchObject({ table: 'disputes', filters: { entity_id: filer, filed_by: otherSide } });
+  });
+
   it('allows disputes when under threshold', async () => {
     const supabase = mockSupabase({ count: 0 });
 
     const result = await checkAbuse(supabase, 'dispute', {
-      filer_entity_id: 'entity-A',
-      target_entity_id: 'entity-B',
+      filer_entity_id: 'subject',
+      receipt_id: 'receipt-1',
     });
 
     expect(result.allowed).toBe(true);

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { checkAbuse } from '@/lib/procedural-justice';
 import { getGuardedClient } from '@/lib/write-guard';
 import { getClientIP } from '@/lib/rate-limit';
@@ -86,6 +86,6 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
   } catch (err) {
     logger.error('Report filing error:', err);
-    return EP_ERRORS.INTERNAL();
+    return protocolWriteProblem(err, 'Report filing');
   }
 }

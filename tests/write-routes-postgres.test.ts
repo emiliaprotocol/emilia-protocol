@@ -3,12 +3,17 @@
 // The routes that write through protocolWrite(): real route handlers, the real
 // database client and a PostgreSQL with every migration. A mocked database
 // accepts any type; this one compares ids and stores numbers as production does.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { POST as disputeCommit } from '../app/api/commit/[commitId]/dispute/route.js';
 import { POST as issueCommit } from '../app/api/commit/issue/route.js';
 import { POST as checkCommit } from '../app/api/commit/verify/route.js';
+import { POST as fileDispute } from '../app/api/disputes/file/route.js';
+import { POST as respond } from '../app/api/disputes/respond/route.js';
+import { POST as fileReport } from '../app/api/disputes/report/route.js';
+import { POST as withdraw } from '../app/api/disputes/withdraw/route.js';
 import { POST as submitReceipt } from '../app/api/receipts/submit/route.js';
 import { POST as initiate } from '../app/api/handshake/route.js';
 import { POST as present } from '../app/api/handshake/[handshakeId]/present/route.js';
@@ -38,6 +43,17 @@ async function entity(): Promise<Entity> {
   return { id, name, key };
 }
 
+/** A receipt that `submitter` left about `subject`. */
+async function receipt(subject: Entity, submitter: Entity): Promise<string> {
+  const receiptId = `ep_rcpt_${randomBytes(8).toString('hex')}`;
+  await sql(
+    `INSERT INTO receipts (receipt_id, entity_id, submitted_by, transaction_ref, transaction_type,
+                           composite_score, receipt_hash, previous_hash)
+     VALUES ($1, $2, $3, $1, 'purchase', 20, $1, $4)`,
+    [receiptId, subject.id, submitter.id, randomUUID()]);
+  return receiptId;
+}
+
 /** An entity the trust gate approves: twenty established submitters rated it well. */
 async function trusted(): Promise<Entity> {
   const subject = await entity();
@@ -61,6 +77,9 @@ async function send(route: any, body: unknown, from?: Entity, params = {}): Prom
   return { status: response.status, body: await response.json() };
 }
 
+const dispute = (receiptId: string, from: Entity) => (
+  send(fileDispute, { receipt_id: receiptId, reason: 'inaccurate_signals' }, from));
+
 suite('routes that write', () => {
   beforeAll(async () => {
     database = await createMigratedDatabase('99999999999999');
@@ -75,6 +94,8 @@ suite('routes that write', () => {
     vi.unstubAllEnvs();
     await database?.drop();
   });
+
+  afterEach(async () => { await sql('DELETE FROM trust_reports'); });
 
   describe('decimal numbers', () => {
     it('are accepted in a receipt, and its public check recomputes the same hash', async () => {
@@ -144,5 +165,120 @@ suite('routes that write', () => {
       expect([handshake.status, presentation.status]).toEqual([201, 400]);
       expect(presentation.body.error.detail).toMatch(/\$\.share: numbers must be safe integers; encode other quantities as strings/);
     });
+
+    it('are accepted in the evidence of a dispute', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+
+      const { status } = await send(fileDispute, {
+        receipt_id: await receipt(subject, submitter), reason: 'other', evidence: { charged: 19.99 },
+      }, subject);
+
+      expect(status).toBe(201);
+    });
+  });
+
+  describe('POST /api/disputes/report', () => {
+    const report = (about: string, details = 'What happened') => (
+      send(fileReport, { entity_id: about, report_type: 'other', description: details }));
+
+    it('accepts a report about an entity by its public id', async () => {
+      const subject = await entity();
+
+      const { status, body } = await report(subject.name);
+
+      expect([status, body.entity_id]).toEqual([201, subject.name]);
+      expect(await sql('SELECT entity_id, status FROM trust_reports WHERE report_id = $1', [body.report_id]))
+        .toEqual([{ entity_id: subject.id, status: 'received' }]);
+      expect(await sql('SELECT command_type FROM protocol_events WHERE aggregate_id = $1', [body.report_id]))
+        .toEqual([{ command_type: 'file_report' }]);
+    });
+
+    it('answers 404 for an entity that does not exist', async () => {
+      expect((await report('nobody')).status).toBe(404);
+    });
+
+    it('refuses the sixth report of the same type about one entity within a day', async () => {
+      const [subject, other] = [await entity(), await entity()];
+      for (let i = 0; i < 5; i += 1) expect((await report(subject.name, `Report ${i}`)).status).toBe(201);
+
+      const sixth = await report(subject.name, 'Report 6');
+
+      expect([sixth.status, sixth.body.pattern]).toEqual([429, 'repeated_identical_reports']);
+      expect((await report(other.name)).status).toBe(201);
+    });
+  });
+
+  describe('POST /api/disputes/file', () => {
+    it('lets an entity dispute every receipt about it, several on one day', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+
+      for (let i = 0; i < 2; i += 1) {
+        const { status, body } = await dispute(await receipt(subject, submitter), subject);
+        expect([status, body.filed_by_type, body.status]).toEqual([201, 'receipt_subject', 'open']);
+        expect(await sql('SELECT command_type FROM protocol_events WHERE aggregate_id = $1', [body.dispute_id]))
+          .toEqual([{ command_type: 'file_dispute' }]);
+      }
+    });
+
+    it('lets the submitter and a third party dispute a receipt', async () => {
+      const [subject, submitter, other] = [await entity(), await entity(), await entity()];
+
+      expect((await dispute(await receipt(subject, submitter), submitter)).body.filed_by_type).toBe('affected_entity');
+      expect((await dispute(await receipt(subject, submitter), other)).body.filed_by_type).toBe('third_party');
+    });
+
+    it('answers 404 for a receipt that does not exist, and 409 while a dispute is open', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+      const receiptId = await receipt(subject, submitter);
+      await dispute(receiptId, subject);
+
+      expect((await dispute('ep_rcpt_none', subject)).status).toBe(404);
+      expect((await dispute(receiptId, submitter)).status).toBe(409);
+    });
+
+    it('refuses an entity that answers a dispute about it with one of its own', async () => {
+      const [first, second] = [await entity(), await entity()];
+      expect((await dispute(await receipt(second, first), first)).status).toBe(201);
+
+      const { status, body } = await dispute(await receipt(second, first), second);
+
+      expect([status, body.type?.split('/').at(-1)]).toEqual([429, 'abuse_detected']);
+      expect(body.detail).toContain('retaliatory_filing');
+    });
+
+    it('refuses the eleventh dispute of one entity within a day', async () => {
+      const [subject, submitter] = [await entity(), await entity()];
+      for (let i = 0; i < 10; i += 1) expect((await dispute(await receipt(subject, submitter), subject)).status).toBe(201);
+
+      const eleventh = await dispute(await receipt(subject, submitter), subject);
+
+      expect(eleventh.status).toBe(429);
+      expect(eleventh.body.detail).toContain('dispute_flooding');
+    });
+  });
+
+  it('files a dispute from a commit', async () => {
+    const [subject, submitter] = [await entity(), await entity()];
+    const commitId = `epc_${randomBytes(16).toString('hex')}`;
+    await sql(
+      `INSERT INTO commits (commit_id, entity_id, action_type, decision, nonce, signature, public_key,
+                            expires_at, status, receipt_id)
+       VALUES ($1, $2, 'install', 'allow', $1, 'x', 'x', now(), 'fulfilled', $3)`,
+      [commitId, subject.name, await receipt(subject, submitter)]);
+
+    const { status, body } = await send(disputeCommit, {}, subject, { commitId });
+
+    expect([status, body.filed_by_type]).toEqual([201, 'receipt_subject']);
+  });
+
+  it('lets the submitter respond and the filer withdraw', async () => {
+    const [subject, submitter] = [await entity(), await entity()];
+    const first = (await dispute(await receipt(subject, submitter), subject)).body.dispute_id;
+    const second = (await dispute(await receipt(subject, submitter), subject)).body.dispute_id;
+
+    expect((await send(respond, { dispute_id: first, response: 'It was late' }, submitter)).status).toBe(200);
+    expect((await send(withdraw, { dispute_id: second }, subject)).status).toBe(200);
+    expect(await sql('SELECT status FROM disputes WHERE dispute_id = ANY($1) ORDER BY status', [[first, second]]))
+      .toEqual([{ status: 'under_review' }, { status: 'withdrawn' }]);
   });
 });
