@@ -2479,8 +2479,8 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     });
   }
 
-  function capabilityRefusal({ authorization = null, capability = null, reason, status = CAPABILITY_FAILURE_STATUS, event = null, providerEntryEvidence = undefined }: {
-    authorization?: any; capability?: any; reason?: any; status?: number; event?: any; providerEntryEvidence?: any;
+  function capabilityRefusal({ authorization = null, capability = null, reason, detail = undefined, status = CAPABILITY_FAILURE_STATUS, event = null, providerEntryEvidence = undefined }: {
+    authorization?: any; capability?: any; reason?: any; detail?: string; status?: number; event?: any; providerEntryEvidence?: any;
   } = {}): {
     ok: false; status: any; body: any; authorization: any; refusal: any; capability: any; evidence: any;
     provider_entry_evidence?: any;
@@ -2490,6 +2490,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       rejected: {
         type: 'capability',
         reason,
+        ...(detail ? { detail } : {}),
         ...capabilitySummary(capability, capability?.operationId),
       },
     };
@@ -2502,6 +2503,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         allow: false,
         status,
         reason,
+        ...(detail ? { detail } : {}),
         action: authorization?.action ?? null,
         challenge: body,
         header: null,
@@ -2780,6 +2782,13 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     if (typeof fn !== 'function') throw new Error('EMILIA Gate run(): fn is required');
     const { selector: givenSelector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false } = input;
     const selector = selectorFields(givenSelector);
+    // A lookup that found nothing. The capability executor would go on with the action that
+    // the caller put into the capability, and nobody would notice that the records have none.
+    if (capability && passesObservation(input) && observedAction === null) {
+      return capabilityRefusal({
+        capability, reason: 'execution_binding_failed', status: RECEIPT_REQUIRED_STATUS, detail: unreadableObservation(observedAction),
+      });
+    }
     if (capability) {
       return runCapability({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }, fn, opts);
     }

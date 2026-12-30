@@ -398,6 +398,27 @@ function budget(spend, claim = {}, fields = null) {
     return { base, gate, capability };
 }
 const SPEND = { ...WIRE, payment_instruction_id: 'spend_1' };
+test('REGRESSION: with a capability, too, a lookup that finds nothing is refused', async () => {
+    const nothing = 'observedAction has no value, so nothing can be compared';
+    for (const fields of [null, ['action_type', 'currency']]) {
+        const { gate, capability } = budget(SPEND, { currency: 'USD' }, fields);
+        // The whole spend, in the words of the caller. It is what the scope allows.
+        const presented = { ...capability, action: SPEND };
+        const selector = selectorOf(fields);
+        let paid = 0;
+        const pay = async () => { paid += 1; return 'paid'; };
+        for (const found of [undefined, null]) {
+            const out = await gate.run({ selector, observedAction: found, capability: presented }, pay);
+            assert.deepEqual([out.ok, out.status, out.refusal.reason, out.refusal.detail], [false, 428, 'execution_binding_failed', nothing]);
+            await assert.rejects(gate.guard(pay, { selector, observedAction: async () => found, capability: () => presented })(), { code: 'EMILIA_RECEIPT_REQUIRED', message: `EMILIA Gate refused (execution_binding_failed: ${nothing})` });
+            const res = { setHeader() { }, status: (code) => { res.code = code; return res; }, json: (body) => { res.body = body; return res; } };
+            await gate.route(pay, { selector, observedAction: async () => found })({ headers: {}, body: { emilia_capability: presented } }, res);
+            assert.deepEqual([res.code, res.body.rejected.reason, res.body.rejected.detail], [428, 'execution_binding_failed', nothing]);
+        }
+        assert.equal(paid, 0);
+        assert.equal((await gate.run({ selector, observedAction: SPEND, capability }, pay)).ok, true, 'and no budget was spent');
+    }
+});
 test('the receipt behind a capability says what the budget is for, and need not name the single spend', async () => {
     // It signs an amount of 100. The spend is one of 40, and the scope that the issuer signed names it.
     const { gate, capability } = budget(SPEND, { currency: 'USD', amount: 100 }, ['action_type', 'currency']);

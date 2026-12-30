@@ -451,10 +451,11 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
         reason?: any;
+        detail?: string;
         status?: number;
         event?: any;
         providerEntryEvidence?: any;
@@ -805,10 +806,11 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
         reason?: any;
+        detail?: string;
         status?: number;
         event?: any;
         providerEntryEvidence?: any;
