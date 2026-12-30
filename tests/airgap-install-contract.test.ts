@@ -225,6 +225,22 @@ describe('the files of the bundle', () => {
     expect(installWith(environment([`# EP_SECRET_KEY=${'0'.repeat(64)}`]))).toMatchObject({ accepted: true });
   });
 
+  it('install.sh takes one https address for browsers, three times over', () => {
+    const names = ['WEBAUTHN_ORIGIN', 'EP_PUBLIC_BASE_URL', 'NEXT_PUBLIC_APP_URL'];
+    const lines = (changed: Record<string, string> = {}, address = 'https://ep.enclave.example') => [
+      'WEBAUTHN_RP_ID=ep.enclave.example', ...names.map((name) => `${name}=${changed[name] ?? address}`),
+    ];
+    for (const good of [lines(), lines({}, 'https://ep.enclave.example:8443')]) {
+      expect(installWith(environment(good)), good.join(' ')).toMatchObject({ accepted: true });
+    }
+    for (const name of names) {
+      for (const wrong of ['http://ep.enclave.example', 'https://other.enclave.example', 'https://ep.enclave.example/']) {
+        expect(installWith(environment(lines({ [name]: wrong }))), `${name}=${wrong}`).toMatchObject({ accepted: false });
+      }
+    }
+    expect(installWith(environment(lines({}, 'http://ep.enclave.example')))).toMatchObject({ accepted: false });
+  });
+
   it('upgrade an older .env.airgap with the README command, which adds only what is missing', () => {
     const command = readFileSync(join(staged, 'README.md'), 'utf8')
       .match(/- \*\*Upgrade:\*\*[\s\S]*?```bash\n([\s\S]*?)```/)![1];

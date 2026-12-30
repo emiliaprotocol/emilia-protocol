@@ -61,8 +61,11 @@ require CRON_SECRET '^[!-~]{16,}$'
 # when somebody's browser refuses the passkey.
 if [ -n "${WEBAUTHN_ORIGIN:-}${WEBAUTHN_RP_ID:-}${EP_PUBLIC_BASE_URL:-}${NEXT_PUBLIC_APP_URL:-}" ]; then
   for name in WEBAUTHN_ORIGIN EP_PUBLIC_BASE_URL NEXT_PUBLIC_APP_URL; do
-    require "$name" '^https?://[a-z0-9.-]+(:[0-9]+)?$' 'Let a person approve'
+    require "$name" '^https://[a-z0-9.-]+(:[0-9]+)?$' 'Let a person approve'
   done
+  [[ "$EP_PUBLIC_BASE_URL" == "$WEBAUTHN_ORIGIN" && "$NEXT_PUBLIC_APP_URL" == "$WEBAUTHN_ORIGIN" ]] || {
+    echo "✗ WEBAUTHN_ORIGIN, EP_PUBLIC_BASE_URL and NEXT_PUBLIC_APP_URL in .env.airgap have to be the same address."; exit 1;
+  }
   require WEBAUTHN_RP_ID '^[a-z0-9.-]*[a-z][a-z0-9.-]*$' 'Let a person approve'
   host="${WEBAUTHN_ORIGIN#*://}"
   [[ ".${host%%:*}" == *".$WEBAUTHN_RP_ID" ]] || {
