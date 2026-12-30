@@ -1083,7 +1083,13 @@ function findPinnedApproverKey(approverKeys: Obj | undefined | null, presentedKe
     && entry && typeof entry === 'object'
     && entry.approver_id === approver
     && spkiFingerprint(entry.public_key) === presentedFingerprint);
-  return matches.length === 1 ? matches[0][1] : null;
+  if (matches.length !== 1) return null;
+  // The relying party's own entry says what kind of key this is. Whoever holds a
+  // software key can write "user verified" into a signature shaped like a
+  // passkey's, so a key pinned as anything but `key_class: 'A'` never stands for
+  // a person at a device. An entry that states no class keeps counting.
+  const entry = matches[0][1];
+  return entry.key_class === undefined || entry.key_class === null || entry.key_class === 'A' ? entry : null;
 }
 
 /** A quorum evidence doc must carry members with per-signer signoffs to be verifiable. */

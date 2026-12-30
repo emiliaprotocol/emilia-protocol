@@ -125,8 +125,12 @@ and keep them as separate evidence.
 - `approverKeys` is matched by the names you put there yourself. An entry under
   an empty or blank name, or a member that the directory object merely inherits,
   earns no human assurance (`assurance_too_low`).
-- What to change: give every entry in `approverKeys` a non-empty name. Plain
-  objects and parsed JSON work as before.
+- An entry that states a `key_class` other than `'A'`, such as a software key,
+  stands for no person at a device. It earns neither `class_a` nor a seat in a
+  quorum, as in `@emilia-protocol/verify` and `@emilia-protocol/require-receipt`.
+- What to change: give every entry in `approverKeys` a non-empty name, and give the
+  passkeys of people `key_class: 'A'`, written exactly so. An entry that states no
+  class counts as before. Plain objects and parsed JSON work as before.
 
 ## 0.30.3
 
