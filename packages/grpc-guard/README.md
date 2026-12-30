@@ -31,7 +31,8 @@ server.addService(definition, wrap(implementation));
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the guard is built. At `class_a` the receipt
-needs an `assurance_proof`, signed with one of your `approverKeys`. An embedded `signoff` does
+needs an `assurance_proof`, signed with one of your `approverKeys`
+([how one is made](../../examples/mcp/_kit.mts)). An embedded `signoff` does
 not count here (`assurance_action_mismatch`): the action this guard binds has no member
 `action_type`.
 

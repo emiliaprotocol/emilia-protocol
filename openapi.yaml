@@ -9232,7 +9232,10 @@ components:
           minimum: 0
           exclusiveMinimum: true
           maximum: 1000000000000
-          multipleOf: 0.01
+          multipleOf: 1
+          description: |
+            A whole number. The receipt signs this JSON number, and signed
+            material cannot carry a fraction.
         beneficiary_account_hash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'

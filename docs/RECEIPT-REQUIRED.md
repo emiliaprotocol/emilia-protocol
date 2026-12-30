@@ -160,11 +160,11 @@ approver's signature covers all of them:
 | Member | Value |
 |---|---|
 | `action_type` | `payment.release` |
-| `amount_usd` | a positive number with at most two decimals |
+| `amount_usd` | the amount in `currency`, a whole number from 1 to 999999. A receipt cannot carry cents. From 1000000 on a payment needs two people, and this flow names one (`second_approver_required`) |
 | `currency` | an ISO 4217 code, for example `USD` |
 | `payment_instruction_id` | the payment's identifier in your system of record |
 | `beneficiary_account_hash` | `sha256:` and 64 lowercase hexadecimal digits |
-| `counterparty_name` | the payee, as the approver reads it |
+| `counterparty_name` | the payee, as the approver reads it, at most 160 characters and no space at either end |
 | `action_caid` | the CAID of the same payment |
 
 The first five are the `required_fields` of the challenge. The service refuses every other
@@ -181,17 +181,25 @@ import { REGISTRY_ENUM_SNAPSHOTS, activeRegistryDefinition } from './caid/regist
 
 const { caid: actionCaid } = computeCaid({
   action_type: 'payment.release.1',
-  amount: '200', // amount_usd as text, without zeros at the end: '200.5', not '200.50'
+  amount: '200', // amount_usd as text
   currency: 'USD',
   beneficiary_account: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   payment_instruction_id: 'payment:bike:0001',
-  memo: 'Bicycle Shop', // counterparty_name, without spaces around it
+  memo: 'Bicycle Shop', // counterparty_name
 }, {
   suite: 'jcs-sha256',
   definitions: [activeRegistryDefinition('payment.release.1')],
   enumSnapshots: REGISTRY_ENUM_SNAPSHOTS,
 });
 ```
+
+No npm package offers this calculation yet. Without a checkout, copy these files and keep their
+folders. They need nothing else:
+
+- `caid/impl/js/caid.mjs`
+- `caid/registry/enum-snapshots.mjs`
+- `caid/registry/action-types.json`
+- `caid/registry/value-sets/`, the whole folder
 
 ## MCP profile
 

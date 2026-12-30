@@ -138,8 +138,9 @@ therefore accept it only together with the approval, in one of two forms:
   needs both `approver_id` and `approved_at`.
 - **Verified.** The receipt carries evidence of the approval, and it verifies
   against the `approverKeys` you pinned. Two formats count here: an
-  `assurance_proof` (`EP-ASSURANCE-PROOF-v1`, for one person or a quorum) and an
-  embedded Class-A `signoff`. This package does not read a quorum document
+  `assurance_proof` (`EP-ASSURANCE-PROOF-v1`, for one person or a quorum;
+  [how one is made](https://github.com/emiliaprotocol/emilia-protocol/blob/main/examples/mcp/_kit.mts))
+  and an embedded Class-A `signoff`. This package does not read a quorum document
   (`EP-QUORUM-v1`); `@emilia-protocol/gate` does.
 
 ```js
@@ -269,7 +270,7 @@ approver's signature covers all of them:
 ```js
 const exactSystemOfRecordAction = {
   action_type: 'payment.release',
-  amount_usd: 200,
+  amount_usd: 200, // a whole number below 1000000
   currency: 'USD',
   payment_instruction_id: 'payment:bike:0001',
   beneficiary_account_hash: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',

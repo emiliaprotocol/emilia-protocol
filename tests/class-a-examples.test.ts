@@ -134,6 +134,6 @@ describe('Class A where one call is bound', () => {
   it.each(GUARDS)('%s: an assurance_proof runs the call, an embedded signoff does not', async (readme, present) => {
     expect(await present('assurance_proof')).toBe('runs');
     expect(await present('embedded signoff')).toBe('assurance_action_mismatch');
-    for (const part of ['`assurance_proof`', '`signoff`', '`assurance_action_mismatch`']) expect(read(readme)).toContain(part);
+    for (const part of ['`assurance_proof`', 'examples/mcp/_kit.mts', '`signoff`', '`assurance_action_mismatch`']) expect(read(readme)).toContain(part);
   });
 });

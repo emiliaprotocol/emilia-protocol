@@ -29,7 +29,8 @@ createServer(createEnvoyHttpHandler(authorizer)).listen(8788);
 
 `assuranceClass` must be exactly `software` (the default), `class_a` or `quorum`.
 Any other spelling, such as `Class-A`, throws when the authorizer is built. At `class_a` the
-receipt needs an `assurance_proof`, signed with one of your `approverKeys`. An embedded
+receipt needs an `assurance_proof`, signed with one of your `approverKeys`
+([how one is made](../../examples/mcp/_kit.mts)). An embedded
 `signoff` does not count here (`assurance_action_mismatch`): the action the authorizer binds
 has no member `action_type`.
 

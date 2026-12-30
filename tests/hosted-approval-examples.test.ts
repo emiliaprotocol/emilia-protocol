@@ -6,9 +6,11 @@
 // for. The fields these examples ask for are compared with what the hosted service signs,
 // so that neither side can change alone.
 
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMemoryDatabase, decideWithPasskey, enrollApprover, type Approver, type MemoryDatabase,
@@ -169,6 +171,9 @@ async function guideClient(challenge: any): Promise<any> {
   });
   return receipt;
 }
+
+/** A text without its line breaks and markup, as somebody reads it. */
+const words = (path: string) => read(path).replace(/<[^>]*>|\{' '\}|\*\*|&apos;/g, '').replace(/\s+/g, ' ');
 
 describe('a hosted approval, from the refused call to the call that runs', () => {
   const routes: [string, () => string, (challenge: any) => Promise<any>][] = [
@@ -471,6 +476,54 @@ describe('the action the examples ask an approval for', () => {
   it('gets that identifier from the example in the Receipt Required profile', async () => {
     const { actionCaid } = await run(block(PROFILE, 'computeCaid({'), {}, ['actionCaid']);
     expect(actionCaid).toBe((await readmeAction()).action_caid);
+  });
+
+  it('gets it without a checkout, too, from the files that the profile lists', async () => {
+    const files = [...read(PROFILE).matchAll(/^- `(caid\/[^`]+)`/gm)].map(([, path]) => path);
+    const place = mkdtempSync(join(tmpdir(), 'ep-caid-copy-'));
+    try {
+      for (const path of files) cpSync(resolve(ROOT, path), join(place, path), { recursive: true });
+      writeFileSync(join(place, 'example.mjs'), `${block(PROFILE, 'computeCaid({')}\nconsole.log(actionCaid);\n`);
+      const printed = execFileSync(process.execPath, ['example.mjs'], { cwd: place, encoding: 'utf8' }).trim();
+      expect(printed).toBe((await readmeAction()).action_caid);
+    } finally {
+      rmSync(place, { recursive: true, force: true });
+    }
+  });
+
+  it('is taken by the real route within the limits that the profile names, and not beyond them', async () => {
+    const payment = await readmeAction();
+    const ask = async (change: object) => {
+      const { action_caid: _caid, ...material } = { ...payment, ...change };
+      const identity = buildPaymentReleaseActionIdentity(material);
+      const action = { ...material, action_caid: identity.ok ? identity.actionCaid : payment.action_caid };
+      const answer = await askForApproval(new Request(ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ept_live_acme' },
+        body: JSON.stringify({
+          flow: 'EP-APPROVAL-v1',
+          challenge: { action: 'payment.release', action_hash: requireReceipt.approvalActionHash(action), required_fields: [...APPROVAL_REQUIRED_FIELDS] },
+          action, approver_id: approver.approverId, idempotency_key: crypto.randomUUID(),
+        }),
+      }) as any);
+      return { status: answer.status, code: (await answer.json()).code };
+    };
+    for (const change of [{ amount_usd: 1 }, { amount_usd: 999_999 }, { counterparty_name: 'n'.repeat(160) }]) {
+      expect((await ask(change)).status, JSON.stringify(change).slice(0, 60)).toBe(201);
+    }
+    for (const change of [
+      { amount_usd: 0 }, { amount_usd: 19.99 }, { amount_usd: 200.5 },
+      { counterparty_name: 'n'.repeat(161) }, { counterparty_name: ' Bicycle Shop' }, { counterparty_name: 'Bicycle Shop ' },
+    ]) {
+      // With cents the request can also fail where the service signs. Nobody is ever asked.
+      expect(await ask(change).then(({ status }) => status, () => 'failed'), JSON.stringify(change).slice(0, 60)).not.toBe(201);
+    }
+    expect(await ask({ amount_usd: 1_000_000 })).toEqual({ status: 422, code: 'second_approver_required' });
+    const limits = words(PROFILE);
+    for (const text of [
+      'a whole number from 1 to 999999', 'From 1000000 on a payment needs two people', '`second_approver_required`',
+      'at most 160 characters and no space at either end',
+    ]) expect(limits).toContain(text);
   });
 });
 
