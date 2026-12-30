@@ -323,11 +323,11 @@ Every command passes through these stages in `protocolWrite()`:
 2. `VALIDATORS[command.type](command)` -- type-specific input validation
 3. `resolveAuthority(command)` -- normalize actor identity to `{ id, role, source }`
 4. `checkAbuse()` -- abuse detection (for `file_dispute` and `file_report` only)
-5. `computeIdempotencyKey()` -- SHA-256 of `type:actor:JSON(input)`, checked against 10-minute TTL cache
+5. `computeIdempotencyKey()` -- SHA-256 of `type:actor:JSON(input)`, checked against 10-minute TTL cache if the command may be cached (see [Idempotency](#idempotency))
 6. `HANDLERS[command.type](command)` -- delegate to canonical function
 7. `buildProtocolEvent()` -- construct append-only event record
 8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected)
-9. `setIdempotencyCache()` -- cache result for dedup
+9. `setIdempotencyCache()` -- cache result for dedup, for the same commands as step 5
 10. `emitTelemetry()` -- structured observability log (fire-and-forget)
 11. Return result projection
 
@@ -335,4 +335,12 @@ Every command passes through these stages in `protocolWrite()`:
 
 Idempotency key: `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(input))`
 
-If the same command is submitted within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+`IDEMPOTENT_COMMANDS` in `lib/protocol-write.ts` lists the commands that may be cached. If one of them is submitted again within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
+
+Every other command runs on every call, because its answer depends on the current state:
+
+- `verify_commit` and `verify_handshake`: a commit or handshake may have been revoked, used or expired since the last check.
+- `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
+- `signoff_challenge_view`: every view is recorded.
+
+Each of these runs is recorded as its own event, with its own `idempotency_key`. A check of an unknown commit is not recorded. A new command is not cached until it is added to the list.

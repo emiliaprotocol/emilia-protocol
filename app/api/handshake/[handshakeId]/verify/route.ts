@@ -31,6 +31,10 @@ type VerifyHandshakeResult = {
  *
  * Evaluate a handshake — check all presentations against the policy
  * and return a result (accepted, rejected, or partial).
+ *
+ * A handshake is accepted once. A repeated check is rejected with
+ * binding_already_consumed, or answered with 409 when the handshake was already
+ * rejected, expired or revoked.
  */
 export async function POST(
   request: NextRequest,

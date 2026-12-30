@@ -221,7 +221,53 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
 }
 
 // ── Idempotency Cache ───────────────────────────────────────────────────────
-// In-memory cache supplemented by DB check. Entries expire after 10 minutes.
+// In memory, one per server process. Entries expire after 10 minutes.
+
+/**
+ * Commands that may be answered from the cache: an identical retry gets the
+ * first result back instead of running the write a second time. Every other
+ * command runs on every call, so a new command is not cached until it is added
+ * here.
+ *
+ * Only add a command whose first result stays the right answer to a retry. Not
+ * listed, because their answer depends on the state at the time of the call:
+ *   - checks (verify_commit, verify_handshake): what was good a minute ago may
+ *     since have been revoked, used or expired;
+ *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
+ *     to be refused;
+ *   - signoff_challenge_view: every view is recorded.
+ */
+const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
+  COMMAND_TYPES.SUBMIT_RECEIPT,
+  COMMAND_TYPES.CONFIRM_RECEIPT,
+  COMMAND_TYPES.ISSUE_COMMIT,
+  COMMAND_TYPES.REVOKE_COMMIT,
+  COMMAND_TYPES.FILE_DISPUTE,
+  COMMAND_TYPES.RESOLVE_DISPUTE,
+  COMMAND_TYPES.FILE_REPORT,
+  COMMAND_TYPES.RESPOND_DISPUTE,
+  COMMAND_TYPES.APPEAL_DISPUTE,
+  COMMAND_TYPES.RESOLVE_APPEAL,
+  COMMAND_TYPES.WITHDRAW_DISPUTE,
+  COMMAND_TYPES.SUBMIT_AUTO_RECEIPT,
+  COMMAND_TYPES.INITIATE_HANDSHAKE,
+  COMMAND_TYPES.ADD_PRESENTATION,
+  COMMAND_TYPES.REVOKE_HANDSHAKE,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_ISSUE,
+  COMMAND_TYPES.SIGNOFF_ATTEST,
+  COMMAND_TYPES.SIGNOFF_DENY,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_REVOKE,
+  COMMAND_TYPES.SIGNOFF_ATTESTATION_REVOKE,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_EXPIRE,
+  COMMAND_TYPES.SIGNOFF_ATTESTATION_EXPIRE,
+  COMMAND_TYPES.EXPIRE_RECEIPTS,
+  COMMAND_TYPES.ESCALATE_DISPUTES,
+  COMMAND_TYPES.EXPIRE_CONTINUITY_CLAIMS,
+  COMMAND_TYPES.EYE_RECORD_OBSERVATION,
+  COMMAND_TYPES.EYE_ISSUE_ADVISORY,
+  COMMAND_TYPES.EYE_CREATE_SUPPRESSION,
+  COMMAND_TYPES.EYE_REVOKE_SUPPRESSION,
+]);
 
 interface IdempotencyCacheEntry {
   result: any;
@@ -650,6 +696,9 @@ const HANDLERS: Record<string, (command: ProtocolCommand) => Promise<any>> = {
     return {
       result,
       aggregateId: command.input.commit_id,
+      // Anyone may ask about any id. An unknown one is not a commit, so there
+      // is nothing to record an event about.
+      _skipProtocolEvent: result.status === 'not_found',
     };
   },
 
@@ -1124,10 +1173,13 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 5: Ensure idempotency ──
-  const idempotencyKey = computeIdempotencyKey(command);
-  const cachedResult = checkIdempotencyCache(idempotencyKey);
-  if (cachedResult !== null) {
-    return { ...cachedResult, _idempotent: true };
+  const commandKey = computeIdempotencyKey(command);
+  const idempotent = IDEMPOTENT_COMMANDS.has(command.type);
+  if (idempotent) {
+    const cachedResult = checkIdempotencyCache(commandKey);
+    if (cachedResult !== null) {
+      return { ...cachedResult, _idempotent: true };
+    }
   }
 
   // ── Step 6: Execute handler (delegates to canonical function) ──
@@ -1156,14 +1208,16 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
       commandType: command.type,
       payload: command.input || {},
       actorAuthorityId: authority.id,
-      idempotencyKey,
+      // idempotency_key is UNIQUE in protocol_events. A command that runs on
+      // every call is recorded on every call, so each event needs its own key.
+      idempotencyKey: idempotent ? commandKey : sha256(`${commandKey}:${crypto.randomUUID()}`),
       parentEventHash: null,
     });
     await appendProtocolEvent(protocolEvent);
   }
 
   // ── Step 9: Cache for idempotency ──
-  setIdempotencyCache(idempotencyKey, result);
+  if (idempotent) setIdempotencyCache(commandKey, result);
 
   // ── Step 10: Emit telemetry ──
   const durationMs = Date.now() - startTime;
@@ -1187,5 +1241,6 @@ export const _internals = {
   HANDLERS,
   VALID_COMMAND_TYPES,
   COMMAND_TO_AGGREGATE,
+  IDEMPOTENT_COMMANDS,
   _idempotencyCache,
 };
