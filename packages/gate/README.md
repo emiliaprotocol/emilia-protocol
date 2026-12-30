@@ -525,13 +525,19 @@ the EMILIA hosted service (`EP-APPROVAL-v1`) that was given for exactly this pay
 | `ISSUER_PUBKEY_B64U` | The service's signing key: the `public_key` of `ep-signing-key-1` at `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`. Copy it into your configuration once. |
 | `MY_AUDIENCE` | `ep:org:<organization id>:<environment>`. The paragraph on `audience` below says where you find it. |
 | `ENROLLED_APPROVER_KEYS` | One entry for each passkey: `{ '<credential_id>': { approver_id, key_class: 'A', public_key } }`. An approval names its passkey by the `credential_id`, so the entry needs exactly this name. The answer to the enrollment has `credential_id` and `approver_id`, but not the public key: keep `response.publicKey` of the registration that the browser made. |
-| `receipt` | The signed approval: `receipt` in the answer of `GET /api/v1/approvals/<request_id>` once its `status` is `approved`. [How to ask for one](../../docs/RECEIPT-REQUIRED.md#ep-approval-v1-acquisition). It counts for 15 minutes from the moment you asked for it (`maxAgeSec`). |
+| `receipt` | The signed approval: `receipt` in the answer of `GET /api/v1/approvals/<request_id>` once its `status` is `approved`. [How to ask for one](../../docs/RECEIPT-REQUIRED.md#ep-approval-v1-acquisition). It counts until five minutes after the person began to approve, and never longer than 15 minutes after you asked for it (`maxAgeSec`). |
 | `sharedConsumptionStore` | Your durable store, see [Production custody](#production-custody). |
 | `BENEFICIARY_ACCOUNT_HASH` | The hash of the payee's account from your own records, the one you asked the approval for. |
 
 With an issuer of your own, pin its key and name each entry as your receipts do in
 `approver_key_id`. `rpId` and `allowedOrigins` are then the site where your approvers use their
 passkey, such as `approvals.example.com` and `https://approvals.example.com`.
+
+**How long an approval counts.** The person's passkey signature carries its own end: five minutes
+after the person began to approve. Until then the approval opens the gate, once. Afterwards the
+refusal is `assurance_too_low` with the detail `assurance_approval_expired`, and a higher
+`maxAgeSec` does not change that. `maxAgeSec` counts from the moment you asked for the approval,
+whenever the person answers. After it the refusal is `receipt_rejected:receipt_expired`.
 
 **`audience`: only receipts that are for you.** An issuer key says who issued a receipt,
 not for whom. The EMILIA hosted service signs for all its customers with one key, so every
@@ -1208,8 +1214,10 @@ a direct member counts, never one further inside.
 
 **What a refusal says.** `out.body.rejected.detail` names the field and what is wrong with it, for
 example `not signed by the receipt: "currency"` or `different in observedAction and in the receipt:
-"amount_usd"`. It does not tell the values. The same text is in `out.authorization.detail`, in the
-error of `gate.guard()` and in the answer of a wrapped MCP tool.
+"amount_usd"`. It does not tell the values. When the approval itself does not count
+(`assurance_too_low`), it is the reason for that, for example `assurance_approval_expired`. The same
+text is in `out.authorization.detail`, in the error of `gate.guard()` and in the answer of a wrapped
+MCP tool.
 
 Execution-parameter binding is therefore a **Gate** comparison that holds **only when you supply a
 system-of-record `observedAction`**: Gate can refuse when those observed parameters do not match what

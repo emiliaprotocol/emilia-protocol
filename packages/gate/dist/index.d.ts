@@ -419,7 +419,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         action: any;
         requirement: any;
         evidence: any;
-        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
         detail?: string;
         challenge?: ReturnType<typeof receiptChallenge> & {
             rejected?: {
@@ -618,7 +618,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
             action: any;
             requirement: any;
             evidence: any;
-            /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+            /** Which field of the action is missing or different, in words, or why the approval does not count. */
             detail?: string;
             challenge?: ReturnType<typeof receiptChallenge> & {
                 rejected?: {
@@ -773,7 +773,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         action: any;
         requirement: any;
         evidence: any;
-        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
         detail?: string;
         challenge?: ReturnType<typeof receiptChallenge> & {
             rejected?: {
@@ -972,7 +972,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
             action: any;
             requirement: any;
             evidence: any;
-            /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+            /** Which field of the action is missing or different, in words, or why the approval does not count. */
             detail?: string;
             challenge?: ReturnType<typeof receiptChallenge> & {
                 rejected?: {

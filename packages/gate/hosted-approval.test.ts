@@ -115,6 +115,24 @@ test('an action-control manifest takes the whole approved action, and names what
     'receipt_rejected:audience_mismatch');
 });
 
+test('an approval counts for five minutes after the person began to approve, and a refusal says that it expired', async () => {
+  const { issued_at: began, expires_at: ends } = APPROVAL.payload.signoff.context;
+  assert.equal(Date.parse(ends) - Date.parse(began), 300_000, 'the service signs these five minutes');
+  const input = { observedAction: listed };
+  assert.equal((await attempt({ now: () => Date.parse(ends) - 1 }, input)).said, 'paid');
+  const late = { now: () => Date.parse(ends) };
+  assert.deepEqual(await attempt(late, input), { said: 'assurance_too_low', detail: 'assurance_approval_expired' });
+  // maxAgeSec does not lengthen them.
+  assert.equal((await attempt({ ...late, maxAgeSec: 86_400 }, input)).detail, 'assurance_approval_expired');
+
+  const words = 'assurance_too_low: assurance_approval_expired';
+  const options = { ...trust(), ...late } as any;
+  const guarded = (createTrustedActionFirewall(options) as any).guard(async () => 'paid', { selector: TOOL, receipt: APPROVAL, observedAction: listed });
+  await assert.rejects(guarded(), { message: `EMILIA Gate refused (${words})` });
+  const tool = gateMcpTool(createTrustedActionFirewall(options), { tool: 'release_payment', observedAction: () => listed }, async () => ({}));
+  assert.match((await tool({ _emilia_receipt: APPROVAL }) as any).content[0].text, /assurance_too_low \(assurance_approval_expired\)/);
+});
+
 test('the approval runs its payment once, however it is presented', async () => {
   const gate: any = createTrustedActionFirewall(trust() as any);
   assert.equal((await gate.run({ selector: TOOL, receipt: APPROVAL, observedAction: listed }, async () => 'paid')).result, 'paid');

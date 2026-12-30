@@ -1242,9 +1242,11 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
                 const challengeOptions = acquisitionChallengeOptions(requirement, selector, requiredTier, observed);
                 out.challenge = receiptChallenge(action, reason, challengeOptions);
                 out.header = receiptRequiredHeader({ action, ...challengeOptions });
-                // The code stays what programs compare. The words name the field, never its value.
-                const detail = reason === explained ? extra.detail ?? extra.execution_binding?.detail : undefined;
-                if (typeof detail === 'string') {
+                // The code stays what programs compare. The words name the field, never its value, or
+                // say why the approval does not count, for example that it has expired.
+                const detail = reason === explained
+                    ? extra.detail ?? extra.execution_binding?.detail ?? extra.assurance_detail : undefined;
+                if (typeof detail === 'string' && detail !== reason) {
                     out.detail = detail;
                     out.challenge.rejected = { reason, detail };
                 }

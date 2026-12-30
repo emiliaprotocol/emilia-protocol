@@ -1782,7 +1782,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       }
       const out: {
         allow: any; status: any; reason: any; action: any; requirement: any; evidence: any;
-        /** Which field of the action is missing or different, in words, when that is why Gate refused. */
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
         detail?: string;
         challenge?: ReturnType<typeof receiptChallenge> & { rejected?: { reason: string; detail: string } }; header?: string;
         // Attached below via Object.defineProperty (non-enumerable) when a runtime
@@ -1800,9 +1800,11 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         const challengeOptions = acquisitionChallengeOptions(requirement, selector, requiredTier, observed);
         out.challenge = receiptChallenge(action, reason, challengeOptions);
         out.header = receiptRequiredHeader({ action, ...challengeOptions });
-        // The code stays what programs compare. The words name the field, never its value.
-        const detail = reason === explained ? extra.detail ?? extra.execution_binding?.detail : undefined;
-        if (typeof detail === 'string') {
+        // The code stays what programs compare. The words name the field, never its value, or
+        // say why the approval does not count, for example that it has expired.
+        const detail = reason === explained
+          ? extra.detail ?? extra.execution_binding?.detail ?? extra.assurance_detail : undefined;
+        if (typeof detail === 'string' && detail !== reason) {
           out.detail = detail;
           out.challenge.rejected = { reason, detail };
         }

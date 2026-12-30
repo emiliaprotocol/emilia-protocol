@@ -179,6 +179,22 @@ for (const source of SOURCES) {
   });
 }
 
+/** The values of the hosted service for "Use it". Nothing may be paid with them. */
+const refused = () => ({
+  ...HOSTED_SERVICE.pins(), receipt: HOSTED_SERVICE.approval(), releasePayment: async () => assert.fail('nothing may be paid'), console: { log() {} },
+});
+
+test('"Use it" says when an approval has expired', async (t) => {
+  // "until five minutes after the person began to approve, and never longer than 15 minutes after you asked"
+  const { payload } = HOSTED.acme.receipt;
+  const at = (moment) => { t.mock.restoreAll(); t.mock.method(Date, 'now', () => moment); };
+  at(Date.parse(payload.signoff.context.issued_at) + 5 * 60_000);
+  await assert.rejects(runExample(USE_IT, refused()),
+    (body) => body.detail === 'assurance_too_low' && body.rejected.detail === 'assurance_approval_expired');
+  at(Date.parse(payload.created_at) + 15 * 60_000 + 1);
+  await assert.rejects(runExample(USE_IT, refused()), (body) => body.detail === 'receipt_rejected:receipt_expired');
+});
+
 test('the action-control example runs on a hosted approval, with the whole approved action', async (t) => {
   HOSTED_SERVICE.clock(t);
   const example = exampleUnder('### With an action-control manifest');
