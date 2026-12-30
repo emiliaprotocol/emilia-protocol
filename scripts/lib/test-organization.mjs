@@ -2,9 +2,9 @@
 // Generated from test-organization.mts by scripts/build-standalone-runtimes.mjs. Do not edit.
 /* eslint-disable */
 //
-// A throwaway organization for the opt-in approval tools: realdevice-setup and
-// the two WebAuthn journeys in e2e/. The service needs all of this before one
-// receipt can be approved and used:
+// Setup for the opt-in approval tools: realdevice-setup and the two WebAuthn
+// journeys in e2e/. Above all a throwaway organization, because the service
+// needs all of this before one receipt can be approved and used:
 //
 //   - one organization for everybody. Public registration gives each entity an
 //     organization of its own, so two registered entities never share one;
@@ -33,6 +33,28 @@ async function addAuthority(client, organizationId, subjectType, subject, role, 
        organization_id, subject_type, subject_ref, assurance_class, action_scopes, max_amount_usd)
      VALUES ($1, 'none', 'none', $2, now() - interval '5 minutes', now() + interval '24 hours',
        $3, $4, $5, $6, ARRAY['large_payment_release'], 100000)`, [`test:${crypto.randomUUID()}`, role, organizationId, subjectType, subject, assuranceClass]);
+}
+/**
+ * The dev server builds a page or API route when it is first asked for, and then
+ * reloads every page that is open. That undoes a half-finished approval, so have
+ * everything built before a page is opened. No such receipt or signoff exists,
+ * and these requests do not count against the server's write limit.
+ */
+export async function buildRoutes(base) {
+    const receipt = `/api/v1/trust-receipts/tr_${'0'.repeat(32)}`;
+    const signoff = `sig_${'0'.repeat(32)}`;
+    await Promise.all([
+        '/approvers/enroll',
+        '/api/v1/approvers/webauthn/register-options',
+        '/api/v1/approvers/webauthn/register-verify',
+        '/api/v1/trust-receipts',
+        receipt,
+        `${receipt}/consume`,
+        '/api/v1/signoffs/request',
+        `/signoff/${signoff}`,
+        `/api/v1/signoffs/${signoff}/webauthn-options`,
+        `/api/v1/signoffs/${signoff}/approve-webauthn`,
+    ].map(async (path) => (await fetch(`${base}${path}`)).arrayBuffer()));
 }
 /**
  * The dev server must use this same database. With any other it does not know

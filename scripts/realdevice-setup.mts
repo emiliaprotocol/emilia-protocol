@@ -16,7 +16,7 @@
 // The only thing this script can't do is your fingerprint.
 
 import fs from 'node:fs';
-import { createTestOrganization, type TestOrganization } from './lib/test-organization.mjs';
+import { buildRoutes, createTestOrganization, type TestOrganization } from './lib/test-organization.mjs';
 
 const BASE: string = process.env.EP_LOCAL_BASE || 'http://localhost:3000';
 const RUN: string = `${Date.now().toString(36)}`;
@@ -57,6 +57,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const { organizationId, agentKey, enrollerKey } = organization;
+  await buildRoutes(BASE);
 
   // 2. Mint the $82k receipt — high amount + bank change ⇒ signoff required.
   const mint = await post('/api/v1/trust-receipts', {

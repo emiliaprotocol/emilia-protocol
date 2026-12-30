@@ -15,7 +15,7 @@
 // key lives in it), so enrollment and signing share one page/CDP session.
 
 import { test, expect } from '@playwright/test';
-import { createTestOrganization } from '../scripts/lib/test-organization.mjs';
+import { buildRoutes, createTestOrganization } from '../scripts/lib/test-organization.mjs';
 import { approveOnPage } from './helpers/approval-page';
 
 // Opt-in: this journey writes an organization, receipts and credentials to the
@@ -32,6 +32,7 @@ const APPROVER_ID = `ep:approver:e2e-${RUN}`;
 
 test('Class A signoff: enroll passkey, gate $82k, sign on device, receipt reports key class A', async ({ page, request, baseURL }) => {
   test.setTimeout(120_000);
+  await buildRoutes(baseURL!);
 
   // Surface browser-side failures in the test output — a dead button or a
   // hydration error is invisible otherwise.

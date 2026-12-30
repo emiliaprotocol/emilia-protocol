@@ -18,7 +18,7 @@
 // authenticator), mirroring three real people on three real devices.
 
 import { test, expect } from '@playwright/test';
-import { createTestOrganization } from '../scripts/lib/test-organization.mjs';
+import { buildRoutes, createTestOrganization } from '../scripts/lib/test-organization.mjs';
 import { approveOnPage } from './helpers/approval-page';
 
 // Opt-in: writes an organization / receipts / credentials / decisions to the
@@ -82,6 +82,7 @@ async function tryConsume(request, key, receiptId, actionHash) {
 
 test('EP-QUORUM-v1: ordered 3-party signoff — consume blocked until quorum satisfied', async ({ browser, request, baseURL }) => {
   test.setTimeout(180_000);
+  await buildRoutes(baseURL!);
 
   // ── Actors: an initiating agent + an enroller attesting enrollments. The
   // initiator is distinct from every approver (separation of duties), and each
