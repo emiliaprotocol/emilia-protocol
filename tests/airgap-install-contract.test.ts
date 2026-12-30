@@ -4,12 +4,12 @@
 // application. deploy/airgap/test-install.sh runs the install itself; this keeps
 // the parts from drifting apart on every pull request.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import * as jose from 'jose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
 import { getAgentRecordConfigurationReadiness } from '../lib/agent-record/readiness';
@@ -178,6 +178,9 @@ describe('the files of the bundle', () => {
     staged = mkdtempSync(join(tmpdir(), 'ep-airgap-files-'));
     execFileSync('bash', ['deploy/airgap/bundle.sh', '--files-only', staged], { cwd: root });
   });
+  afterEach(() => {
+    for (const made of ['.env.airgap', 'images.tar', 'docker']) rmSync(join(staged, made), { force: true });
+  });
   afterAll(() => rmSync(staged, { recursive: true, force: true }));
 
   it('contain everything the README tells a reader to run or open', () => {
@@ -188,6 +191,56 @@ describe('the files of the bundle', () => {
     expect(links.length).toBeGreaterThan(0);
     expect(commands).toEqual(expect.arrayContaining(['install.sh', 'authority.sh', 'scripts/airgap-keys.mjs', 'packages/verify/cli.js']));
     for (const file of new Set([...links, ...commands])) expect(existsSync(join(staged, file)), file).toBe(true);
+  });
+
+  /** .env.airgap as a text: the generated secrets, then these lines. */
+  const environment = (lines: string[] = [], without: string[] = []) => [
+    'POSTGRES_USER=ep', 'POSTGRES_DB=emilia',
+    ...Object.entries(generated).filter(([name]) => !without.includes(name)).map(([name, value]) => `${name}=${value}`),
+    ...lines,
+  ].join('\n');
+
+  /** install.sh with this .env.airgap. The stand-in for Docker stops it where it would load the images. */
+  function installWith(text: string) {
+    writeFileSync(join(staged, '.env.airgap'), `${text}\n`);
+    writeFileSync(join(staged, 'images.tar'), '');
+    writeFileSync(join(staged, 'docker'), '#!/bin/sh\n[ "$1 $2" = "compose version" ] || exit 42\n');
+    chmodSync(join(staged, 'docker'), 0o755);
+    const run = spawnSync('bash', [join(staged, 'install.sh')], {
+      encoding: 'utf8', env: { PATH: `${staged}${delimiter}${process.env.PATH}` } as unknown as NodeJS.ProcessEnv,
+    });
+    return { accepted: run.status === 42, said: run.stdout };
+  }
+
+  it('install.sh refuses a secret that is set twice', () => {
+    expect(installWith(environment())).toMatchObject({ accepted: true });
+    for (const name of placeholders) {
+      for (const again of [`${name}=${generated[name]}`, `export ${name}=another`]) {
+        const run = installWith(environment([again]));
+        expect(run.accepted, again).toBe(false);
+        expect(run.said, again).toContain(`✗ ${name} is set twice in .env.airgap`);
+      }
+    }
+    // A line behind a # sets nothing.
+    expect(installWith(environment([`# EP_SECRET_KEY=${'0'.repeat(64)}`]))).toMatchObject({ accepted: true });
+  });
+
+  it('upgrade an older .env.airgap with the README command, which adds only what is missing', () => {
+    const command = readFileSync(join(staged, 'README.md'), 'utf8')
+      .match(/- \*\*Upgrade:\*\*[\s\S]*?```bash\n([\s\S]*?)```/)![1];
+    const upgrade = () => execFileSync('bash', ['-c', command], { cwd: staged, stdio: 'ignore' });
+    const file = () => readFileSync(join(staged, '.env.airgap'), 'utf8');
+    const set = () => file().split('\n').filter((line) => /^[A-Z_]+=/.test(line));
+    // As made before these two secrets existed, and without a newline at its end.
+    const older = environment([], ['EP_SECRET_KEY', 'CRON_SECRET']);
+    writeFileSync(join(staged, '.env.airgap'), older);
+    upgrade();
+    expect(set().slice(0, -2)).toEqual(older.split('\n'));
+    expect(set().slice(-2).map((line) => line.split('=')[0])).toEqual(['EP_SECRET_KEY', 'CRON_SECRET']);
+    expect(installWith(file().trimEnd())).toMatchObject({ accepted: true });
+    const upgraded = set();
+    upgrade();
+    expect(set()).toEqual(upgraded);
   });
 
   it('refuse a mistake in who may do what before they touch the database', () => {

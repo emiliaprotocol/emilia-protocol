@@ -51,6 +51,9 @@ images). Verify the checksum, then transfer the tarball to the isolated host.
 
 Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js 20 or newer.
 
+These commands are for a new install. To install a newer bundle over one that runs,
+see **Upgrade** under [Later](#later).
+
 ```bash
 tar xzf ep-airgap-<version>.tar.gz && cd ep-airgap-<version>
 install -m 600 .env.airgap.example .env.airgap   # readable by its owner alone
@@ -82,7 +85,7 @@ policy. Have it pass the client address in a header and name that header in
 | `CRON_SECRET` | starts the scheduled jobs |
 
 They are made on the isolated host and never have to leave it. `install.sh` refuses
-to run while one of them is missing or malformed, and makes `.env.airgap` readable by
+to run while one of them is missing, malformed or set twice, and makes `.env.airgap` readable by
 its owner alone. (Members of the `docker` group can still read the secrets of a
 running container.) Back up `EP_SECRET_KEY` and `EP_COMMIT_SIGNING_KEY` in a safe
 place: a backup of the database is not enough without them.
@@ -226,10 +229,19 @@ two other jobs of the hosted service, `/api/blockchain/anchor` and
 
 ### Later
 
-- **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run its
-  `install.sh`. It applies only the migrations that are new. If it asks for a secret
-  that your file does not have yet, run `node scripts/airgap-keys.mjs` and add that
-  one line. Put the new directory into the crontab.
+- **Upgrade:** unpack the new bundle, copy your `.env.airgap` into it, and run this
+  in the new directory. It adds the secrets that your file does not have yet, and
+  leaves every line that is there as it is:
+
+  ```bash
+  echo >> .env.airgap
+  node scripts/airgap-keys.mjs | while IFS= read -r line; do
+    grep -q "^${line%%=*}=" .env.airgap || echo "$line" >> .env.airgap
+  done
+  ```
+
+  Then run `./install.sh`. It applies only the migrations that are new. Put the new
+  directory into the crontab.
 - **Renew the tokens** within 90 days, on the isolated host. After that, the app
   refuses writes and is not ready until you do:
 

@@ -282,9 +282,17 @@ done
   || die "expected the deliberate server error and no other, but the log shows: ${errors:-none}"
 ok "a healthy check causes no server error"
 
+step "The upgrade command, as README.md says"
+grep -v '^CRON_SECRET=' .env.airgap > "$WORK/older"
+cat "$WORK/older" > .env.airgap
+follow Later 1 2>/dev/null
+[ "$(grep -c '^CRON_SECRET=' .env.airgap)" = 1 ] || die "CRON_SECRET was not added"
+cmp -s <(grep '=' "$WORK/older") <(grep -v '^CRON_SECRET=' .env.airgap | grep '=') || die "it changed a line that was there"
+ok "it adds the secret that is missing and nothing else"
+
 step "New tokens, as README.md says, and new passwords"
 cp .env.airgap "$WORK/env"
-follow Later 1 '$d'
+follow Later 2 '$d'
 for name in SUPABASE_SERVICE_ROLE_KEY SUPABASE_ANON_KEY; do
   [ "$(grep -c "^$name=" .env.airgap)" = 1 ] && ! grep -qxF "$(grep "^$name=" .env.airgap)" "$WORK/env" || die "$name was not renewed"
 done
@@ -292,7 +300,7 @@ replaced='^(POSTGREST_DB_PASSWORD|EP_AGENT_RECORD_CREATION_CAPABILITY|CRON_SECRE
 grep -vE "$replaced|^POSTGRES_PASSWORD=" .env.airgap > "$WORK/kept"
 { cat "$WORK/kept"; node scripts/airgap-keys.mjs 2>/dev/null | grep -E "$replaced"
   echo "POSTGRES_PASSWORD=\"it's new\""; } > .env.airgap
-follow Later 1 '$!d' > "$WORK/again" 2>&1 || { cat "$WORK/again"; die "the second run failed"; }
+follow Later 2 '$!d' > "$WORK/again" 2>&1 || { cat "$WORK/again"; die "the second run failed"; }
 grep -q '^    0 applied$' "$WORK/again" || die "the second run applied migrations again"
 [ "$(sql "SELECT count(*) FROM handshakes WHERE handshake_id = '$handshake'")" = 1 ] || die "the handshake is gone"
 new_handshake >/dev/null || die "the API key no longer works"

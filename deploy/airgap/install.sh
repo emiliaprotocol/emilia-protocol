@@ -31,6 +31,14 @@ chmod 600 .env.airgap
 if grep -q 'CHANGE_ME' .env.airgap; then
   echo "✗ .env.airgap still contains CHANGE_ME placeholders. See 'Install' in README.md."; exit 1;
 fi
+# A later line wins without a word, and a new EP_SECRET_KEY cannot read what the
+# first one has sealed.
+for name in POSTGRES_PASSWORD POSTGREST_DB_PASSWORD SUPABASE_JWT_SECRET SUPABASE_SERVICE_ROLE_KEY \
+  SUPABASE_ANON_KEY EP_COMMIT_SIGNING_KEY EP_SECRET_KEY EP_AGENT_RECORD_CREATION_CAPABILITY CRON_SECRET; do
+  [ "$(grep -cE "^[[:space:]]*(export[[:space:]]+)?$name=" .env.airgap)" -le 1 ] || {
+    echo "✗ $name is set twice in .env.airgap. Keep the line that the install was made with, the first as a rule, and delete the other."; exit 1;
+  }
+done
 # shellcheck disable=SC1091
 set -a; . ./.env.airgap; set +a
 require() {

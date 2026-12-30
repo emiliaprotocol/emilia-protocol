@@ -183,8 +183,10 @@ Historical entries below retain the labels used when they were written.
 - `verify-offline.sh` works inside the bundle, and compares each result with the expected
   one. `verify.sh` also asks Docker whether every network of the containers is internal: on a
   host that is itself cut off, a failed connection alone proves nothing.
-- **What to change if you have an air-gapped install:** add `EP_SECRET_KEY` and `CRON_SECRET`
-  from `node scripts/airgap-keys.mjs` to `.env.airgap` before you run the new `install.sh`.
+- `install.sh` refuses a `.env.airgap` that sets a secret twice.
+- **What to change if you have an air-gapped install:** before you run the new `install.sh`,
+  add `EP_SECRET_KEY` and `CRON_SECRET` to `.env.airgap` with the command under **Upgrade**
+  in `deploy/airgap/README.md`. It adds only the secrets that your file does not have.
 
 ### No failed database request behind every receipt
 
