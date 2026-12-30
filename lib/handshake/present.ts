@@ -341,6 +341,13 @@ export async function _handleAddPresentation(command: AddPresentationCommand): P
   });
 
   if (rpcError) {
+    // One presentation of each type per party: idx_unique_active_presentation.
+    if (rpcError.code === '23505') {
+      throw new HandshakeError(
+        `The ${party_role} has already presented a ${presentation_type} for this handshake`,
+        409, 'ALREADY_PRESENTED',
+      );
+    }
     throw new HandshakeError(`Failed to write presentation: ${rpcError.message}`, 500, 'DB_ERROR');
   }
   if (rpcResult?.error === 'invalid_state') {

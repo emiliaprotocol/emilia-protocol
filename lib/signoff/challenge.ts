@@ -73,6 +73,8 @@ interface IssueChallengeParams {
  * @throws {SignoffError} INVALID_HANDSHAKE_STATE if handshake is not in 'verified' state
  * @throws {SignoffError} BINDING_NOT_FOUND if the handshake binding does not exist
  * @throws {SignoffError} BINDING_HASH_MISMATCH if bindingHash does not match
+ * @throws {SignoffError} ACTION_DENIED if the action was denied for this handshake
+ * @throws {SignoffError} CHALLENGE_ALREADY_ISSUED if a challenge for this handshake is open or approved
  * @throws {SignoffError} DB_ERROR on database failures
  */
 export async function issueChallenge({
@@ -139,7 +141,7 @@ export async function issueChallenge({
   // ── Verify binding_hash matches the handshake's binding_hash ──
   const { data: binding, error: bindError } = await supabase
     .from('handshake_bindings')
-    .select('binding_hash')
+    .select('id, binding_hash')
     .eq('handshake_id', handshakeId)
     .maybeSingle();
 
@@ -153,6 +155,31 @@ export async function issueChallenge({
     throw new SignoffError(
       'binding_hash does not match the handshake binding',
       409, 'BINDING_HASH_MISMATCH',
+    );
+  }
+
+  // ── One question per handshake, and a denial is final ──
+  // The policy names the person who decides, so a second challenge would only
+  // ask the same person again. A denied action needs a new handshake (state
+  // transition rules in docs/architecture/ACCOUNTABLE_SIGNOFF.md).
+  const { data: earlier, error: earlierError } = await supabase
+    .from('signoff_challenges')
+    .select('challenge_id, status, expires_at')
+    .eq('handshake_id', binding.id); // The column holds the id of the binding
+
+  if (earlierError) {
+    throw new SignoffError(`Failed to fetch earlier challenges: ${earlierError.message}`, 500, 'DB_ERROR');
+  }
+  if (earlier?.some((c) => c.status === 'denied')) {
+    throw new SignoffError('This action was denied. It needs a new handshake.', 409, 'ACTION_DENIED');
+  }
+  const standing = earlier?.find((c) => (
+    ['challenge_issued', 'challenge_viewed', 'approved'].includes(c.status) && new Date(c.expires_at) > new Date()
+  ));
+  if (standing) {
+    throw new SignoffError(
+      `Challenge ${standing.challenge_id} of this handshake is in '${standing.status}' status`,
+      409, 'CHALLENGE_ALREADY_ISSUED',
     );
   }
 

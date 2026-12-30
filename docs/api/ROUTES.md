@@ -221,7 +221,7 @@ statement from the authenticated actor and canonicalized request data. An
 issuer reference without a valid proof is retained for audit but is stored as
 unverified.
 
-**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked)
+**Error codes**: `EP-2001` (400), `EP-1001` (401), `EP-1002` (403), `EP-3003` (409, the handshake has its verdict or was revoked, or this party has already made a presentation of this type)
 
 ---
 

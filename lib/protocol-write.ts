@@ -259,25 +259,23 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
  *   - issue_commit: every request is evaluated again, because the trust in the
  *     entity may have changed and the first commit may be used or revoked;
  *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
- *     to be refused.
+ *     to be refused;
+ *   - submit_receipt, submit_auto_receipt, initiate_handshake: each finds what
+ *     an earlier identical request made by its own key, in the database;
+ *   - add_presentation, file_dispute, signoff_challenge_issue, signoff_attest:
+ *     what the first request made may since have been withdrawn, denied or
+ *     revoked, and while it stands the repeat is a conflict.
  */
 const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
-  COMMAND_TYPES.SUBMIT_RECEIPT,
   COMMAND_TYPES.CONFIRM_RECEIPT,
   COMMAND_TYPES.REVOKE_COMMIT,
-  COMMAND_TYPES.FILE_DISPUTE,
   COMMAND_TYPES.RESOLVE_DISPUTE,
   COMMAND_TYPES.FILE_REPORT,
   COMMAND_TYPES.RESPOND_DISPUTE,
   COMMAND_TYPES.APPEAL_DISPUTE,
   COMMAND_TYPES.RESOLVE_APPEAL,
   COMMAND_TYPES.WITHDRAW_DISPUTE,
-  COMMAND_TYPES.SUBMIT_AUTO_RECEIPT,
-  COMMAND_TYPES.INITIATE_HANDSHAKE,
-  COMMAND_TYPES.ADD_PRESENTATION,
   COMMAND_TYPES.REVOKE_HANDSHAKE,
-  COMMAND_TYPES.SIGNOFF_CHALLENGE_ISSUE,
-  COMMAND_TYPES.SIGNOFF_ATTEST,
   COMMAND_TYPES.SIGNOFF_DENY,
   COMMAND_TYPES.SIGNOFF_CHALLENGE_REVOKE,
   COMMAND_TYPES.SIGNOFF_ATTESTATION_REVOKE,
@@ -706,6 +704,7 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
     return {
       result,
       aggregateId: result.receipt?.receipt_id || result.receipt?.entity_id || 'unknown',
+      _skipProtocolEvent: result.deduplicated,
     };
   },
 
@@ -714,6 +713,7 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
     return {
       result,
       aggregateId: result.receipt?.receipt_id || result.receipt?.entity_id || 'unknown',
+      _skipProtocolEvent: result.deduplicated,
     };
   },
 

@@ -3480,7 +3480,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: The handshake has its verdict or was revoked (`EP-3003`)
+          description: The handshake has its verdict or was revoked, or this party has already made a presentation of this type (`EP-3003`)
           content:
             application/json:
               schema:

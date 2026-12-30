@@ -69,7 +69,7 @@ Five mechanisms work together:
 2. **Expiry**: Binding TTL clamped to [60s, 1800s]. Expired bindings are rejected.
 3. **Binding hash**: `SHA-256` of all canonical binding fields (action, policy, parties, payload, nonce, expiry). Content-addresses the exact action context.
 4. **One-time consumption**: Upon accepted verification, the binding's `consumed_at` is set. The `consumed_at IS NULL` filter on update ensures only unconsumed bindings can be consumed. A hard gate at the top of `_handleVerifyHandshake` rejects already-consumed bindings before any processing.
-5. **Idempotency key**: `SHA-256(command.type + actor + JSON.stringify(input))` provides content-addressed dedup of writes with a 10-minute TTL cache per server. Checks and one-time uses run on every call (see [Idempotency](../api/COMMANDS.md#idempotency)).
+5. **Idempotency key**: `SHA-256(command.type + actor + JSON.stringify(input))` provides content-addressed dedup of the commands in `IDEMPOTENT_COMMANDS`, with a 10-minute TTL cache per server. Every other command runs on every call (see [Idempotency](../api/COMMANDS.md#idempotency)).
 
 ## Where Events Fit
 

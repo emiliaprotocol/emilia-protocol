@@ -452,20 +452,26 @@ it('logs that someone viewed a signoff challenge once an hour', async () => {
 // A replay reports what a command did, which is only right where the answer
 // cannot go stale. A command left off the list answers live, so adding one
 // here is a decision that this test makes visible.
-it('replays creates and one-way transitions only', () => {
+it('replays confirmations and one-way transitions only', () => {
   const replayed = [..._internals.IDEMPOTENT_COMMANDS].sort();
   const live = Object.values(COMMAND_TYPES).filter((type) => !_internals.IDEMPOTENT_COMMANDS.has(type)).sort();
 
   expect(live).toEqual([
+    'add_presentation',
     'consume_handshake_binding',
+    'file_dispute',
+    'initiate_handshake',
     'issue_commit',
+    'signoff_attest',
+    'signoff_challenge_issue',
     'signoff_challenge_view',
     'signoff_consume',
+    'submit_auto_receipt',
+    'submit_receipt',
     'verify_commit',
     'verify_handshake',
   ]);
   expect(replayed).toEqual([
-    'add_presentation',
     'appeal_dispute',
     'confirm_receipt',
     'escalate_disputes',
@@ -475,23 +481,17 @@ it('replays creates and one-way transitions only', () => {
     'eye_issue_advisory',
     'eye_record_observation',
     'eye_revoke_suppression',
-    'file_dispute',
     'file_report',
-    'initiate_handshake',
     'resolve_appeal',
     'resolve_dispute',
     'respond_dispute',
     'revoke_commit',
     'revoke_handshake',
-    'signoff_attest',
     'signoff_attestation_expire',
     'signoff_attestation_revoke',
     'signoff_challenge_expire',
-    'signoff_challenge_issue',
     'signoff_challenge_revoke',
     'signoff_deny',
-    'submit_auto_receipt',
-    'submit_receipt',
     'withdraw_dispute',
   ]);
 });

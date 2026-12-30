@@ -290,6 +290,7 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
   result: InitiateHandshakeResult;
   aggregateId: string;
   _protocolEventWritten?: boolean;
+  _skipProtocolEvent?: boolean;
 }> {
   const {
     mode, policy_id, policy_version, interaction_id,
@@ -332,6 +333,7 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
           idempotent: true,
         },
         aggregateId: existing.handshake_id,
+        _skipProtocolEvent: true, // Nothing was created, so nothing is recorded
       };
     }
   }

@@ -10,13 +10,19 @@ import { caller, closeDatabase, events, openDatabase, post, sql, type Caller } f
 import { POST as issueCommit } from '@/app/api/commit/issue/route';
 import { POST as checkCommit } from '@/app/api/commit/verify/route';
 import { POST as revokeCommit } from '@/app/api/commit/[commitId]/revoke/route';
+import { POST as fileDispute } from '@/app/api/disputes/file/route';
+import { POST as respondToDispute } from '@/app/api/disputes/respond/route';
+import { POST as withdrawDispute } from '@/app/api/disputes/withdraw/route';
 import { POST as initiate } from '@/app/api/handshake/route';
 import { POST as present } from '@/app/api/handshake/[handshakeId]/present/route';
 import { POST as checkHandshake } from '@/app/api/handshake/[handshakeId]/verify/route';
+import { POST as autoSubmit } from '@/app/api/receipts/auto-submit/route';
+import { POST as submitReceipt } from '@/app/api/receipts/submit/route';
 import { POST as askGate } from '@/app/api/trust/gate/route';
 import { canonicalizeFinite } from '@/lib/canonical-json';
 import { handshakeIssuerProofBytes, handshakePresentationHash } from '@/lib/handshake/issuer-proof';
 import { claimsToCanonicalHash, normalizeClaims } from '@/lib/handshake/normalize';
+import { COMMAND_TYPES, protocolWrite, _internals } from '@/lib/protocol-write';
 
 const suite = process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
 const MINUTE = 60_000;
@@ -32,6 +38,8 @@ async function breakEventLog(condition = 'TRUE'): Promise<void> {
   await sql('CREATE TRIGGER refuse_event BEFORE INSERT ON protocol_events FOR EACH ROW EXECUTE FUNCTION refuse_event()');
 }
 const repairEventLog = () => sql('DROP FUNCTION IF EXISTS refuse_event() CASCADE');
+/** Every server process has a cache of its own, and it forgets after ten minutes. */
+const onAnotherServer = () => _internals._idempotencyCache.clear();
 
 // An answer is recorded once an hour, so no test starts when the hour is about to end.
 beforeEach(async () => {
@@ -171,43 +179,50 @@ async function issuer() {
   return { key_id, privateKey };
 }
 
-/** A handshake between an initiator and a verifier, with the bodies of its next requests. */
-async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD) {
-  const [by, verifier, issued] = [await caller('initiator'), await caller('verifier'), await issuer()];
+/**
+ * A handshake that an initiator opened, with the bodies of its next requests.
+ * With rules for a signoff, the other party responds and has to approve.
+ */
+async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, signoff?: Record<string, unknown>) {
+  const [by, other, issued] = [await caller('initiator'), await caller('other'), await issuer()];
+  const required = { required_claims: ['authorized_signer'], minimum_assurance: 'medium' };
   const [{ policy_id }] = await sql(
-    `INSERT INTO handshake_policies (policy_key, version, name, mode, rules) VALUES ($1, 1, 'test', 'basic', $2) RETURNING policy_id`,
-    [crypto.randomUUID(), {
-      required_parties: { initiator: { required_claims: ['authorized_signer'], minimum_assurance: 'medium' } },
+    `INSERT INTO handshake_policies (policy_key, version, name, mode, rules) VALUES ($1, 1, 'test', $2, $3) RETURNING policy_id`,
+    [crypto.randomUUID(), signoff ? 'mutual' : 'basic', {
+      required_parties: { initiator: required, ...(signoff ? { responder: required } : {}) },
       binding: { payload_hash_required: true, nonce_required: true, expiry_minutes: 10 },
       storage: { store_raw_payload: false, store_normalized_claims: true },
+      ...(signoff ? { accountable_signoff: signoff } : {}),
     }],
   );
   const started = await post(initiate, {
-    mode: 'basic', policy_id, payload, action_type: 'transact',
+    mode: signoff ? 'mutual' : 'basic', policy_id, payload, action_type: 'transact',
     parties: [
       { role: 'initiator', entity_ref: by.entity_id, assurance_level: 'medium' },
-      { role: 'verifier', entity_ref: verifier.entity_id },
+      { role: signoff ? 'responder' : 'verifier', entity_ref: other.entity_id, assurance_level: 'medium' },
     ],
   }, by);
   expect(started.http).toBe(201);
   const id: string = started.handshake_id;
   const claims = { authorized_signer: true };
-  const signed = handshakeIssuerProofBytes({
-    handshakeId: id, partyRole: 'initiator', presentationType: 'verifiable_credential', issuerRef: issued.key_id,
-    actorEntityRef: by.entity_id, disclosureMode: 'full', presentationHash: handshakePresentationHash(claims),
-    canonicalClaimsHash: claimsToCanonicalHash(normalizeClaims(claims)),
-  });
-  const presentation = {
-    party_role: 'initiator', presentation_type: 'verifiable_credential', claims, issuer_ref: issued.key_id, disclosure_mode: 'full',
-    issuer_proof: {
-      profile: 'EP-HANDSHAKE-ISSUER-PROOF-v1', algorithm: 'Ed25519', key_id: issued.key_id,
-      signature: crypto.sign(null, signed, issued.privateKey).toString('base64url'),
-    },
+  const presentation = (as: Caller, party_role: string) => {
+    const signed = handshakeIssuerProofBytes({
+      handshakeId: id, partyRole: party_role, presentationType: 'verifiable_credential', issuerRef: issued.key_id,
+      actorEntityRef: as.entity_id, disclosureMode: 'full', presentationHash: handshakePresentationHash(claims),
+      canonicalClaimsHash: claimsToCanonicalHash(normalizeClaims(claims)),
+    });
+    return {
+      party_role, presentation_type: 'verifiable_credential', claims, issuer_ref: issued.key_id, disclosure_mode: 'full',
+      issuer_proof: {
+        profile: 'EP-HANDSHAKE-ISSUER-PROOF-v1', algorithm: 'Ed25519', key_id: issued.key_id,
+        signature: crypto.sign(null, signed, issued.privateKey).toString('base64url'),
+      },
+    };
   };
   const question = { payload, nonce: started.binding.nonce, action_hash: started.action_hash, policy_hash: started.policy_hash };
   return {
-    id, by, verifier, issued, question,
-    present: () => post(present, presentation, by, { handshakeId: id }),
+    id, by, other, issued, question, binding_hash: started.binding.binding_hash as string,
+    present: (as = by, role = 'initiator') => post(present, presentation(as, role), as, { handshakeId: id }),
     check: (body: Record<string, unknown> = question) => post(checkHandshake, body, by, { handshakeId: id }),
   };
 }
@@ -251,7 +266,7 @@ suite('the event of a handshake check', () => {
   }
 
   it('holds only the answer when a handshake is accepted and checked again, here and in another process', async () => {
-    const { id, by, verifier, question, present: presentIt, check } = await handshake();
+    const { id, by, other: verifier, question, present: presentIt, check } = await handshake();
     await presentIt();
     expect(await check()).toMatchObject({ http: 200, ...ACCEPTED });
 
@@ -302,5 +317,134 @@ suite('the event of a handshake check', () => {
     expect(await check()).toMatchObject({ http: 200, ...expired });
 
     expect(await recorded(id, [question])).toEqual([late, expired]);
+  });
+});
+
+// ── Signoffs ────────────────────────────────────────────────────────────────
+
+/** An accepted handshake whose action the other party has to approve. No route asks for that today. */
+async function toApprove() {
+  const organization_id = `org-${crypto.randomUUID()}`;
+  const shake = await handshake(PRIVATE_PAYLOAD, {
+    required: true, accountable_role: 'responder', authority_class: 'approver', organization_id, required_assurance: 'substantial',
+    allowed_methods: ['passkey'], action_types: ['transact'], max_ttl_seconds: 600,
+  });
+  const { id, by, other: human } = shake;
+  const [{ authority_id }] = await sql(
+    `INSERT INTO authorities (key_id, public_key, role, valid_from, organization_id, subject_type, subject_ref)
+     VALUES ($1, '-', 'approver', now() - interval '1 day', $2, 'human_approver', $3) RETURNING authority_id`,
+    [`approver_${crypto.randomUUID()}`, organization_id, human.entity_id],
+  );
+  await shake.present();
+  await shake.present(human, 'responder');
+  expect(await shake.check()).toMatchObject({ outcome: 'accepted' });
+  // create_handshake_atomic leaves this column empty, and without it no challenge can be issued.
+  await sql(`UPDATE handshake_bindings AS b SET policy_hash = h.policy_hash FROM handshakes AS h
+              WHERE h.handshake_id = b.handshake_id AND h.handshake_id = $1`, [id]);
+
+  const request = {
+    type: COMMAND_TYPES.SIGNOFF_CHALLENGE_ISSUE, actor: { entity_id: by.entity_id },
+    input: { handshakeId: id, bindingHash: shake.binding_hash, expiresAt: new Date(Date.now() + 9 * MINUTE).toISOString() },
+  };
+  const approval = async (challenge_id: string) => {
+    const [{ evidence_id }] = await sql(
+      `INSERT INTO signoff_ceremony_evidence (challenge_id, human_entity_ref, authority_id, auth_method, assurance_level, channel, evidence_hash, verified_at, expires_at)
+       VALUES ($1, $2, $3, 'passkey', 'substantial', 'web', 'sha256:test', now(), now() + interval '9 minutes 30 seconds') RETURNING evidence_id`,
+      [challenge_id, human.entity_id, authority_id],
+    );
+    return {
+      type: COMMAND_TYPES.SIGNOFF_ATTEST, actor: { entity_id: human.entity_id },
+      input: {
+        challengeId: challenge_id, humanEntityRef: human.entity_id, authMethod: 'passkey', assuranceLevel: 'substantial',
+        channel: 'web', ceremonyEvidenceId: evidence_id,
+      },
+    };
+  };
+  return { id, by, human, ask: () => protocolWrite(request), approval };
+}
+
+// ── Repeats ─────────────────────────────────────────────────────────────────
+
+suite('a request that is sent again', () => {
+  const count = async (table: string, column: string, value: string) => (
+    (await sql(`SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`, [value]))[0].n
+  );
+
+  it('does not add a second presentation', async () => {
+    const { id, present: presentIt } = await handshake();
+    expect(await presentIt()).toMatchObject({ http: 201, verified: true });
+    for (const elsewhere of [() => undefined, onAnotherServer]) {
+      elsewhere();
+      expect(await presentIt()).toMatchObject({ http: 409, error: { code: 'EP-3003', detail: expect.stringContaining('already presented') } });
+    }
+    expect(await count('handshake_presentations', 'handshake_id', id)).toBe(1);
+    expect(await events('add_presentation', id)).toHaveLength(1);
+  });
+
+  it.each([
+    ['submit', (body: object, by: Caller) => post(submitReceipt, body, by), (answer: any) => answer.receipt.receipt_id],
+    ['auto-submit', (body: object, by: Caller) => post(autoSubmit, { receipts: [body] }, by), (answer: any) => answer.receipt_ids[0]],
+  ])('finds the receipt that is already stored (%s)', async (_route, send, idOf) => {
+    const [by, shop] = [await caller('buyer'), await caller('shop')];
+    const body = { entity_id: shop.entity_id, transaction_type: 'purchase', transaction_ref: crypto.randomUUID(), agent_behavior: 'completed' };
+    const [first, second] = [await send(body, by), await send(body, by)];
+    onAnotherServer();
+    const third = await send(body, by);
+
+    expect(new Set([first, second, third].map((answer) => answer.http)).size).toBe(1);
+    expect(new Set([first, second, third].map(idOf))).toEqual(new Set([expect.stringMatching(/^ep_rcpt_/)]));
+    expect(await count('receipts', 'entity_id', shop.id)).toBe(1);
+    expect(await count('protocol_events', 'aggregate_id', idOf(first))).toBe(1);
+  });
+
+  it('opens a new dispute once the first one was withdrawn, and is a conflict while one is active', async () => {
+    const [by, shop, filer] = [await caller('buyer'), await caller('shop'), await caller('filer')];
+    const { receipt } = await post(submitReceipt, {
+      entity_id: shop.entity_id, transaction_type: 'purchase', transaction_ref: crypto.randomUUID(), agent_behavior: 'completed',
+    }, by);
+    const file = () => post(fileDispute, { receipt_id: receipt.receipt_id, reason: 'fraudulent_receipt' }, filer);
+
+    const first = await file();
+    expect(first).toMatchObject({ http: 201, status: 'open' });
+    expect(await file()).toMatchObject({ http: 409, existing_dispute: first.dispute_id });
+    expect(await post(withdrawDispute, { dispute_id: first.dispute_id }, filer)).toMatchObject({ http: 200, status: 'withdrawn' });
+
+    const second = await file();
+    expect(second).toMatchObject({ http: 201, status: 'open' });
+    expect(second.dispute_id).not.toBe(first.dispute_id);
+    const response = { dispute_id: second.dispute_id, response: 'It was delivered.', evidence: { parcel: 'delivered' } };
+    expect(await post(respondToDispute, response, by)).toMatchObject({ http: 200, status: 'under_review' });
+    expect(await file()).toMatchObject({ http: 409, existing_dispute: second.dispute_id });
+
+    expect(await sql('SELECT dispute_id, status FROM disputes WHERE receipt_id = $1 ORDER BY created_at', [receipt.receipt_id])).toEqual([
+      { dispute_id: first.dispute_id, status: 'withdrawn' }, { dispute_id: second.dispute_id, status: 'under_review' },
+    ]);
+  });
+
+  it('does not ask for an approval twice, nor again after a denial', async () => {
+    const { ask, human } = await toApprove();
+    const { challenge_id } = await ask();
+    await expect(ask()).rejects.toMatchObject({ status: 409, code: 'CHALLENGE_ALREADY_ISSUED', message: expect.stringContaining(challenge_id) });
+    await protocolWrite({ type: COMMAND_TYPES.SIGNOFF_DENY, actor: { entity_id: human.entity_id }, input: { challengeId: challenge_id, reason: 'no' } });
+    await expect(ask()).rejects.toMatchObject({ status: 409, code: 'ACTION_DENIED' });
+  });
+
+  it('asks for an approval again once the first challenge has expired', async () => {
+    const { ask } = await toApprove();
+    const { challenge_id } = await ask();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * MINUTE });
+    expect((await ask()).challenge_id).not.toBe(challenge_id);
+  });
+
+  it('does not approve twice, nor again after the approval was revoked', async () => {
+    const { ask, approval, human } = await toApprove();
+    const approve = await approval((await ask()).challenge_id);
+    const { signoff_id } = await protocolWrite(approve);
+    await expect(protocolWrite(approve)).rejects.toMatchObject({ status: 409, code: 'INVALID_CHALLENGE_STATE' });
+    await protocolWrite({
+      type: COMMAND_TYPES.SIGNOFF_ATTESTATION_REVOKE, actor: { entity_id: human.entity_id }, input: { attestation_id: signoff_id, reason: 'mistake' },
+    });
+    await expect(protocolWrite(approve)).rejects.toMatchObject({ status: 409, code: 'INVALID_CHALLENGE_STATE' });
+    await expect(ask()).rejects.toMatchObject({ status: 409 });
   });
 });

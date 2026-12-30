@@ -342,6 +342,8 @@ Every other command runs on every call, because its answer depends on the curren
 - `verify_commit` and `verify_handshake`: a commit or handshake may have been revoked, used or expired since the last check.
 - `issue_commit`: every request is evaluated again and gets its own commit, also through `/api/trust/gate`. A commit that nobody uses ends by itself, within 15 minutes.
 - `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
+- `submit_receipt`, `submit_auto_receipt`, and `initiate_handshake` with an `idempotency_key`: the database keeps the key of the first request. A repeat finds what that request made and returns it, on any server and at any time. It does not count against the daily limit of receipts. Without an `idempotency_key`, every request opens a handshake of its own.
+- `add_presentation`, `file_dispute`, `signoff_challenge_issue` and `signoff_attest`: while the result of the first request stands, a repeat is answered with 409. Once a dispute was withdrawn, the same request opens a new one. Once a signoff was denied, the action needs a new handshake.
 
 A new command is not cached until it is added to the list.
 
@@ -355,4 +357,4 @@ Every write is recorded as its own event, with a random UUID as its `idempotency
 - The event holds the answer: the status or outcome and the reasons. It never holds what the caller sent along, such as the payload and the nonce of a handshake check.
 - If the event log cannot be written, the check is not answered.
 
-Two kinds of run record nothing: a check of an unknown commit, and a scheduled run that finds nothing to change.
+Three kinds of run record nothing: a check of an unknown commit, a repeated request that finds the earlier receipt or handshake, and a scheduled run that finds nothing to change.

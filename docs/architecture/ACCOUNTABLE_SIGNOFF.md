@@ -131,6 +131,7 @@ approved --> consumed
 4. `consumed` is absolutely terminal. No transitions out.
 5. `denied` is absolutely terminal. A denied action requires a new handshake and new challenge.
 6. `escalated` creates a new challenge at a higher authority class. The original challenge enters terminal state.
+7. A handshake has one challenge at a time. While it is open or approved, another request is refused. Once it has expired or was revoked, a new one can be issued.
 
 Every state transition emits a mandatory `signoff_events` record before the state change is materialized, following the event-first ordering principle established in the Event Model.
 
