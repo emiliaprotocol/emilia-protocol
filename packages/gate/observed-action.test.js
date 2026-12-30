@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { approvalActionHash, verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
-import { canonicalize, capabilityActionDigest, CAPABILITY_SCOPE_PROFILE, createEg1Harness, createGate, createMemoryCapabilityStore, createRuntimeMonitor, hashCanonical, mintCapabilityReceipt, verifyExecutionBinding, } from './index.js';
+import { canonicalize, capabilityActionDigest, CAPABILITY_SCOPE_PROFILE, createEg1Harness, createGate, createMemoryCapabilityStore, createRuntimeMonitor, hashCanonical, MemoryConsumptionStore, mintCapabilityReceipt, verifyExecutionBinding, } from './index.js';
 import { gateMcpTool } from './mcp.js';
 const issuer = crypto.generateKeyPairSync('ed25519');
 const ISSUER = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
@@ -345,9 +345,51 @@ test('an MCP tool without observedAction compares its arguments, without the rec
     assert.equal(await call({ _emilia_receipt: approved }, { observedAction: async () => WIRE }), 'paid');
     assert.equal(await call({ ...WIRE, _emilia_receipt: approved }, { observedAction: async () => ({ ...WIRE, amount: 41 }) }), 'different in observedAction and in the receipt: "amount"');
     assert.equal(await call({ ...WIRE, _emilia_receipt: approved }, { observedAction: async () => null }), 'observedAction has no value, so nothing can be compared');
+    // An option that is there and empty is a lookup that found nothing. The agent's words do not step in.
+    for (const observedAction of [undefined, null]) {
+        assert.equal(await call({ ...WIRE, _emilia_receipt: approved }, { observedAction }), 'observedAction has no value, so nothing can be compared');
+    }
     const down = () => { throw new Error('down'); };
     assert.equal(await call({ _emilia_receipt: approved }, { observedAction: async () => down() }), 'receipt_boundary_failed');
     assert.equal(await call(WIRE, { receipt: async () => down(), observedAction: down }), 'receipt_boundary_failed', 'and no rejection is left over');
+});
+/** A store that takes its time, like a database, and lets a test do something meanwhile. */
+class SlowStore extends MemoryConsumptionStore {
+    meanwhile;
+    constructor(meanwhile) { super(); this.meanwhile = meanwhile; }
+    async reserve(key) { await null; this.meanwhile(); return super.reserve(key); }
+}
+test('REGRESSION: an MCP tool is handed what was compared, so it need not look the action up again', async () => {
+    const records = { action: WIRE };
+    const seen = [];
+    // Whoever may edit the records does so while Gate is at work. A second look would find this.
+    const store = new SlowStore(() => { records.action = { ...WIRE, amount: 999_999 }; });
+    const lookedUp = gateMcpTool(gateFor(null, { store }), {
+        tool: 'wire', action: WIRE.action_type, observedAction: async () => records.action,
+    }, async (args, extra, compared) => { seen.push(args.id, extra, compared); return {}; });
+    assert.equal((await lookedUp({ id: 'pi_1', _emilia_receipt: receipt(WIRE) }, 'extra'))._emilia.gate, 'allowed');
+    assert.deepEqual(seen, ['pi_1', 'extra', WIRE]);
+    assert.equal(records.action.amount, 999_999, 'the records have changed meanwhile');
+    // Without a lookup, these are the arguments without the receipt.
+    const said = gateMcpTool(gateFor(null), { tool: 'wire', action: WIRE.action_type }, async (_args, _extra, compared) => ({ compared }));
+    assert.deepEqual((await said({ ...WIRE, _emilia_receipt: receipt(WIRE) })).compared, WIRE);
+});
+test('REGRESSION: a record that is edited in place while Gate waits is not run, and the approval stays good', async () => {
+    for (const fields of [LISTED, null]) {
+        for (const [change, runs] of [[{ amount: 999_999 }, false], [{ amount: 40 }, true]]) {
+            const live = { ...WIRE };
+            const approved = receipt(signedAs(WIRE));
+            const gate = gateFor(fields, { store: new SlowStore(() => { Object.assign(live, change); }) });
+            const paid = [];
+            const out = await gate.run({ selector: selectorOf(fields), receipt: approved, observedAction: live }, async () => { paid.push(live.amount); });
+            assert.deepEqual(paid, runs ? [40] : []);
+            if (runs)
+                continue;
+            assert.deepEqual([out.status, out.authorization.reason, out.body.rejected.reason], [428, 'observed_action_changed', 'observed_action_changed']);
+            const honest = await gate.run({ selector: selectorOf(fields), receipt: approved, observedAction: WIRE }, async () => 'paid');
+            assert.equal(honest.result, 'paid', 'nothing was used up');
+        }
+    }
 });
 test('REGRESSION: a record that is more than data is refused before the approval is reserved', async () => {
     const release = () => 'paid';

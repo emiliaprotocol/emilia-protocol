@@ -7,7 +7,8 @@
  *   import { gateMcpTool } from '@emilia-protocol/gate/mcp';
  *   const gate = createTrustedActionFirewall({ trustedKeys: [ISSUER], store: sharedConsumptionStore });
  *
- *   server.tool('release_payment',
+ *   // The MCP SDK passes on only the arguments that the schema names, so name _emilia_receipt too.
+ *   server.tool('release_payment', schema,
  *     gateMcpTool(gate, { tool: 'release_payment' }, async (args) => actuallyPay(args)));
  *
  * A guarded call with no valid, sufficiently-assured, non-replayed receipt
@@ -26,6 +27,10 @@
  * The gate compares `observedAction` with what the receipt signs. Give a function
  * that looks the action up in your own system. Without one, the tool's arguments
  * are compared, and those are what the agent says.
+ *
+ * The tool gets what was compared as its third argument, after `args` and `extra`.
+ * Act on that object. A tool that looks the action up once more can find another
+ * one, which nobody approved.
  */
 type Obj = Record<string, any>;
 type GateMcpToolOptions = {
@@ -43,9 +48,13 @@ type GateMcpToolOptions = {
  * @param {string} [o.protocol='mcp']
  * @param {string} [o.action] explicit action_type (else resolved by the manifest from {protocol,tool})
  * @param {object|function} [o.observedAction] the system-of-record facts to bind, or a function,
- *   also an async one, that looks them up (default: the tool args without the receipt)
- * @param {object|function} [o.receipt] override receipt resolution
- * @param {function} handler the real tool implementation (args, extra) => result
+ *   also an async one, that looks them up. Left out, the tool args without the receipt are
+ *   compared. An option that is there but empty is refused, like a lookup that finds nothing
+ * @param {object|function} [o.receipt] override receipt resolution. The args are then compared
+ *   with everything in them, so give `observedAction` as well when the receipt travels in an
+ *   argument of your own name
+ * @param {function} handler the real tool implementation (args, extra, observedAction) => result;
+ *   the third argument is the object that was compared
  * @returns {function} a gated MCP tool handler
  */
 export declare function gateMcpTool(gate: any, o: GateMcpToolOptions | undefined, handler: any): (args: {} | undefined, extra: any) => Promise<any>;

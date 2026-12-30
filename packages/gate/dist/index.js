@@ -131,6 +131,8 @@ export const ASSURANCE_TIERS = ['software', 'class_a', 'quorum'];
 // No prototype: a level named like a built-in object member has no rank.
 const TIER_RANK = Object.assign(Object.create(null), { software: 0, class_a: 1, quorum: 2 });
 const CAPABILITY_FAILURE_STATUS = 409;
+/** The refusal when a record was edited in place after it had been compared. Nothing was used up. */
+const OBSERVED_ACTION_CHANGED = 'observed_action_changed';
 /** What a gate may do with a call that no manifest entry covers. */
 const UNLISTED_ACTION_MODES = ['refuse', 'pass'];
 /**
@@ -1439,7 +1441,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         // the approval and the policy.
         const listedFields = materialFieldsFor(requirement);
         const scopeMatched = Boolean(capability) && isScopeMatched(observed);
-        const executionBinding = verifyExecutionBinding({
+        const compareObservation = () => verifyExecutionBinding({
             requirement,
             receipt,
             ...(listedFields.length > 0 || (passesObservation(input) && !scopeMatched) ? {
@@ -1448,6 +1450,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
                     : observed,
             } : {}),
         });
+        const executionBinding = compareObservation();
         // A non-function clock fails closed here, as it does in verifyEmiliaReceipt.
         const approvalClock = typeof now === 'function' ? now : () => Number.NaN;
         const approvalBindingInputs = {
@@ -1546,6 +1549,16 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         if (!executionBinding.ok) {
             return decide(false, RECEIPT_REQUIRED_STATUS, 'execution_binding_failed', { execution_binding: executionBinding, have_tier: have, assurance_tier_source: 'cryptographic_verification' });
         }
+        // The caller still holds the observed object, and storage and policy callbacks run
+        // between here and the provider call. A record that is edited in place meanwhile is not
+        // the action that was compared, so the comparison has to hold again right before entry.
+        const revalidateApproval = revalidateReceipt;
+        revalidateReceipt = () => {
+            const approval = revalidateApproval();
+            const unchanged = compareObservation().ok
+                && (!bindsObservedAction || safeCanonicalHash(observed) === observedActionHash);
+            return !approval.ok || unchanged ? approval : { ok: false, reason: OBSERVED_ACTION_CHANGED };
+        };
         let verifiedFieldOrigin = null;
         if (pinnedFieldOriginProfile) {
             if (!fieldOriginEvidence) {
@@ -2273,7 +2286,8 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
             if (entryReceipt && !entryReceipt.ok) {
                 entryVerdict = {
                     ok: false,
-                    reason: `receipt_rejected:${entryReceipt.reason}`,
+                    reason: entryReceipt.reason === OBSERVED_ACTION_CHANGED
+                        ? OBSERVED_ACTION_CHANGED : `receipt_rejected:${entryReceipt.reason}`,
                     status: RECEIPT_REQUIRED_STATUS,
                     reservation: 'release',
                     evidence: {

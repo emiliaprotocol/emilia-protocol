@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall, } from './index.js';
+import { createDefaultActionControlManifest, createDefaultActionRiskManifest, createGate, createTrustedActionFirewall, MemoryConsumptionStore, } from './index.js';
 import { gateMcpTool } from './mcp.js';
 const HOSTED = JSON.parse(readFileSync(new URL('./fixtures/hosted-approvals.json', import.meta.url), 'utf8'));
 const APPROVAL = HOSTED.acme.receipt;
@@ -124,6 +124,18 @@ test('an approval counts for five minutes after the person began to approve, and
     await assert.rejects(guarded(), { message: `EMILIA Gate refused (${words})` });
     const tool = gateMcpTool(createTrustedActionFirewall(options), { tool: 'release_payment', observedAction: () => listed }, async () => ({}));
     assert.match((await tool({ _emilia_receipt: APPROVAL })).content[0].text, /assurance_too_low \(assurance_approval_expired\)/);
+});
+test('REGRESSION: an action-control manifest also compares the whole action again right before the payment', async () => {
+    // The name is in the approved action and not on the list of fields.
+    for (const manifest of [undefined, createDefaultActionControlManifest()]) {
+        const live = { ...ACTION };
+        class EditedMeanwhile extends MemoryConsumptionStore {
+            async reserve(key) { live.counterparty_name = 'Mallory Ltd'; return super.reserve(key); }
+        }
+        const gate = createTrustedActionFirewall({ ...trust(), manifest, store: new EditedMeanwhile() });
+        const out = await gate.run({ selector: TOOL, receipt: APPROVAL, observedAction: live }, async () => 'paid');
+        assert.deepEqual([out.ok, out.authorization.reason], [false, 'observed_action_changed']);
+    }
 });
 test('the approval runs its payment once, however it is presented', async () => {
     const gate = createTrustedActionFirewall(trust());

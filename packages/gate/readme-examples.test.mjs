@@ -342,16 +342,72 @@ for (const source of SOURCES) {
     const { release } = await runExample(WEB, {
       modules: { express: { default: miniExpress } },
       trust: await trustFromReadme(source),
-      paymentSystem: { describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }) },
-      reallyRelease: async (id) => { released.push(id); return 'done'; },
+      paymentSystem: {
+        describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }),
+        release: async (payment) => { released.push(payment); return 'done'; },
+      },
     }, ['release']);
-    await assert.rejects(release('pi_123'), { code: 'EMILIA_RECEIPT_REQUIRED', message: /receipt_required/ });
-    await assert.rejects(release('pi_999', source.approval()), { code: 'EMILIA_RECEIPT_REQUIRED', message: /"payment_instruction_id"/ });
+    await assert.rejects(release('pi_123'), { message: 'payment refused: receipt_required' });
+    await assert.rejects(release('pi_999', source.approval()), { message: /^payment refused: .*"payment_instruction_id"/ });
     assert.equal(await release('pi_123', source.approval()), 'done');
-    await assert.rejects(release('pi_123', source.foreign()), { code: 'EMILIA_RECEIPT_REQUIRED', message: /audience_mismatch/ });
-    assert.deepEqual(released, ['pi_123']);
+    await assert.rejects(release('pi_123', source.foreign()), { message: /audience_mismatch/ });
+    assert.deepEqual(released, [PAYMENT]);
   });
 }
+
+test('gate.guard() as the text describes it: for a function that is given the action itself', async () => {
+  assert.match(README, /`gate\.guard\(fn, options\)` wraps a function that is given the action itself, with\n`observedAction: \(payment\) => payment`/);
+  const { createTrustedActionFirewall } = await import('./index.js');
+  const gate = createTrustedActionFirewall(await trustFromReadme());
+  const released = [];
+  const release = gate.guard(async (payment) => { released.push(payment); return 'done'; }, {
+    selector: { protocol: 'mcp', tool: 'release_payment' }, receipt: (_payment, receipt) => receipt, observedAction: (payment) => payment,
+  });
+  await assert.rejects(release({ ...PAYMENT, amount_usd: 1 }, OWN_ISSUER.approval()), { code: 'EMILIA_RECEIPT_REQUIRED', message: /"amount_usd"/ });
+  assert.equal(await release(PAYMENT, OWN_ISSUER.approval()), 'done');
+  assert.deepEqual(released, [PAYMENT]);
+});
+
+/**
+ * A payment system whose draft somebody edits while Gate works. It answers each lookup with a
+ * copy of the draft as it is at that moment, and the first lookup finds the approved payment.
+ */
+function editedDraft() {
+  let looks = 0;
+  const released = [];
+  return {
+    released,
+    describe: async () => (looks++ === 0 ? { ...PAYMENT } : { ...PAYMENT, amount_usd: 999_999, beneficiary_account_hash: `sha256:${'e'.repeat(64)}` }),
+    release: async (payment) => { released.push(payment); return { released: true }; },
+  };
+}
+
+test('REGRESSION: every payment example releases the payment that was compared, whoever edits the draft meanwhile', async (t) => {
+  HOSTED_SERVICE.clock(t);
+  const receipt = HOSTED_SERVICE.approval();
+  const examples = {
+    'a gate without a manifest': async (paymentSystem) => runExample(exampleUnder('### A gate without a manifest'), {
+      trust: await trustFromReadme(HOSTED_SERVICE), receipt, paymentSystem,
+    }),
+    'the web route': async (paymentSystem) => {
+      const { app } = await runExample(WEB, { modules: { express: { default: miniExpress } }, trust: await trustFromReadme(HOSTED_SERVICE), paymentSystem }, ['app']);
+      await app.request('/payments', { payment_instruction_id: 'pi_123', emilia_receipt: receipt }, {});
+    },
+    'the function': async (paymentSystem) => {
+      const { release } = await runExample(WEB, { modules: { express: { default: miniExpress } }, trust: await trustFromReadme(HOSTED_SERVICE), paymentSystem }, ['release']);
+      await release('pi_123', receipt);
+    },
+    'the MCP tool': async (paymentSystem) => {
+      const tool = await mcpTool(HOSTED_SERVICE, paymentSystem);
+      await tool({ payment_instruction_id: 'pi_123', _emilia_receipt: receipt }, {});
+    },
+  };
+  for (const [name, run] of Object.entries(examples)) {
+    const paymentSystem = editedDraft();
+    await run(paymentSystem);
+    assert.deepEqual(paymentSystem.released, [PAYMENT], name);
+  }
+});
 
 test('the EG-1 example earns it, also for a gate that sets an audience', async () => {
   const example = exampleUnder('## Earn EG-1');
@@ -387,32 +443,67 @@ test('the examples for harmless and unlisted actions do what the text says', asy
   assert.equal(payment.ok, false, 'a listed action still needs its receipt');
 });
 
+const MCP = exampleUnder('## MCP drop-in');
+const installed = (specifier) => import(specifier).catch(() => null);
+const [zod, mcpServer, mcpClient, mcpMemory] = await Promise.all([
+  'zod', '@modelcontextprotocol/sdk/server/mcp.js', '@modelcontextprotocol/sdk/client/index.js', '@modelcontextprotocol/sdk/inMemory.js',
+].map(installed));
+/** Enough of zod for a server that is a stand-in itself and reads no schema. */
+const SCHEMA = { z: { string: () => ({}), any: () => ({ optional: () => ({}) }) } };
+
+/** The tool of the MCP example, as a server would call it. */
+async function mcpTool(source, paymentSystem) {
+  const tools = {};
+  await runExample(MCP, {
+    modules: { zod: SCHEMA }, trust: await trustFromReadme(source), paymentSystem,
+    server: { tool: (name, schema, handler) => { tools[name] = handler; } },
+  });
+  return tools.release_payment;
+}
+/** Payments that are only described and released, under the ID that somebody asks for. */
+const quietPayments = (released) => ({
+  describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }),
+  release: async (payment) => { released.push(payment); return { released: true, content: [] }; },
+});
+
 for (const source of SOURCES) {
   test(`the MCP example refuses without a receipt and runs with one, with ${source.name}`, async (t) => {
     source.clock(t);
-    const tools = {};
     const released = [];
-    await runExample(exampleUnder('## MCP drop-in'), {
-      trust: await trustFromReadme(source),
-      server: { tool: (name, handler) => { tools[name] = handler; } },
-      paymentSystem: {
-        describe: async (id) => ({ ...PAYMENT, payment_instruction_id: id }),
-        release: async (payment) => { released.push(payment); return { released: true }; },
-      },
-    });
-    const refused = await tools.release_payment({ payment_instruction_id: 'pi_123' });
+    const tool = await mcpTool(source, quietPayments(released));
+    const refused = await tool({ payment_instruction_id: 'pi_123' });
     assert.equal(refused.isError, true);
     assert.equal(refused._emilia.status, 428);
-    const other = await tools.release_payment({ payment_instruction_id: 'pi_999', _emilia_receipt: source.approval() });
+    const other = await tool({ payment_instruction_id: 'pi_999', _emilia_receipt: source.approval() });
     assert.match(other._emilia.detail, /"payment_instruction_id"$/);
     assert.equal(released.length, 0);
     // What the agent says about the amount changes nothing: the payment is looked up.
-    const allowed = await tools.release_payment({ payment_instruction_id: 'pi_123', amount_usd: 1, _emilia_receipt: source.approval() });
+    const allowed = await tool({ payment_instruction_id: 'pi_123', amount_usd: 1, _emilia_receipt: source.approval() });
     assert.equal(allowed.released, true);
     assert.equal(allowed._emilia.reliance.verdict, 'rely');
     assert.deepEqual(released, [PAYMENT]);
   });
 }
+
+const SDK = zod && mcpServer && mcpClient && mcpMemory ? false : 'the MCP SDK is not installed';
+test('REGRESSION: the MCP example pays once when a client of the installed MCP SDK calls it', { skip: SDK }, async (t) => {
+  const receipt = HOSTED_SERVICE.approval();
+  const released = [];
+  HOSTED_SERVICE.clock(t);
+  const server = new mcpServer.McpServer({ name: 'payments', version: '1.0.0' });
+  await runExample(MCP, { modules: { zod }, trust: await trustFromReadme(HOSTED_SERVICE), paymentSystem: quietPayments(released), server });
+  const client = new mcpClient.Client({ name: 'agent', version: '1.0.0' });
+  const [here, there] = mcpMemory.InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(here), client.connect(there)]);
+  const call = (args) => client.callTool({ name: 'release_payment', arguments: args });
+  assert.match((await call({ payment_instruction_id: 'pi_123' })).content[0].text, /receipt_required/);
+  assert.match((await call({ payment_instruction_id: 'pi_999', _emilia_receipt: receipt })).content[0].text, /"payment_instruction_id"/);
+  assert.deepEqual(released, []);
+  assert.notEqual((await call({ payment_instruction_id: 'pi_123', _emilia_receipt: receipt })).isError, true);
+  assert.match((await call({ payment_instruction_id: 'pi_123', _emilia_receipt: receipt })).content[0].text, /replay_refused/);
+  assert.deepEqual(released, [PAYMENT]);
+  await client.close();
+});
 
 test('the adapter examples call the provider only with a receipt for this exact operation', async () => {
   const heading = '## System-of-record adapters';

@@ -1420,17 +1420,32 @@ app.post(
   ),
 );
 
-// 2) Wrap any function. The payment is looked up again: the caller only names it.
-const release = gate.guard(reallyRelease, {
-  selector: { protocol: 'mcp', tool: 'release_payment' },
-  receipt: (_paymentId, receipt) => receipt,
-  observedAction: (paymentId) => paymentSystem.describe(paymentId),
-});
+// 2) Any other function. The caller only names the payment: look it up once, then compare
+// and release that one object.
+async function release(paymentId, receipt) {
+  const payment = await paymentSystem.describe(paymentId);
+  const out = await gate.run({
+    selector: { protocol: 'mcp', tool: 'release_payment' },
+    receipt,
+    observedAction: payment,
+  }, () => paymentSystem.release(payment));
+  if (!out.ok) throw new Error(`payment refused: ${out.authorization.detail ?? out.authorization.reason}`);
+  return out.result;
+}
 // await release('pi_123', receipt);
 ```
 
 `paymentSystem` is yours. `describe()` returns the facts under the names that the receipt signs:
-for a hosted approval at least the five in `required_fields`.
+for a hosted approval at least the five in `required_fields`, and `counterparty_name` so that the
+payee is compared by name as well.
+
+**Look the action up once.** What Gate compared is what you act on. A function that gets only the
+ID and looks the payment up again can find another one, because somebody edited it in between. Gate
+compares the object a second time right before it calls your function. If the object was edited in
+place meanwhile, the call is refused as `observed_action_changed`, and the approval stays good.
+
+`gate.guard(fn, options)` wraps a function that is given the action itself, with
+`observedAction: (payment) => payment`. It throws when Gate refuses.
 
 A caller sends the receipt in the `X-EMILIA-Receipt` header (base64 of its JSON)
 or as `emilia_receipt` in the JSON body. Without one the route answers 428 and
@@ -1449,22 +1464,37 @@ Agents live at the MCP tool-call boundary. One wrapper turns a dangerous tool in
 receipt-required one:
 
 ```js
+import { z } from 'zod';
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 import { gateMcpTool } from '@emilia-protocol/gate/mcp';
 
 const gate = createTrustedActionFirewall(trust); // `trust` is defined under "Use it"
 
-server.tool('release_payment', gateMcpTool(
-  gate,
-  { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args.payment_instruction_id) },
-  async (args) => paymentSystem.release(await paymentSystem.describe(args.payment_instruction_id)),
-));
+server.tool(
+  'release_payment',
+  // The MCP SDK passes on only the arguments that are named here.
+  { payment_instruction_id: z.string(), _emilia_receipt: z.any().optional() },
+  gateMcpTool(
+    gate,
+    { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args.payment_instruction_id) },
+    (_args, _extra, payment) => paymentSystem.release(payment), // what was compared, not a second look
+  ),
+);
 // No valid receipt -> a structured MCP error ({ isError, _emilia.challenge }).
 // On success -> the tool result with { _emilia: { execution, reliance } } attached.
 ```
 
-`observedAction` may be async. Without it the tool's arguments are compared, and those are what
-the agent says: look the action up in your own system where you can.
+The agent puts the receipt into the argument `_emilia_receipt`. `emilia_receipt` works as well, and
+`_emilia_receipt_b64` takes it as base64 text.
+
+`observedAction` may be async. The tool gets what was compared as its third argument, after the
+arguments and `extra`. Act on that object: a second lookup can find another payment, which nobody
+approved.
+
+Without `observedAction` the tool's arguments are compared, and those are what the agent says: look
+the action up in your own system where you can. If the receipt travels in an argument of another
+name and you read it with the option `receipt`, always give `observedAction` too. Otherwise the
+receipt is taken for a fact of the action, and the call is refused.
 
 `gateMcpTools(gate, { toolName: handler })` wraps several tools at once. Each needs
 a manifest entry; a harmless one says `receipt_required: false`.
