@@ -4,7 +4,7 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { addPresentation } from '@/lib/handshake';
 import { EP_ERRORS, epProblem } from '@/lib/errors';
 import { EP_ERROR_CODES } from '@/lib/errors/taxonomy';
-import { epError } from '@/lib/errors/response';
+import { epError, epHandshakeRefusal } from '@/lib/errors/response';
 import { validatePresentBody } from '@/lib/handshake/schema';
 import { validatePresent } from '@/lib/validation/schemas';
 import { authorizeHandshakePresent } from '@/lib/handshake-auth';
@@ -89,12 +89,8 @@ export async function POST(
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
-    if (err.name === 'HandshakeError' && err.status === 403) {
-      return epError(EP_ERROR_CODES.FORBIDDEN, err.message);
-    }
-    if (err.name === 'HandshakeError' && err.status === 400) {
-      return epError(EP_ERROR_CODES.INVALID_INPUT, err.message);
-    }
+    const refusal = epHandshakeRefusal(err);
+    if (refusal) return refusal;
     logger.error('Handshake presentation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }

@@ -38,13 +38,17 @@ export async function POST(
     const supabase = getGuardedClient();
     const entityId = authEntityId(auth);
 
-    const { data: party } = await supabase
+    const { data: party, error: partyError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', entityId)
+      .limit(1) // an entity can have more than one role
       .maybeSingle();
 
+    if (partyError?.code === '22P02') {
+      return EP_ERRORS.BAD_REQUEST('The handshake ID must be a UUID');
+    }
     if (!party) {
       return epProblem(403, 'not_party', 'Only parties to the handshake may revoke it');
     }
@@ -63,6 +67,9 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
+    if (err.name === 'HandshakeError' && err.status < 500) {
+      return epProblem(err.status, err.code.toLowerCase(), err.message);
+    }
     logger.error('Handshake revocation error:', err);
     return EP_ERRORS.INTERNAL();
   }

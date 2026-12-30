@@ -1,19 +1,23 @@
 # EMILIA Protocol -- Worked API Examples
 
-Three complete flows showing the EP trust lifecycle from initiation to outcome. Each example shows request payloads, response bodies, and the event trail produced.
+Complete flows showing the EP trust lifecycle from initiation to outcome. Each example shows request payloads, response bodies, and the event trail produced. The responses leave out members that do not matter here; `openapi.yaml` describes them all.
 
-All requests include `Authorization: Bearer ep_live_test_...` unless marked public.
+All requests include `Authorization: Bearer ep_live_...` unless marked public.
+
+<!-- tests/running-service/api-reference.mjs runs examples 1 to 3 against a real install. -->
 
 ---
 
 ## Example 1: Basic Handshake Flow
 
-**Scenario**: Entity `acme-tools` wants to install a tool. The tool's trust must be evaluated before installation proceeds.
+**Scenario**: Entity `acme-tools` wants to install a tool, and the policy asks who has authorized that. `acme-tools` names a person, but no issuer vouches for it, so the gate refuses. Example 2 shows a handshake that is accepted.
 
-### Step 1: Discover Policy
+All requests are authenticated as `acme-tools`.
+
+### Step 1: Discover Handshake Policy
 
 ```
-GET /api/policies
+GET /api/handshake-policies
 ```
 
 Response (200):
@@ -23,19 +27,26 @@ Response (200):
   "protocol_version": "EP/1.1",
   "policies": [
     {
-      "name": "standard",
-      "description": "Normal transactions. Balanced requirements for confidence and evidence.",
-      "min_score": 40,
-      "min_confidence": "emerging",
-      "min_receipts": 3,
-      "max_dispute_rate": 0.05,
-      "software_requirements": null,
-      "family": "commerce"
+      "policy_id": "61594bad-fb30-4f3e-a005-0dd9a437c911",
+      "policy_key": "authorized_signer_basic_v1",
+      "version": 1,
+      "name": "Authorized Signer Basic",
+      "mode": "one_sided",
+      "status": "active"
+    },
+    {
+      "policy_id": "38d189ec-cfa8-4d10-a3ae-31b027a985db",
+      "policy_key": "mutual_counterparty_high_value_v1",
+      "version": 1,
+      "name": "Mutual Counterparty High Value",
+      "mode": "mutual",
+      "status": "active"
     }
-  ],
-  "families": ["commerce", "software", "marketplace", "custom"]
+  ]
 }
 ```
+
+The IDs differ from one install to the next. The first policy asks the initiator for the claim `authorized_signer`, signed by a registered issuer. The policies of `GET /api/policies` are for the trust gate: a handshake does not take them.
 
 ### Step 2: Initiate Handshake
 
@@ -46,10 +57,10 @@ POST /api/handshake
 ```json
 {
   "mode": "basic",
-  "policy_id": "<policy_id from GET /api/handshake-policies>",
+  "policy_id": "61594bad-fb30-4f3e-a005-0dd9a437c911",
   "parties": [
     { "role": "initiator", "entity_ref": "acme-tools" },
-    { "role": "verifier", "entity_ref": "ep-system" }
+    { "role": "verifier", "entity_ref": "acme-security" }
   ],
   "action_type": "install",
   "resource_ref": "npm:acme-widget@1.2.0"
@@ -60,32 +71,35 @@ Response (201):
 
 ```json
 {
-  "handshake_id": "hs_a1b2c3d4",
-  "status": "initiated",
+  "handshake_id": "905d6ffa-26d7-439b-a576-55ffd84b680a",
   "mode": "basic",
-  "policy_id": "<policy_id from GET /api/handshake-policies>",
-  "action_hash": "b32e054c2afc...",
-  "policy_hash": "45847e40f0e5...",
-  "action_type": "install",
-  "resource_ref": "npm:acme-widget@1.2.0",
-  "binding": {
-    "nonce": "a8f2e1c9...",
-    "expires_at": "2025-01-01T00:30:00.000Z",
-    "binding_hash": "sha256:9f86d081884c..."
-  },
+  "policy_id": "61594bad-fb30-4f3e-a005-0dd9a437c911",
+  "policy_version": null,
+  "policy_version_number": 1,
+  "action_hash": "897f7a855c90916bc8fb3e80af730326be9ce326d7dc0a419a20a89cd7f2e592",
+  "policy_hash": "7272d6e86317d52b80af1fe3ccdef9e26b17bc0e2d31d0ddf78f06606e3aeec5",
+  "status": "initiated",
   "parties": [
-    { "role": "initiator", "entity_ref": "acme-tools", "verified_status": "pending" },
-    { "role": "verifier", "entity_ref": "ep-system", "verified_status": "pending" }
-  ]
+    { "party_role": "initiator", "entity_ref": "acme-tools", "verified_status": "pending" },
+    { "party_role": "verifier", "entity_ref": "acme-security", "verified_status": "pending" }
+  ],
+  "binding": {
+    "nonce": "22df295889d711883a0e55bce763bd68ea8982879831f9ee232ccff6be31b789",
+    "expires_at": "2026-12-30T07:11:33.760Z",
+    "binding_hash": "0d2fa5b7dce76290719c3a23f2142d4b6695484b719d24d8d7eb53063913600d",
+    "initiator_entity_ref": "acme-tools"
+  }
 }
 ```
 
-**Event trail**: `handshake_events` row with `event_type: "initiated"`.
+Keep `action_hash`, `policy_hash` and `binding.nonce` for Step 4. The handshake can be verified and used until `binding.expires_at`, ten minutes from now.
+
+**Event trail**: `handshake_events`: `handshake_created`. `protocol_events`: `initiate_handshake`.
 
 ### Step 3: Add Presentation
 
 ```
-POST /api/handshake/hs_a1b2c3d4/present
+POST /api/handshake/905d6ffa-26d7-439b-a576-55ffd84b680a/present
 ```
 
 ```json
@@ -93,9 +107,7 @@ POST /api/handshake/hs_a1b2c3d4/present
   "party_role": "initiator",
   "presentation_type": "self_asserted",
   "claims": {
-    "entity_id": "acme-tools",
-    "action": "install",
-    "resource": "npm:acme-widget@1.2.0"
+    "authorized_signer": "Dana Reyes"
   },
   "disclosure_mode": "full"
 }
@@ -105,36 +117,31 @@ Response (201):
 
 ```json
 {
-  "presentation_id": "pres_x1y2z3",
-  "handshake_id": "hs_a1b2c3d4",
+  "id": "62d5689b-6143-47b4-ad6a-b86421288ed7",
+  "handshake_id": "905d6ffa-26d7-439b-a576-55ffd84b680a",
   "party_role": "initiator",
   "presentation_type": "self_asserted",
-  "presentation_hash": "sha256:7c222fb2927d...",
+  "presentation_hash": "634ac04fefebc0dde73468bfba3f2d18402a849536a512972f8c7605dfd30f45",
+  "actor_entity_ref": "acme-tools",
+  "issuer_ref": null,
   "issuer_status": "self_asserted",
-  "verified": false,
-  "normalized_claims": {
-    "entity_id": "acme-tools",
-    "action": "install",
-    "resource": "npm:acme-widget@1.2.0"
-  }
+  "verified": false
 }
 ```
 
-**Event trail**: `handshake_events` row with `event_type: "presentation_added"`.
+**Event trail**: `handshake_events`: `presentation_added`, `status_changed` (the first presentation makes the handshake `pending_verification`). `protocol_events`: `add_presentation`.
 
 ### Step 4: Verify Handshake
 
 ```
-POST /api/handshake/hs_a1b2c3d4/verify
+POST /api/handshake/905d6ffa-26d7-439b-a576-55ffd84b680a/verify
 ```
-
-A handshake is verified once. A value that is missing or wrong rejects it for good.
 
 ```json
 {
-  "nonce": "<binding.nonce from the answer that started the handshake>",
-  "action_hash": "<action_hash from the same answer>",
-  "policy_hash": "<policy_hash from the same answer>",
+  "nonce": "22df295889d711883a0e55bce763bd68ea8982879831f9ee232ccff6be31b789",
+  "action_hash": "897f7a855c90916bc8fb3e80af730326be9ce326d7dc0a419a20a89cd7f2e592",
+  "policy_hash": "7272d6e86317d52b80af1fe3ccdef9e26b17bc0e2d31d0ddf78f06606e3aeec5",
   "payload": {}
 }
 ```
@@ -143,15 +150,17 @@ Response (200):
 
 ```json
 {
-  "handshake_id": "hs_a1b2c3d4",
-  "outcome": "accepted",
-  "reason_codes": [],
+  "handshake_id": "905d6ffa-26d7-439b-a576-55ffd84b680a",
+  "outcome": "partial",
+  "reason_codes": ["unverified_presentation_initiator"],
   "assurance_achieved": null,
-  "policy_version": "<policy_id>"
+  "policy_version": "61594bad-fb30-4f3e-a005-0dd9a437c911"
 }
 ```
 
-**Event trail**: `handshake_events` row with `event_type: "verified"`. `protocol_events` row with `command_type: "verify_handshake"`. Binding `consumed_at` set.
+Every verdict is final. This one closes the handshake as `rejected`, so another attempt starts with Step 2.
+
+**Event trail**: `handshake_events`: `handshake_rejected`. `protocol_events`: `verify_handshake`.
 
 ### Step 5: Trust Gate
 
@@ -164,7 +173,7 @@ POST /api/trust/gate
   "entity_id": "acme-tools",
   "action": "install",
   "policy": "standard",
-  "handshake_id": "hs_a1b2c3d4",
+  "handshake_id": "905d6ffa-26d7-439b-a576-55ffd84b680a",
   "resource_ref": "npm:acme-widget@1.2.0"
 }
 ```
@@ -173,34 +182,36 @@ Response (200):
 
 ```json
 {
-  "decision": "allow",
+  "decision": "deny",
   "entity_id": "acme-tools",
   "policy_used": "standard",
-  "confidence": "confident",
-  "reasons": [],
+  "confidence": "emerging",
+  "reasons": ["Handshake status is 'rejected', expected 'verified'"],
   "warnings": [],
   "appeal_path": "https://emiliaprotocol.ai/appeal",
   "profile_summary": {
-    "confidence": "confident",
-    "evidence_level": 45.2,
+    "confidence": "emerging",
+    "evidence_level": 16,
     "dispute_rate": 0
   },
   "action": "install",
-  "display_name": "Acme Tools",
-  "handshake_verified": true,
-  "commit_ref": "ep_commit_f4e5d6c7"
+  "handshake_verified": false
 }
 ```
 
-**Event trail**: `protocol_events` row with `command_type: "issue_commit"`. `handshake_bindings` row updated with `consumed_for: "commit:ep_commit_f4e5d6c7"`.
+**Event trail**: none, because nothing was authorized.
 
 ---
 
-## Example 2: Handshake with Accountable Signoff
+## Example 2: Mutual Handshake with Commit, Receipt and Dispute
 
-**Scenario**: Entity `vendor-corp` connects to `buyer-inc` for a $5,000 transaction. Mutual handshake with commit lifecycle through to receipt binding and dispute.
+**Scenario**: Entity `vendor-corp` connects to `buyer-inc` for a $5,000 transaction. The issuer `authority_key_us_commerce`, whose key the operator of the service has registered, vouches for both. The handshake is accepted, the gate allows the action, and the receipt of the buyer closes the commit. The vendor then disputes that receipt.
+
+All requests are authenticated as `vendor-corp`, unless the step names somebody else.
 
 ### Step 1: Initiate Mutual Handshake
+
+The policy is `mutual_counterparty_high_value_v1`, the second one of Example 1. It asks the initiator for `legal_entity` and `authorized_signer`, and the responder for `legal_name` and `sanctions_screened`.
 
 ```
 POST /api/handshake
@@ -209,7 +220,7 @@ POST /api/handshake
 ```json
 {
   "mode": "mutual",
-  "policy_id": "<policy_id from GET /api/handshake-policies>",
+  "policy_id": "38d189ec-cfa8-4d10-a3ae-31b027a985db",
   "parties": [
     { "role": "initiator", "entity_ref": "vendor-corp" },
     { "role": "responder", "entity_ref": "buyer-inc" }
@@ -219,14 +230,29 @@ POST /api/handshake
 }
 ```
 
-Response (201): Handshake record with `handshake_id: "hs_m1m2m3m4"`, status `initiated`.
+Response (201):
 
-**Event trail**: `handshake_events` -- `initiated`.
+```json
+{
+  "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
+  "status": "initiated",
+  "action_hash": "d13502f1f68a491a1b4d11a69bb36de2831b748d5318b1fd9ba5ea83e205b787",
+  "policy_hash": "b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7",
+  "binding": {
+    "nonce": "cc118650edb0aab71751e59a7fbbeea55a3eb09da096620bd1c04bf1a8852156",
+    "expires_at": "2026-12-30T07:14:57.200Z"
+  }
+}
+```
+
+**Event trail**: `handshake_events`: `handshake_created`. `protocol_events`: `initiate_handshake`.
 
 ### Step 2: Initiator Presents
 
+The issuer signs each presentation for this handshake. `issuer_proof` in `openapi.yaml` describes what it signs.
+
 ```
-POST /api/handshake/hs_m1m2m3m4/present
+POST /api/handshake/a8c668c5-e56f-4d3e-b4c7-8766cf28093d/present
 ```
 
 ```json
@@ -234,31 +260,40 @@ POST /api/handshake/hs_m1m2m3m4/present
   "party_role": "initiator",
   "presentation_type": "verifiable_credential",
   "claims": {
-    "entity_id": "vendor-corp",
-    "business_registration": "US-DE-12345",
-    "verified_since": "2023-06-01"
+    "legal_entity": "Vendor Corp.",
+    "authorized_signer": "Dana Reyes"
   },
+  "disclosure_mode": "full",
   "issuer_ref": "authority_key_us_commerce",
   "issuer_proof": {
     "profile": "EP-HANDSHAKE-ISSUER-PROOF-v1",
     "algorithm": "Ed25519",
     "key_id": "authority_key_us_commerce",
     "signature": "<unpadded-base64url-ed25519-signature>"
-  },
-  "disclosure_mode": "full"
+  }
 }
 ```
 
-Response (201): Presentation with `issuer_status: "authority_signature_valid"`, `verified: true`.
+Response (201):
 
-**Event trail**: `handshake_events` -- `presentation_added`.
+```json
+{
+  "party_role": "initiator",
+  "actor_entity_ref": "vendor-corp",
+  "issuer_ref": "authority_key_us_commerce",
+  "issuer_status": "authority_signature_valid",
+  "verified": true
+}
+```
+
+**Event trail**: `handshake_events`: `presentation_added`, `status_changed`. `protocol_events`: `add_presentation`.
 
 ### Step 3: Responder Presents
 
 (Authenticated as `buyer-inc`)
 
 ```
-POST /api/handshake/hs_m1m2m3m4/present
+POST /api/handshake/a8c668c5-e56f-4d3e-b4c7-8766cf28093d/present
 ```
 
 ```json
@@ -266,43 +301,62 @@ POST /api/handshake/hs_m1m2m3m4/present
   "party_role": "responder",
   "presentation_type": "verifiable_credential",
   "claims": {
-    "entity_id": "buyer-inc",
-    "purchasing_authority": true,
-    "department": "procurement"
+    "legal_name": "Buyer Inc.",
+    "sanctions_screened": true
   },
-  "issuer_ref": "authority_key_buyer_org",
+  "disclosure_mode": "full",
+  "issuer_ref": "authority_key_us_commerce",
   "issuer_proof": {
     "profile": "EP-HANDSHAKE-ISSUER-PROOF-v1",
     "algorithm": "Ed25519",
-    "key_id": "authority_key_buyer_org",
+    "key_id": "authority_key_us_commerce",
     "signature": "<unpadded-base64url-ed25519-signature>"
-  },
-  "disclosure_mode": "full"
+  }
 }
 ```
 
-Response (201): Presentation with `issuer_status: "authority_signature_valid"`, `verified: true`.
+Response (201):
 
-**Event trail**: `handshake_events` -- `presentation_added`.
+```json
+{
+  "party_role": "responder",
+  "actor_entity_ref": "buyer-inc",
+  "issuer_ref": "authority_key_us_commerce",
+  "issuer_status": "authority_signature_valid",
+  "verified": true
+}
+```
+
+**Event trail**: `handshake_events`: `presentation_added`. `protocol_events`: `add_presentation`.
 
 ### Step 4: Verify Handshake
 
 ```
-POST /api/handshake/hs_m1m2m3m4/verify
+POST /api/handshake/a8c668c5-e56f-4d3e-b4c7-8766cf28093d/verify
 ```
 
 ```json
 {
-  "nonce": "<binding.nonce from the answer that started the handshake>",
-  "action_hash": "<action_hash from the same answer>",
-  "policy_hash": "<policy_hash from the same answer>",
+  "nonce": "cc118650edb0aab71751e59a7fbbeea55a3eb09da096620bd1c04bf1a8852156",
+  "action_hash": "d13502f1f68a491a1b4d11a69bb36de2831b748d5318b1fd9ba5ea83e205b787",
+  "policy_hash": "b3406b20982848b6a0177a21755c2e1b005487ed41ba005458898da82c6026e7",
   "payload": {}
 }
 ```
 
-Response (200): `outcome: "accepted"`, binding consumed.
+Response (200):
 
-**Event trail**: `handshake_events` -- `verified`. `protocol_events` -- `verify_handshake`.
+```json
+{
+  "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
+  "outcome": "accepted",
+  "reason_codes": [],
+  "assurance_achieved": null,
+  "policy_version": "38d189ec-cfa8-4d10-a3ae-31b027a985db"
+}
+```
+
+**Event trail**: `handshake_events`: `handshake_verified`. `protocol_events`: `verify_handshake`.
 
 ### Step 5: Trust Gate with Value
 
@@ -313,10 +367,11 @@ POST /api/trust/gate
 ```json
 {
   "entity_id": "vendor-corp",
+  "counterparty_entity_id": "buyer-inc",
   "action": "transact",
   "policy": "standard",
   "value_usd": 5000,
-  "handshake_id": "hs_m1m2m3m4",
+  "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
   "resource_ref": "order:PO-2025-001"
 }
 ```
@@ -328,30 +383,67 @@ Response (200):
   "decision": "allow",
   "entity_id": "vendor-corp",
   "policy_used": "standard",
-  "confidence": "confident",
+  "confidence": "emerging",
   "reasons": [],
   "warnings": [],
-  "profile_summary": { "confidence": "confident", "evidence_level": 52, "dispute_rate": 0 },
+  "appeal_path": "https://emiliaprotocol.ai/appeal",
+  "profile_summary": { "confidence": "emerging", "evidence_level": 16, "dispute_rate": 0 },
   "action": "transact",
+  "value_threshold": { "value_usd": 5000, "escalated_to_strict": false },
   "handshake_verified": true,
-  "commit_ref": "ep_commit_t1t2t3t4",
-  "value_threshold": { "value_usd": 5000, "escalated_to_strict": false }
+  "commit_ref": "epc_4d5df23ad95540fda9e6bcdfb6d28160"
 }
 ```
 
-**Event trail**: `protocol_events` -- `issue_commit`.
+The handshake is used now: the same request again gets `deny`, with the reason `Handshake binding already consumed`.
 
-### Step 6: Bind Receipt to Commit (Fulfillment)
+**Event trail**: `protocol_events`: `issue_commit`. The use of the handshake is a row in `handshake_consumptions`.
 
-After the transaction completes, the vendor binds the receipt:
+### Step 6: Submit Receipt
+
+After the transaction completes, the buyer reports how it went.
+
+(Authenticated as `buyer-inc`)
 
 ```
-POST /api/commit/ep_commit_t1t2t3t4/receipt
+POST /api/receipts/submit
 ```
 
 ```json
 {
-  "receipt_id": "rcpt_a1b2c3d4"
+  "entity_id": "vendor-corp",
+  "transaction_ref": "order:PO-2025-001",
+  "transaction_type": "purchase",
+  "delivery_accuracy": 75,
+  "product_accuracy": 100,
+  "price_integrity": 100,
+  "agent_behavior": "completed"
+}
+```
+
+Response (201):
+
+```json
+{
+  "receipt": {
+    "receipt_id": "ep_rcpt_c08f9c3133b294a3c04b23c14c8c995e",
+    "receipt_hash": "1432514fe54fa831b1a8130d925999128e17011da35b3fabc0f162364f47e7f2",
+    "created_at": "2026-12-30T07:06:12.861Z"
+  }
+}
+```
+
+**Event trail**: `protocol_events`: `submit_receipt`.
+
+### Step 7: Bind Receipt to Commit (Fulfillment)
+
+```
+POST /api/commit/epc_4d5df23ad95540fda9e6bcdfb6d28160/receipt
+```
+
+```json
+{
+  "receipt_id": "ep_rcpt_c08f9c3133b294a3c04b23c14c8c995e"
 }
 ```
 
@@ -359,29 +451,29 @@ Response (200):
 
 ```json
 {
-  "commit_id": "ep_commit_t1t2t3t4",
+  "commit_id": "epc_4d5df23ad95540fda9e6bcdfb6d28160",
   "status": "fulfilled",
-  "receipt_id": "rcpt_a1b2c3d4"
+  "receipt_id": "ep_rcpt_c08f9c3133b294a3c04b23c14c8c995e"
 }
 ```
 
-**Event trail**: Commit status transitions from `active` to `fulfilled`.
+**Event trail**: none. The commit itself goes from `active` to `fulfilled`.
 
-### Step 7: Dispute the Outcome (Signoff Challenge)
+### Step 8: Dispute the Receipt
 
-If the buyer disputes the transaction:
+The buyer reported a poor delivery, and the vendor disagrees. Only the entity of the commit, or its principal, can dispute the receipt this way.
 
 ```
-POST /api/commit/ep_commit_t1t2t3t4/dispute
+POST /api/commit/epc_4d5df23ad95540fda9e6bcdfb6d28160/dispute
 ```
 
 ```json
 {
-  "reason": "context_mismatch",
-  "description": "Delivered quantity did not match purchase order",
+  "reason": "inaccurate_signals",
+  "description": "All 100 units were delivered",
   "evidence": {
-    "expected_quantity": 100,
-    "received_quantity": 75
+    "ordered_quantity": 100,
+    "delivered_quantity": 100
   }
 }
 ```
@@ -390,21 +482,24 @@ Response (201):
 
 ```json
 {
-  "dispute_id": "dsp_x1y2z3",
-  "receipt_id": "rcpt_a1b2c3d4",
-  "status": "filed",
-  "commit_id": "ep_commit_t1t2t3t4",
+  "dispute_id": "ep_disp_6f83275a1334440fa0710e882d7359e4",
+  "receipt_id": "ep_rcpt_c08f9c3133b294a3c04b23c14c8c995e",
+  "status": "open",
+  "reason": "inaccurate_signals",
+  "filed_by_type": "receipt_subject",
+  "response_deadline": "2027-01-06T07:06:14.515Z",
+  "commit_id": "epc_4d5df23ad95540fda9e6bcdfb6d28160",
   "_message": "Dispute filed from commit. The receipt submitter has 7 days to respond."
 }
 ```
 
-**Event trail**: `protocol_events` -- `file_dispute`.
+**Event trail**: `protocol_events`: `file_dispute`.
 
 ---
 
-## Example 3: Delegated Authority Handshake
+## Example 3: Delegated Authority
 
-**Scenario**: Human principal `alice` delegates to agent `alice-bot` to perform installations on her behalf. The agent then executes a handshake and gate flow under delegation.
+**Scenario**: Human principal `alice` delegates installations to the agent `alice-bot`. The agent then asks the gate for an action of `alice`, which needs no handshake.
 
 ### Step 1: Create Delegation
 
@@ -417,9 +512,7 @@ POST /api/delegations/create
 ```json
 {
   "agent_entity_id": "alice-bot",
-  "scope": ["install", "connect"],
-  "max_value_usd": 1000,
-  "expires_at": "2025-01-02T00:00:00.000Z"
+  "scope": ["install", "connect"]
 }
 ```
 
@@ -427,90 +520,20 @@ Response (201):
 
 ```json
 {
-  "delegation_id": "ep_dlg_a1b2c3d4e5f6",
+  "delegation_id": "ep_dlg_d890f60fc4f54f038974ec961a530868",
   "principal_id": "alice",
   "agent_entity_id": "alice-bot",
   "scope": ["install", "connect"],
-  "max_value_usd": 1000,
-  "expires_at": "2025-01-02T00:00:00.000Z",
-  "constraints": null,
-  "status": "active",
-  "created_at": "2025-01-01T00:00:00.000Z"
+  "expires_at": "2026-12-31T07:08:15.731Z",
+  "status": "active"
 }
 ```
 
-### Step 2: Initiate Delegated Handshake
+Without `expires_at` in the request, a delegation ends after 24 hours.
+
+### Step 2: Trust Gate with Delegation
 
 (Authenticated as `alice-bot`)
-
-```
-POST /api/handshake
-```
-
-```json
-{
-  "mode": "delegated",
-  "policy_id": "<policy_id from GET /api/handshake-policies>",
-  "parties": [
-    { "role": "initiator", "entity_ref": "alice" },
-    { "role": "delegate", "entity_ref": "alice-bot" }
-  ],
-  "action_type": "install",
-  "resource_ref": "npm:some-package@2.0.0"
-}
-```
-
-Response (201): Handshake with `handshake_id: "hs_d1d2d3d4"`, mode `delegated`.
-
-**Event trail**: `handshake_events` -- `initiated`.
-
-### Step 3: Delegate Presents with Delegation Proof
-
-(Authenticated as `alice-bot`)
-
-```
-POST /api/handshake/hs_d1d2d3d4/present
-```
-
-```json
-{
-  "party_role": "delegate",
-  "presentation_type": "delegation_proof",
-  "claims": {
-    "delegation_id": "ep_dlg_a1b2c3d4e5f6",
-    "principal_id": "alice",
-    "agent_entity_id": "alice-bot",
-    "scope": ["install", "connect"],
-    "action": "install"
-  },
-  "disclosure_mode": "full"
-}
-```
-
-Response (201): Presentation with delegation claims verified.
-
-**Event trail**: `handshake_events` -- `presentation_added`.
-
-### Step 4: Verify Delegated Handshake
-
-```
-POST /api/handshake/hs_d1d2d3d4/verify
-```
-
-```json
-{
-  "nonce": "<binding.nonce from the answer that started the handshake>",
-  "action_hash": "<action_hash from the same answer>",
-  "policy_hash": "<policy_hash from the same answer>",
-  "payload": {}
-}
-```
-
-Response (200): `outcome: "accepted"`. Delegation scope and expiry validated as part of the verification pipeline (step 9 in HANDSHAKE.md).
-
-**Event trail**: `handshake_events` -- `verified`. `protocol_events` -- `verify_handshake`.
-
-### Step 5: Trust Gate with Delegation
 
 ```
 POST /api/trust/gate
@@ -521,8 +544,7 @@ POST /api/trust/gate
   "entity_id": "alice",
   "action": "install",
   "policy": "standard",
-  "delegation_id": "ep_dlg_a1b2c3d4e5f6",
-  "handshake_id": "hs_d1d2d3d4",
+  "delegation_id": "ep_dlg_d890f60fc4f54f038974ec961a530868",
   "resource_ref": "npm:some-package@2.0.0"
 }
 ```
@@ -534,62 +556,75 @@ Response (200):
   "decision": "allow",
   "entity_id": "alice",
   "policy_used": "standard",
-  "confidence": "confident",
+  "confidence": "emerging",
   "reasons": [],
   "warnings": [],
-  "profile_summary": { "confidence": "confident", "evidence_level": 38, "dispute_rate": 0 },
+  "profile_summary": { "confidence": "emerging", "evidence_level": 16, "dispute_rate": 0 },
   "action": "install",
   "delegation_verified": true,
-  "handshake_verified": true,
-  "commit_ref": "ep_commit_d5d6d7d8"
+  "commit_ref": "epc_439eb840c9394e5d9910d7ea8d897133"
 }
 ```
 
-**Event trail**: `protocol_events` -- `issue_commit`. Delegation verified as valid with `install` in scope.
+**Event trail**: `protocol_events`: `issue_commit`.
 
-### Step 6: Issue Commit Under Delegation
+### Step 3: An Action Outside the Delegation
 
 (Authenticated as `alice-bot`)
 
 ```
-POST /api/commit/issue
+POST /api/trust/gate
 ```
 
 ```json
 {
   "entity_id": "alice",
-  "action_type": "install",
-  "delegation_id": "ep_dlg_a1b2c3d4e5f6",
-  "principal_id": "alice",
-  "scope": {
-    "resource_ref": "npm:some-package@2.0.0"
-  },
-  "context": {
-    "delegated": true,
-    "agent": "alice-bot"
-  }
+  "action": "transact",
+  "policy": "standard",
+  "delegation_id": "ep_dlg_d890f60fc4f54f038974ec961a530868"
 }
 ```
 
-Response (201):
+Response (200):
 
 ```json
 {
-  "decision": "allow",
+  "decision": "deny",
+  "entity_id": "alice",
+  "reasons": ["Action \"transact\" is not in delegation scope: [install, connect]"],
+  "action": "transact",
+  "delegation_verified": false
+}
+```
+
+**Event trail**: none, because nothing was authorized.
+
+### Step 4: Read the Commit
+
+(Authenticated as `alice`)
+
+```
+GET /api/commit/epc_439eb840c9394e5d9910d7ea8d897133
+```
+
+Response (200):
+
+```json
+{
   "commit": {
-    "commit_id": "ep_commit_e9f0a1b2",
+    "commit_id": "epc_439eb840c9394e5d9910d7ea8d897133",
     "entity_id": "alice",
     "action_type": "install",
     "decision": "allow",
     "status": "active",
-    "delegation_id": "ep_dlg_a1b2c3d4e5f6"
+    "delegation_id": "ep_dlg_d890f60fc4f54f038974ec961a530868"
   }
 }
 ```
 
-**Event trail**: `protocol_events` -- `issue_commit`. The commit records both `entity_id: "alice"` (principal) and `delegation_id` (proof of authority chain).
+The commit records both `entity_id: "alice"` (principal) and `delegation_id` (proof of authority chain).
 
-When a receipt is later submitted for this action, the attribution chain will write:
+When a receipt about `alice-bot` is later submitted with this `delegation_id` and `"context": { "principal_id": "alice" }`, the attribution chain will write:
 - Agent `alice-bot`: weight 1.0 (primary attribution)
 - Principal `alice`: weight 0.15 (delegation authority signal to `principal_delegation_signals`)
 
@@ -662,7 +697,7 @@ Response (200):
   "pending": [
     {
       "signoff_id": "so_a1b2c3",
-      "handshake_id": "hs_m1m2m3m4",
+      "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
       "entity_id": "vendor-corp",
       "action_type": "transact",
       "value_usd": 5000,
@@ -675,14 +710,14 @@ Response (200):
 ### Step 2: View Event Timeline for a Handshake
 
 ```
-GET /api/cloud/events/timeline/hs_m1m2m3m4
+GET /api/cloud/events/timeline/a8c668c5-e56f-4d3e-b4c7-8766cf28093d
 ```
 
 Response (200):
 
 ```json
 {
-  "handshake_id": "hs_m1m2m3m4",
+  "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
   "events": [
     { "event_type": "initiated", "timestamp": "2025-01-01T00:00:00.000Z" },
     { "event_type": "presentation_added", "party_role": "initiator", "timestamp": "2025-01-01T00:00:30.000Z" },

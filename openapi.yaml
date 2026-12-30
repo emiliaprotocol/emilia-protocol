@@ -18,7 +18,7 @@ info:
     url: https://emiliaprotocol.ai
 
 servers:
-  - url: https://emiliaprotocol.ai
+  - url: https://www.emiliaprotocol.ai
     description: Production
   - url: http://localhost:3000
     description: Local development
@@ -357,12 +357,22 @@ paths:
       tags: [Trust]
       summary: Pre-action trust gate
       description: |
-        Trust gate: pre-action check. Returns allow/review/deny before executing a
-        high-stakes action. Evaluates effective evidence, dispute rate, and
-        establishment status against the specified policy. Optionally verifies
-        a delegation. High-value transactions (>$10k) are auto-escalated to
-        strict policy thresholds. Authentication is mandatory. Without an
-        accepted delegation, `entity_id` must identify the authenticated entity.
+        Decides whether an entity may take one action, before it takes it. Both
+        decisions, `allow` and `deny`, come with status 200, and `reasons` says
+        why an action is denied. The gate allows an action when:
+
+        - the entity meets the limits of `policy`. For more than $10,000, its
+          evidence has to meet those of `strict`.
+        - a delegation, if the request names one, is valid, covers the action, and
+          has the caller as its agent and `entity_id` as its principal.
+        - a handshake, if the request names one, was initiated by `entity_id`, for
+          this action, and is accepted, not expired and not used yet.
+        - a commit can be issued for it, which also applies the trust policy of the
+          same name (see `GET /api/policies`). `commit_ref` is its ID.
+
+        `allow` uses up the handshake. To issue a commit of your own for the action
+        with `POST /api/commit/issue`, send `commit_ref` as `gate_ref` and repeat the
+        values of this request.
       security:
         - BearerAuth: []
       requestBody:
@@ -375,28 +385,103 @@ paths:
               properties:
                 entity_id:
                   type: string
+                  description: The entity that acts. It has to be the caller, unless `delegation_id` is given.
                 action:
                   type: string
-                  description: The action being gated (e.g. "purchase", "deploy")
+                  enum: [install, connect, delegate, transact]
+                  description: The action. No commit can be issued for any other value, so the gate denies it.
                 policy:
                   type: string
                   enum: [strict, standard, permissive]
                   default: standard
+                  description: |
+                    | Policy | Evidence, at least | Dispute rate, at most | Established |
+                    |---|---|---|---|
+                    | `strict` | 40 | 2 % | yes |
+                    | `standard` | 15 | 5 % | |
+                    | `permissive` | 5 | 15 % | |
                 value_usd:
                   type: number
-                  description: Transaction value in USD (triggers strict escalation above $10k)
+                  minimum: 0
+                  description: Value of the transaction in US dollars
                 delegation_id:
                   type: string
-                  description: Optional delegation ID to verify alongside the gate check
+                  description: Delegation under which the caller acts for `entity_id`
+                handshake_id:
+                  type: string
+                  format: uuid
+                  description: Handshake that covers this action. The caller has to be its initiator, responder or verifier.
+                counterparty_entity_id:
+                  type: string
+                  description: The other side of the action. With `handshake_id` it has to be the handshake's responder.
+                resource_ref:
+                  type: string
+                  description: What the action is about. With `handshake_id` it has to be the handshake's value, if that has one.
+                intent_ref:
+                  type: string
+                  description: Your reference for the intent behind the action. With `handshake_id` it has to be the handshake's value, if that has one.
+                principal_id:
+                  type: string
+                  description: For whom the entity acts. Bound to the commit, but not checked.
+                scope:
+                  type: object
+                  description: Limits of the action. Bound to the commit, but not checked.
+                context:
+                  type: object
+                  description: Further details of the action. Bound to the commit, but not checked.
       responses:
         '200':
-          description: Gate decision
+          description: The decision, `allow` or `deny`
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrustDecision'
+        '400':
+          description: '`entity_id` or `action` is missing, or a field has a wrong value. `detail` says which.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: '`entity_id` is not the caller, and the request names no delegation'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code]
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [cross_entity_authorization_required]
+        '413':
+          description: The body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code]
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [payload_too_large]
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '503':
           description: The API key or trust data could not be read. Nothing is known about the entity; try again later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/trust/zk-proof:
     post:
@@ -3010,14 +3095,86 @@ paths:
   # Handshake
   # ===========================================================================
 
+  /api/handshake-policies:
+    get:
+      tags: [Handshake]
+      summary: List handshake policies
+      description: |
+        The active policies that a handshake can be checked against. They are not the
+        trust policies of `GET /api/policies`.
+
+        A new install has two. Both accept only claims that a registered issuer has
+        signed.
+
+        | `policy_key` | The initiator presents | The responder presents |
+        |---|---|---|
+        | `authorized_signer_basic_v1` | `authorized_signer` | |
+        | `mutual_counterparty_high_value_v1` | `legal_entity`, `authorized_signer` | `legal_name`, `sanctions_screened` |
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: policy_key
+          in: query
+          schema:
+            type: string
+          description: Only the policy with this key
+      responses:
+        '200':
+          description: The active policies, by key and with the newest version first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol_version, policies, _note]
+                properties:
+                  protocol_version:
+                    type: string
+                    example: EP/1.1
+                  policies:
+                    type: array
+                    items:
+                      type: object
+                      required: [policy_id, policy_key, version, name, mode, status]
+                      properties:
+                        policy_id:
+                          type: string
+                          format: uuid
+                          description: The `policy_id` for `POST /api/handshake`. It differs from one install to the next.
+                        policy_key:
+                          type: string
+                          example: mutual_counterparty_high_value_v1
+                        version:
+                          type: integer
+                        name:
+                          type: string
+                        mode:
+                          type: string
+                          enum: [one_sided, mutual, basic, selective, delegated]
+                        status:
+                          type: string
+                          enum: [active]
+                  _note:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/handshake:
     post:
       tags: [Handshake]
       summary: Initiate a handshake
       description: |
-        Initiate a new EP Handshake — a structured identity exchange between parties.
-        The handshake coordinates mutual presentation of identity proofs before
-        a trust decision can be made.
+        Starts an EP Handshake: the parties present claims about themselves, and a
+        policy decides whether these are enough for one action.
+
+        1. The caller, who is the initiator, creates the handshake.
+        2. The initiator and the responder present their claims (`/present`).
+        3. One of them, or a verifier, asks for the verdict (`/verify`), with
+           `action_hash`, `policy_hash` and `binding.nonce` from the answer to this
+           request.
+
+        An accepted handshake lets its initiator through `POST /api/trust/gate` once.
       security:
         - BearerAuth: []
       requestBody:
@@ -3031,74 +3188,123 @@ paths:
                 mode:
                   type: string
                   enum: [basic, mutual, selective, delegated]
-                  description: Handshake mode
+                  description: |
+                    `mutual` needs a responder. `delegated` needs a delegate, and then the
+                    caller has to be the delegate as well as the initiator.
                 policy_id:
                   type: string
                   format: uuid
-                  description: Handshake policy, by the `policy_id` that `GET /api/handshake-policies` lists. A name is not accepted.
+                  description: ID of a handshake policy, from `GET /api/handshake-policies`
                 parties:
                   type: array
                   minItems: 2
+                  description: The parties. Exactly one of them is the initiator, and it has to be the caller.
                   items:
                     type: object
-                    required: [entity_ref, role]
+                    required: [role, entity_ref]
                     properties:
-                      entity_ref:
-                        type: string
                       role:
                         type: string
                         enum: [initiator, responder, verifier, delegate]
-                  description: Parties involved in the handshake (minimum 2). Exactly one is the initiator, and that is the caller.
+                      entity_ref:
+                        type: string
+                        description: Entity ID of the party
+                      assurance_level:
+                        type: string
+                        enum: [low, medium, substantial, high]
+                        description: If given, `/verify` compares it with the minimum that the policy has for the role.
+                      delegation_chain:
+                        type: object
+                        description: |
+                          For the delegate in `delegated` mode: `scope`, a list of handshake policy
+                          IDs or `*`, and `expires_at`. `/verify` checks both.
+                action_type:
+                  type: string
+                  enum: [install, connect, delegate, transact]
+                  description: The action that the handshake is for. The gate refuses a handshake that has none.
+                resource_ref:
+                  type: string
+                  description: What the action is about, such as an order number
+                intent_ref:
+                  type: string
+                  description: Your reference for the intent behind the action
                 payload:
                   type: object
-                  description: Optional payload to bind. The same payload has to be sent to verify the handshake.
+                  description: Details to bind to the handshake. `/verify` has to repeat them, because the service keeps only their hash.
+                binding_ttl_ms:
+                  type: number
+                  default: 600000
+                  description: How long the handshake can be verified and used, in milliseconds. Kept between 1 and 30 minutes.
                 binding:
                   type: object
-                  description: Optional binding constraints for the handshake
+                  description: The service sets every other value of the binding itself.
+                  properties:
+                    session_ref:
+                      type: string
+                      description: Your reference for the session
                 interaction_id:
                   type: string
-                  description: Optional external interaction reference
+                  description: Your reference for handshakes that belong together
+                idempotency_key:
+                  type: string
+                  description: |
+                    A second request with the same key returns the first handshake instead of
+                    creating another. Use a value that cannot occur twice, such as a random
+                    UUID.
       responses:
         '201':
-          description: |
-            Handshake initiated. Keep `binding.nonce`, `action_hash` and
-            `policy_hash`: they have to be sent to verify the handshake.
+          description: Handshake initiated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HandshakeResponse'
         '400':
-          description: Invalid request
+          description: A field is missing or has a wrong value, the parties do not fit the mode, or the body is not JSON. `detail` says which.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - $ref: '#/components/schemas/Problem'
         '401':
-          description: Authentication required
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The initiator is not the caller (`EP-3007`), or in `delegated` mode the delegate is not (`EP-1002`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: '`policy_id` is not the ID of a handshake policy (`EP-5001`)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [Handshake]
       summary: List handshakes
-      description: |
-        List handshakes filtered by entity, status, or mode.
-        Returns handshakes the authenticated entity is a party to.
+      description: The newest 100 handshakes that the caller is a party to
       security:
         - BearerAuth: []
       parameters:
-        - name: entity_ref
-          in: query
-          schema:
-            type: string
-          description: Filter by entity reference
         - name: status
           in: query
           schema:
-            type: string
-            enum: [initiated, pending_verification, verified, rejected, expired, revoked]
-          description: Filter by handshake status
+            $ref: '#/components/schemas/HandshakeStatus'
+          description: Only handshakes with this status
         - name: mode
           in: query
           schema:
             type: string
-          description: Filter by handshake mode
+            enum: [basic, mutual, selective, delegated]
+          description: Only handshakes with this mode
       responses:
         '200':
-          description: List of handshakes, newest first. Parties, presentations, binding and result are in the handshake itself.
+          description: The handshakes, the newest first
           content:
             application/json:
               schema:
@@ -3111,62 +3317,77 @@ paths:
                       type: object
                       required: [handshake_id, mode, policy_id, status, interaction_id, created_at]
                       properties:
-                        handshake_id: { type: string, format: uuid }
-                        mode: { type: string }
-                        policy_id: { type: string, format: uuid }
-                        status: { type: string, enum: [initiated, pending_verification, verified, rejected, expired, revoked] }
-                        interaction_id: { type: string, nullable: true }
-                        created_at: { type: string, format: date-time }
+                        handshake_id:
+                          type: string
+                          format: uuid
+                        mode:
+                          type: string
+                        policy_id:
+                          type: string
+                          format: uuid
+                        status:
+                          $ref: '#/components/schemas/HandshakeStatus'
+                        interaction_id:
+                          type: string
+                          nullable: true
+                        created_at:
+                          type: string
+                          format: date-time
         '401':
-          description: Authentication required
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/handshake/{handshakeId}:
     get:
       tags: [Handshake]
       summary: Get handshake details
-      description: |
-        Get full handshake state including parties, presentations, binding, and result.
+      description: The whole state of a handshake, for its parties
       security:
         - BearerAuth: []
       parameters:
-        - name: handshakeId
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Handshake ID
+        - $ref: '#/components/parameters/HandshakeId'
       responses:
         '200':
-          description: Full handshake state
+          description: The handshake with its parties, presentations, binding and verdict
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HandshakeResponse'
+                $ref: '#/components/schemas/HandshakeDetail'
+        '400':
+          description: The handshake ID is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '401':
-          description: Authentication required
-        '404':
-          description: Handshake not found
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The caller is not a party, or there is no such handshake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/handshake/{handshakeId}/present:
     post:
       tags: [Handshake]
       summary: Add identity presentation
       description: |
-        Add an identity presentation (proof) to a handshake. Each party presents
-        their identity claims for evaluation against the handshake policy. An
-        `issuer_ref` is only a registry key reference. A presentation is marked
+        Adds the claims of one party to a handshake that has no verdict yet. The
+        caller has to be the party that has `party_role`.
+
+        An `issuer_ref` is only a registry key reference. A presentation is marked
         issuer-verified only when `issuer_proof` is a valid Ed25519 signature by
         that registered key over the exact server-defined handshake statement.
-        Omitting the proof stores the presentation as unverified.
+        Omitting the proof stores the presentation as unverified, and a policy
+        that needs an issuer then does not accept the handshake.
       security:
         - BearerAuth: []
       parameters:
-        - name: handshakeId
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Handshake ID
+        - $ref: '#/components/parameters/HandshakeId'
       requestBody:
         required: true
         content:
@@ -3177,11 +3398,12 @@ paths:
               properties:
                 party_role:
                   type: string
-                  description: Role of the presenting party in this handshake
+                  enum: [initiator, responder, verifier, delegate]
+                  description: The caller's role in this handshake
                 presentation_type:
                   type: string
                   enum: [self_asserted, verifiable_credential, certificate, attestation, delegation_proof]
-                  description: Type of identity presentation
+                  description: What kind of evidence the claims are. Only `issuer_proof` makes them verified, whatever the type.
                 issuer_ref:
                   type: string
                   description: Optional reference to the registered issuer's key_id. This is not proof by itself.
@@ -3197,6 +3419,13 @@ paths:
                     `presentation_type`, `issuer_ref`, `actor_entity_ref`,
                     `disclosure_mode`, `presentation_hash`, and
                     `canonical_claims_hash`.
+
+                    `@version` is the profile, `actor_entity_ref` the caller's entity
+                    ID, and `disclosure_mode` is `full` when the request has none.
+                    `presentation_hash` is the hex SHA-256 of the JCS encoding of
+                    `claims`. `canonical_claims_hash` is the same for the normalized
+                    claims, and has the same value when `claims` only has names that a
+                    policy can require, with text, `true` or `false`.
                   properties:
                     profile:
                       type: string
@@ -3214,50 +3443,78 @@ paths:
                 claims:
                   type: object
                   description: |
-                    Identity claims being presented. Only these count for the
-                    policy: `legal_entity`, `legal_name`, `authorized_signer`,
-                    `sanctions_screened`, `aml_verified`, `kyc_verified`,
-                    `role_authority` and `delegation_proof`.
+                    Identity claims being presented. A policy can require `legal_entity`,
+                    `legal_name`, `authorized_signer`, `sanctions_screened`,
+                    `aml_verified`, `kyc_verified`, `role_authority` and
+                    `delegation_proof`. Other claims are stored, but do not count.
                 disclosure_mode:
                   type: string
                   enum: [full, selective, commitment]
+                  default: full
                   description: How much of the presentation is disclosed
       responses:
         '201':
-          description: Presentation added
+          description: Presentation added. `verified` says whether a registered issuer vouches for it.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HandshakePresentationResponse'
         '400':
-          description: Invalid request
+          description: A field is missing or has a wrong value, the handshake ID is not a UUID, or the body is not JSON. `detail` says which.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - $ref: '#/components/schemas/Problem'
         '401':
-          description: Authentication required
-        '404':
-          description: Handshake not found
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The caller does not have `party_role` in this handshake, or there is no such handshake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The handshake has its verdict or was revoked (`EP-3003`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/handshake/{handshakeId}/verify:
     post:
       tags: [Handshake]
       summary: Verify handshake
       description: |
-        Evaluate all presentations in a handshake against the governing policy.
+        Decides a handshake: checks its presentations and its binding against the
+        policy. The caller has to be the initiator, the responder or a verifier.
 
-        **A handshake is verified once.** Whatever the outcome, it is closed
-        afterwards, so call this only when every party has presented. The body
-        shows that the caller means this very handshake: a value that is missing
-        or wrong rejects it for good.
+        This is not a read. Every verdict is final and closes the handshake, also
+        when a presentation or a value of the request was missing.
+
+        | `outcome` | Meaning | `status` afterwards |
+        |---|---|---|
+        | `accepted` | Everything the policy asks for is there | `verified` |
+        | `partial` | No registered issuer vouches for a presentation, or an assurance level is too low | `rejected` |
+        | `rejected` | Something is missing or does not match | `rejected` |
+        | `expired` | The binding had expired | `expired` |
+
+        For ten minutes, the same request can get the same answer again, marked
+        `_idempotent`. Otherwise a request after the verdict gets 409, or, if the
+        handshake is accepted, `rejected` with `binding_already_consumed`. That does
+        not change the verdict: `GET /api/handshake/{handshakeId}` has it.
       security:
         - BearerAuth: []
       parameters:
-        - name: handshakeId
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Handshake ID
+        - $ref: '#/components/parameters/HandshakeId'
       requestBody:
         required: true
+        description: What the handshake was created with. A body that is missing or is not JSON counts as an empty one.
         content:
           application/json:
             schema:
@@ -3266,79 +3523,60 @@ paths:
               properties:
                 nonce:
                   type: string
-                  description: '`binding.nonce` from the answer that started the handshake'
+                  description: '`binding.nonce` of the handshake'
                 action_hash:
                   type: string
-                  description: '`action_hash` from the same answer'
+                  description: '`action_hash` of the handshake'
                 policy_hash:
                   type: string
-                  description: '`policy_hash` from the same answer'
+                  description: '`policy_hash` of the handshake'
                 payload:
                   type: object
-                  description: The payload the handshake was started with, `{}` if there was none. The service hashes it itself.
+                  description: The `payload` that the handshake was created with, or `{}` if it had none
       responses:
         '200':
-          description: Verification result
+          description: The verdict
           content:
             application/json:
               schema:
-                type: object
-                required: [handshake_id, outcome, reason_codes]
-                properties:
-                  handshake_id:
-                    type: string
-                  outcome:
-                    type: string
-                    enum: [accepted, rejected, partial, expired]
-                    description: |
-                      `partial` when everything is there, but a presentation is
-                      not verified as strongly as the policy asks. A party that
-                      has not presented leads to `rejected`.
-                  reason_codes:
-                    type: array
-                    items:
-                      type: string
-                    description: |
-                      Why it is not accepted. `binding_already_consumed` means that
-                      the handshake was accepted before.
-                  assurance_achieved:
-                    type: string
-                    nullable: true
-                  policy_version:
-                    type: string
-                    nullable: true
-                  consumed_at:
-                    type: string
-                    format: date-time
-                    description: Only with `binding_already_consumed`.
-                  expires_at:
-                    type: string
-                    format: date-time
-                    description: Only when the binding expired during the check. `server_now` is then the time of the database.
-                  server_now:
-                    type: string
-                    format: date-time
+                $ref: '#/components/schemas/HandshakeVerdict'
+        '400':
+          description: The handshake ID is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '401':
-          description: Authentication required
-        '404':
-          description: Handshake not found
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The caller is not the initiator, the responder or a verifier, or there is no such handshake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The handshake was not accepted, or was revoked (`EP-3003`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/handshake/{handshakeId}/revoke:
     post:
       tags: [Handshake]
       summary: Revoke handshake
       description: |
-        Revoke an active handshake. Only parties to the handshake may revoke it.
+        Revokes a handshake that is still open, or that is accepted and not used
+        yet. Only parties to the handshake may revoke it.
         Revocation is terminal — the handshake cannot be reopened.
       security:
         - BearerAuth: []
       parameters:
-        - name: handshakeId
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Handshake ID
+        - $ref: '#/components/parameters/HandshakeId'
       requestBody:
         required: true
         content:
@@ -3349,6 +3587,8 @@ paths:
               properties:
                 reason:
                   type: string
+                  minLength: 1
+                  maxLength: 1000
                   description: Reason for revocation
       responses:
         '200':
@@ -3357,21 +3597,44 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [handshake_id, status, reason]
                 properties:
                   handshake_id:
                     type: string
+                    format: uuid
                   status:
                     type: string
                     enum: [revoked]
-                  revoked_at:
+                  reason:
                     type: string
-                    format: date-time
         '400':
-          description: Invalid request
+          description: '`reason` is missing or too long, the handshake ID is not a UUID, or the body is not JSON. `detail` says which.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
-          description: Authentication required
-        '404':
-          description: Handshake not found
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The caller is not a party, or there is no such handshake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The handshake was used, was not accepted, or was revoked before
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   # ===========================================================================
   # Policies
@@ -9084,6 +9347,14 @@ components:
         the session token is never returned in a JSON body.
 
   parameters:
+    HandshakeId:
+      name: handshakeId
+      in: path
+      required: true
+      description: Handshake ID
+      schema:
+        type: string
+        format: uuid
     AgentAdoptionSessionId:
       name: sessionId
       in: path
@@ -11723,6 +11994,16 @@ components:
               type: number
             escalated_to_strict:
               type: boolean
+        handshake_verified:
+          type: boolean
+          description: Extension field — present only when handshake_id was provided
+        commit_ref:
+          type: string
+          description: Extension field — ID of the commit that backs the `allow` of a gate
+          example: epc_4d5df23ad95540fda9e6bcdfb6d28160
+        _note:
+          type: string
+          description: Extension field — present when a gate denies
 
     ZKProofResponse:
       type: object
@@ -12135,12 +12416,147 @@ components:
             revocation_mechanism:
               type: string
 
+    ApiError:
+      type: object
+      description: An error of the endpoints that number their codes. `docs/api/ERROR_CODES.md` lists the codes.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, timestamp]
+          properties:
+            code:
+              type: string
+              pattern: '^EP-[0-9]{4}$'
+            message:
+              type: string
+              description: The meaning of the code
+            detail:
+              type: string
+              description: What is wrong with this request
+            timestamp:
+              type: string
+              format: date-time
+
+    Problem:
+      type: object
+      description: An error in the form of RFC 7807. `docs/api/ERRORS.md` lists the types.
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://emiliaprotocol.ai/errors/bad_request
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+          description: What is wrong with this request
+
+    HandshakeStatus:
+      type: string
+      enum: [initiated, pending_verification, verified, rejected, expired, revoked]
+      description: |
+        `initiated` until the first presentation, then `pending_verification` until
+        the verdict. `verified` is accepted. `partial` verdicts end in `rejected` too.
+
+    HandshakeParty:
+      type: object
+      required: [handshake_id, party_role, entity_ref, assurance_level, verified_status, delegation_chain]
+      properties:
+        id:
+          type: string
+          format: uuid
+        handshake_id:
+          type: string
+          format: uuid
+        party_role:
+          type: string
+          enum: [initiator, responder, verifier, delegate]
+        entity_ref:
+          type: string
+        assurance_level:
+          type: string
+          nullable: true
+          enum: [low, medium, substantial, high, null]
+        verified_status:
+          type: string
+          enum: [pending, verified, rejected, expired]
+        verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        delegation_chain:
+          type: object
+          nullable: true
+
+    HandshakeBinding:
+      type: object
+      description: |
+        What ties the verdict to one action, and until when. The members that are not
+        required are only in a stored handshake.
+      required: [handshake_id, payload_hash, nonce, expires_at, party_set_hash, context_hash, binding_hash, binding_material_version, initiator_entity_ref]
+      properties:
+        id:
+          type: string
+          format: uuid
+        handshake_id:
+          type: string
+          format: uuid
+        payload_hash:
+          type: string
+        nonce:
+          type: string
+          description: '`/verify` needs it'
+        expires_at:
+          type: string
+          format: date-time
+        party_set_hash:
+          type: string
+        context_hash:
+          type: string
+        binding_hash:
+          type: string
+        binding_material_version:
+          type: integer
+        initiator_entity_ref:
+          type: string
+        session_ref:
+          type: string
+          nullable: true
+        bound_at:
+          type: string
+          format: date-time
+        consumed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the handshake was accepted. It says nothing about its use at the gate.
+        consumed_by:
+          type: string
+          nullable: true
+        consumed_for:
+          type: string
+          nullable: true
+          example: handshake_verified:0b8f3c8e-5d1f-4e0a-9f5e-6a1f1c1f2d3e
+        action_hash:
+          type: string
+          nullable: true
+          description: Not used. See `action_hash` of the handshake.
+        policy_hash:
+          type: string
+          nullable: true
+          description: Not used. See `policy_hash` of the handshake.
+
     HandshakeResponse:
       type: object
       description: |
-        EP Handshake state including parties, presentations, binding, and result.
-        The answer that starts a handshake has no presentations and no result yet.
-      required: [handshake_id, mode, policy_id, status, action_hash, policy_hash, parties, binding]
+        A new handshake. When `idempotent` is true it is the first one with this
+        `idempotency_key`, and `policy_version_number`, `action_hash` and `policy_hash`
+        are left out: read them with `GET /api/handshake/{handshakeId}`.
+      required: [handshake_id, mode, policy_id, policy_version, status, parties, binding]
       properties:
         handshake_id:
           type: string
@@ -12150,96 +12566,330 @@ components:
         policy_id:
           type: string
           format: uuid
-        status:
+        policy_version:
           type: string
-          enum: [initiated, pending_verification, verified, rejected, expired, revoked]
+          nullable: true
+        policy_version_number:
+          type: integer
+          description: The version of the policy that the handshake is checked against
         action_hash:
           type: string
-          nullable: true
+          description: '`/verify` needs it'
         policy_hash:
           type: string
-          nullable: true
+          description: '`/verify` needs it'
+        status:
+          $ref: '#/components/schemas/HandshakeStatus'
         parties:
           type: array
           items:
-            type: object
-            required: [entity_ref, party_role, verified_status]
-            properties:
-              entity_ref:
-                type: string
-              party_role:
-                type: string
-                enum: [initiator, responder, verifier, delegate]
-              verified_status:
-                type: string
-                enum: [pending, verified, rejected, expired]
+            $ref: '#/components/schemas/HandshakeParty'
+        binding:
+          $ref: '#/components/schemas/HandshakeBinding'
+        idempotent:
+          type: boolean
+
+    HandshakeDetail:
+      type: object
+      description: The stored handshake
+      required: [handshake_id, mode, policy_id, policy_version, policy_version_number, action_hash, policy_hash, status, action_type, resource_ref, intent_ref, interaction_id, created_at, parties, presentations, binding, result]
+      properties:
+        handshake_id:
+          type: string
+          format: uuid
+        mode:
+          type: string
+        policy_id:
+          type: string
+          format: uuid
+        policy_id_legacy:
+          type: string
+        policy_version:
+          type: string
+          nullable: true
+        policy_version_number:
+          type: integer
+        action_hash:
+          type: string
+        policy_hash:
+          type: string
+        status:
+          $ref: '#/components/schemas/HandshakeStatus'
+        action_type:
+          type: string
+          nullable: true
+        resource_ref:
+          type: string
+          nullable: true
+        intent_ref:
+          type: string
+          nullable: true
+        interaction_id:
+          type: string
+          nullable: true
+        idempotency_key:
+          type: string
+          nullable: true
+        initiated_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        verified_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the handshake was accepted
+        revoked_by:
+          type: string
+          nullable: true
+        decision_ref:
+          type: string
+          nullable: true
+          description: After a revocation, the reason for it
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Not used. See `binding.expires_at`.
+        party_set_hash:
+          type: string
+          nullable: true
+          description: Not used. See `binding.party_set_hash`.
+        commit_ref:
+          type: string
+          nullable: true
+          description: Not used
+        metadata_json:
+          type: object
+        parties:
+          type: array
+          items:
+            $ref: '#/components/schemas/HandshakeParty'
         presentations:
           type: array
           items:
             $ref: '#/components/schemas/HandshakePresentationResponse'
         binding:
-          type: object
-          nullable: true
-          required: [nonce, payload_hash, expires_at, binding_hash]
-          properties:
-            nonce:
-              type: string
-            payload_hash:
-              type: string
-            expires_at:
-              type: string
-              format: date-time
-            binding_hash:
-              type: string
+          $ref: '#/components/schemas/HandshakeBinding'
         result:
           type: object
           nullable: true
+          description: The verdict. Null until there is one.
+          required: [outcome, reason_codes, assurance_achieved, evaluated_at]
           properties:
+            id:
+              type: string
+              format: uuid
+            handshake_id:
+              type: string
+              format: uuid
+            policy_version:
+              type: string
             outcome:
               type: string
-              enum: [accepted, rejected, partial, expired]
+              enum: [accepted, partial, rejected, expired]
             reason_codes:
               type: array
               items:
                 type: string
+            assurance_achieved:
+              type: string
+              nullable: true
+            decision_ref:
+              type: string
+              nullable: true
             evaluated_at:
               type: string
               format: date-time
-        interaction_id:
+            finalized_at:
+              type: string
+              format: date-time
+            binding_hash:
+              type: string
+            policy_hash:
+              type: string
+            prior_outcome:
+              type: string
+              nullable: true
+            invalidated_at:
+              type: string
+              format: date-time
+              nullable: true
+            invalidation_reason:
+              type: string
+              nullable: true
+
+    HandshakeVerdict:
+      type: object
+      required: [handshake_id, outcome, reason_codes]
+      properties:
+        handshake_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [accepted, partial, rejected, expired]
+        reason_codes:
+          type: array
+          description: |
+            Why the handshake is not accepted. `<role>` is the role of a party.
+
+            - `nonce_required`, `action_hash_required`, `policy_hash_required`,
+              `payload_hash_required`: the request lacks this value. The last one means
+              `payload`.
+            - `nonce_mismatch`, `action_hash_mismatch`, `policy_hash_mismatch`,
+              `payload_hash_mismatch`: the value is not that of the handshake.
+            - `binding_expired`: the handshake was not verified in time.
+            - `binding_already_consumed`: the handshake was accepted before.
+            - `missing_presentation_<role>`: the party has not presented.
+            - `unverified_presentation_<role>`, `issuer_revoked_<role>`: no registered
+              issuer vouches for a presentation, or its key was revoked.
+            - `policy_claims_missing_<role>`: a claim that the policy requires is missing.
+            - `assurance_not_met_<role>`, `policy_assurance_below_minimum_<role>`: the
+              party has an `assurance_level`, but an unverified presentation or a level
+              below the minimum of the policy.
+            - `delegation_chain_missing`, `delegation_chain_malformed`,
+              `delegation_missing_scope`, `delegation_out_of_scope`,
+              `delegation_missing_expiry`, `delegation_expired`: what is wrong with the
+              `delegation_chain` of the delegate.
+            - `policy_not_found`, `policy_load_failed`, `policy_version_pin_mismatch`: the
+              policy cannot be read, or has changed since the handshake began.
+          items:
+            type: string
+        assurance_achieved:
           type: string
           nullable: true
-        created_at:
+          description: The lowest `assurance_level` of the parties, if every presentation is verified
+        policy_version:
+          type: string
+          description: ID of the policy
+        consumed_at:
           type: string
           format: date-time
+          description: With `binding_already_consumed`, when the handshake was accepted
+        expires_at:
+          type: string
+          format: date-time
+        server_now:
+          type: string
+          format: date-time
+        _idempotent:
+          type: boolean
+          description: The same request was answered before, and this is that answer
 
     HandshakePresentationResponse:
       type: object
-      description: An identity presentation within a handshake.
-      required: [id, handshake_id, party_role, presentation_type, issuer_ref, issuer_status, verified, disclosure_mode]
+      description: |
+        A presentation within a handshake. `protocol_payload_hash` is only in the answer
+        to `/present`; the claims and the issuer's proof are only in the stored handshake.
+      required: [id, handshake_id, party_role, presentation_type, presentation_hash, canonical_claims_hash, disclosure_mode, actor_entity_ref, issuer_ref, issuer_status, authority_id, authority_key_digest, verified, verified_at, revocation_checked, revocation_status]
       properties:
         id:
           type: string
           format: uuid
         handshake_id:
           type: string
+          format: uuid
         party_role:
           type: string
+          enum: [initiator, responder, verifier, delegate]
         presentation_type:
           type: string
+          enum: [self_asserted, verifiable_credential, certificate, attestation, delegation_proof]
+        presentation_hash:
+          type: string
+          description: Hex SHA-256 of the JCS encoding of the claims
+        canonical_claims_hash:
+          type: string
+          description: The same for the normalized claims
+        disclosure_mode:
+          type: string
+          enum: [full, selective, commitment]
+        actor_entity_ref:
+          type: string
+          description: Entity that presented
         issuer_ref:
           type: string
           nullable: true
         issuer_status:
           type: string
-          description: Explicit issuer validation result. `authority_signature_valid` is the only proof-backed success value.
+          description: |
+            Explicit issuer validation result. `authority_signature_valid` is the only proof-backed success value.
+            The others are `self_asserted` without an `issuer_ref`; `issuer_proof_missing` and
+            `issuer_proof_invalid`; `authority_not_found`, `authority_revoked`,
+            `authority_expired` and `authority_not_yet_valid` for the issuer's key; and values
+            ending in `_at_write` if the key changed in the meantime.
+        authority_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The registered issuer
+        authority_key_digest:
+          type: string
+          nullable: true
         verified:
           type: boolean
           description: True only after issuer-proof verification and the transactional authority recheck both succeed.
-        disclosure_mode:
+        verified_at:
           type: string
-          enum: [full, selective, commitment]
+          format: date-time
+          nullable: true
+        revocation_checked:
+          type: boolean
+        revocation_status:
+          type: string
+          description: Status of the issuer's key. `not_applicable` without an `issuer_ref`, and `good` if the presentation is verified.
+        protocol_payload_hash:
+          type: string
+        raw_claims:
+          type: object
+          nullable: true
+        normalized_claims:
+          type: object
+          nullable: true
+          description: The claims that a policy can require, under their canonical names
+        issuer_proof:
+          type: object
+          nullable: true
+        issuer_proof_digest:
+          type: string
+          nullable: true
+        issuer_proof_statement:
+          type: object
+          nullable: true
+          description: What the issuer signed
 
   responses:
+    Unauthenticated:
+      description: Missing or invalid API key (`EP-1001`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: The body is too large
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: Too many requests. Try again after `retry_after` seconds.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, limit, window_seconds, retry_after]
+            properties:
+              error:
+                type: string
+              limit:
+                type: integer
+              window_seconds:
+                type: integer
+              retry_after:
+                type: integer
     ApprovalProblem:
       description: EP-APPROVAL-v1 request or polling problem
       content:

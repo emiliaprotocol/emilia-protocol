@@ -46,7 +46,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { data, error } = await query;
     if (error) {
       logger.error('handshake-policies list error:', error);
-      return epError(EP_ERROR_CODES.INTERNAL, error.message);
+      return epError(EP_ERROR_CODES.INTERNAL);
     }
 
     return NextResponse.json({

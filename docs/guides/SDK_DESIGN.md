@@ -19,7 +19,7 @@ HTTP, authentication, and error handling behind a clean TypeScript API.
 import { EmiliaProtocol } from '@emilia-protocol/sdk';
 
 const ep = new EmiliaProtocol({
-  endpoint: 'https://emiliaprotocol.ai',
+  endpoint: 'https://www.emiliaprotocol.ai',
   apiKey: 'ep_live_...',
 });
 

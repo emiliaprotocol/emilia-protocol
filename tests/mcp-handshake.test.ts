@@ -22,7 +22,11 @@ const of = (table: string, handshake_id: string) => tables[table].filter((row) =
 Object.assign(functions, {
   create_handshake_atomic(args) {
     const handshake_id = crypto.randomUUID();
-    add('handshakes', { handshake_id, mode: args.p_mode, policy_id: args.p_policy_id, policy_version_number: args.p_policy_version_number, action_hash: args.p_action_hash, policy_hash: args.p_policy_hash, status: 'initiated' });
+    add('handshakes', {
+      handshake_id, mode: args.p_mode, policy_id: args.p_policy_id, policy_version: args.p_policy_version, policy_version_number: args.p_policy_version_number,
+      action_type: args.p_action_type, resource_ref: args.p_resource_ref, intent_ref: args.p_intent_ref, interaction_id: args.p_interaction_id,
+      action_hash: args.p_action_hash, policy_hash: args.p_policy_hash, status: 'initiated',
+    });
     add('handshake_parties', ...args.p_parties.map((party: object) => ({ ...party, handshake_id, verified_status: 'pending' })));
     add('handshake_bindings', { ...args.p_binding, handshake_id, consumed_at: null });
     return { data: { handshake_id }, error: null };
@@ -30,7 +34,7 @@ Object.assign(functions, {
   present_handshake_writes(args) {
     // The columns have the names of the arguments, without "p_".
     const row = Object.fromEntries(Object.entries(args).map(([name, value]) => [name.slice(2), value]));
-    add('handshake_presentations', { id: crypto.randomUUID(), ...row });
+    add('handshake_presentations', { id: crypto.randomUUID(), ...row, verified_at: args.p_verified ? new Date().toISOString() : null });
     of('handshakes', args.p_handshake_id)[0].status = 'pending_verification';
     return { data: of('handshake_presentations', args.p_handshake_id).at(-1), error: null };
   },
@@ -43,7 +47,10 @@ Object.assign(functions, {
     const [handshake] = of('handshakes', args.p_handshake_id);
     if (!['initiated', 'pending_verification'].includes(handshake.status)) return { data: null, error: { code: 'P0004', message: 'INVALID_STATE_TRANSITION' } };
     handshake.status = args.p_new_status;
-    add('handshake_results', { handshake_id: args.p_handshake_id, outcome: args.p_outcome, reason_codes: args.p_reason_codes });
+    add('handshake_results', {
+      handshake_id: args.p_handshake_id, outcome: args.p_outcome, reason_codes: args.p_reason_codes,
+      assurance_achieved: args.p_assurance_achieved, evaluated_at: new Date().toISOString(),
+    });
     if (args.p_consume_binding) of('handshake_bindings', args.p_handshake_id)[0].consumed_at = new Date().toISOString();
     return { data: { ok: true }, error: null };
   },
