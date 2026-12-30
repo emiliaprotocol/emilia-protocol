@@ -404,7 +404,10 @@ paths:
                 value_usd:
                   type: number
                   minimum: 0
-                  description: Value of the transaction in US dollars. Required under a delegation that has a `max_value_usd`.
+                  description: |
+                    Value of the transaction in US dollars. Required under a delegation that
+                    has a `max_value_usd`. Only this value is compared with that limit, not
+                    amounts in `scope` or `context`.
                 delegation_id:
                   type: string
                   description: Delegation under which the caller acts for `entity_id`
@@ -2291,7 +2294,8 @@ paths:
                     allows only actions of no value. A request under a limited
                     delegation has to state its value, to the trust gate as `value_usd`
                     and to commit issuance as `max_value_usd`. Without a value, or with a
-                    higher one, it is refused.
+                    higher one, it is refused. Only those two fields are limited: amounts
+                    in `scope`, `context` or elsewhere are not compared with the limit.
                 expires_at:
                   type: string
                   format: date-time
@@ -2843,6 +2847,10 @@ paths:
                   type: string
                 principal_id:
                   type: string
+                  description: |
+                    For whom the entity acts, as the caller states it. It is recorded in
+                    the signed commit and not checked, so it is not an authorization by
+                    that principal.
                 counterparty_entity_id:
                   type: string
                 delegation_id:
@@ -2852,7 +2860,11 @@ paths:
                   description: What the commit authorizes
                 max_value_usd:
                   type: number
-                  description: Advisory only — informs policy evaluation. EP does not enforce monetary value.
+                  description: |
+                    Value the commit covers in US dollars. Under a delegation that has a
+                    `max_value_usd` it is required and may not be higher; only this value
+                    is compared with that limit, not amounts in `scope` or `context`.
+                    Executing the action is not controlled by this endpoint.
                 context:
                   type: object
                 policy:
