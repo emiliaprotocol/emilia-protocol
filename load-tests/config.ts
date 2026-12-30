@@ -176,16 +176,33 @@ export function epGet(path) {
 }
 
 /**
- * Create a handshake via the API and return { id, response }.
- * Throws descriptive error string if creation fails.
+ * Create a handshake via the API and return { id, verification, response, error }.
+ * `verification` is the body that verifies it. That works once: every outcome
+ * closes the handshake.
  */
 export function createHandshake(overrides = {}) {
-  const res = epPost('/api/handshake', makeHandshakePayload(overrides));
+  const request = makeHandshakePayload(overrides);
+  const res = epPost('/api/handshake', request);
   if (res.status !== 201) {
-    return { id: null, response: res, error: `create failed: ${res.status}` };
+    return { id: null, verification: null, response: res, error: `create failed: ${res.status}` };
   }
   const body = res.json();
-  return { id: body.handshake_id || body.id || body.handshakeId, response: res, error: null };
+  return { id: body.handshake_id, verification: verificationOf(body, request.payload), response: res, error: null };
+}
+
+/**
+ * The body that verifies a handshake. Without one of these values the service
+ * rejects the handshake for good.
+ * @param {Record<string, *>} handshake - the answer to POST /api/handshake
+ * @param {Record<string, *>} payload - the payload it was started with
+ */
+export function verificationOf(handshake, payload) {
+  return {
+    nonce: handshake.binding.nonce,
+    action_hash: handshake.action_hash,
+    policy_hash: handshake.policy_hash,
+    payload,
+  };
 }
 
 /**
@@ -202,11 +219,21 @@ export function presentBothParties(handshakeId) {
 }
 
 /**
- * Verify a handshake and return the response.
- * @param {string} handshakeId
+ * Verify a handshake that createHandshake() returned, and return the response.
+ * @param {{ id: string, verification: Record<string, *> }} handshake
  */
-export function verifyHandshake(handshakeId) {
-  return epPost(`/api/handshake/${handshakeId}/verify`, {});
+export function verifyHandshake({ id, verification }) {
+  return epPost(`/api/handshake/${id}/verify`, verification);
+}
+
+/**
+ * Did this very request get the handshake accepted? A rejection is a 200, too, and
+ * so is a repeated request, which gets the first answer again with `_idempotent`.
+ */
+export function wasAccepted(res) {
+  if (res.status !== 200) return false;
+  const { outcome, _idempotent } = res.json();
+  return outcome === 'accepted' && !_idempotent;
 }
 
 /**

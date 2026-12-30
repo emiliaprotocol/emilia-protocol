@@ -207,7 +207,7 @@
       "GET /api/identity/lineage/{entityId}": "Entity identity lineage",
       "GET /api/identity/principal/{principalId}": "Principal identity details",
       "GET /api/identity/principal/{principalId}/agents": "Agents under a principal",
-      "POST /api/identity/principal/{principalId}/delegation-judgment": "Principal delegation authority"
+      "GET /api/identity/principal/{principalId}/delegation-judgment": "Principal delegation authority"
     },
     "score_legacy": {
       "GET /api/score/{entityId}": "Legacy compatibility score (DEPRECATED, see Section 20)",
@@ -219,7 +219,7 @@
       "GET /api/policies": "List available trust policies",
       "GET /api/stats": "Protocol statistics",
       "GET /api/leaderboard": "Entity leaderboard",
-      "POST /api/verify/{receiptId}": "Verify a receipt",
+      "GET /api/verify/{receiptId}": "Verify a receipt",
       "POST /api/blockchain/anchor": "Blockchain anchoring",
       "POST /api/operators/apply": "Apply as an operator"
     }
@@ -267,12 +267,15 @@
   ],
   "handshake": {
     "modes": ["basic", "mutual", "selective", "delegated"],
-    "statuses": ["pending", "verified", "failed", "expired"],
+    "statuses": ["initiated", "pending_verification", "verified", "rejected", "expired", "revoked"],
     "endpoints": {
-      "POST /api/handshake/initiate": "Initiate a handshake with a counterparty",
-      "POST /api/handshake/respond": "Respond to a handshake challenge",
-      "POST /api/handshake/verify": "Verify a completed handshake",
-      "GET /api/handshake/{handshakeId}": "Get handshake details and outcome"
+      "GET /api/handshake-policies": "List the handshake policies, with the policy_id to start with",
+      "POST /api/handshake": "Initiate a handshake with a counterparty",
+      "GET /api/handshake": "List your handshakes",
+      "GET /api/handshake/{handshakeId}": "Get handshake details and outcome",
+      "POST /api/handshake/{handshakeId}/present": "Add a party's identity presentation",
+      "POST /api/handshake/{handshakeId}/verify": "Verify the handshake against its policy, once",
+      "POST /api/handshake/{handshakeId}/revoke": "Revoke the handshake"
     }
   }
 }

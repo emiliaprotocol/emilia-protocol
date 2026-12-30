@@ -19,6 +19,7 @@ import {
   createHandshake,
   presentBothParties,
   verifyHandshake,
+  wasAccepted,
   makeChallengePayload,
   makeAttestationPayload,
   makeConsumePayload,
@@ -56,22 +57,22 @@ export function setup(): any {
   console.log('Setup: creating a single signoff for concurrent abuse test...');
 
   // Create handshake
-  const { id: hsId, error: hsErr } = createHandshake();
-  if (hsErr) {
-    throw new Error(`Setup: handshake creation failed: ${hsErr}`);
+  const handshake = createHandshake();
+  if (handshake.error) {
+    throw new Error(`Setup: handshake creation failed: ${handshake.error}`);
   }
 
   // Present
-  presentBothParties(hsId);
+  presentBothParties(handshake.id);
 
   // Verify
-  const verifyRes = verifyHandshake(hsId);
-  if (verifyRes.status !== 200) {
-    throw new Error(`Setup: verify failed: ${verifyRes.status}`);
+  const verifyRes = verifyHandshake(handshake);
+  if (!wasAccepted(verifyRes)) {
+    throw new Error(`Setup: verify failed: ${verifyRes.status} ${JSON.stringify(verifyRes.json())}`);
   }
 
   // Issue challenge
-  const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(hsId));
+  const challengeRes = epPost('/api/signoff/challenge', makeChallengePayload(handshake.id));
   if (challengeRes.status !== 201) {
     throw new Error(`Setup: challenge failed: ${challengeRes.status}`);
   }

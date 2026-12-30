@@ -9,11 +9,12 @@
  *
  *   Scenario A — Single-binding concurrent race (adversarial)
  *     100 VUs all call verify on the same binding simultaneously.
- *     Expected: exactly 1 succeeds (201), rest get binding_already_consumed (409).
+ *     Expected: exactly 1 is accepted, the rest learn that it is used up: 409, or
+ *     200 with binding_already_consumed, or with the first answer again (_idempotent).
  *     Validates: FOR UPDATE serialization is correct and fast.
  *
  *   Scenario B — Distinct-binding sustained verify load
- *     50 VUs each working on independent bindings for 2 minutes.
+ *     50 VUs for 2 minutes, each verification on a binding of its own.
  *     Expected: p95 < 1,000ms, p99 < 2,000ms, error rate < 1%.
  *     Validates: no pathological lock wait accumulation under normal load.
  *
@@ -36,7 +37,7 @@
 import { check, sleep } from 'k6';
 import { Counter, Rate, Trend } from 'k6/metrics';
 import http from 'k6/http';
-import { BASE_URL, HEADERS, SLO, createHandshake, presentBothParties, verifyHandshake, } from './config.js';
+import { BASE_URL, HEADERS, SLO, createHandshake, presentBothParties, verifyHandshake, wasAccepted, } from './config.js';
 // ── Custom metrics ───────────────────────────────────────────────────────────
 // Scenario A — concurrent single-binding race
 const raceSuccess = new Counter('ep_lock_race_success_201');
@@ -104,88 +105,63 @@ export const options = {
         ep_lock_contention_verify_ms: ['p(99)<3000'],
     },
 };
-// ── Scenario A Setup — create one binding for all VUs to race ────────────────
-export function setup() {
-    console.log('[setup] Creating shared binding for Scenario A race...');
-    const { id: hsId, error } = createHandshake();
+// ── Setup: the bindings of scenarios A and C, one each for all VUs to race ──
+/** A handshake in which both parties have presented. Verifying it is the race. */
+function readyHandshake() {
+    const { id, verification, error } = createHandshake();
     if (error)
-        throw new Error(`[setup] handshake create failed: ${error}`);
-    presentBothParties(hsId);
-    // Verify once to put it in verified state (NOT consuming it yet)
-    // We need the handshake in pending_verification state for all VUs to race verify
-    // So we stop after present — verify is the step each VU races on.
-    console.log(`[setup] Shared handshake ID: ${hsId}`);
-    // Also create a pool of independent bindings for Scenario B & C
-    const pool = [];
-    const poolSize = 55; // 50 VUs × buffer
-    console.log(`[setup] Creating ${poolSize} independent bindings for Scenario B...`);
-    for (let i = 0; i < poolSize; i++) {
-        const { id, error: err } = createHandshake();
-        if (!err) {
-            presentBothParties(id);
-            pool.push(id);
-        }
-        if (i % 10 === 0)
-            console.log(`[setup] Created ${i}/${poolSize}...`);
-    }
-    // Contention binding for Scenario C (separate from A so states don't collide)
-    const { id: contentionId, error: cErr } = createHandshake();
-    if (cErr)
-        throw new Error(`[setup] contention handshake failed: ${cErr}`);
-    presentBothParties(contentionId);
-    console.log('[setup] Done.');
-    return { raceHsId: hsId, pool, contentionId };
+        throw new Error(`handshake create failed: ${error}`);
+    presentBothParties(id);
+    return { id, verification };
+}
+export function setup() {
+    return { race: readyHandshake(), contention: readyHandshake() };
 }
 // ── Scenario A: 100 VUs race to verify one binding ──────────────────────────
-/** @typedef {{ raceHsId: string, pool: string[], contentionId: string }} SetupData */
+/** @typedef {{ race: Handshake, contention: Handshake }} SetupData */
+/** @typedef {{ id: string, verification: Record<string, *> }} Handshake */
 /** @param {SetupData} data */
 export function scenarioA(data) {
-    const res = verifyHandshake(data.raceHsId);
-    const ok = res.status === 200 || res.status === 201;
-    const consumed = res.status === 409;
-    const other = !ok && !consumed;
-    raceSuccess.add(ok ? 1 : 0);
-    raceConsumed.add(consumed ? 1 : 0);
+    const res = verifyHandshake(data.race);
+    const won = wasAccepted(res);
+    const other = res.status !== 200 && res.status !== 409;
+    raceSuccess.add(won ? 1 : 0);
+    raceConsumed.add(won || other ? 0 : 1);
     raceOtherError.add(other ? 1 : 0);
     raceErrorRate.add(other ? 1 : 0);
     check(res, {
         'race: status is 200 or 409': (r) => r.status === 200 || r.status === 409,
         'race: no 5xx errors': (r) => r.status < 500,
     });
-    // Exactly one VU should see a non-409 response (the winner)
-    if (ok) {
+    // Exactly one VU gets the handshake accepted (the winner)
+    if (won) {
         console.log(`[A] Winner VU ${__VU}: verify succeeded in ${res.timings.duration.toFixed(0)}ms`);
     }
 }
 // ── Scenario B: 50 VUs verify independent bindings ──────────────────────────
-let _poolIndex = 0;
-/** @param {SetupData} data */
-export function scenarioB(data) {
-    // Each VU picks a binding from the pool — round-robin with modulo
-    const idx = (__VU + __ITER) % data.pool.length;
-    const hsId = data.pool[idx];
+export function scenarioB() {
+    const handshake = readyHandshake();
     const start = Date.now();
-    const res = verifyHandshake(hsId);
+    const res = verifyHandshake(handshake);
     const duration = Date.now() - start;
     sustainedVerifyLatency.add(duration);
-    sustainedErrors.add(res.status >= 400 ? 1 : 0);
+    sustainedErrors.add(wasAccepted(res) ? 0 : 1);
     check(res, {
-        'sustained: status 2xx or 409': (r) => r.status < 500,
+        'sustained: accepted': wasAccepted,
         'sustained: latency < 2000ms': () => duration < 2000,
     });
-    // Small jitter to avoid thundering herd on pool bindings
+    // Small jitter to avoid thundering herd
     sleep(Math.random() * 0.5);
 }
 // ── Scenario C: 10 VUs × 10 races on same contention binding ────────────────
 /** @param {SetupData} data */
 export function scenarioC(data) {
-    const res = verifyHandshake(data.contentionId);
+    const res = verifyHandshake(data.contention);
     const duration = res.timings.duration;
     contentionVerifyLatency.add(duration);
-    const ok = res.status === 200 || res.status === 201;
-    const consumed = res.status === 409;
-    contentionSuccess.add(ok ? 1 : 0);
-    contentionConsumed.add(consumed ? 1 : 0);
+    const won = wasAccepted(res);
+    contentionSuccess.add(won ? 1 : 0);
+    contentionConsumed.add(!won && (res.status === 200 || res.status === 409) ? 1 : 0);
     check(res, {
         'contention: status 200 or 409': (r) => r.status === 200 || r.status === 409,
         'contention: latency < 3000ms (contention ceiling)': () => duration < 3000,
@@ -195,12 +171,11 @@ export function scenarioC(data) {
 /** @param {SetupData} data */
 export function teardown(data) {
     console.log('=== Binding Lock Contention Test Summary ===');
-    console.log(`Scenario A — race binding: ${data.raceHsId}`);
+    console.log(`Scenario A — race binding: ${data.race.id}`);
     console.log(`  Race success (winner): ${raceSuccess.name}`);
     console.log(`  Already consumed (expected): ${raceConsumed.name}`);
     console.log(`  Other errors (should be ~0): ${raceOtherError.name}`);
-    console.log(`Scenario B — pool size: ${data.pool.length}`);
-    console.log(`Scenario C — contention binding: ${data.contentionId}`);
+    console.log(`Scenario C — contention binding: ${data.contention.id}`);
     console.log('');
     console.log('Alert baselines from this run (update OBSERVABILITY.md if significantly different):');
     console.log('  verify_handshake p99 under NO contention  → ep_lock_sustained_verify_ms[p99]');

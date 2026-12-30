@@ -3,6 +3,10 @@
 > **One-liner**: The EP SDK lets you add trust decisions to any workflow in 5
 > lines of code.
 
+> **This is a design, not the published package.** `@emilia-protocol/sdk` exports
+> `EPClient`, which has no handshake methods. Call the handshake endpoints
+> directly for now: see [QUICK_START_INTEGRATION.md](QUICK_START_INTEGRATION.md).
+
 This document defines the minimal SDK surface for integrating with the
 EMILIA Protocol. The SDK wraps the protocol-essential endpoints and hides
 HTTP, authentication, and error handling behind a clean TypeScript API.
@@ -25,7 +29,7 @@ const policies = await ep.listPolicies();
 // 2. Initiate a handshake
 const handshake = await ep.initiateHandshake({
   mode: 'mutual',
-  policyId: 'standard',
+  policyId: handshakePolicyId, // a policy_id from GET /api/handshake-policies
   parties: [
     { entityRef: 'my-agent', role: 'initiator' },
     { entityRef: 'counterparty', role: 'responder' },
@@ -35,13 +39,13 @@ const handshake = await ep.initiateHandshake({
 // 3. Present credentials
 await ep.present(handshake.id, {
   partyRole: 'initiator',
-  presentationType: 'ep_trust_profile',
-  claims: { entityId: 'my-agent', entityType: 'agent' },
+  presentationType: 'self_asserted',
+  claims: { legal_entity: 'Example Ltd' },
 });
 
-// 4. Verify the handshake
-const result = await ep.verify(handshake.id);
-// result.result === 'accepted' | 'rejected' | 'partial'
+// 4. Verify the handshake, once both parties have presented
+const result = await ep.verify(handshake);
+// result.outcome === 'accepted' | 'rejected' | 'partial' | 'expired'
 
 // 5. Gate the action
 const gate = await ep.gate({
@@ -89,13 +93,13 @@ const policies = await ep.listPolicies();
 
 ```typescript
 const hs = await ep.initiateHandshake({
-  mode: 'mutual' | 'one-way' | 'delegated',
-  policyId: string,
-  parties: Array<{ entityRef: string; role: 'initiator' | 'responder' }>,
-  binding?: object,        // Optional binding constraints
+  mode: 'basic' | 'mutual' | 'selective' | 'delegated',
+  policyId: string,        // UUID of a handshake policy
+  parties: Array<{ entityRef: string; role: 'initiator' | 'responder' | 'verifier' | 'delegate' }>,
+  payload?: object,        // Optional payload to bind
   interactionId?: string,  // Optional external reference
 });
-// Returns: { id, status, mode, policyId, parties, createdAt }
+// Returns: { id, status, mode, policyId, parties, nonce, actionHash, policyHash, payload }
 ```
 
 ### `present(handshakeId, params): Promise<Presentation>`
@@ -103,20 +107,29 @@ const hs = await ep.initiateHandshake({
 ```typescript
 await ep.present(handshakeId, {
   partyRole: string,
-  presentationType: 'ep_trust_profile' | 'verifiable_credential' | 'attestation',
+  presentationType: 'self_asserted' | 'verifiable_credential' | 'certificate' | 'attestation' | 'delegation_proof',
   claims: object,
   issuerRef?: string,
-  disclosureMode?: 'full' | 'selective' | 'zk',
+  issuerProof?: object,    // Without it the presentation is not verified
+  disclosureMode?: 'full' | 'selective' | 'commitment',
 });
-// Returns: { presentationId, partyRole, status, createdAt }
+// Returns: { id, partyRole, issuerStatus, verified }
 ```
 
-### `verify(handshakeId): Promise<VerifyResult>`
+The service keeps these claims and drops others: `legal_entity`, `legal_name`,
+`authorized_signer`, `sanctions_screened`, `aml_verified`, `kyc_verified`,
+`role_authority`, `delegation_proof`.
+
+### `verify(handshake): Promise<VerifyResult>`
 
 ```typescript
-const result = await ep.verify(handshakeId);
-// Returns: { handshakeId, result: 'accepted'|'rejected'|'partial', reasonCodes, evaluatedAt }
+const result = await ep.verify(handshake);
+// Returns: { handshakeId, outcome: 'accepted'|'rejected'|'partial'|'expired', reasonCodes, assuranceAchieved }
 ```
+
+It takes the handshake as `initiateHandshake()` returned it, because the service
+wants the nonce, both hashes and the payload. **It works once:** every outcome
+closes the handshake, and a missing value rejects it for good.
 
 ### `gate(params): Promise<GateDecision>`
 
@@ -215,11 +228,11 @@ async function protectedAction(counterpartyId: string) {
 When mutual identity verification is required before the trust decision.
 
 ```typescript
-async function mutualTrustFlow(myEntity: string, counterparty: string) {
+async function mutualTrustFlow(myEntity: string, counterparty: string, handshakePolicyId: string) {
   // Initiate
   const hs = await ep.initiateHandshake({
     mode: 'mutual',
-    policyId: 'strict',
+    policyId: handshakePolicyId,
     parties: [
       { entityRef: myEntity, role: 'initiator' },
       { entityRef: counterparty, role: 'responder' },
@@ -229,15 +242,15 @@ async function mutualTrustFlow(myEntity: string, counterparty: string) {
   // Present (both sides)
   await ep.present(hs.id, {
     partyRole: 'initiator',
-    presentationType: 'ep_trust_profile',
-    claims: { entityId: myEntity },
+    presentationType: 'self_asserted',
+    claims: { legal_entity: 'Example Ltd' },
   });
   // ... responder presents via their own SDK instance ...
 
   // Verify
-  const result = await ep.verify(hs.id);
-  if (result.result !== 'accepted') {
-    throw new Error(`Handshake ${result.result}: ${result.reasonCodes.join(', ')}`);
+  const result = await ep.verify(hs);
+  if (result.outcome !== 'accepted') {
+    throw new Error(`Handshake ${result.outcome}: ${result.reasonCodes.join(', ')}`);
   }
 
   // Gate with handshake binding

@@ -41,6 +41,9 @@
   set, an API key that creates receipts for another organization or environment is refused
   (`audience_mismatch`), and so is a receipt that names nobody (`audience_missing`), before
   anybody is asked to approve.
+- Report only what the guard saw after a tool ran: which tool, on which payload, and the
+  amount in it. The report also repeated every other approved value, such as the policy, as
+  if it had been observed.
 - What to change: nothing. Without the setting the guard works as before.
 
 ## 0.2.2 (2026-09-13)

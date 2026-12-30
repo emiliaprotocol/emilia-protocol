@@ -85,8 +85,14 @@ def test_allow_executes_and_records_receipt():
     assert fake.gate_calls[0]["target"].startswith("transfer_funds#")
     assert fake.gate_calls[0]["amount"] == 82000.0
     assert [r.receipt_id for r in fake.attest_calls] == ["tr_ok"]
-    assert fake.attest_observations[0]["target_resource_id"] == fake.gate_calls[0]["target"]
-    assert fake.attest_observations[0]["amount"] == 82000.0
+    # Nothing else: the guard did not see it, so it may not report it as observed.
+    assert fake.attest_observations == [
+        {
+            "action_type": fake.gate_calls[0]["action_type"],
+            "target_resource_id": fake.gate_calls[0]["target"],
+            "amount": 82000.0,
+        }
+    ]
 
 
 def test_deny_blocks_execution_and_reports_to_model():
