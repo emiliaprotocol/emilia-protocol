@@ -572,7 +572,11 @@ offline historical verification; trusted timestamp evidence is still required
 when a deployment needs to prove when a receipt was actually created.
 `evaluateReliance` treats its `input.now` as the authoritative decision clock
 and forwards that exact instant into receipt verification; callers do not need,
-and cannot use, a separate `opts.now` to weaken the temporal check.
+and cannot use, a separate `opts.now` to weaken the temporal check. Under a
+profile that requires one-time use, `evaluateReliance` asks the relying party's
+`isConsumed(key)` about the receipt and about every signed approval in it, and
+returns the keys to mark as used in `consumption_keys`; see
+[the kernel specification](../../docs/EP-RELIANCE-KERNEL-SPEC.md#what-the-consumption-lookup-is-asked).
 
 For a current reliance decision, set `verificationMode: 'current'` and pass the
 relying party's trusted `now`. Current mode requires every signing key to remain

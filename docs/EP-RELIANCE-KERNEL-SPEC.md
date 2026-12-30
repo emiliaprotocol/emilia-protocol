@@ -63,7 +63,7 @@ refusal:
 | `do_not_rely_amount_exceeded` | The amount exceeds the authority ceiling (or is in an unprovable currency). |
 | `do_not_rely_policy_mismatch` | The action policy hash is not on the accepted list (or the authority pins a different policy). |
 | `do_not_rely_stale_revocation` | The revocation check is older than the pinned freshness bound. |
-| `do_not_rely_already_consumed` | The one-time authorization has already been consumed. |
+| `do_not_rely_already_consumed` | The receipt, or an approval it is built around, has already been used, or that cannot be ruled out. |
 | `do_not_rely_registry_unavailable` | The authority registry key is not pinned / the registry head is stale or equivocates. |
 
 ## Two invariants the composition enforces
@@ -120,15 +120,59 @@ bare timestamp is not evidence.
 
 An unconsumed claim is inherently relying-party state, not portable presenter
 evidence. When a profile requires `consumption_proof`, the kernel requires a
-synchronous `isConsumed({ receipt_id, action_hash })` callback owned by the
-relying party. Missing, throwing, asynchronous, or indeterminate lookups refuse.
-A presenter can prove that a receipt *was* consumed; it cannot prove the
-negative by sending `{ consumed: false }`.
+synchronous `isConsumed(key)` callback owned by the relying party. Missing,
+throwing, asynchronous, or indeterminate lookups refuse. A presenter can prove
+that a receipt *was* consumed; it cannot prove the negative by sending
+`{ consumed: false }`.
 
 All cryptographic verification remains offline. The decision core has no
 network client and follows a fixed precedence, but profiles that require
 one-time-use necessarily inject the relying party's local consumption-state
 lookup. That trust boundary is explicit rather than hidden in the packet.
+
+### What the consumption lookup is asked
+
+"Was this used before?" is a question about what a human signed. The kernel asks
+it once about the receipt and once about every approval it counts, and it relies
+only when each answer is `false`:
+
+| Question | Key |
+|---|---|
+| The receipt | `{ receipt_id, action_hash }` |
+| Each counted approval | `{ approval_id, action_hash, nonce?, authorization_instance? }` |
+
+- `approval_id` is `sha256:` and the hex digest of the canonical Authorization
+  Context, the digest the approver's key signed. `nonce` and
+  `authorization_instance` are members of that context, passed on as signed and
+  left out where the context has none.
+- Counted approvals are the verified approvals in the receipt and, where a quorum
+  satisfied the assurance requirement, the approvals of its members. A signed
+  denial is not an approval and is not asked about.
+- The approval question carries no `receipt_id`. Whoever assembles a receipt
+  chooses that id and can put one approval into many receipts, so an answer that
+  depended on it would let one approval be used once per receipt. A relying party
+  that remembers the keys it was given refuses the second receipt.
+- Do not key on `action_hash` alone. The same people may approve an identical
+  action again, and that is a new approval with a new `approval_id`.
+
+A `rely` verdict under such a profile returns the same keys in
+`consumption_keys`. The callback only reads. Before acting, the relying party
+reserves **all** of these keys in one atomic step in its own store, and treats a
+failure to reserve any of them as a refusal:
+
+```js
+const verdict = evaluateReliance(packet, {
+  ...pins,
+  isConsumed: (key) => store.has(JSON.stringify(key)),
+});
+if (verdict.rely && !store.reserveAll(verdict.consumption_keys.map((k) => JSON.stringify(k)))) {
+  // Somebody else used the receipt or one of its approvals in the meantime.
+}
+```
+
+A callback written for the receipt question alone keeps working, but gives no
+protection against a second receipt around the same approval until it looks at
+`approval_id` too.
 
 ## Runtime enforcement
 
@@ -138,7 +182,10 @@ the decision to a tamper-evident evidence log, and — on anything other than
 `rely` — returns a machine-readable refusal (HTTP 428, the same Receipt-Required
 status the Gate uses) naming the closed verdict and the required evidence. It
 never re-derives a verdict; it enforces the one the pure verifier computed. A
-strict evidence-log failure denies.
+strict evidence-log failure denies. When the profile requires one-time use, an
+allowed check returns `consumption_keys` and writes them to the log entry. The
+wrapper reads consumption state and does not write it: the caller reserves those
+keys before the action.
 
 ## Verified vs. accepted
 

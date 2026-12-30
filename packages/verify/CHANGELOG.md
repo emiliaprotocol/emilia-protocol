@@ -50,6 +50,24 @@ This package follows [Semantic Versioning](https://semver.org/).
   the digest and the nonce. The Python and Go verifiers have no such options on
   the trust receipt check.
 
+### Security: one human approval is relied on once
+
+- When a profile requires `consumption_proof`, `evaluateReliance` asks
+  `isConsumed` about the receipt (`{ receipt_id, action_hash }`, as before) and
+  then once about every approval it counts:
+  `{ approval_id, action_hash, nonce?, authorization_instance? }`. `approval_id`
+  is the digest of the signed Authorization Context. The question about an
+  approval carries no receipt id, so a relying party that remembers the keys it
+  was given refuses a second receipt built around the same approval. Members of
+  a counted quorum are asked about as well.
+- A `rely` verdict under such a profile returns `consumption_keys`, everything
+  the relying party has to mark as used.
+- What to change: let `isConsumed` look up the whole key it is given (or its
+  `approval_id`), and before acting reserve all `consumption_keys` in one atomic
+  step. A callback that answers `false` for every key keeps working. A callback
+  that throws for a key without `receipt_id` now refuses until it handles
+  approval keys. Stored `{ receipt_id, action_hash }` keys stay valid.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

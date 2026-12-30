@@ -6,6 +6,17 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: the reliance kernel names every approval that is used up
+
+- `createRelianceKernel().check()` returns `consumption_keys` with an allowed
+  verdict when the profile requires one-time use, and writes them to the evidence
+  log: the receipt, and every approval a human signed for it. `isConsumed` is
+  asked about each of them, so one approval in a second receipt is refused.
+- What to change: `isConsumed` looks up the whole key it is given, and the caller
+  reserves all `consumption_keys` in one atomic step before the action; see
+  `docs/EP-RELIANCE-KERNEL-SPEC.md`. This needs the `@emilia-protocol/verify`
+  release that carries the same change.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - Embedded approver keys, re-performed evidence, range-proof receipts and the
