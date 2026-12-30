@@ -124,6 +124,27 @@ add('accept_null_anchor', 'anchor: null means that the receipt has no anchor', t
     add('reject_v2_anchor_that_does_not_reach_its_root', 'The leaf of the v2 anchor belongs to this receipt, but its proof leads to another root', false, 'tampered_anchor', KEY.pub, receipt(payload, { anchor: { alg: 'EP-MERKLE-v2', leaf_hash: own, merkle_proof: [{ hash: siblings[0], position: 'right' }], merkle_root: branchV2(own, siblings[1]) } }));
     add('reject_v2_anchor_with_21_steps', 'Every step of the v2 proof is right, but there are 21 of them and the format allows 20', false, 'anchor_too_long', KEY.pub, receipt(payload, { anchor: { alg: 'EP-MERKLE-v2', leaf_hash: own, merkle_proof: siblings.map((hash) => ({ hash, position: 'right' })), merkle_root: siblings.reduce(branchV2, own) } }));
 }
+// `position` decides the order of the two children of a branch, and they are hashed
+// as hex text. accept_with_merkle_anchor_v2 cannot show the order: its one sibling
+// is on the right and also sorts last, so a verifier that sorts the pair passes it.
+{
+    const payload = { receipt_id: 'tr_v2_two_steps', issuer: 'ep:demo' };
+    const own = leafV2(canon(payload));
+    const proof = [
+        { hash: sha('ep-sibling-v2-left'), position: 'left' },
+        { hash: sha('ep-sibling-v2-right'), position: 'right' },
+    ];
+    const fold = (branch) => proof.reduce((node, { hash, position }) => (position === 'left' ? branch(hash, node) : branch(node, hash)), own);
+    const sorted = (branch) => (left, right) => (left < right ? branch(left, right) : branch(right, left));
+    const rawBytes = (left, right) => shaBytes(Buffer.concat([Buffer.from([0x01]), Buffer.from(left, 'hex'), Buffer.from(right, 'hex')]));
+    const root = fold(branchV2);
+    // The vector is worth something only while no other reading gives the same root.
+    const otherReadings = [hashPair, sorted(branchV2), rawBytes, sorted(rawBytes), (left, right) => branchV2(right, left)].map(fold);
+    if (proof[0].hash < own || proof[1].hash > branchV2(proof[0].hash, own) || otherReadings.includes(root)) {
+        throw new Error('accept_v2_anchor_with_two_steps_in_position_order: position order and sorted order must differ in both steps');
+    }
+    add('accept_v2_anchor_with_two_steps_in_position_order', 'A v2 anchor with two proof steps. The first sibling is on the left although it sorts after the leaf, the second on the right although it sorts before the node it joins. Each branch is SHA-256(0x01 || left || right), where left and right are the 64 lowercase hex characters of the two children as UTF-8. Sorting each pair, as a legacy anchor does, leads to another root, and so does hashing the 32 raw bytes of each child', true, null, KEY.pub, receipt(payload, { anchor: { alg: 'EP-MERKLE-v2', leaf_hash: own, merkle_proof: proof, merkle_root: root } }));
+}
 // Numbers outside the canonicalization profile are tested in canonicalization.v1.json,
 // as raw text: a suite that held such a number could not be canonicalized itself,
 // and evaluators do that to pin it by digest.

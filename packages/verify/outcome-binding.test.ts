@@ -472,6 +472,27 @@ test('policy tightening adds a second independent refusal', () => {
   assert.equal(result.outcome_binding.evaluations[1].outcome, 'divergent');
 });
 
+test('an effect that no prediction names changes nothing until somebody names it', () => {
+  const unnamed = [
+    { effect_type: 'payment', target: 'acct:vendor-10', value: '999999.00' },
+    { effect_type: 'account_close', target: 'acct:vendor-9', value: 'acct:vendor-9' },
+  ];
+  const attested = attestation([{ effect_type: 'payment', target: 'acct:vendor-9', value: '9.00' }, ...unnamed]);
+  const result = verify(attested);
+  assert.deepEqual([result.valid, result.outcome_binding.outcome], [true, 'in_bounds'], JSON.stringify(result.errors));
+
+  // The README's advice: a relying party rules an effect out by naming it.
+  for (const { effect_type, target } of unnamed) {
+    const named = verify(attested, { policyPredictedEffects: [{ effect_type, target, predicate: { op: 'absent' } }] });
+    assert.deepEqual([named.valid, named.outcome_binding.outcome], [false, 'divergent'], `${effect_type} on ${target}`);
+  }
+
+  const observations = multiSourceObservations();
+  observations[0] = observation(observations[0].source, [...observations[0].observed_effects, ...unnamed]);
+  const set = verifySet(observations);
+  assert.deepEqual([set.valid, set.outcome], [true, 'in_bounds'], JSON.stringify(set.errors));
+});
+
 test('a supplied non-array policy prediction is a fail-closed refusal', () => {
   const result = verify(attestation(), { policyPredictedEffects: { allow: true } });
   assert.equal(result.valid, false);

@@ -2,7 +2,7 @@
   "suite": "EP-TRUST-RECEIPT-v1 (§6.2)",
   "profile": "Executable §6.2 Trust Receipt vectors (real Class-A WebAuthn + Ed25519 log checkpoint + Merkle inclusion). verifyTrustReceipt(receipt, {approverKeys, logPublicKey}) must return expect.valid.",
   "vectors_version": "1.0.0",
-  "count": 48,
+  "count": 49,
   "vectors": [
     {
       "id": "accept_valid_receipt",
@@ -1582,6 +1582,99 @@
           }
         },
         "log_public_key": "MCowBQYDK2VwAyEAMTgTotMyN9RxpZ4xVaRSriS6gMWqlinH97bSf1MuvhY",
+        "rp_id": "rp",
+        "allowed_origins": [
+          "https://test.emilia"
+        ]
+      }
+    },
+    {
+      "id": "accept_receipt_in_a_log_with_earlier_entries",
+      "description": "Three entries were logged before this receipt, so its inclusion_path has two steps. Both siblings are on the left although they sort after the node they join. Each branch is SHA-256(0x01 || left || right), where left and right are the 64 lowercase hex characters of the two children as UTF-8, without a sha256: prefix. Sorting each pair leads to another root, and so does hashing the 32 raw bytes of each child.",
+      "expect": {
+        "valid": true
+      },
+      "trust_receipt": {
+        "receipt_id": "ep:receipt:5FDmABXo3NI",
+        "action": {
+          "action_type": "payment.release",
+          "policy_id": "pol:test",
+          "initiator": "ep:agent:1",
+          "params": {
+            "amount": 82000,
+            "currency": "USD"
+          }
+        },
+        "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+        "contexts": [
+          {
+            "ep_version": "1.0",
+            "context_type": "ep.signoff.v1",
+            "action_hash": "sha256:48525ea7dd5e494830b4be7f12357fa90d8e3f6675c0c0acf36d9f7c117725ae",
+            "policy_id": "pol:test",
+            "policy_hash": "sha256:8393f47e2f9be84c5554320f805f5a6eae81e7bfb9e9bd45efb60953d094e3a9",
+            "initiator": "ep:agent:1",
+            "approver": "ep:approver:dir",
+            "approver_index": 1,
+            "required_approvals": 1,
+            "nonce": "EEXxGzz5cW5THAAc3q4o-A",
+            "issued_at": "2026-06-13T11:00:00.000Z",
+            "expires_at": "2026-06-13T18:00:00.000Z"
+          }
+        ],
+        "signoffs": [
+          {
+            "context_hash": "sha256:f831fbf53ff8c61a80162cf9838d28509c255a24adcfc41c4ff3e2d61cb96584",
+            "key_class": "A",
+            "approver_key_id": "ep:key:dir#1",
+            "signed_at": "2026-06-13T11:05:00.000Z",
+            "webauthn": {
+              "authenticator_data": "eW6Ax-W_ikjLYD8inu7FeOxyRD2_43cQzIDeZyKMZxMFAAAAAQ",
+              "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiLURINzlUXzR4aHFBRml6NWc0MG9VSndsV2lTdHo4UWNUX1BpMWh5NVpZUSIsIm9yaWdpbiI6Imh0dHBzOi8vdGVzdC5lbWlsaWEiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+              "signature": "MEUCID-kJtnAx1ww20YVoxeU_531uG1rpO5Xs3iIor_LlXdwAiEArXwvwOE6gm8DNc_WTf1CiN_6Qe0UH1-NjSZEGVKrgrc"
+            },
+            "signature": "MEUCID-kJtnAx1ww20YVoxeU_531uG1rpO5Xs3iIor_LlXdwAiEArXwvwOE6gm8DNc_WTf1CiN_6Qe0UH1-NjSZEGVKrgrc"
+          }
+        ],
+        "consumption": {
+          "nonce": "x0ik7DYT5TLFb8MWzxs3AQ",
+          "state": "COMMITTED",
+          "committed_at": "2026-06-13T11:30:00.000Z"
+        },
+        "log_proof": {
+          "alg": "EP-MERKLE-v2",
+          "leaf_hash": "sha256:37615e02b1ff71c29be39d46acf649f2d2d7d1e9b49cc65d2b693ce2e6d07ada",
+          "leaf_index": 3,
+          "inclusion_path": [
+            {
+              "hash": "a362db5a5aeb2c434c8a9b3fff8529d7916cf01fa3b315de45efba7a3716d69e",
+              "position": "left"
+            },
+            {
+              "hash": "4e469694fffc60a6410951e73612de2f0d0a8bfbd9f7d998399322994d70fb7b",
+              "position": "left"
+            }
+          ],
+          "checkpoint": {
+            "tree_size": 4,
+            "root_hash": "sha256:4056965ec2b886537c4a94517f3309a4e7fe5916afe5edd84096007482d6d348",
+            "log_key_id": "ep:log:test#1",
+            "merkle_alg": "EP-MERKLE-v2",
+            "log_signature": "TvNvZw18zqIxb_ZlYbRoBkUtCW4KXQg0AYRygOzhQMX5FnoW518RGEQdpDHSeN19bfazOtEcQ3Gc7rlEsz23BQ"
+          }
+        }
+      },
+      "verification": {
+        "approver_keys": {
+          "ep:key:dir#1": {
+            "approver_id": "ep:approver:dir",
+            "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOq3B1tvjR9XSifQ2n3zYHOHQVhLRJNAvGy_ORtt2lhVUBXqzP8PCEc7hT_ONG2xmFJhM-mLAjSvaZZp7hdKoJQ",
+            "key_class": "A",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": "2036-01-01T00:00:00Z"
+          }
+        },
+        "log_public_key": "MCowBQYDK2VwAyEATQ7TZZL1tQRA8F10Hy4wgPteJlBP_khOX_AVKxjC2qI",
         "rp_id": "rp",
         "allowed_origins": [
           "https://test.emilia"

@@ -621,6 +621,11 @@ func evaluateOutcomeEntry(entry map[string]any, matches []map[string]any) (strin
 
 // EvaluatePredictedEffects deterministically evaluates signed predictions
 // against executor-attested observations.
+//
+// in_bounds means that every prediction held. An observed effect that no
+// prediction names (by effect type and target) does not change the outcome, so
+// in_bounds never says that nothing else happened. To rule an effect out, name it
+// with the op "absent".
 func EvaluatePredictedEffects(predicted, observed any) OutcomeEvaluation {
 	structural := ValidatePredictedEffects(predicted)
 	if !structural.OK {

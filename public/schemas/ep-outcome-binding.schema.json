@@ -60,6 +60,7 @@
       "enum": ["eq", "lte", "gte", "range", "set_eq", "count_lte", "absent"]
     },
     "outcome": {
+      "description": "in_bounds means that every prediction held. It does not say that nothing else happened: an observed effect that no prediction names, by effect_type and target, does not change the outcome.",
       "enum": ["in_bounds", "divergent", "incomparable"]
     },
     "sourceRole": {

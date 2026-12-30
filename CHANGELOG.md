@@ -10,8 +10,8 @@ Historical entries below retain the labels used when they were written.
 
 ### The official vectors notice a missing safety rule
 
-- `trust-receipt.exec.v1.json` grows from 16 to 48 vectors, `receipts.v1.json`
-  from 14 to 21 and `quorum.v1.json` from 24 to 39; the corpus now has 394
+- `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`
+  from 14 to 22 and `quorum.v1.json` from 24 to 39; the corpus now has 397
   vectors in the same 21 suites. Before, a verifier could leave out expiry, the
   named approver, the validity of a key, the approved action or policy,
   self-approval, the number of approvals, or user presence and still pass. Now
@@ -24,6 +24,26 @@ Historical entries below retain the labels used when they were written.
   over the earlier files still holds for those files only. The
   verifiers in this repository passed the new §6.2 and quorum vectors unchanged;
   the three vectors with an incomplete anchor need their next release.
+
+### How a Merkle branch is hashed, and what `in_bounds` means
+
+- The documents now say wherever they define `EP-MERKLE-v2` that a branch is
+  SHA-256 over `0x01` and the two children as 64 lowercase hex characters each,
+  and not over their raw bytes. The rule and the verifiers are unchanged.
+- Two new accepted vectors show it, one for an anchor (`receipts.v1.json`) and one
+  for the log of a §6.2 Trust Receipt (`trust-receipt.exec.v1.json`). In both, the
+  order by position differs from the sorted order. Until now a verifier that sorts
+  each pair passed both files.
+- An Outcome Binding result of `in_bounds` means that every prediction held. It
+  does not say that nothing else happened: an observed effect that no prediction
+  names changes nothing. This is intended and unchanged; `CONFORMANCE.md` and the
+  README of `packages/verify` now say it, and a vector in
+  `outcome-binding.v1.json` pins it.
+- What to change: if you read `in_bounds` as "nothing else happened", name every
+  effect you rule out with the predicate `absent`. If you maintain a verifier, run
+  it against the three files again.
+- The author of an independent checker for EP-RECEIPT-v1 brought these points up
+  (issue 965).
 
 ### An incomplete anchor makes a receipt invalid
 

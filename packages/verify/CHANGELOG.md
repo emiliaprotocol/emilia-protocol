@@ -9,6 +9,16 @@ This package follows [Semantic Versioning](https://semver.org/).
   not in the package. Releasing it means adding its `./resolution-bme04` export
   and files back to `package.json`.
 
+### Documentation
+
+- The README says that `in_bounds` means that every prediction held, not that
+  nothing else happened: an observed effect that no prediction names changes
+  nothing. The behavior is unchanged. If you read it as "nothing else happened",
+  name every effect you rule out with the predicate `absent`.
+- The README says how a Merkle branch is hashed, for an anchor and for the log of a
+  Trust Receipt: over the 64 lowercase hex characters of both children, not over
+  their raw bytes. The rule is unchanged.
+
 ### Fixed
 
 - `timestamp-proof`: an ECDSA token whose `signatureAlgorithm` and

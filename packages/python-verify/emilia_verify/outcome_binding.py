@@ -461,7 +461,13 @@ def _evaluate_entry(entry: dict, matches: list[dict]) -> tuple[str, Optional[str
 
 
 def evaluate_predicted_effects(predicted: Any, observed: Any) -> dict:
-    """Evaluate signed predictions against executor observations."""
+    """Evaluate signed predictions against executor observations.
+
+    ``in_bounds`` means that every prediction held. An observed effect that no
+    prediction names (by effect type and target) does not change the outcome, so
+    ``in_bounds`` never says that nothing else happened. To rule an effect out,
+    name it with the op ``absent``.
+    """
     structural = validate_predicted_effects(predicted)
     if not structural["ok"]:
         return {

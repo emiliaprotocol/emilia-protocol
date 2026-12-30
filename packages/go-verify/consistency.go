@@ -12,6 +12,8 @@
 // DOMAIN SEPARATION: uses the EP-MERKLE-v2 branch construction
 // SHA-256(0x01 || left || right) -> hex (hashPairV2 in verify.go), byte-identical
 // to consistency.js hashChildrenV2, so it composes with the v2 inclusion proofs.
+// left and right are the two children as 64 lowercase hex characters each, as
+// UTF-8, and not the 32 raw bytes that RFC 6962 and RFC 9162 hash.
 //
 // HONESTY: a consistency proof shows append-only extension between two OBSERVED
 // heads. It does NOT establish currency or split-view honesty by itself.
