@@ -1019,7 +1019,7 @@
     },
     {
       "path": "packages/require-receipt/dist/index.js",
-      "sha256": "aa06f7571e344371eed8e72f08d467f5a11be41fb61db9baee6187121b1b7190"
+      "sha256": "9bf2da07487630fe947cce92fe9ee681771d022c4243edf7a2684edfffc20ea9"
     },
     {
       "path": "packages/require-receipt/dist/jws.js",
@@ -1275,7 +1275,7 @@
     },
     {
       "path": "packages/verify/dist/provenance.js",
-      "sha256": "074c1750ba1fc5aeda927024f47926058c8b7048d839d86db58874c743d8e92a"
+      "sha256": "e46ab882e671d801536bd9a21a6b8681fed8962a96d2626d5ecec125836e83e0"
     },
     {
       "path": "packages/verify/dist/quorum.js",

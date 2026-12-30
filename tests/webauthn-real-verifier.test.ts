@@ -5,22 +5,23 @@
 // Every other WebAuthn test in this repo mocks the library, so a major bump of
 // it (v13 -> v14) could change what EP accepts without a single test noticing.
 // This file drives a software authenticator (real P-256 signatures, real CBOR)
-// through the enrollment, signoff-approval, mobile-pairing, mobile-passkey and
-// Release Lock call sites with the library unmocked, and pins each property EP
-// relies on with one positive case and one negative case per check:
+// through the enrollment, signoff-approval, mobile-pairing, mobile-passkey,
+// Release Lock and Agent Adoption call sites with the library unmocked, and
+// pins each property EP relies on with one positive case and one negative case
+// per check:
 //
 //   origin, RP ID, challenge, user verification, signature counter (replay and
 //   rollback), signature integrity, the ES256-only algorithm policy, and the
 //   cross-origin (iframe) rule v14 added.
 //
-// Section 9 pins what the library alone does not refuse: a cross-origin
+// It also pins what the library alone does not refuse: a cross-origin
 // response whose browser omitted topOrigin (and every cross-origin
 // registration), a P-384 key labelled ES256, and malformed attestation
 // formats.
 //
 // Only the database, auth, and signoff-loading seams are mocked.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   generateRegistrationOptions,
   SettingsService,
@@ -43,6 +44,8 @@ import {
   isWebAuthnAuthenticatorTransport,
   WEBAUTHN_AUTHENTICATOR_TRANSPORTS,
 } from '../lib/webauthn-transports.js';
+import { isCanonicalizable } from '../lib/canonical-json.js';
+import type { AgentAdoptionCredentialMaterial } from '../lib/agent-adoption/webauthn.js';
 
 const RP = Object.freeze({ rpName: 'EMILIA Protocol', rpID: 'example.com', origin: 'https://example.com' });
 const EVIL_ORIGIN = 'https://evil.example';
@@ -58,6 +61,7 @@ const SIGNOFF_ID = `sig_${'a'.repeat(32)}`;
 
 const mocks = vi.hoisted(() => ({
   getGuardedClient: vi.fn(),
+  getServiceClient: vi.fn(),
   authenticateRequest: vi.fn(),
   resolveEnrollmentBasis: vi.fn(),
   loadSignoffForSigning: vi.fn(),
@@ -70,6 +74,7 @@ vi.mock('@/lib/write-guard', () => ({
 }));
 vi.mock('@/lib/supabase', () => ({
   authenticateRequest: (...args) => mocks.authenticateRequest(...args),
+  getServiceClient: (...args) => mocks.getServiceClient(...args),
 }));
 vi.mock('@/lib/logger.js', () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -110,6 +115,20 @@ const {
   createReleaseLockRegistrationOptions,
   verifyReleaseLockRegistration,
 } = await import('../lib/release-lock/registration.js');
+const {
+  AGENT_ADOPTION_WEBAUTHN_CLAIM_BOUNDARY,
+  agentAdoptionWebAuthnChallenge,
+  buildAgentAdoptionAssertionContext,
+  buildAgentAdoptionRegistrationContext,
+  createAgentAdoptionAssertionOptions,
+  createAgentAdoptionRegistrationOptions,
+  verifyAgentAdoptionAssertion,
+  verifyAgentAdoptionRegistration,
+} = await import('../lib/agent-adoption/webauthn.js');
+const AdoptRegisterOptions = await import('../app/api/adopt/sessions/[sessionId]/passkey/register/options/route.js');
+const AdoptRegisterVerify = await import('../app/api/adopt/sessions/[sessionId]/passkey/register/verify/route.js');
+const AdoptAssertOptions = await import('../app/api/adopt/sessions/[sessionId]/passkey/assert/options/route.js');
+const AdoptAssertVerify = await import('../app/api/adopt/sessions/[sessionId]/passkey/assert/verify/route.js');
 
 function jsonReq(body: unknown) {
   return { json: () => Promise.resolve(body ?? {}) } as any;
@@ -721,5 +740,246 @@ describe('WebAuthn transport allowlist', () => {
     [7, false],
   ])('classifies %j as %s', (value, expected) => {
     expect(isWebAuthnAuthenticatorTransport(value)).toBe(expected);
+  });
+});
+
+// ── 9. Agent Adoption: options, registration and assertion ────────────────
+//
+// This call site derives its challenge from the ceremony context and hands it
+// to the option generators. The library reads a string challenge as UTF-8 text
+// and encodes it a second time, so the options have to be built from the bytes.
+// The authenticator signs the challenge the options carry, as a browser does.
+
+const ADOPTION_NOW = Date.parse('2030-01-01T00:01:00.000Z');
+const ADOPTION_CONTEXT = Object.freeze({
+  tenantId: 'tenant_public_demo',
+  adoptionId: 'adoption_candidate_001',
+  candidateDigest: `sha256:${'a'.repeat(64)}`,
+  bondDigest: `sha256:${'b'.repeat(64)}`,
+  bondPurpose: 'synthetic_agent_adoption_bond',
+  nonce: 'adoption_nonce_1234567890abcdef',
+  issuedAt: '2030-01-01T00:00:00.000Z',
+  expiresAt: '2030-01-01T00:05:00.000Z',
+  rpId: RP.rpID,
+  origin: RP.origin,
+});
+
+/** What the library puts in the options when it is handed the string itself. */
+const encodedTwice = (challenge: unknown) => ({
+  challenge: Buffer.from(String(challenge), 'utf8').toString('base64url'),
+});
+
+describe('Agent Adoption ceremonies against the real library', () => {
+  let authenticator: Authenticator;
+  beforeEach(() => { authenticator = createSoftAuthenticator(); });
+
+  function enrolled(overrides: Partial<AgentAdoptionCredentialMaterial> = {}): AgentAdoptionCredentialMaterial {
+    return {
+      claim_boundary: AGENT_ADOPTION_WEBAUTHN_CLAIM_BOUNDARY,
+      algorithm: 'ES256',
+      curve: 'P-256',
+      credential_id: authenticator.credentialId,
+      public_key_cose: authenticator.cosePublicKeyB64u,
+      public_key_spki: authenticator.spkiB64u,
+      transports: ['internal'],
+      device_type: 'singleDevice',
+      backed_up: false,
+      sign_count: 0,
+      counter_supported: false,
+      rp_id: RP.rpID,
+      origin: RP.origin,
+      ...overrides,
+    };
+  }
+
+  function registrationOptions(existingCredentials: Array<{ credential_id: string; transports: null }> = []) {
+    const context = buildAgentAdoptionRegistrationContext(ADOPTION_CONTEXT);
+    return createAgentAdoptionRegistrationOptions({ context, existingCredentials, now: ADOPTION_NOW });
+  }
+
+  function assertionOptions(credential: AgentAdoptionCredentialMaterial) {
+    const context = buildAgentAdoptionAssertionContext(ADOPTION_CONTEXT);
+    return createAgentAdoptionAssertionOptions({ context, credential, now: ADOPTION_NOW });
+  }
+
+  /** Bends one property of a good response; it is given the offered challenge. */
+  type Bend = (challenge: unknown) => Record<string, unknown>;
+
+  async function register(bend: Bend = () => ({})) {
+    const ceremony = await registrationOptions();
+    const { challenge } = ceremony.options;
+    const attestation = authenticator.register(goodCeremony({ challenge, ...bend(challenge) }));
+    return verifyAgentAdoptionRegistration({ ceremony, attestation, now: ADOPTION_NOW });
+  }
+
+  // The counter cases are evaluated against a stored sign_count of 5.
+  async function assertPasskey(bend: Bend = () => ({})) {
+    const credential = enrolled({ sign_count: 5, counter_supported: true });
+    const ceremony = await assertionOptions(credential);
+    const { challenge } = ceremony.options;
+    const assertion = authenticator.assert(goodCeremony({ challenge, counter: 6, ...bend(challenge) }));
+    return verifyAgentAdoptionAssertion({ ceremony, assertion, credential, now: ADOPTION_NOW });
+  }
+
+  it('registration options carry the challenge derived from the context', async () => {
+    const { context, options } = await registrationOptions();
+    expect(options.challenge).toBe(agentAdoptionWebAuthnChallenge(context));
+  });
+
+  it('assertion options carry the challenge derived from the context', async () => {
+    const { context, options } = await assertionOptions(enrolled());
+    expect(options.challenge).toBe(agentAdoptionWebAuthnChallenge(context));
+  });
+
+  // The service seals each ceremony as canonical JSON, which refuses undefined,
+  // and the library returns undefined for the members its caller did not set.
+  it('returns options the service can seal, also for a credential without transports', async () => {
+    const registration = await registrationOptions([
+      { credential_id: authenticator.credentialId, transports: null },
+    ]);
+    const assertion = await assertionOptions(enrolled({ transports: null }));
+    expect(isCanonicalizable(registration.options)).toBe(true);
+    expect(isCanonicalizable(assertion.options)).toBe(true);
+  });
+
+  it('enrolls the passkey that signed the offered challenge', async () => {
+    await expect(register()).resolves.toEqual(enrolled());
+  });
+
+  it('accepts an assertion over the offered challenge and returns the new sign count', async () => {
+    await expect(assertPasskey()).resolves.toMatchObject({
+      credential_id: authenticator.credentialId,
+      sign_count: 6,
+      counter_supported: true,
+    });
+  });
+
+  it('refuses either response when it signed the challenge encoded twice', async () => {
+    await expect(register(encodedTwice)).rejects.toMatchObject({ code: 'registration_client_data_invalid' });
+    await expect(assertPasskey(encodedTwice)).rejects.toMatchObject({ code: 'assertion_client_data_invalid' });
+  });
+
+  it.each([
+    ...REGISTRATION_NEGATIVES.map(([label, bend]) => [label, bend] as const),
+    ...CROSS_ORIGIN_REGISTRATIONS,
+  ])('refuses a registration with %s', async (_label, bend) => {
+    await expect(register(() => bend)).rejects.toMatchObject({
+      code: expect.stringMatching(/^registration_(client_data_invalid|verification_failed)$/),
+    });
+  });
+
+  it.each(ALGORITHM_NEGATIVES)('refuses a registration with %s', async (_label, key) => {
+    await expect(register(() => ({ coseKeyOverride: key() })))
+      .rejects.toMatchObject({ code: 'registration_verification_failed' });
+  });
+
+  it.each([
+    ...AUTHENTICATION_NEGATIVES.map(([label, bend]) => [label, bend] as const),
+    ...CROSS_ORIGIN_ASSERTIONS,
+  ])('refuses an assertion with %s', async (_label, bend) => {
+    await expect(assertPasskey(() => bend)).rejects.toMatchObject({
+      code: expect.stringMatching(
+        /^assertion_(client_data_invalid|rp_invalid|user_verification_required|counter_not_monotonic)$/,
+      ),
+    });
+  });
+});
+
+const ADOPTION_SESSION_ID = '00000000-0000-4000-8000-000000000001';
+const ADOPTION_SESSION_TOKEN = `eaa1_${'a'.repeat(64)}`;
+
+/** The adoption RPCs, answering in the shapes the migration returns. */
+function adoptionStore() {
+  const session = {
+    tenant_id: '00000000-0000-4000-8000-000000000002',
+    adoption_id: ADOPTION_SESSION_ID,
+    candidate_digest: `sha256:${'a'.repeat(64)}`,
+    bond_digest: `sha256:${'b'.repeat(64)}`,
+    operating_bond: { version: 'synthetic' },
+    status: 'active',
+    expires_at: '2999-01-01T00:00:00.000Z',
+  };
+  const challenge = (challengeToken: string) => ({
+    tenant_id: session.tenant_id,
+    adoption_id: session.adoption_id,
+    candidate_digest: session.candidate_digest,
+    bond_digest: session.bond_digest,
+    bond_purpose: 'synthetic_agent_adoption_operating_bond_v1',
+    challenge_token: challengeToken,
+    issued_at: new Date(Date.now() - 1_000).toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  let credential: Record<string, unknown> | null = null;
+  const answers: Record<string, (args: any) => unknown> = {
+    read_agent_adoption_session: () => session,
+    create_agent_adoption_registration_challenge: () => challenge(`ear1_${'c'.repeat(64)}`),
+    complete_agent_adoption_registration: (args) => {
+      credential = {
+        claim_boundary: AGENT_ADOPTION_WEBAUTHN_CLAIM_BOUNDARY,
+        ...Object.fromEntries([
+          'algorithm', 'curve', 'credential_id', 'public_key_cose', 'public_key_spki', 'transports',
+          'device_type', 'backed_up', 'sign_count', 'counter_supported', 'rp_id', 'origin',
+        ].map((name) => [name, args[`p_${name}`]])),
+      };
+      return { credential_id: args.p_credential_id, registration_digest: args.p_registration_digest };
+    },
+    create_agent_adoption_assertion_challenge: () => ({ ...challenge(`eaa1c_${'d'.repeat(64)}`), credential }),
+    complete_agent_adoption_assertion: (args) => ({
+      bond_id: '00000000-0000-4000-8000-000000000003',
+      adoption_id: session.adoption_id,
+      bond_digest: session.bond_digest,
+      operating_bond: session.operating_bond,
+      assertion_observation: { assertion_digest: args.p_assertion_digest },
+    }),
+  };
+  return { rpc: vi.fn(async (name: string, args: unknown) => ({ data: answers[name](args), error: null })) };
+}
+
+describe('POST /api/adopt/sessions/:id/passkey/* against the real library', () => {
+  beforeEach(() => {
+    vi.stubEnv('WEBAUTHN_RP_ID', RP.rpID);
+    vi.stubEnv('WEBAUTHN_ORIGIN', RP.origin);
+    mocks.getServiceClient.mockReset().mockReturnValue(adoptionStore());
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  async function post(route: { POST: (request: any, context: any) => Promise<Response> }, body?: unknown) {
+    const response = await route.POST(new Request(`${RP.origin}/api/adopt/sessions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ADOPTION_SESSION_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    }), { params: Promise.resolve({ sessionId: ADOPTION_SESSION_ID }) });
+    return { status: response.status, body: await response.json() };
+  }
+
+  it.each([
+    ['reports its transports', ['internal']],
+    // A browser without getTransports() leaves the member out of its response.
+    ['reports no transports', undefined],
+  ])('registers a passkey and asserts with it when the browser %s', async (_label, transports) => {
+    const authenticator = createSoftAuthenticator();
+
+    const registration = await post(AdoptRegisterOptions);
+    expect(registration.status).toBe(200);
+    const attestation = authenticator.register(goodCeremony({ challenge: registration.body.options.challenge }));
+    const registered = await post(AdoptRegisterVerify, {
+      ceremony_token: registration.body.ceremony_token,
+      attestation: { ...attestation, response: { ...attestation.response, transports } },
+    });
+    expect(registered).toEqual({
+      status: 201,
+      body: { credential_id: authenticator.credentialId, registered: true },
+    });
+
+    const assertion = await post(AdoptAssertOptions, { credential_id: authenticator.credentialId });
+    expect(assertion.status).toBe(200);
+    const asserted = await post(AdoptAssertVerify, {
+      ceremony_token: assertion.body.ceremony_token,
+      assertion: authenticator.assert(goodCeremony({ challenge: assertion.body.options.challenge, counter: 1 })),
+    });
+    expect(asserted).toMatchObject({
+      status: 200,
+      body: { authority_state: 'asserted', passkey_registered: true, passkey_asserted: true },
+    });
   });
 });
