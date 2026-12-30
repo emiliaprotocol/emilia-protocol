@@ -126,7 +126,18 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
 - Refused before anything is sent: a member under a name that no answer has
   (`challenge_not_closed`), and an answer that names another approval endpoint than the one
   you pinned (`authorization_endpoint_not_pinned`).
-- What to change: nothing. If you pick the four members yourself, that works as before.
+- When the service refuses, the error has the service's own code after the status:
+  `approval_request_failed:403:approval_request_permission_required`. The same holds for
+  `approval_poll_failed`. An answer without a plain code gives the status alone, as before.
+- What to change: nothing if you pass the answer on. If you pick the four members yourself, that
+  works as before. If your program compares the whole message of such an error, compare its
+  beginning.
+
+### `makeReceiptGate` compares the observed action again right before it runs
+
+- `run()` compares `observedAction` a second time, right before it calls your function. If the
+  object was edited in place while the store answered, the call is refused as
+  `observed_action_changed`, and the receipt can be used again.
 
 ### README: the examples ask for what a hosted approval covers
 
@@ -134,6 +145,8 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
   hosted service has no such member, so it opened neither. They now ask for the five fields
   that it covers: `action_type`, `amount_usd`, `currency`, `payment_instruction_id` and
   `beneficiary_account_hash`. `action_caid` is named by `caidSelector` only.
+- A table says what to put into the examples for the hosted service: the address, the keys, who
+  can approve, and the three values for `class_a`.
 - What to change if you copied the old list and use the hosted service: take the new one.
 
 ## 0.9.2

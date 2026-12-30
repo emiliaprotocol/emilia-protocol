@@ -91,8 +91,28 @@ Historical entries below retain the labels used when they were written.
   `payment.release` and not for one tool call, so it opens none of them. The README of
   `require-receipt` shows the gate that takes it.
 - The live guard examples in the two guides name `large_payment_release`, an action type that
-  the hosted service knows.
+  the hosted service knows. The texts say when an execution is reported: only when you give
+  `observedAction`.
+- The dispatcher in the MCP guide compares the whole payment with the approval, not only its ID,
+  and a hosted approval opens it. In both guides the tool gets the action that was compared and
+  acts on it, instead of looking it up once more.
+- The approval example in the guide on the site sends the approver the address to decide at and
+  asks until they have answered.
+- Beside `requireEmiliaReceipt` the pages and the MCP guide say what it does not do: it compares
+  no amount or payee, and it takes the same approval again.
+- `docs/RECEIPT-REQUIRED.md` names the limits of a hosted payment: a whole number below 1,000,000,
+  and a payee name without a space at either end. It also lists the files that compute
+  `action_caid` without a checkout.
 - What to change: if you copied one of these examples, take the new one.
+
+### The enrollment gives out the approver's public key
+
+- A gate that checks the approver's own signature pins the approver's public key. The answer of
+  `POST /api/v1/approvers/webauthn/register-verify` has it now as `public_key`, and
+  `/approvers/enroll` shows the finished entry for `approverKeys`.
+- For people who enrolled earlier, `GET /api/v1/approvers/webauthn/credentials?approver_id=...`
+  returns the active passkeys of an approver of your organization, with a key that may enroll
+  approvers. The page has a button for it.
 
 ### Three example gates refuse more
 
