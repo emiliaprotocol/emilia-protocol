@@ -397,6 +397,23 @@ describe('a dispute change that cannot be saved', () => {
   });
 });
 
+describe('a receipt that cannot be updated after its dispute was saved', () => {
+  it('is logged with the receipt and the dispute, and the answer stays', async () => {
+    database = (table, _url, method) => {
+      if (table === 'receipts' && method === 'PATCH') return { code: '57014', message: 'canceling statement due to statement timeout' };
+      if (table !== 'disputes') return [];
+      return [{ id: 'd1', dispute_id: 'ep_disp_kept', receipt_id: 'ep_r_kept', entity_id: ENTITY.id, filed_by: ENTITY.id, status: 'open' }];
+    };
+
+    const response = await (await route('disputes/withdraw')).POST(post('/api/disputes/withdraw', { dispute_id: 'ep_disp_kept' }));
+    const text = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(text).not.toMatch(/statement timeout/);
+    for (const part of ['receipt not updated', 'ep_r_kept', 'ep_disp_kept', 'statement timeout']) expect(logged()).toContain(part);
+  });
+});
+
 describe('an id that cannot exist', () => {
   it('is refused as a handshake id, and is no outage', async () => {
     const response = await (await route('handshake/[handshakeId]')).GET(get('/api/handshake/not-a-uuid'), at({ handshakeId: 'not-a-uuid' }));

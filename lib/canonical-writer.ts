@@ -62,16 +62,25 @@ async function recomputeAndPersistScores(supabase: any, entityId: string): Promi
   return newScore;
 }
 
-/** Update a receipt's dispute_status (and optionally graph_weight). */
+/**
+ * Update a receipt's dispute_status (and optionally graph_weight). The dispute is saved
+ * by now, so a failure here is logged for the operator and does not change the answer.
+ */
 async function updateReceiptDisputeStatus(
   supabase: any,
   receiptId: string,
+  disputeId: string,
   disputeStatus: string | null,
   graphWeight?: number,
 ): Promise<void> {
   const patch: { dispute_status: string | null; graph_weight?: number } = { dispute_status: disputeStatus };
   if (graphWeight !== undefined) patch.graph_weight = graphWeight;
-  await supabase.from('receipts').update(patch).eq('receipt_id', receiptId);
+  const { error } = await supabase.from('receipts').update(patch).eq('receipt_id', receiptId);
+  if (error) {
+    logger.error('[canonical-writer] receipt not updated after a dispute change', {
+      receipt_id: receiptId, dispute_id: disputeId, ...patch, error: error.message,
+    });
+  }
 }
 
 
@@ -452,7 +461,7 @@ export async function canonicalFileDispute(params: FileDisputeParams, filerEntit
 
   if (insertError) return { error: 'Failed to file dispute', status: 500, _raw: insertError };
 
-  await updateReceiptDisputeStatus(supabase, params.receipt_id, 'challenged');
+  await updateReceiptDisputeStatus(supabase, params.receipt_id, dispute.dispute_id, 'challenged');
   await refreshTrustProfile(receipt.entity_id);
 
   return {
@@ -505,7 +514,7 @@ export async function canonicalRespondDispute(
     .eq('dispute_id', disputeId);
   if (updateError) return unsaved('dispute response', updateError);
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'under_review');
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'under_review');
 
   return { dispute_id: disputeId, status: 'under_review' };
 }
@@ -559,11 +568,11 @@ export async function canonicalResolveDispute(
   if (updateError) return unsaved('resolution', updateError);
 
   if (resolution === 'reversed') {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'reversed', 0.0);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'reversed', 0.0);
     await recomputeAndPersistScores(supabase, dispute.entity_id);
     await materializeTrustProfile(dispute.entity_id);
   } else {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, resolution);
     await refreshTrustProfile(dispute.entity_id);
   }
 
@@ -605,7 +614,7 @@ export async function canonicalWithdrawDispute(disputeId: string, withdrawerEnti
     .eq('dispute_id', disputeId);
   if (updateError) return unsaved('withdrawal', updateError);
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, null);
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, null);
   await refreshTrustProfile(dispute.entity_id);
 
   return { dispute_id: disputeId, status: 'withdrawn', _message: 'Dispute withdrawn.' };
@@ -669,7 +678,7 @@ export async function canonicalAppealDispute(
     return { error: 'Failed to file appeal', status: 500 };
   }
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'appealed');
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'appealed');
 
   return {
     dispute_id: disputeId,
@@ -731,11 +740,11 @@ export async function canonicalResolveAppeal(
   if (resolution === 'appeal_reversed') {
     // Determine new graph_weight based on what the original resolution was
     const newWeight = dispute.resolution === 'upheld' ? 0.0 : 1.0;
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'appeal_reversed', newWeight);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'appeal_reversed', newWeight);
     await recomputeAndPersistScores(supabase, dispute.entity_id);
     await materializeTrustProfile(dispute.entity_id);
   } else {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, resolution);
   }
 
   return {
