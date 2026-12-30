@@ -16,6 +16,11 @@ bundle.sh                               install.sh
   tar → ep-airgap-<ver>.tar.gz   ──USB──▶ verify.sh  (ready + offline verify + no-egress)
 ```
 
+At the end of this page, software on your network can ask for an action, a named
+person approves or declines it with a passkey, and the approval works once. Follow
+it from top to bottom: build, install, the first API key, let a person approve,
+scheduled jobs.
+
 ## What's in the bundle
 
 | File | Purpose |
@@ -27,6 +32,7 @@ bundle.sh                               install.sh
 | `skip-migrations.txt` | the few migrations that concern only the hosted database, each with its reason |
 | `install.sh` | offline install + bring-up; safe to run again |
 | `scripts/airgap-keys.mjs` | makes the secrets, and later new tokens, on the isolated host |
+| `authority.sh` | who may ask for which actions, who may approve them, who may enroll approvers |
 | `verify.sh` | post-install smoke: readiness, rate limiter, offline verification, **proves no egress** |
 | `verify-offline.sh` | EP receipts verify with zero network (the core property), with the verifier and test vectors in `packages/`, `lib/` and `conformance/` |
 | `.env.airgap.example` | settings and secrets template |
@@ -66,7 +72,7 @@ policy. Have it pass the client address in a header and name that header in
 
 | Secret | What it is for |
 |---|---|
-| `POSTGRES_PASSWORD` | the database superuser, used by `install.sh` only |
+| `POSTGRES_PASSWORD` | the database superuser, used by `install.sh` and `authority.sh` only |
 | `POSTGREST_DB_PASSWORD` | the login of the REST service, which has no privileges of its own |
 | `SUPABASE_JWT_SECRET` | signs and checks the two tokens below |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | the app's tokens for the REST service; they expire after 90 days (see [Later](#later)) |
@@ -90,15 +96,19 @@ compose="docker compose --env-file .env.airgap -f docker-compose.airgap.yml"
 EP_ENABLE_PUBLIC_ENTITY_REGISTRATION=true $compose up -d --wait app
 curl -X POST http://172.30.250.10:3000/api/entities/register \
   -H 'content-type: application/json' \
-  -d '{"entity_id":"operator","display_name":"Operator","entity_type":"agent","description":"First key"}'
+  -d '{"entity_id":"payments-agent","display_name":"Payments agent","entity_type":"agent","description":"Prepares vendor payments"}'
 $compose up -d --wait app              # closes registration again
 ```
 
-The answer contains the key (`api_key`) once. Store it.
+The answer contains the key (`api_key`) once. Store it. It belongs to the software
+that will ask for actions, here called `payments-agent`.
 
 ### Let a person approve
 
-A browser uses a passkey only on an `https` page, and only
+Until you say who may ask and who may approve, every request for an approval is
+refused.
+
+**1. Give EP an address.** A browser uses a passkey only on an `https` page, and only
 for the domain of that page. Give your reverse proxy a name and a certificate that
 your people's browsers trust, and let it pass everything on to
 `http://172.30.250.10:3000`. Then set these four lines in `.env.airgap` (they are
@@ -112,6 +122,88 @@ NEXT_PUBLIC_APP_URL=https://ep.enclave.example
 ```
 
 Passkeys belong to this name. If you change it later, every approver enrolls again.
+
+**2. Say who may do what.** Here `payments-agent` may ask to change a vendor's bank
+account, `jane.chen` may approve that, and `it-security` may enroll approvers:
+
+```bash
+./authority.sh agent payments-agent --actions vendor_bank_account_change --until 2027-12-31
+./authority.sh approver payments-agent jane.chen --actions vendor_bank_account_change --until 2027-12-31
+./authority.sh admin-key payments-agent it-security
+```
+
+The last command prints an API key that can enroll approvers and do nothing else.
+Whoever holds it decides whose passkey counts as Jane's. A new one ends the old one,
+so run the command again when everybody is enrolled and throw the result away.
+
+`./authority.sh` without arguments lists the action types and explains the rest. An
+entry can start later (`--from`), and can hold up to an amount (`--limit`), for the
+agent and for each approver. An action that states no amount is then refused.
+`./authority.sh list payments-agent` shows what is in force.
+
+**3. Enroll the passkey.** On Jane's own device, open
+`https://ep.enclave.example/approvers/enroll`, enter the key from step 2, the approver
+ID `jane.chen` and her name, and let her create the passkey.
+
+**4. Ask.** This is what your software does. Here it is with `curl`, on the host:
+
+```bash
+AGENT_KEY=ep_live_...                  # the first API key
+EP=http://172.30.250.10:3000           # from another machine: your https address
+ask() { curl -sS -H "authorization: Bearer $AGENT_KEY" -H 'content-type: application/json' "$EP$1" ${2:+-d "$2"}; echo; }
+ask /api/v1/trust-receipts '{"action_type":"vendor_bank_account_change","target_resource_id":"vendor-4021",
+  "payee_name":"Northwind Paper","bank_account":"NW-778-4021","target_changed_fields":["bank_account"]}'
+```
+
+The answer says `"signoff_required":true`: a person is needed. Ask for Jane:
+
+```bash
+receipt_id=tr_...                      # both from that answer
+action_hash=...
+ask /api/v1/signoffs/request '{"receipt_id":"'$receipt_id'","approver_id":"jane.chen"}'
+```
+
+**5. Approve.** Send Jane the address `https://ep.enclave.example/signoff/` followed by
+the `signoff_id` from the last answer. The page shows the action as your software
+stated it, and says so if payee or account are missing. She reads it, types the phrase
+that the page shows, and confirms with her passkey, or declines. She has four hours for
+that, and can approve at most five such actions an hour.
+
+**6. Use it once.** The system that carries out the change calls this first and goes
+ahead only if the answer says `"status":"consumed"`:
+
+```bash
+ask /api/v1/trust-receipts/$receipt_id/consume '{"action_hash":"'$action_hash'","executing_system":"vendor-master"}'
+```
+
+Before the approval the answer is `signoff_required`, and the second time
+`receipt_already_consumed`. A receipt nobody has used expires after 24 hours.
+
+**7. Keep the proof.** It can be checked without this service and without a network:
+
+```bash
+ask /api/v1/trust-receipts/$receipt_id/evidence > evidence.json
+node -e 'const evidence = JSON.parse(fs.readFileSync("evidence.json"));
+  fs.writeFileSync("receipt.json", JSON.stringify(evidence.document));
+  fs.writeFileSync("signature.json", JSON.stringify(evidence.signoff.decision_evidence.signoff));'
+```
+
+`receipt.json` is signed by your install and `signature.json` by Jane's passkey. Get
+the two public keys from the install, not from the evidence: the first is under
+`operator_signing_keys` in `http://172.30.250.10:3000/.well-known/ep-keys.json`, the
+second in `./authority.sh list payments-agent`.
+
+```bash
+operator_key=...
+approver_key=...
+node packages/verify/cli.js receipt.json --key $operator_key
+node packages/verify/cli.js signature.json --key $approver_key \
+  --rp-id ep.enclave.example --allowed-origin https://ep.enclave.example
+```
+
+**To take a permission back,** or when Jane loses her device:
+`./authority.sh end payments-agent jane.chen`. It ends her entry and her passkeys at
+once. An approval she gave that nobody has used yet stops working too.
 
 ### Scheduled jobs
 
@@ -205,8 +297,10 @@ covers the database. See
 - **Offline core (anywhere):** `deploy/airgap/verify-offline.sh` proves EP
   receipt verification runs with zero network.
 - **The whole install (CI, Docker):** `deploy/airgap/test-install.sh` builds the
-  bundle, installs it as described above, creates an API key, writes and verifies
-  a handshake, restarts the app, and installs again.
+  bundle and follows this page: it takes the commands of every step out of it and
+  runs them. A program with a software passkey stands in for Jane, her browser and
+  your reverse proxy. It also writes and verifies a handshake, restarts the app,
+  replaces passwords, and installs again.
 - **On your host:** `verify.sh` runs on every install and proves readiness + no
   egress on the actual stack.
 

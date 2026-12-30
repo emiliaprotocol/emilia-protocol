@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
 import { getAgentRecordConfigurationReadiness } from '../lib/agent-record/readiness';
+import { GUARD_ACTION_TYPES } from '../lib/guard-policies';
 
 const root = new URL('../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
@@ -111,6 +112,11 @@ describe('the air-gapped install', () => {
     }
   });
 
+  it('knows the action types of the guard policy', () => {
+    const listed = read('deploy/airgap/authority.sh').match(/^ACTIONS=\(([^)]*)\)/m)![1].trim().split(/\s+/);
+    expect([...listed, GUARD_ACTION_TYPES.POLICY_ROLLOUT].sort()).toEqual(Object.values(GUARD_ACTION_TYPES).sort());
+  });
+
   it('generates, asks for and checks the same secrets', () => {
     expect(Object.keys(generated).sort()).toEqual([...placeholders].sort());
     for (const name of placeholders) expect(readme, name).toMatch(new RegExp(`^\\|.*\`${name}\`.*\\|`, 'm'));
@@ -180,7 +186,33 @@ describe('the files of the bundle', () => {
     const commands = [...page.matchAll(/(?:^|[`\s(])(?:\.\/([a-z-]+\.sh)|node ((?:scripts|packages)\/\S+\.m?js))/gm)]
       .map((match) => match[1] ?? match[2]);
     expect(links.length).toBeGreaterThan(0);
-    expect(commands).toEqual(expect.arrayContaining(['install.sh', 'scripts/airgap-keys.mjs']));
+    expect(commands).toEqual(expect.arrayContaining(['install.sh', 'authority.sh', 'scripts/airgap-keys.mjs', 'packages/verify/cli.js']));
     for (const file of new Set([...links, ...commands])) expect(existsSync(join(staged, file)), file).toBe(true);
+  });
+
+  it('refuse a mistake in who may do what before they touch the database', () => {
+    const attempt = (...args: string[]) => spawnSync('bash', [join(staged, 'authority.sh'), ...args], { encoding: 'utf8' });
+    const until = ['--until', '2999-12-31'];
+    const actions = ['--actions', 'vendor_bank_account_change'];
+    for (const [args, reason] of [
+      [['agent'], /needs AGENT/],
+      [['agent', 'pay ments', ...actions, ...until], /needs AGENT/],
+      [['agent', 'payments-agent', ...until], /needs --actions/],
+      [['agent', 'payments-agent', '--actions', 'vendor_bank_acount_change', ...until], /unknown action type/],
+      [['agent', 'payments-agent', ...actions], /needs --until/],
+      [['agent', 'payments-agent', ...actions, '--until', '2020-12-31'], /is over/],
+      [['agent', 'payments-agent', ...actions, '--limit', '1e6', ...until], /--limit is a number/],
+      [['approver', 'payments-agent', "jane'; --", ...actions, ...until], /needs AGENT PERSON/],
+      [['approver', 'payments-agent', 'jane.chen', ...actions, ...until, '--limit', '5', '--currency', 'usd'], /--currency is a code/],
+      [['admin-key', 'payments-agent'], /needs AGENT NAME/],
+      [['grant', 'payments-agent'], /unknown command/],
+    ] as const) {
+      const { status, stderr } = attempt(...args);
+      expect(status, args.join(' ')).toBeGreaterThan(0);
+      expect(stderr, args.join(' ')).toMatch(reason);
+    }
+    // Everything right: it looks for the install.
+    expect(attempt('agent', 'payments-agent', ...actions, ...until).stderr).toMatch(/no \.env\.airgap here/);
+    expect(attempt().stdout).toContain('vendor_bank_account_change');
   });
 });

@@ -23,7 +23,7 @@ stage_files() {
   cd "$ROOT"
   mkdir -p "$to/migrations" "$to/sql" "$to/scripts"
   cp deploy/airgap/{docker-compose.airgap.yml,.env.airgap.example,skip-migrations.txt} "$to/"
-  cp deploy/airgap/{install,verify,verify-offline}.sh "$to/"
+  cp deploy/airgap/{install,verify,verify-offline,authority}.sh "$to/"
   cp supabase/migrations/*.sql "$to/migrations/"
   cp deploy/airgap/sql/*.sql supabase/roles.sql "$to/sql/"
   # Uses nothing but Node.js, so secrets are made and renewed on the isolated host.

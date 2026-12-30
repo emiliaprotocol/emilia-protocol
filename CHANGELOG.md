@@ -129,6 +129,30 @@ Historical entries below retain the labels used when they were written.
 - A receipt that does not exist gets `404` instead of `503`.
 - What to change: nothing.
 
+### An air-gapped install in which a person can approve
+
+- `deploy/airgap/README.md` leads from the tarball to an action that a named person has
+  approved with a passkey and that was used once. `authority.sh` in the bundle writes what
+  that needs into the database: what an agent may ask for, what a person may approve, and an
+  administrator's key that can enroll passkeys and nothing else. CI takes the commands out of
+  that page and runs them.
+- `.env.airgap` takes the address people open in their browser (`WEBAUTHN_ORIGIN`,
+  `WEBAUTHN_RP_ID`, `EP_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL`). Until now the app asked
+  for passkeys of `emiliaprotocol.ai`, which a browser refuses on any other domain.
+- `/.well-known/ep-keys.json` names `EP_PUBLIC_BASE_URL` as the place to check a receipt.
+  Unset, and on the hosted service, it names `https://www.emiliaprotocol.ai` as before.
+- `EP_SECRET_KEY` and `CRON_SECRET` are part of the install. Without the first, nothing that
+  has to be sealed could be stored; without the second, no scheduled job could run.
+  `/api/pilot/sandbox/provision` stays closed there together with registration.
+- The secrets are made, and the tokens renewed, on the isolated host: `airgap-keys.mjs` is in
+  the bundle and needs only Node.js. `install.sh` makes `.env.airgap` readable by its owner
+  alone, and a new `POSTGRES_PASSWORD` takes effect.
+- `verify-offline.sh` works inside the bundle, and compares each result with the expected
+  one. `verify.sh` also asks Docker whether every network of the containers is internal: on a
+  host that is itself cut off, a failed connection alone proves nothing.
+- **What to change if you have an air-gapped install:** add `EP_SECRET_KEY` and `CRON_SECRET`
+  from `node scripts/airgap-keys.mjs` to `.env.airgap` before you run the new `install.sh`.
+
 ### No failed database request behind every receipt
 
 - After each receipt, dispute and report the service tried to store a second event with
