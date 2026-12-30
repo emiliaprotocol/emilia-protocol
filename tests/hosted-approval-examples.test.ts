@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The published examples that name the hosted approval flow, run as they are written: a
+// service answers 428, the agent hands that answer to the REAL hosted route, a person
+// approves with a passkey, and the receipt opens the route. Only the database is stood in
+// for. The fields these examples ask for are compared with what the hosted service signs,
+// so that neither side can change alone.
+
+import crypto from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMemoryDatabase, decideWithPasskey, enrollApprover, type Approver, type MemoryDatabase,
+} from './helpers/guard-approval-world.js';
+
+const world = vi.hoisted(() => ({ db: null as any }));
+vi.mock('@/lib/write-guard', () => ({ getGuardedClient: () => world.db.client }));
+vi.mock('@/lib/supabase', () => ({ getServiceClient: () => world.db.client }));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }), getClientIP: () => '203.0.113.7' }));
+vi.mock('@/lib/logger.js', () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+
+import { POST as askForApproval } from '../app/api/v1/approvals/route.js';
+import { GET as pollApproval } from '../app/api/v1/approvals/[requestId]/route.js';
+import { POST as options } from '../app/api/v1/signoffs/[signoffId]/webauthn-options/route.js';
+import { POST as decide } from '../app/api/v1/signoffs/[signoffId]/approve-webauthn/route.js';
+import { APPROVAL_REQUIRED_FIELDS, buildPaymentReleaseActionIdentity } from '../lib/approval-acquisition/contract.js';
+import { getEvidenceSigningKeypair } from '../lib/guard-evidence-receipt.js';
+import * as requireReceipt from '../packages/require-receipt/index.js';
+import * as caid from '../caid/impl/js/caid.mjs';
+import * as caidRegistry from '../caid/registry/enum-snapshots.mjs';
+import gateway from '../examples/receipt-required-gateways/cloudflare/worker.js';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
+
+// --- the examples, exactly as they are published ---
+
+const REQUIRE_RECEIPT = 'packages/require-receipt/README.md';
+const PROFILE = 'docs/RECEIPT-REQUIRED.md';
+const GUIDE = 'app/guides/require-receipt/page.tsx';
+const AGENT_GUARD = 'app/agent-guard/page.tsx';
+const GATEWAY_SETTINGS = 'examples/receipt-required-gateways/cloudflare/wrangler.toml.example';
+
+/** The first fenced js block of a document that has all of these words. */
+function block(path: string, ...words: string[]): string {
+  const found = [...read(path).matchAll(/```js\n([\s\S]*?)```/g)].map(([, code]) => code)
+    .find((code) => words.every((word) => code.includes(word)));
+  if (!found) throw new Error(`${path} has no js example with ${words.join(' and ')}`);
+  return found;
+}
+
+/** The text of a snippet constant of a page. */
+function snippet(path: string, name: string): string {
+  const literal = read(path).match(new RegExp(`^const ${name} = (\`[\\s\\S]*?[^\\\\]\`);$`, 'm'))?.[1];
+  if (!literal) throw new Error(`${path} has no snippet ${name}`);
+  return new Function(`return ${literal};`)();
+}
+
+const MODULES: Record<string, unknown> = {
+  '@emilia-protocol/require-receipt': requireReceipt,
+  './caid/impl/js/caid.mjs': caid,
+  './caid/registry/enum-snapshots.mjs': caidRegistry,
+};
+const AsyncFunction = (async () => {}).constructor as any;
+
+/** Run an example. `standIns` are the services and values it names, `keep` the variables to hand back. */
+async function run(code: string, standIns: Record<string, unknown>, keep: string[] = []): Promise<any> {
+  const body = code.replace(/^import \{([^}]*)\} from '([^']+)';$/gm, (_line, names, from) => {
+    if (!MODULES[from]) throw new Error(`the example imports ${from}`);
+    return `const {${names}} = modules['${from}'];`;
+  });
+  return new AsyncFunction('modules', ...Object.keys(standIns), `${body}\nreturn { ${keep.join(', ')} };`)(
+    MODULES, ...Object.values(standIns),
+  );
+}
+
+/** Enough of Express for the examples: handlers in order, and one JSON answer. */
+function expressStandIn() {
+  let handlers: any[] = [];
+  const app = { post(_path: string, ...given: any[]) { handlers = given; } };
+  async function request(headers: Record<string, string> = {}) {
+    const answer: { status: number; body?: any } = { status: 200 };
+    const response = {
+      setHeader() {},
+      status(code: number) { answer.status = code; return response; },
+      json(body: unknown) { answer.body = JSON.parse(JSON.stringify(body)); return response; },
+    };
+    const req = { headers, body: {} };
+    for (const handler of handlers) {
+      let next = false;
+      await handler(req, response, () => { next = true; });
+      if (!next) break;
+    }
+    return answer;
+  }
+  return { app, request };
+}
+
+// --- the hosted service: its real routes, at the address the examples name ---
+
+const HOST = 'https://approve.example.com';
+const ENDPOINT = `${HOST}/api/v1/approvals`;
+const PINNED = { authorization_endpoint: ENDPOINT, flow: 'EP-APPROVAL-v1' };
+const AUDIENCE = 'ep:org:org_acme:production';
+let db: MemoryDatabase;
+let approver: Approver;
+
+/** What `fetch` reaches. The approver decides while the agent waits between asking and polling. */
+async function hosted(url: string, init: any): Promise<Response> {
+  const request = new Request(url, init) as any;
+  if (init.method === 'POST' && url === ENDPOINT) return askForApproval(request);
+  const requestId = url.startsWith(`${ENDPOINT}/`) ? url.slice(ENDPOINT.length + 1) : '';
+  if (init.method !== 'GET' || !requestId) throw new Error(`the example asked for ${init.method} ${url}`);
+  const [asked] = db.events('guard.signoff.requested').slice(-1);
+  const decision = await decideWithPasskey(db, { options, decide } as any, approver, asked.after_state.signoff_id);
+  expect(decision.status, JSON.stringify(decision.body)).toBe(200);
+  return pollApproval(request, { params: Promise.resolve({ requestId }) });
+}
+
+const environment = () => ({
+  env: {
+    EMILIA_ISSUER_PUBKEY: getEvidenceSigningKeypair()!.publicKeySpkiB64u,
+    EMILIA_AUDIENCE: AUDIENCE,
+    EMILIA_API_KEY: 'ept_live_acme',
+  },
+});
+
+beforeEach(() => {
+  vi.stubEnv('EP_AUTHORITY_ENFORCEMENT', 'shadow'); // who may start a payment is tested elsewhere
+  vi.stubEnv('EP_APPROVAL_TOKEN_ENCRYPTION_ACTIVE_KEY_ID', '2026-07-v1');
+  vi.stubEnv('EP_APPROVAL_TOKEN_ENCRYPTION_KEYRING', JSON.stringify({ '2026-07-v1': Buffer.alloc(32, 11).toString('base64') }));
+  vi.stubEnv('EP_APPROVAL_PUBLIC_ORIGIN', HOST);
+  vi.stubGlobal('fetch', hosted);
+  db = createMemoryDatabase();
+  world.db = db;
+  approver = enrollApprover(db, 'org_acme', 'approver@example.com');
+  db.insert('tenants', { tenant_id: 'org_acme', status: 'active' });
+  db.insert('tenant_api_keys', {
+    key_id: 'key_acme',
+    key_hash: crypto.createHash('sha256').update('ept_live_acme').digest('hex'),
+    tenant_id: 'org_acme',
+    environment: 'production',
+    permissions: ['approval_request'],
+    revoked_at: null,
+  });
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+/** The README's own action. The hosted route takes no other shape. */
+const readmeAction = async () => (
+  await run(block(REQUIRE_RECEIPT, 'const exactSystemOfRecordAction = {'), {}, ['exactSystemOfRecordAction'])
+).exactSystemOfRecordAction;
+
+/** The README's client, from the answer 428 to the receipt. */
+async function readmeClient(challenge: any): Promise<any> {
+  const { pending, result } = await run(block(REQUIRE_RECEIPT, 'beginReceiptApproval({', 'pollReceiptApproval({'), {
+    challenge, process: environment(), exactSystemOfRecordAction: await readmeAction(),
+  }, ['pending', 'result']);
+  expect(pending.status).toBe('pending');
+  expect(result.status, JSON.stringify(result)).toBe('approved');
+  return result.receipt;
+}
+
+/** The client of the guide. It hands the receipt to `retryOriginalCall`. */
+async function guideClient(challenge: any): Promise<any> {
+  let receipt: any;
+  await run(snippet(GUIDE, 'ACQUIRE'), {
+    challenge,
+    process: environment(),
+    configuredApprovalEndpoint: PINNED,
+    exactSystemOfRecordAction: await readmeAction(),
+    retryOriginalCall: (retry: any) => { receipt = retry.receipt; },
+  });
+  return receipt;
+}
+
+describe('a hosted approval, from the refused call to the call that runs', () => {
+  const routes: [string, () => string, (challenge: any) => Promise<any>][] = [
+    ['the README of require-receipt', () => block(REQUIRE_RECEIPT, "app.post(", 'requireEmiliaReceipt({'), readmeClient],
+    ['the guide', () => snippet(GUIDE, 'HTTP'), guideClient],
+    ['the Agent Guard page', () => snippet(AGENT_GUARD, 'REQUIRE_SNIPPET'), readmeClient],
+  ];
+
+  it.each(routes)('%s', async (_name, example, client) => {
+    const { app, request } = expressStandIn();
+    let opened = 0;
+    await run(example(), {
+      app,
+      process: environment(),
+      handler: (_req: unknown, res: any) => { opened += 1; res.json({ released: true }); },
+    });
+
+    const refused = await request();
+    expect(refused.status).toBe(428);
+    expect(refused.body.required.required_fields).toEqual([...APPROVAL_REQUIRED_FIELDS]);
+    expect(opened).toBe(0);
+
+    const receipt = await client(refused.body);
+    // What the example asks for is what the hosted service signed.
+    expect(Object.keys(receipt.payload.claim.canonical_action)).toEqual(expect.arrayContaining(refused.body.required.required_fields));
+    expect(receipt.payload.claim.canonical_action).toEqual(await readmeAction());
+
+    const carrier = Buffer.from(JSON.stringify(receipt)).toString('base64');
+    const answered = await request({ 'x-emilia-receipt': carrier });
+    expect(answered, JSON.stringify(answered.body?.rejected)).toMatchObject({ status: 200, body: { released: true } });
+  });
+
+  it('the Cloudflare gateway with its example settings', async () => {
+    const settings = Object.fromEntries([...read(GATEWAY_SETTINGS).matchAll(/^(\w+) = ("(?:[^"\\]|\\.)*")$/gm)]
+      .map(([, name, value]) => [name, JSON.parse(value)]));
+    const { env } = environment();
+    const upstream: string[] = [];
+    // The Workers runtime streams a body without the `duplex` member that Node insists on.
+    const NodeRequest = globalThis.Request;
+    vi.stubGlobal('Request', class extends NodeRequest {
+      constructor(input: any, init?: any) { super(input, init?.body ? { ...init, duplex: 'half' } : init); }
+    });
+    vi.stubGlobal('fetch', async (target: any, init: any) => {
+      if (typeof target === 'string') return hosted(target, init);
+      upstream.push(target.url);
+      return Response.json({ released: true });
+    });
+    const ask = async (body: unknown, headers: Record<string, string> = {}) => {
+      const answer = await gateway.fetch(new Request('https://edge.example.com/v1/payments/release', {
+        method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+      }), {
+        ...settings,
+        // What the reader replaces: the approval service, the pinned key and the own value.
+        EP_AUTHORIZATION_ENDPOINT: ENDPOINT,
+        EP_TRUSTED_KEYS: JSON.stringify([env.EMILIA_ISSUER_PUBKEY]),
+        EP_RECEIPT_AUDIENCE: JSON.stringify([env.EMILIA_AUDIENCE]),
+        RECEIPT_CONSUMPTION: { idFromName: () => 'id', get: () => ({ fetch: async () => Response.json({ consumed: true }) }) },
+      } as any);
+      return { status: answer.status, body: await answer.json() as any };
+    };
+
+    const payment = await readmeAction();
+    const refused = await ask(payment);
+    expect(refused.status).toBe(428);
+    const carrier = Buffer.from(JSON.stringify(await readmeClient(refused.body))).toString('base64');
+    expect(await ask({ ...payment, amount_usd: 201 }, { 'x-emilia-receipt': carrier }))
+      .toMatchObject({ status: 428, body: { rejected: { reason: 'action_hash_mismatch' } } });
+    expect(upstream).toEqual([]);
+    expect(await ask(payment, { 'x-emilia-receipt': carrier })).toEqual({ status: 200, body: { released: true } });
+    expect(upstream).toEqual([`${settings.UPSTREAM_ORIGIN}/v1/payments/release`]);
+  });
+});
+
+describe('the action the examples ask an approval for', () => {
+  it('names the payment by the identifier that the hosted service computes', async () => {
+    const { action_caid, ...material } = await readmeAction();
+    expect(buildPaymentReleaseActionIdentity(material)).toMatchObject({ ok: true, actionCaid: action_caid });
+  });
+
+  it('gets that identifier from the example in the Receipt Required profile', async () => {
+    const { actionCaid } = await run(block(PROFILE, 'computeCaid({'), {}, ['actionCaid']);
+    expect(actionCaid).toBe((await readmeAction()).action_caid);
+  });
+});
+
+describe('every published example that names the hosted flow', () => {
+  /** Texts a reader copies from. Generated context, drafts and tests are none. */
+  function texts(folder: string, found: string[] = []): string[] {
+    for (const entry of readdirSync(resolve(ROOT, folder), { withFileTypes: true })) {
+      const path = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!['node_modules', 'dist', '.next', 'archive'].includes(entry.name)) texts(path, found);
+      } else if (/\.(?:md|mdx|tsx|example|ipynb)$/.test(entry.name) && !entry.name.includes('.test.')) {
+        found.push(path);
+      }
+    }
+    return found;
+  }
+
+  /** The pieces of a text that are copied as one: a fenced block, a snippet constant, or a whole settings file. */
+  function pieces(path: string): string[] {
+    const text = read(path);
+    if (path.endsWith('.tsx')) return [...text.matchAll(/`((?:[^`\\]|\\[\s\S])*)`/g)].map(([, code]) => code);
+    if (path.endsWith('.md') || path.endsWith('.mdx')) return [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(([, code]) => code);
+    return [text];
+  }
+
+  const FIELD_LIST = /(?:requiredFields|required_fields|REQUIRED_FIELDS)["'\\]*\s*[:=]\s*["'\\]*\[([^\]]*)\]/g;
+  const lists = ['README.md', ...['app', 'docs', 'examples', 'integrations', 'packages', 'cookbook', 'content', 'mcp-server'].flatMap((folder) => texts(folder))]
+    .flatMap((path) => pieces(path)
+      .filter((piece) => /EP-APPROVAL-v1|AUTHORIZATION_ENDPOINT/.test(piece) && piece.includes('payment.release'))
+      .flatMap((piece) => [...piece.matchAll(FIELD_LIST)].map(([, list]) => [path, list.match(/\w+/g) ?? []] as [string, string[]])));
+
+  it('is found by this search', () => {
+    expect(lists.map(([path]) => path)).toEqual(expect.arrayContaining([
+      REQUIRE_RECEIPT, PROFILE, GUIDE, AGENT_GUARD,
+      'examples/receipt-required-gateways/README.md', GATEWAY_SETTINGS,
+    ]));
+  });
+
+  // The route refuses every other list (required_fields_mismatch), `action_caid` in it too:
+  // that member is named with the CAID selector.
+  it.each(lists)('%s asks for exactly the fields that a hosted approval signs: %j', (_path, fields) => {
+    expect([...fields].sort()).toEqual([...APPROVAL_REQUIRED_FIELDS].sort());
+  });
+});

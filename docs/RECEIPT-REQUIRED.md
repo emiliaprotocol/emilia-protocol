@@ -31,7 +31,7 @@ precondition is an authorization receipt.
 ```http
 HTTP/1.1 428 Precondition Required
 Content-Type: application/problem+json
-Receipt-Required: action="payment.release", action_hash="sha256:…", proof="X-EMILIA-Receipt", manifest="/.well-known/agent-action-control.json", profile="EP-RECEIPT-v1", assurance="class_a", authorization_endpoint="https://authorize.example/v1/approvals", flow="EP-APPROVAL-v1", required_fields="[\"action_type\",\"amount\",\"currency\",\"beneficiary_account_hash\"]", max_age="900"
+Receipt-Required: action="payment.release", action_hash="sha256:…", proof="X-EMILIA-Receipt", manifest="/.well-known/agent-action-control.json", profile="EP-RECEIPT-v1", assurance="class_a", authorization_endpoint="https://authorize.example/v1/approvals", flow="EP-APPROVAL-v1", required_fields="[\"action_type\",\"amount_usd\",\"currency\",\"payment_instruction_id\",\"beneficiary_account_hash\"]", caid_selector="{\"field\":\"action_caid\"}", max_age="900"
 ```
 
 The response body is an RFC 7807-style problem object:
@@ -55,7 +55,7 @@ The response body is an RFC 7807-style problem object:
       "authorization_endpoint": "https://authorize.example/v1/approvals",
       "flow": "EP-APPROVAL-v1"
     },
-    "required_fields": ["action_type", "amount", "currency", "beneficiary_account_hash"],
+    "required_fields": ["action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"],
     "caid_selector": { "field": "action_caid" }
   }
 }
@@ -151,6 +151,47 @@ and requires durable idempotency. The approval URL works on a phone, but this
 release does not claim a native-app bridge; native inbox routing requires a
 separate authoritative tenant-to-enrollment mapping. Edge/gateway examples are
 experimental deployment references, not independent audits.
+
+### The action of the hosted service
+
+The EMILIA hosted service takes an action with exactly these seven members, and the
+approver's signature covers all of them:
+
+| Member | Value |
+|---|---|
+| `action_type` | `payment.release` |
+| `amount_usd` | a positive number with at most two decimals |
+| `currency` | an ISO 4217 code, for example `USD` |
+| `payment_instruction_id` | the payment's identifier in your system of record |
+| `beneficiary_account_hash` | `sha256:` and 64 lowercase hexadecimal digits |
+| `counterparty_name` | the payee, as the approver reads it |
+| `action_caid` | the CAID of the same payment |
+
+The first five are the `required_fields` of the challenge. The service refuses every other
+list (`required_fields_mismatch`), also one with `action_caid` in it: `caid_selector` names
+that member. The exact limits are in [`openapi.yaml`](../openapi.yaml), in the schema
+`ApprovalAcquisitionAction`.
+
+`action_caid` is the [CAID](../caid/README.md) of type `payment.release.1` for the same
+payment. In a checkout of this repository you compute it like this:
+
+```js
+import { computeCaid } from './caid/impl/js/caid.mjs';
+import { REGISTRY_ENUM_SNAPSHOTS, activeRegistryDefinition } from './caid/registry/enum-snapshots.mjs';
+
+const { caid: actionCaid } = computeCaid({
+  action_type: 'payment.release.1',
+  amount: '200', // amount_usd as text, without zeros at the end: '200.5', not '200.50'
+  currency: 'USD',
+  beneficiary_account: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  payment_instruction_id: 'payment:bike:0001',
+  memo: 'Bicycle Shop', // counterparty_name, without spaces around it
+}, {
+  suite: 'jcs-sha256',
+  definitions: [activeRegistryDefinition('payment.release.1')],
+  enumSnapshots: REGISTRY_ENUM_SNAPSHOTS,
+});
+```
 
 ## MCP profile
 

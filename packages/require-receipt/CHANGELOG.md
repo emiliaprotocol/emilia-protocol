@@ -128,6 +128,14 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
   you pinned (`authorization_endpoint_not_pinned`).
 - What to change: nothing. If you pick the four members yourself, that works as before.
 
+### README: the examples ask for what a hosted approval covers
+
+- The first example and the manifest example asked for `amount`. An approval of the EMILIA
+  hosted service has no such member, so it opened neither. They now ask for the five fields
+  that it covers: `action_type`, `amount_usd`, `currency`, `payment_instruction_id` and
+  `beneficiary_account_hash`. `action_caid` is named by `caidSelector` only.
+- What to change if you copied the old list and use the hosted service: take the new one.
+
 ## 0.9.2
 
 ### Security: unsigned receipt fields are validated before they are decoded
