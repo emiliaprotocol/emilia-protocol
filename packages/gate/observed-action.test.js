@@ -244,6 +244,19 @@ test('REGRESSION: a field outside the list may be missing, but it must not contr
     // What only the observation has is the operator's own and is not compared, whatever it holds.
     assert.equal(await wire(LISTED, { receipt: receipt(WIRE), observedAction: { ...WIRE, payee: 'x', id: 7n, seen: new Date(0), fee: 1.25 } }), 'paid');
 });
+test('REGRESSION: an outcome or approver column of a record is not held against what the claim says about the approval', async () => {
+    const about = { approver: 'ep:approver:jane' };
+    const claim = receipt({ ...WIRE, ...about });
+    for (const extra of [{ outcome: 'pending' }, { approver: null }, { outcome: 'paid', approver: 'bob', signoff: false, quorum: 2 }]) {
+        assert.equal(await wire(LISTED, { receipt: receipt({ ...WIRE, ...about }), observedAction: { ...WIRE, ...extra } }), 'paid', JSON.stringify(extra));
+    }
+    // Listed by a manifest, or signed as part of the action itself, such a member is a fact.
+    assert.equal(await wire([...LISTED, 'approver'], { receipt: claim, observedAction: { ...WIRE, approver: 'bob' } }), 'different in observedAction and in the receipt: "approver"');
+    for (const [name, value] of [['outcome', 'allow'], ['approver', 'ep:approver:jane']]) {
+        const signed = receipt(signedAs({ ...WIRE, [name]: value }));
+        assert.equal(await wire(LISTED, { receipt: signed, observedAction: { ...WIRE, [name]: 'other' } }), `different in observedAction and in the receipt: "${name}"`);
+    }
+});
 test('REGRESSION: the caller does not decide how long the comparison takes', async () => {
     // The members of an observation can come from whoever calls. This counts how often one of
     // them is looked at.

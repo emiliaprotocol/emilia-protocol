@@ -11,6 +11,14 @@ import { assertCanonicalJson, canonicalize, EXECUTION_BINDING_VERSION, hashCanon
  */
 const MAX_OBSERVED_MEMBERS = 256;
 /**
+ * Claim members that say something about the approval and not about the action, as in
+ * `@emilia-protocol/require-receipt`. Outside a manifest's list, and unless the signed action
+ * has them too, a column of the same name in a record is not held against them.
+ */
+const APPROVAL_ENVELOPE_FIELDS = new Set([
+    'outcome', 'approver', 'approver_key_id', 'approver_public_key', 'signoff', 'quorum',
+]);
+/**
  * One own data member of a plain object. `null` is a value here. A getter, a hidden
  * member or one that a prototype supplies is never read.
  */
@@ -94,8 +102,11 @@ function signedFields(claim) {
         refusal,
         stated,
         read: (field) => (refusal !== null && ownField(claim, field).state === 'missing' ? { state: 'missing' } : stated(field)),
-        /** Every field that the receipt says something about. */
-        names: () => new Set([claim, action].flatMap((holder) => (isPlainObject(holder) ? Reflect.ownKeys(holder) : []))),
+        /** Every fact that the receipt says something about: not what it says about the approval. */
+        facts: () => new Set([
+            ...(isPlainObject(claim) ? Reflect.ownKeys(claim).filter((key) => !APPROVAL_ENVELOPE_FIELDS.has(key)) : []),
+            ...(isPlainObject(action) ? Reflect.ownKeys(action) : []),
+        ]),
     };
 }
 export function materialFieldsFor(requirement) {
@@ -247,7 +258,7 @@ export function verifyExecutionBinding(input = {}) {
     }
     // Beside the list: what the receipt and the executor both state has to agree. The names
     // come from the receipt, so their number does not depend on the caller.
-    for (const key of byList && isPlainObject(observed) ? signed.names() : []) {
+    for (const key of byList && isPlainObject(observed) ? signed.facts() : []) {
         const actual = ownField(observed, key);
         if (required.has(key) || actual.state === 'missing')
             continue;
