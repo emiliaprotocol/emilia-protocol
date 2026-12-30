@@ -45,7 +45,7 @@ node conformance/run.mjs
 EP-RECEIPT-v1                   — 14 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-SIGNOFF-v1                   — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-RESOLUTION-v1                — 33 vectors   JavaScript ✓   Python ✓   Go ✓
-EP-QUORUM-v1                    — 24 vectors   JavaScript ✓   Python ✓   Go ✓
+EP-QUORUM-v1                    — 33 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-REVOCATION-v1               — 19 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 semantic — 35 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-OUTCOME-BINDING-v1 real-crypto — 10 vectors JavaScript ✓   Python ✓   Go ✓
@@ -64,7 +64,7 @@ EP-SMT-CONSUME-v1              —  6 vectors   JavaScript ✓   Python ✓   Go
 EP-WITNESS-v1                  —  6 vectors   JavaScript ✓   Python ✓   Go ✓
 EP-TIMESTAMP-PROOF-v1          — 13 vectors   JavaScript ✓   Python ✓   Go ✓
 
-✅ 340 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
+✅ 349 vectors · 21 suites — JavaScript, Python, and Go verifiers agree.
    (One team's three-language ports in one repository: a consistency check,
     not independent reimplementations.)
 ```
@@ -109,8 +109,8 @@ strict intake; prose cannot promote it.
 The three cross-language verifiers agree across the core artifact surface:
 not only Ed25519 authorization **receipts**, but Class-A WebAuthn device
 **signoffs**, **EP-QUORUM-v1 multi-party approval** (M-of-N / ordered — the
-"two-person rule," with a strong cryptographic ordering chain and distinct-key
-checks, fail-closed), portable **revocation** statements, typed semantic and
+"two-person rule," with a strong cryptographic ordering chain, distinct-key checks
+and every member a signed approval, fail-closed), portable **revocation** statements, typed semantic and
 real-crypto **Outcome Binding** (see the scope note below), document-anchored **Authority Proof issuer
 joins**, **trusted-time
 attestations**, the full **§6.2 Trust Receipt** (signoff signatures + Merkle

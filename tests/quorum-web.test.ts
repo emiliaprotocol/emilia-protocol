@@ -188,6 +188,14 @@ describe.each([
   });
 });
 
+it('the browser twin gives the published answer to every quorum vector', async () => {
+  const { vectors } = JSON.parse(readFileSync(new URL('../conformance/vectors/quorum.v1.json', import.meta.url), 'utf8'));
+  for (const { id, quorum: document, expect: published } of vectors) {
+    const { valid } = await verifyQuorum(document, { rpId: 'emiliaprotocol.ai', allowedOrigins: ['https://www.emiliaprotocol.ai'] });
+    expect(valid, id).toBe(published.valid);
+  }
+});
+
 describe('time text in the browser twin', () => {
   it('reads the shared table exactly as the published package does', () => {
     const table = JSON.parse(readFileSync(new URL('../conformance/vectors/time-text.v1.json', import.meta.url), 'utf8'));

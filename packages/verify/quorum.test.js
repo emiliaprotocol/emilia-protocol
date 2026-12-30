@@ -38,6 +38,13 @@ const predicateFor = {
     reject_noncanonical_spki_second_seat: 'all_signatures_valid',
     reject_required_algorithms_malformed: 'required_algorithms_satisfied',
     reject_required_algorithms_unknown: 'required_algorithms_satisfied',
+    reject_quorum_of_denials: 'decisions_approved',
+    reject_denial_beside_enough_approvals: 'decisions_approved',
+    reject_rejected_decision: 'decisions_approved',
+    reject_unknown_decision: 'decisions_approved',
+    reject_mixed_authorization_instances: 'authorization_instance_shared',
+    reject_partial_authorization_instance: 'authorization_instance_shared',
+    reject_mixed_audiences: 'audience_shared',
 };
 test('EP-QUORUM-v1: each negative fails on its targeted predicate', () => {
     for (const [id, predicate] of Object.entries(predicateFor)) {
