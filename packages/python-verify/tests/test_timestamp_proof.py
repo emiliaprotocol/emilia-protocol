@@ -151,3 +151,21 @@ def test_uuid_based_oid_is_decoded_not_refused():
     # 2.25.<128-bit arc>, a valid signed attribute type.
     node = _tsp_read_tlv(bytes.fromhex("06146983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776"), 0)
     assert _tsp_decode_oid(node).startswith("2.25.")
+
+
+def test_signature_algorithm_must_not_be_ecdsa_under_an_rsa_key():
+    # signatureAlgorithm is not signed, so the authentic token still verifies with
+    # another RSA OID in it. The ECDSA OIDs are padded to the same length.
+    token, digest, keys = _accept_token()
+    rsa_encryption = bytes.fromhex("300d06092a864886f70d0101010500")
+    assert token.count(rsa_encryption) == 1
+    for algorithm, reason in {
+        "300d06092a864886f70d01010b0500": None,  # sha256WithRSAEncryption
+        "300d06092a864886f70d01010c0500": None,  # sha384WithRSAEncryption
+        "300d06092a864886f70d01010d0500": None,  # sha512WithRSAEncryption
+        "300d06082a8648ce3d040302040100": "bad_signature",  # ecdsa-with-SHA256
+        "300d06082a8648ce3d040303040100": "bad_signature",  # ecdsa-with-SHA384
+        "300d06082a8648ce3d040304040100": "bad_signature",  # ecdsa-with-SHA512
+    }.items():
+        r = verify_timestamp_proof(token.replace(rsa_encryption, bytes.fromhex(algorithm)), digest, keys)
+        assert (r["verified"], r.get("reason")) == (reason is None, reason), algorithm

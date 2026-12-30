@@ -3712,15 +3712,15 @@ def _tsp_verify_one(pub_key, sig_alg_oid: str, digest_name: str, signed_bytes: b
     try:
         is_rsa = isinstance(pub_key, _RSAPublicKey)
         is_ec = isinstance(pub_key, _ECPublicKey)
+        ec_oids = (_TSP_OID_ECDSA_SHA256, _TSP_OID_ECDSA_SHA384, _TSP_OID_ECDSA_SHA512)
         if sig_alg_oid == _TSP_OID_RSA_ENCRYPTION or is_rsa:
-            if not is_rsa:
+            if not is_rsa or sig_alg_oid in ec_oids:
                 return False
             halg = _TSP_HASH_CLS.get(digest_name)
             if halg is None:
                 return False
             pub_key.verify(signature, signed_bytes, _rsa_padding.PKCS1v15(), halg())
             return True
-        ec_oids = (_TSP_OID_ECDSA_SHA256, _TSP_OID_ECDSA_SHA384, _TSP_OID_ECDSA_SHA512)
         if sig_alg_oid in ec_oids:
             if not is_ec:
                 return False

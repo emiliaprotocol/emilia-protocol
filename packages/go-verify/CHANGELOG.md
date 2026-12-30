@@ -8,6 +8,12 @@
   so 32-bit builds give the same results as 64-bit builds, and large tag
   numbers and OID arcs saturate instead of wrapping. Valid tokens verify as
   before.
+- Timestamp proof: a token signed by an RSA key verifies when its
+  `signatureAlgorithm` also names the digest, such as
+  `sha256WithRSAEncryption`. It was refused as `bad_signature`.
+- Timestamp proof: a malformed signed attribute is refused as
+  `unparseable_token` instead of being skipped. Both changes match the
+  JavaScript and Python verifiers.
 
 ## 2.5.0 (2026-10-04)
 

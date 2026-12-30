@@ -52,7 +52,6 @@ const (
 	tspOidSHA256        = "2.16.840.1.101.3.4.2.1"
 	tspOidSHA384        = "2.16.840.1.101.3.4.2.2"
 	tspOidSHA512        = "2.16.840.1.101.3.4.2.3"
-	tspOidRSAEncryption = "1.2.840.113549.1.1.1" // rsaEncryption (PKCS1 v1.5)
 	tspOidECDSASHA256   = "1.2.840.10045.4.3.2"
 	tspOidECDSASHA384   = "1.2.840.10045.4.3.3"
 	tspOidECDSASHA512   = "1.2.840.10045.4.3.4"
@@ -598,6 +597,8 @@ func tspParseToken(der []byte) (*tspParsed, string) {
 }
 
 // tspParseAttributes returns a SET OF Attribute as { oid: [valueNodes...] }.
+// Mirrors parseAttributes: an attribute that does not parse is an error, and one
+// with fewer than two children is skipped.
 func tspParseAttributes(setNode *tspNode) (map[string][]*tspNode, error) {
 	out := map[string][]*tspNode{}
 	kids, err := tspChildren(setNode)
@@ -609,16 +610,19 @@ func tspParseAttributes(setNode *tspNode) (map[string][]*tspNode, error) {
 			continue
 		}
 		aKids, err := tspChildren(attr)
-		if err != nil || len(aKids) < 2 {
+		if err != nil {
+			return nil, err
+		}
+		if len(aKids) < 2 {
 			continue
 		}
 		oid, err := tspDecodeOID(aKids[0])
 		if err != nil {
-			continue
+			return nil, err
 		}
 		vals, err := tspChildren(aKids[1])
 		if err != nil {
-			continue
+			return nil, err
 		}
 		out[oid] = vals
 	}
@@ -713,17 +717,15 @@ func tspVerifyOne(pub crypto.PublicKey, sigAlgOid, digestName string, signedByte
 		return false
 	}
 	digest := tspHashDigest(digestName, signedBytes)
+	ecdsaOid := sigAlgOid == tspOidECDSASHA256 || sigAlgOid == tspOidECDSASHA384 || sigAlgOid == tspOidECDSASHA512
 	switch key := pub.(type) {
 	case *rsa.PublicKey:
-		if sigAlgOid != tspOidRSAEncryption {
-			return false
-		}
-		return rsa.VerifyPKCS1v15(key, ch, digest, signature) == nil
+		// Always PKCS #1 v1.5 over the digestAlgorithm hash. As in the JS
+		// reference, any OID but an ECDSA one is accepted: rsaEncryption, or one
+		// that also names the digest, such as sha256WithRSAEncryption.
+		return !ecdsaOid && rsa.VerifyPKCS1v15(key, ch, digest, signature) == nil
 	case *ecdsa.PublicKey:
-		if sigAlgOid != tspOidECDSASHA256 && sigAlgOid != tspOidECDSASHA384 && sigAlgOid != tspOidECDSASHA512 {
-			return false
-		}
-		return ecdsa.VerifyASN1(key, digest, signature)
+		return ecdsaOid && ecdsa.VerifyASN1(key, digest, signature)
 	}
 	return false
 }

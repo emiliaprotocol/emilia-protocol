@@ -8,6 +8,9 @@
 - Timestamp proof: malformed signed attributes are refused as
   `unparseable_token` instead of raising, and large tag numbers and OID arcs
   saturate. Valid tokens verify as before.
+- Timestamp proof: a token signed by an RSA key is refused as `bad_signature`
+  when its `signatureAlgorithm` is an ECDSA OID, as in the JavaScript and Go
+  verifiers.
 
 ## 2.9.0 (2026-10-04)
 
