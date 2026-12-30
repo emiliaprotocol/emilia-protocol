@@ -73,6 +73,8 @@ All writes moved into `create_handshake_atomic()` — a Postgres function that d
 
 Protocol event appended inside the same RPC transaction. Middleware rate limiting bypassed for protocol routes (auth + DB idempotency provide sufficient protection).
 
+The bypass lasted from 28 March to 2 April 2026, so it applies to v4 and to every later run in this document. Handshake writes go through the limiter again (`protocol_write`, 60 requests per minute per client IP address), which adds a call to Redis that these figures do not include.
+
 | Metric | Result | Change from baseline |
 |--------|--------|---------------------|
 | min | **249ms** | **-32%** |
