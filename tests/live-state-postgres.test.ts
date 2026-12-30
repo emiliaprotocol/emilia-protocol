@@ -545,6 +545,22 @@ async function toApprove() {
 
 // ── Repeats ─────────────────────────────────────────────────────────────────
 
+suite('a presentation', () => {
+  it('is a conflict for a finished handshake, and a mistake for an id that is no UUID', async () => {
+    const [checked, revoked] = [await handshake({ level: () => undefined }), await handshake()];
+    expect(await checked.check()).toMatchObject({ http: 200, outcome: 'rejected' });
+    await post(revokeHandshake, { reason: 'changed plans' }, revoked.by, { handshakeId: revoked.id });
+    for (const { present: presentIt } of [checked, revoked]) {
+      expect(await presentIt()).toMatchObject({ http: 409, error: { code: 'EP-3003' } });
+    }
+
+    const { by } = checked;
+    const presentation = { party_role: 'initiator', presentation_type: 'self_asserted', claims: { legal_name: 'Acme Ltd' } };
+    expect(await post(present, presentation, by, { handshakeId: 'not-an-id' })).toMatchObject({ http: 400, error: { code: 'EP-2001' } });
+    expect(await post(present, presentation, by, { handshakeId: crypto.randomUUID() })).toMatchObject({ http: 403 });
+  });
+});
+
 suite('a request that is sent again', () => {
   const count = async (table: string, column: string, value: string) => (
     (await sql(`SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`, [value]))[0].n
