@@ -5,6 +5,13 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- `timestamp-proof`: DER lengths, tag numbers and OID arcs are no longer
+  computed in signed 32-bit arithmetic, and malformed signed attributes are
+  refused as `unparseable_token` instead of throwing. Valid tokens verify as
+  before.
+
 ## 8.0.0 (2026-10-06)
 
 Version type: major. Current issuance, parsing, and verification use the

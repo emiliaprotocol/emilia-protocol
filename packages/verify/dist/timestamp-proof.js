@@ -64,6 +64,8 @@ const DIGEST_OID_TO_NAME = {
 // A node = { cls, constructed, tag, headerLen, contentStart, contentEnd, buf }.
 // Every accessor validates bounds so a truncated/over-long field throws (caught
 // by the top-level verifier and turned into a fail-closed refusal).
+// Lengths, tag numbers and OID arcs are accumulated by multiplication, because
+// bitwise operators truncate to a signed 32-bit integer.
 class DerError extends Error {
 }
 function readTLV(buf, offset) {
@@ -82,7 +84,7 @@ function readTLV(buf, offset) {
             if (p >= buf.length)
                 throw new DerError('truncated high tag');
             b = buf[p++];
-            tag = (tag << 7) | (b & 0x7f);
+            tag = tag * 128 + (b & 0x7f);
         } while (b & 0x80);
     }
     if (p >= buf.length)
@@ -98,7 +100,7 @@ function readTLV(buf, offset) {
             throw new DerError('truncated long length');
         len = 0;
         for (let i = 0; i < numBytes; i++)
-            len = (len << 8) | buf[p++];
+            len = len * 256 + buf[p++];
     }
     const contentStart = p;
     const contentEnd = p + len;
@@ -123,7 +125,9 @@ function content(node) {
 function raw(node) {
     return node.buf.subarray(node.contentStart - node.headerLen, node.contentEnd);
 }
-// Decode an OBJECT IDENTIFIER node's content to dotted-decimal string.
+// Decode an OBJECT IDENTIFIER node's content to dotted-decimal string. An arc
+// past 2^53 is approximate but stays larger than any arc we recognize. It is not
+// refused: a valid token may carry a UUID-based (2.25) signed attribute type.
 function decodeOID(node) {
     if (node.tag !== 0x06 || node.cls !== 0)
         throw new DerError('expected OID');
@@ -134,7 +138,7 @@ function decodeOID(node) {
     const parts = [Math.floor(first / 40), first % 40];
     let value = 0;
     for (let i = 1; i < b.length; i++) {
-        value = (value << 7) | (b[i] & 0x7f);
+        value = value * 128 + (b[i] & 0x7f);
         if (!(b[i] & 0x80)) {
             parts.push(value);
             value = 0;
@@ -487,7 +491,13 @@ function verifySignerInfo(signerInfo, eContentRaw, loadedKeys) {
         return { ok: false, reason: 'unsupported_digest_algorithm' };
     let signedBytes;
     if (signedAttrs) {
-        const attrs = parseAttributes(signedAttrs);
+        let attrs;
+        try {
+            attrs = parseAttributes(signedAttrs);
+        }
+        catch {
+            return { ok: false, reason: 'unparseable_token' };
+        }
         // contentType signed attr MUST be id-ct-TSTInfo.
         const ctNodes = attrs[OID_CONTENT_TYPE];
         if (!ctNodes || ctNodes.length !== 1)
