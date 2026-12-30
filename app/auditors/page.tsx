@@ -54,7 +54,7 @@ const SIEM_FIELDS = [
   ['payload.receipt_id', 'Unique receipt identifier'],
   ['payload.claim.action_hash', 'SHA-256 digest of the canonicalized action'],
   ['payload.claim.outcome', 'The issuer’s policy decision: allow or allow_with_signoff'],
-  ['payload.authorization.status', 'State of the approval: approved, approved_pending_consume or consumed'],
+  ['payload.authorization.status', 'State of the approval: approved, approved_pending_consume, or consumed once it has been used'],
   ['payload.authorization.approver_id', 'Named approver'],
   ['payload.authorization.approver_key_class', 'Authenticator class of the approval'],
   ['signature.algorithm / value', 'Signature material (verify before ingest)'],

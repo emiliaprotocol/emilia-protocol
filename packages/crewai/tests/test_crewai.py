@@ -158,8 +158,15 @@ _NOT_GRANTED = (
     {"status": "expired", "signoff_required": True},
     {"status": "revoked", "signoff_required": True, "approved_at": "2026-01-01T00:00:00Z"},
     {"status": "cancelled"},
+    {"status": "canceled", "signoff_required": True},
+    {"status": "refused"},
+    {"status": "withdrawn", "signoff_required": True, "approver_id": "ep:approver:cfo"},
+    {"status": "superseded", "signoff_required": False},
     {"status": "indeterminate"},
     {"status": "observed", "signoff_required": True},
+)
+# The payload asks for a signoff and records none. Nothing says that somebody refused.
+_REQUIRED_UNRECORDED = (
     {"signoff_required": True},
     {"signoff_required": True, "status": None, "approver_id": None, "approved_at": None},
     {"signoff_required": True, "approver_id": "ep:approver:cfo"},
@@ -171,10 +178,11 @@ _NOT_GRANTED = (
 _GRANTED = (
     {"status": "approved", "signoff_required": True, "approver_id": "ep:approver:cfo"},
     {"status": "approved_pending_consume", "signoff_required": True},
-    {"status": "consumed", "signoff_required": True},
     {"status": "approved_pending_consume", "signoff_required": False, "approver_id": None},
     {"signoff_required": True, "approver_id": "ep:approver:cfo", "approved_at": "2026-01-01T00:00:00Z"},
 )
+_CONSUMED = {"status": "consumed", "signoff_required": True, "approver_id": "ep:approver:cfo",
+             "approved_at": "2026-01-01T00:00:00Z"}
 # None of these says that anyone approved, or that anyone refused.
 _UNRECORDED = (
     {},
@@ -212,7 +220,9 @@ def test_unapproved_receipt_is_refused_before_reservation():
 
     store, ran = Store(), []
     cases = [({"authorization": record}, "approval_not_granted") for record in _NOT_GRANTED]
+    cases += [({"authorization": record}, "approval_not_recorded") for record in _REQUIRED_UNRECORDED]
     cases += [(members, "approval_not_recorded") for members in _UNRECORDED]
+    cases += [({"authorization": _CONSUMED}, "approval_already_consumed")]
     for decision in ("denied", "declined", "amended", "rejected", None, "APPROVED"):
         signoff = {"context": {"approver": "ep:approver:cfo", "decision": decision}}
         claim = {"action_type": "payment.release", "outcome": "allow_with_signoff", "signoff": signoff}
@@ -229,6 +239,28 @@ def test_unapproved_receipt_is_refused_before_reservation():
     except ReceiptRequired as e:
         assert e.reason == "approval_not_granted"
     assert store.reserved == 0 and ran == []
+
+
+def test_a_required_approval_that_is_not_recorded_is_refused_for_allow_too():
+    for record in _REQUIRED_UNRECORDED:
+        receipt = signoff_receipt({"authorization": record}, outcome="allow")
+        assert gate().check(receipt)["reason"] == "approval_not_recorded", record
+        assert gate(allow_unrecorded_approval=True).check(receipt)["ok"] is True, record
+        # Above the software tier the approval itself is verified.
+        verified = gate(assurance_class="class_a", verify_assurance=lambda _r, _c: {"ok": True, "tier": "class_a"})
+        assert verified.check(signoff_receipt({"authorization": record}))["ok"] is True, record
+        # The person's own no, recorded beside it, is still a no.
+        denied = {"authorization": record, "signoff": {"context": {"decision": "denied"}}}
+        for g in (gate(), gate(allow_unrecorded_approval=True), verified):
+            assert g.check(signoff_receipt(denied))["reason"] == "assurance_decision_not_approved", record
+
+
+def test_a_used_approval_never_runs_again():
+    verified = {"assurance_class": "class_a", "verify_assurance": lambda _r, _c: {"ok": True, "tier": "class_a"}}
+    for outcome in ("allow_with_signoff", "allow"):
+        receipt = signoff_receipt({"authorization": _CONSUMED}, outcome=outcome)
+        for options in ({}, {"allow_unrecorded_approval": True}, verified):
+            assert gate(**options).check(receipt)["reason"] == "approval_already_consumed", (outcome, options)
 
 
 def test_recorded_approval_runs():

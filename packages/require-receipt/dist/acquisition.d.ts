@@ -9,24 +9,31 @@ export declare const APPROVAL_STATUSES: readonly ["pending", "indeterminate", "a
 /**
  * Why this signed payload does not record a given approval, or null.
  *
- * Refuses a payload that records its approval as open, refused or still
- * required, and an `allow_with_signoff` payload that records no approval at
- * all. The payload is application-defined, so an `authorization` block in
- * another vocabulary records nothing here.
+ * Refuses a payload that records its approval as open or refused
+ * (`approval_not_granted`, `assurance_decision_not_approved`) or as already used
+ * (`approval_already_consumed`), and a payload that asks for an approval and
+ * records none (`approval_not_recorded`). The payload is application-defined, so
+ * a status that is not listed here, or an `authorization` block in another
+ * vocabulary, records nothing.
  *
  * Null means the issuer signed that the approval was given, or that none was
  * needed. That is the issuer's statement. Only Class-A or quorum evidence
  * proves the person's own answer.
  *
- * `allowUnrecordedApproval: true` accepts `allow_with_signoff` without a record.
- * Use it when the approval is verified separately, or when the issuer is known
- * to sign only after the person has approved. It never waives a recorded refusal.
+ * `allowUnrecordedApproval: true` accepts a payload that asks for an approval and
+ * records none. Use it when the approval is verified separately, or when the
+ * issuer is known to sign only after the person has approved. It never waives a
+ * recorded refusal.
+ *
+ * `allowConsumedApproval: true` is for a tool that only reads receipts, such as an
+ * audit. Never set it in front of something that runs the action.
  *
  * Exported for custom verifiers. Call it only on a payload whose issuer
  * signature has been verified.
  */
-export declare function recordedApprovalRefusal(payload: unknown, { allowUnrecordedApproval }?: {
+export declare function recordedApprovalRefusal(payload: unknown, { allowUnrecordedApproval, allowConsumedApproval }?: {
     allowUnrecordedApproval?: boolean;
+    allowConsumedApproval?: boolean;
 }): {
     reason: string;
     detail: string;

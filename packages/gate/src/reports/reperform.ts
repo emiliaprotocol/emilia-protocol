@@ -105,7 +105,9 @@ function collectMaterial(e) {
  * what IS re-performed is the cryptography (signature, issuer trust, action
  * binding, ceremony checks). Whether an approval that the issuer did not record
  * was acceptable is likewise the relying party's policy at that moment, and it
- * is not part of the carried material (allowUnrecordedApproval: true).
+ * is not part of the carried material (allowUnrecordedApproval: true). This only
+ * reads: a receipt that records its approval as used stays readable
+ * (allowConsumedApproval: true), while Gate refuses to run an action on it.
  */
 function spkiFingerprint(value) {
   if (typeof value !== 'string') return null;
@@ -132,7 +134,8 @@ function reverifyMaterial(m, {
 }) {
   if (m.type === 'receipt') {
     const r = verifyEmiliaReceipt(m.doc, {
-      trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0, allowUnrecordedApproval: true,
+      trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0,
+      allowUnrecordedApproval: true, allowConsumedApproval: true,
     });
     return r.ok ? null : `receipt:${r.reason}`;
   }

@@ -106,6 +106,33 @@ test('REGRESSION: a receipt that records its signoff as pending is refused at ev
   }
 });
 
+test('REGRESSION: an approval recorded as used is refused at every tier, by its own name', async () => {
+  const used = { authorization: { status: 'consumed', signoff_required: true, approver_id: 'alice' } };
+  const { doc, options } = single(hash(WIRE));
+  const evidence = { signoff: doc.payload.signoff, approver_public_key: doc.payload.approver_public_key, approver_key_id: 'k1' };
+  for (const [assurance, members, extra] of [
+    ['software', {}, {}],
+    ['software', {}, { allowUnrecordedApproval: true, allowConsumedApproval: true }],
+    ['class_a', evidence, {}],
+  ] as const) {
+    const out = await run(receipt({ ...members, ...used }), { ...options, ...extra }, assurance);
+    assert.equal(out.ok, false, assurance);
+    assert.equal(out.effects, 0, assurance);
+    assert.equal(out.authorization.reason, 'receipt_rejected:approval_already_consumed');
+  }
+});
+
+test('at Class A a verified signoff runs although the record only says that one is required', async () => {
+  const { doc, options } = single(hash(WIRE));
+  const evidence = { signoff: doc.payload.signoff, approver_public_key: doc.payload.approver_public_key, approver_key_id: 'k1' };
+  for (const authorization of [{ signoff_required: true }, { status: 'granted', signoff_required: true }]) {
+    const out = await run(receipt({ ...evidence, authorization }), options);
+    assert.equal(out.ok, true, out.authorization?.reason);
+    const software = await run(receipt({ authorization }), options, 'software');
+    assert.equal(software.authorization.reason, 'receipt_rejected:approval_not_recorded');
+  }
+});
+
 test('an unrecorded approval is refused at the software tier, unless this gate verified it or opted out', async () => {
   const { options } = single(hash(WIRE));
   // Neither says that anyone approved: nothing at all, and an approver without an answer.

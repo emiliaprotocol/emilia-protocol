@@ -15,22 +15,37 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
   signed payload recorded that the approval was open or refused. They now accept
   it only when the payload records that the approval was given
   (`authorization.status`, or an embedded signoff whose decision is `approved`),
-  or when Class-A or quorum evidence in the receipt verifies against the pinned
-  `approverKeys`.
-- New refusal reasons. `approval_not_recorded`: nothing is recorded or proven.
-  `approval_not_granted`: the approval is recorded as open, refused, lapsed, or
-  required but not given. `assurance_decision_not_approved`, now also at the
-  software tier: an embedded signoff's decision is anything but `approved`. The
-  last two apply to `allow` as well. `allowedOutcomes` waives none of them, and a
-  caller that asks for `deny` or `observe` receipts can still read them.
+  or when evidence in the receipt verifies against the pinned `approverKeys`: an
+  `assurance_proof`, or an embedded Class-A `signoff`. This package does not read a
+  quorum document (`EP-QUORUM-v1`); `@emilia-protocol/gate` does.
+- New refusal reasons. `approval_not_recorded`: an approval is asked for, and
+  none is recorded or proven. `approval_not_granted`: the approval is recorded as
+  open, refused or lapsed. `assurance_decision_not_approved`, now also at the
+  software tier: an embedded signoff's decision is anything but `approved`.
+  `approval_already_consumed`: the approval is recorded as used
+  (`authorization.status` is `consumed`), so nothing that runs an action accepts
+  it. All of them apply to `allow` as well. `allowedOutcomes` waives none of them,
+  and a caller that asks for `deny` or `observe` receipts can still read them.
+- A tool that only reads receipts, such as an audit, passes
+  `allowConsumedApproval: true` to `verifyEmiliaReceipt` to read a used approval.
+  `makeReceiptGate`, `requireEmiliaReceipt` and the edge handler ignore the option.
 - Migration: have the issuer sign `authorization: { status: 'approved', ... }`
-  once the person has approved. The hosted EMILIA issuer already does.
-  `allowUnrecordedApproval: true` keeps accepting receipts that record nothing.
-  It does not waive a recorded refusal.
-- Unchanged: a receipt that records nothing and says `allow`, or is judged at
-  Class A or quorum. There the approval itself is verified.
+  once everyone who must approve has. The hosted EMILIA issuer does.
+  `allowUnrecordedApproval: true` keeps accepting receipts that record no
+  approval. It does not waive a recorded refusal or a used approval.
+- Unchanged: a receipt that asks for no approval and says `allow`. At Class A and
+  quorum no record is needed, because the approval itself is verified there.
+- The `./edge` handler applies the rule itself after your `verifyReceipt` has
+  accepted a receipt, so upgrading also protects a verifier you wrote or copied.
+  What to change there: if your verifier verifies the approval itself (Class A or
+  quorum), set `allowUnrecordedApproval: true` on the handler. If your proof header
+  carries something other than the base64 receipt, return the signed payload you
+  verified as `payload`; without one the answer is `malformed_receipt`.
+- The single-file gate (`dist/emilia-gate.mjs`) carries the same rule. Projects that
+  copy the file from `main` get it with their next download, before a new version is
+  published; the header of the file says so.
 - Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
-  also exported from `./edge`, whose handler now passes the reasons through.
+  also exported from `./edge`.
 
 ### Security: an assurance level must be spelled exactly
 

@@ -97,7 +97,7 @@ these offline checks passes in-process (each fails closed):
    equal what the agent actually requested. A genuinely-signed $1 receipt cannot approve an
    $82k wire (`claim_mismatch`). The signed payload must also record that the approval was
    given (`authorization.status`), or the receipt is refused (`approval_not_recorded` /
-   `approval_not_granted`).
+   `approval_not_granted`, or `already_consumed` when the approval was used before).
 4. **Freshness** — signed `created_at` is evaluated against the relying party's local
    `max_receipt_age_s` window (`expired` / `not_yet_valid`).
 5. **Single-use** — a `receipt_id` is redeemable at most once via an injectable `replay_store`

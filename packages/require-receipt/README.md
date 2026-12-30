@@ -80,6 +80,7 @@ rule.
 
 A receipt selects an approver key by its name in `approverKeys`. Only names you
 put there yourself count, and an empty name never does.
+
 ## What `allow_with_signoff` needs
 
 `claim.outcome` is the issuer's policy decision. `allow_with_signoff` says that
@@ -88,11 +89,14 @@ human did. `verifyEmiliaReceipt`, `requireEmiliaReceipt` and `makeReceiptGate`
 therefore accept it only together with the approval, in one of two forms:
 
 - **Recorded.** The signed payload says that the approval was given:
-  `authorization.status` is `approved`, `approved_pending_consume` or `consumed`,
-  or an embedded `signoff` has the signed decision `approved`. A record with no
-  `status` needs both `approver_id` and `approved_at`.
-- **Verified.** The receipt carries Class-A or quorum evidence, and it verifies
-  against the `approverKeys` you pinned.
+  `authorization.status` is `approved` or `approved_pending_consume`, or an
+  embedded `signoff` has the signed decision `approved`. A record with no `status`
+  needs both `approver_id` and `approved_at`.
+- **Verified.** The receipt carries evidence of the approval, and it verifies
+  against the `approverKeys` you pinned. Two formats count here: an
+  `assurance_proof` (`EP-ASSURANCE-PROOF-v1`, for one person or a quorum) and an
+  embedded Class-A `signoff`. This package does not read a quorum document
+  (`EP-QUORUM-v1`); `@emilia-protocol/gate` does.
 
 ```js
 // The payload an issuer signs once the person has approved
@@ -107,11 +111,18 @@ therefore accept it only together with the approval, in one of two forms:
 | The signed payload | Refused as |
 |---|---|
 | says `allow_with_signoff` and records no approval | `approval_not_recorded` |
-| records the approval as open, refused or lapsed: `pending`, `pending_signoff`, `denied`, `rejected`, `expired`, `revoked`, `cancelled`, … | `approval_not_granted` |
-| sets `authorization.signoff_required` and does not record that it was given | `approval_not_granted` |
+| sets `authorization.signoff_required` and does not record that it was given | `approval_not_recorded` |
+| records the approval as open, refused or lapsed: `pending`, `pending_signoff`, `challenge_issued`, `challenge_viewed`, `denied`, `rejected`, `refused`, `declined`, `amended`, `expired`, `revoked`, `cancelled`, `canceled`, `withdrawn`, `superseded`, `indeterminate`, `observed` | `approval_not_granted` |
 | embeds a `signoff` whose signed `context.decision` is anything but `approved` | `assurance_decision_not_approved` |
+| records the approval as already used: `consumed` | `approval_already_consumed` |
 
-The last three apply to `allow` as well, and `allowedOutcomes` waives none of them.
+All but the first apply to `allow` as well, and `allowedOutcomes` waives none of them.
+A `status` that is not in the table counts as no record.
+
+**A used approval runs nothing.** `consumed` says that the approval was given and
+that some system has already acted on it. Everything here that runs an action
+refuses such a receipt. A tool that only reads receipts, such as an audit, passes
+`allowConsumedApproval: true` to `verifyEmiliaReceipt`.
 
 **A recorded approval is the issuer's statement.** To require the person's own
 signature over the exact action, set `assuranceClass: 'class_a'` or `'quorum'` in
@@ -124,8 +135,9 @@ on the issuer's word. Have your issuer add the record. If it cannot yet,
 issuer that signs after the person has approved, never before. It does not waive
 a recorded refusal.
 
-A custom verifier, such as an edge `verifyReceipt`, applies the same rules with
-`recordedApprovalRefusal(payload)` after it has checked the signature.
+The [edge handler](#zero-code-change-edge-enforcement) applies these rules itself. A
+custom verifier that runs without it calls `recordedApprovalRefusal(payload)` after
+it has checked the signature.
 
 ## Receipt Required loop (why agents self-adopt)
 
@@ -242,6 +254,13 @@ Deployable Cloudflare Worker, Envoy, nginx, Node, and PostgreSQL reference
 configurations live in `examples/receipt-required-gateways`. For irreversible
 effects, `consume` must be a durable atomic insert-if-absent; verification-only
 mode is not a one-use consequence boundary.
+
+After your `verifyReceipt` accepts a receipt, the handler reads the receipt's payload
+and applies the [approval rules](#what-allow_with_signoff-needs) itself, so upgrading
+also protects a verifier you wrote or copied. Set `allowUnrecordedApproval: true` when
+your verifier verifies the approval itself (Class A or quorum). If your proof header
+carries something other than the base64 receipt, return the signed payload you
+verified as `payload`; without one the handler answers `malformed_receipt`.
 
 ## Just verify (no framework)
 

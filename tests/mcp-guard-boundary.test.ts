@@ -562,6 +562,11 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     expect(demand({ authorization: { status: 'denied' } }).refusal.rejected.reason).toBe('approval_not_granted');
     expect(demand({ authorization: { status: 'approved', signoff_required: true } }).ok).toBe(true);
     expect(demand({}, { allowUnrecordedApproval: true }).ok).toBe(true);
+    expect(demand({ authorization: { signoff_required: true } }).refusal.rejected.reason).toBe('approval_not_recorded');
+    // A used approval never runs a tool, not even with the option made for readers.
+    for (const options of [{}, { allowConsumedApproval: true }]) {
+      expect(demand({ authorization: { status: 'consumed' } }, options).refusal.rejected.reason).toBe('approval_already_consumed');
+    }
     // At Class A the approval is verified instead, and its own reason is reported.
     expect(demand({}, { assuranceClass: 'class_a' }).refusal.rejected.reason).toBe('assurance_proof_required');
   });

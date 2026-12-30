@@ -103,9 +103,10 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * (`authorization.status`, or an embedded signoff whose decision is `approved`),
  * or the receipt carries Class-A or quorum evidence that verifies against the
  * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
- * when nothing is recorded, and `approval_not_granted` or
- * `assurance_decision_not_approved` when the payload records an open, refused or
- * still required approval.
+ * when no approval is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open or refused
+ * one. An approval that the payload records as used (`consumed`) is refused as
+ * `approval_already_consumed`, whatever evidence comes with it.
  *
  * A recorded approval is the issuer's statement. To require the person's own
  * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
@@ -123,6 +124,9 @@ export declare function receiptRequiredHeader(opts?: ChallengeOptions): string;
  * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
  *   without a recorded or verified approval, on the issuer's word. It never waives
  *   a recorded refusal.
+ * @param {boolean} [opts.allowConsumedApproval=false] read a receipt whose approval
+ *   has already been used. For audits and other tools that run nothing; never set
+ *   it in front of an action.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export declare function verifyEmiliaReceipt(doc: any, opts?: VerifyOptions): {

@@ -104,7 +104,8 @@ export function verifyX402Proof(payment, opts = {}) {
 
   // Bare EP-RECEIPT-v1 authorization receipt → action-bound verification.
   if (obj['@version'] === 'EP-RECEIPT-v1') {
-    const v = verifyEmiliaReceipt(obj, opts);
+    // A paid route runs something, so an approval that was already used never opens it.
+    const v = verifyEmiliaReceipt(obj, { ...opts, allowConsumedApproval: false });
     if (v.ok) return { ok: true, valid: true, profile: 'urn:ep:profile:receipt:v1', receipt: v, settlement: settlement(EP_X402_SCHEME, 'urn:ep:profile:receipt:v1') };
     return { ok: false, valid: false, reason: v.reason, detail: v.detail };
   }

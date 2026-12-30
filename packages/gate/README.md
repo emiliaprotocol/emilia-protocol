@@ -1572,7 +1572,9 @@ challenge. The Gate composes that and adds the lifecycle controls a firewall nee
   verifier in `@emilia-protocol/verify`. At `software`, a receipt that says
   `allow_with_signoff` must at least record that the approval was given
   (`receipt_rejected:approval_not_recorded` otherwise). `allowUnrecordedApproval: true`
-  takes the issuer's word instead.
+  takes the issuer's word instead. A receipt that records its approval as already used
+  (`authorization.status: consumed`) is refused at every tier
+  (`receipt_rejected:approval_already_consumed`).
 - **One-time consumption** — a receipt authorizes one action, once. Replays are refused
   (`replay_refused`). Gate construction requires a durable, ownership-fenced, permanent store.
   The process-local store is available only through explicit `allowEphemeralStore:true` for tests

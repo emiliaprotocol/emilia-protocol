@@ -11,11 +11,18 @@ on `<0.4` and does not move to it on its own.
   even when the same signed payload recorded that the approval was open or
   refused. The payload must now record that the approval was given. Otherwise the
   receipt is refused as `approval_not_recorded`, `approval_not_granted`, or
-  `assurance_decision_not_approved` for an embedded signoff. This mirrors
-  `verifyEmiliaReceipt` in `packages/require-receipt`.
+  `assurance_decision_not_approved` for an embedded signoff.
+- A receipt that records its approval as already used (`authorization.status` is
+  `consumed`) is refused as `approval_already_consumed` at every level. No option
+  waives that.
+- This mirrors `verifyEmiliaReceipt` in `packages/require-receipt`, with one
+  difference: at the `software` level the JavaScript gate also accepts an approval
+  that its own assurance check proves. Here `verify_assurance` is asked only at
+  `class_a` and `quorum`.
 - `allow_unrecorded_approval=True` on `ReceiptGate`, `require_receipt` and
-  `guard_crewai_tool` keeps accepting receipts that record nothing. It does not
-  waive a recorded refusal.
+  `guard_crewai_tool` keeps accepting receipts that record no approval. It does not
+  waive a recorded refusal. `GuardedTool` in `emilia-smolagents` does not take the
+  option yet.
 - Unchanged: a receipt that records nothing and says `allow`, or is judged above
   the software tier. There `verify_assurance` decides.
 

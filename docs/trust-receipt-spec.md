@@ -63,7 +63,14 @@ verifier reads them:
 | `claim.outcome` | Must be an outcome the relying party accepts: `allow` and `allow_with_signoff` by default. `allow_with_signoff` says that a person has to sign off, not that they did, so it also needs the approval in `authorization`. |
 | `claim.approver` | Optional. When a Class-A approval is required, it must name the pinned approver who signed. |
 | `claim.canonical_action`, `claim.action_hash` | The exact action and its digest. Required when the relying party binds parameters as well as the action type. |
-| `authorization` | The issuer's record of the approval. `status` is `approved`, `approved_pending_consume` or `consumed` once it was given; any other recorded state is refused. An `allow_with_signoff` receipt that records no approval is refused too, unless it carries Class-A or quorum evidence that the relying party verifies. |
+| `authorization` | The issuer's record of the approval. `status` is `approved` or `approved_pending_consume` once it was given. The states listed under the table are refused. A receipt that asks for an approval (`allow_with_signoff`, or `signoff_required`) and records none is refused too, unless it carries evidence of the approval that the relying party verifies: an `assurance_proof` or an embedded Class-A `signoff`. |
+
+An open, refused or lapsed approval is refused as `approval_not_granted`: `pending`,
+`pending_signoff`, `challenge_issued`, `challenge_viewed`, `denied`, `rejected`, `refused`,
+`declined`, `amended`, `expired`, `revoked`, `cancelled`, `canceled`, `withdrawn`,
+`superseded`, `indeterminate` and `observed`. `consumed` says that the approval was given
+and already used: everything that runs an action refuses it as `approval_already_consumed`,
+and a tool that only reads receipts may accept it. Any other word counts as no record.
 
 `subject` is passed through to the caller, and Class-A or quorum evidence adds members of
 its own (`approver_key_id`, `signoff`, `assurance_proof`, `quorum`). Anything else is covered

@@ -33,6 +33,11 @@ function request(headers: Record<string, string | string[]> = {}, extra: Record<
   };
 }
 
+/** The proof header for a receipt with this payload. The signature is the injected verifier's concern. */
+function carrier(payload: Record<string, unknown> = { claim: { outcome: 'allow' } }): string {
+  return Buffer.from(JSON.stringify({ '@version': 'EP-RECEIPT-v1', payload }), 'utf8').toString('base64');
+}
+
 describe('runtime-neutral Receipt Required edge enforcement', () => {
   it('returns a strict RFC 7807 428 challenge with acquisition and parameter metadata', async () => {
     const verifyReceipt = vi.fn();
@@ -74,7 +79,7 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
     const authorize = createReceiptRequiredEdgeHandler({ ...baseOptions, verifyReceipt, consume });
 
     const result = await authorize(request({
-      'x-emilia-receipt': 'ZXhhY3QtcmVjZWlwdA==',
+      'x-emilia-receipt': carrier(),
       'x-client-header': 'kept-by-the-real-proxy',
     }));
 
@@ -97,7 +102,7 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
         consumption: 'consumed',
       },
     });
-    expect(verifyReceipt).toHaveBeenCalledWith('ZXhhY3QtcmVjZWlwdA==', expect.objectContaining({
+    expect(verifyReceipt).toHaveBeenCalledWith(carrier(), expect.objectContaining({
       action: 'payment.release',
       action_hash: baseOptions.actionHash,
       required_fields: baseOptions.requiredFields,
@@ -136,13 +141,13 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-emilia-receipt': 'ZXhhY3Q=',
+        'x-emilia-receipt': carrier(),
       },
       body: JSON.stringify(observed),
     });
     const result = await authorize(input);
     expect(result.ok).toBe(true);
-    expect(verifyReceipt).toHaveBeenCalledWith('ZXhhY3Q=', expect.objectContaining({
+    expect(verifyReceipt).toHaveBeenCalledWith(carrier(), expect.objectContaining({
       action_hash: approvalActionHash(observed),
       observed_action: observed,
     }));
@@ -155,7 +160,7 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
       vi.fn(async () => ({ ok: true, receipt_id: 'rct_1', action: 'different.action' })),
     ]) {
       const authorize = createReceiptRequiredEdgeHandler({ ...baseOptions, verifyReceipt });
-      const result = await authorize(request({ 'x-emilia-receipt': 'ZXhhY3Q=' }));
+      const result = await authorize(request({ 'x-emilia-receipt': carrier() }));
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected refusal');
       expect(JSON.stringify(result)).not.toContain('do-not-leak');
@@ -165,15 +170,75 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
   });
 
   it('names a recorded refusal of the approval instead of a generic rejection', async () => {
-    for (const reason of ['approval_not_granted', 'approval_not_recorded', 'assurance_decision_not_approved']) {
+    for (const reason of ['approval_already_consumed', 'approval_not_granted', 'approval_not_recorded', 'assurance_decision_not_approved']) {
       const authorize = createReceiptRequiredEdgeHandler({
         ...baseOptions,
         verifyReceipt: vi.fn(async () => ({ ok: false, reason })),
       });
-      const result = await authorize(request({ 'x-emilia-receipt': 'ZXhhY3Q=' }));
+      const result = await authorize(request({ 'x-emilia-receipt': carrier() }));
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected refusal');
       expect(result.body.rejected?.reason).toBe(reason);
+    }
+  });
+
+  // A verifier that checks only the signature accepts every one of these. The
+  // handler reads the approval itself, before it consumes or forwards anything.
+  it('applies the approval rule itself to whatever the injected verifier accepts', async () => {
+    const signoff = { outcome: 'allow_with_signoff' };
+    const cases: [Record<string, unknown>, string | null, string | null][] = [
+      // payload, reason by default, reason with allowUnrecordedApproval
+      [{ claim: { outcome: 'allow' } }, null, null],
+      [{ claim: signoff, authorization: { status: 'approved', signoff_required: true } }, null, null],
+      [{ claim: signoff }, 'approval_not_recorded', null],
+      [{ claim: signoff, authorization: { signoff_required: true } }, 'approval_not_recorded', null],
+      [{ claim: signoff, authorization: { status: 'denied' } }, 'approval_not_granted', 'approval_not_granted'],
+      [{ claim: signoff, authorization: { status: 'pending_signoff' } }, 'approval_not_granted', 'approval_not_granted'],
+      [{ claim: signoff, authorization: { status: 'withdrawn' } }, 'approval_not_granted', 'approval_not_granted'],
+      [{ claim: { outcome: 'allow' }, authorization: { status: 'consumed' } }, 'approval_already_consumed', 'approval_already_consumed'],
+      [{ claim: signoff, signoff: { context: { decision: 'denied' } } }, 'assurance_decision_not_approved', 'assurance_decision_not_approved'],
+    ];
+    for (const [payload, byDefault, optedOut] of cases) {
+      for (const [options, reason] of [
+        [{}, byDefault], [{ assuranceClass: 'class_a' }, byDefault], [{ allowUnrecordedApproval: true }, optedOut],
+        [{ allowUnrecordedApproval: 'true' }, byDefault],
+      ] as [Record<string, unknown>, string | null][]) {
+        for (const [proof, extra] of [[carrier(payload), {}], ['cmVmZXJlbmNl', { payload }]] as [string, Record<string, unknown>][]) {
+          const consume = vi.fn(async () => true);
+          const authorize = createReceiptRequiredEdgeHandler({
+            ...baseOptions,
+            ...options,
+            verifyReceipt: vi.fn(async () => ({ ok: true, receipt_id: 'rct_1', action: 'payment.release', ...extra })),
+            consume,
+          } as any);
+          const result = await authorize(request({ 'x-emilia-receipt': proof }));
+          const label = JSON.stringify([payload, options, extra]);
+          expect(result.ok, label).toBe(reason === null);
+          if (!result.ok) expect(result.body.rejected?.reason, label).toBe(reason);
+          expect(consume, label).toHaveBeenCalledTimes(reason === null ? 1 : 0);
+        }
+      }
+    }
+  });
+
+  it('refuses an accepted carrier whose payload it cannot read', async () => {
+    const encoded = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+    for (const [proof, extra] of [
+      ['cmVmZXJlbmNl', {}], // not JSON, and the verifier returned no payload
+      [encoded('[]'), {}],
+      [encoded('{"payload":null}'), {}],
+      [encoded('{"payload":{"claim":{}},"payload":{"claim":{}}}'), {}], // two answers to one question
+      [carrier(), { payload: null }],
+      [carrier(), { payload: 'approved' }],
+    ] as [string, Record<string, unknown>][]) {
+      const authorize = createReceiptRequiredEdgeHandler({
+        ...baseOptions,
+        allowUnrecordedApproval: true,
+        verifyReceipt: vi.fn(async () => ({ ok: true, receipt_id: 'rct_1', action: 'payment.release', ...extra })),
+      } as any);
+      const result = await authorize(request({ 'x-emilia-receipt': proof }));
+      expect(result.ok, proof).toBe(false);
+      if (!result.ok) expect(result.body.rejected?.reason, proof).toBe('malformed_receipt');
     }
   });
 
@@ -189,7 +254,7 @@ describe('runtime-neutral Receipt Required edge enforcement', () => {
         verifyReceipt: vi.fn(async () => entry.verified),
         consume: entry.consume,
       });
-      const result = await authorize(request({ 'x-emilia-receipt': 'ZXhhY3Q=' }));
+      const result = await authorize(request({ 'x-emilia-receipt': carrier() }));
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected refusal');
       expect(result.body.rejected?.reason).toBe(entry.reason);

@@ -66,11 +66,13 @@ RECEIPT_VERSION = "EP-RECEIPT-v1"
 # packages/require-receipt. ``signoff_required`` stays true after the approval is
 # given, and one granted state is spelled ``approved_pending_consume``, so neither
 # the flag nor the word "pending" means anything on its own.
-_APPROVAL_GRANTED_STATES = frozenset({"approved", "approved_pending_consume", "consumed"})
+_APPROVAL_GRANTED_STATES = frozenset({"approved", "approved_pending_consume"})
+# The approval was given and then used, once. A gate that runs something refuses it.
+_APPROVAL_CONSUMED_STATE = "consumed"
 _APPROVAL_NOT_GRANTED_STATES = frozenset({
     "pending", "pending_signoff", "challenge_issued", "challenge_viewed",
-    "denied", "rejected", "declined", "amended", "expired", "revoked", "cancelled",
-    "indeterminate", "observed",
+    "denied", "rejected", "refused", "declined", "amended", "expired", "revoked",
+    "cancelled", "canceled", "withdrawn", "superseded", "indeterminate", "observed",
 })
 _RFC3339_INSTANT = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
@@ -172,25 +174,28 @@ def _recorded_approval_refusal(payload: dict, allow_unrecorded: bool = False) ->
 
     None means the issuer signed that the approval was given, or that none was
     needed. That is the issuer's statement, not proof of the person's answer.
-    The payload is application-defined, so an ``authorization`` block in another
-    vocabulary records nothing here. ``allow_unrecorded`` accepts
-    ``allow_with_signoff`` without a record. It never waives a recorded refusal.
+    The payload is application-defined, so a status that is not listed here, or an
+    ``authorization`` block in another vocabulary, records nothing. ``allow_unrecorded``
+    accepts a payload that asks for an approval and records none. It never waives a
+    recorded refusal or an approval that was already used.
     """
     claim = payload.get("claim")
     claim = claim if isinstance(claim, dict) else {}
     record = payload.get("authorization")
-    granted = False
+    granted = missing = False
     if isinstance(record, dict):
         state = record.get("status")
         status = state.lower() if isinstance(state, str) else ""
+        if status in _APPROVAL_NOT_GRANTED_STATES:
+            return "approval_not_granted"
+        if status == _APPROVAL_CONSUMED_STATE:
+            return "approval_already_consumed"
         granted = status in _APPROVAL_GRANTED_STATES or (state is None and all(
             isinstance(record.get(member), str) and record[member]
             for member in ("approver_id", "approved_at")
         ))
         required = record.get("signoff_required")
-        required = required is not None and required is not False
-        if status in _APPROVAL_NOT_GRANTED_STATES or (required and not granted):
-            return "approval_not_granted"
+        missing = required is not None and required is not False and not granted
     # An embedded human signoff states its own decision. One that states none
     # predates the member and records nothing.
     for holder in (payload, claim):
@@ -201,9 +206,8 @@ def _recorded_approval_refusal(payload: dict, allow_unrecorded: bool = False) ->
         if context["decision"] != "approved":
             return "assurance_decision_not_approved"
         granted = True
-    if claim.get("outcome") == "allow_with_signoff" and not granted and not allow_unrecorded:
-        return "approval_not_recorded"
-    return None
+    missing = missing or (claim.get("outcome") == "allow_with_signoff" and not granted)
+    return "approval_not_recorded" if missing and not allow_unrecorded else None
 
 
 def bind_call_action(

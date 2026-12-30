@@ -17,7 +17,12 @@ then move this package's pin to it.
   `receipt_rejected:approval_not_recorded`. `allowUnrecordedApproval: true` keeps
   the old behavior at that tier.
 - At Class A and quorum no record is needed: the approval itself is verified
-  there, and a receipt without it is still `assurance_too_low`.
+  there, and a receipt without it is still `assurance_too_low`. That includes a
+  receipt whose `authorization` only says that a signoff is required.
+- A receipt that records its approval as already used (`authorization.status` is
+  `consumed`) is refused at every tier, as
+  `receipt_rejected:approval_already_consumed`. `reperformEvidence` only reads and
+  still re-verifies such a receipt.
 - A receipt that records its approval as open or refused is refused at every
   tier, as `receipt_rejected:approval_not_granted`, or as
   `receipt_rejected:assurance_decision_not_approved` for an embedded signoff. An

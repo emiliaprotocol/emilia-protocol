@@ -12,8 +12,11 @@ Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
 - `demandReceipt`, and a tool that sets its tier to `software`, refuse a receipt
   that says `allow_with_signoff` and records no approval
   (`approval_not_recorded`). `verifyOpts.allowUnrecordedApproval: true` keeps the
-  old behavior. `withMcpGuard` requires Class A by default and is unchanged: the
+  old behavior. `withMcpGuard` requires Class A by default and needs no record: the
   approval itself is verified there.
+- At every tier a receipt that records its approval as open or refused
+  (`approval_not_granted`) or as already used (`approval_already_consumed`) runs no
+  tool.
 
 ### Security: a policy function's plain `false` no longer marks a tool harmless
 

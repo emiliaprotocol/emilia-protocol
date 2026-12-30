@@ -5,10 +5,11 @@
 // injected by the relying party; this layer supplies bounded carrier handling,
 // exact action context, optional one-time consumption, and a strict RFC 7807
 // refusal. It never forwards the proof carrier to the protected upstream.
-import { approvalActionHash } from './acquisition.js';
-// An injected `verifyReceipt` that does not wrap verifyEmiliaReceipt must apply
-// this itself: `allow_with_signoff` does not say that the signoff was given.
-export { recordedApprovalRefusal } from './acquisition.js';
+import { approvalActionHash, recordedApprovalRefusal } from './acquisition.js';
+import { strictJsonGate } from './strict-json.js';
+// The handler applies this to every receipt its `verifyReceipt` accepts. It is
+// exported for verifiers that run without the handler.
+export { recordedApprovalRefusal };
 const RECEIPT_REQUIRED_STATUS = 428;
 const RECEIPT_REQUIRED_HEADER = 'Receipt-Required';
 const DEFAULT_PROOF_HEADER = 'X-EMILIA-Receipt';
@@ -21,6 +22,7 @@ const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const FORBIDDEN_HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const SAFE_VERIFIER_REASONS = new Set([
     'action_mismatch',
+    'approval_already_consumed',
     'approval_not_granted',
     'approval_not_recorded',
     'assurance_decision_not_approved',
@@ -44,6 +46,7 @@ const SAFE_VERIFIER_REASONS = new Set([
     'untrusted_or_invalid_signature',
 ]);
 const UTF8 = new TextEncoder();
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
 function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
         return false;
@@ -262,6 +265,22 @@ function safeVerifierReason(reason) {
         ? reason
         : 'receipt_rejected';
 }
+/** The payload of the receipt in the proof header, or null when it holds none. */
+function carriedPayload(carrier) {
+    if (!/^(?:[A-Za-z0-9+/]+|[A-Za-z0-9_-]+)={0,2}$/.test(carrier))
+        return null;
+    try {
+        const binary = atob(carrier.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/'));
+        const text = UTF8_STRICT.decode(Uint8Array.from(binary, (character) => character.charCodeAt(0)));
+        if (!strictJsonGate(text).ok)
+            return null;
+        const document = JSON.parse(text);
+        return isPlainObject(document) && isPlainObject(document.payload) ? document.payload : null;
+    }
+    catch {
+        return null;
+    }
+}
 function requestTarget(request) {
     const method = typeof request.method === 'string' ? request.method.toUpperCase() : '';
     if (!/^[A-Z][A-Z0-9-]{0,31}$/.test(method))
@@ -284,7 +303,10 @@ function requestTarget(request) {
  * Create a reference edge authorization handler.
  *
  * The injected verifier MUST authenticate the receipt under relying-party pins
- * and bind it to `context.action`. When `consume` is supplied it MUST perform a
+ * and bind it to `context.action`. The handler then applies
+ * `recordedApprovalRefusal` to the receipt itself, so a verifier that checks only
+ * the signature cannot let through an approval that was not given, was refused or
+ * was already used. When `consume` is supplied it MUST perform a
  * durable atomic insert-if-absent and return exactly true only for the winner.
  * Omitting consumption is suitable for verification-only profiles, not for a
  * one-use irreversible consequence boundary.
@@ -455,6 +477,14 @@ export function createReceiptRequiredEdgeHandler(options) {
             if (!isPlainObject(verified) || verified.ok !== true) {
                 return refuse(safeVerifierReason(isPlainObject(verified) ? verified.reason : undefined));
             }
+            const payload = verified.payload === undefined ? carriedPayload(carrier) : verified.payload;
+            if (!isPlainObject(payload))
+                return refuse('malformed_receipt');
+            const approval = recordedApprovalRefusal(payload, {
+                allowUnrecordedApproval: options.allowUnrecordedApproval === true,
+            });
+            if (approval)
+                return refuse(approval.reason);
             const boundAction = typeof verified.action === 'string'
                 ? verified.action
                 : verified.bound_action;

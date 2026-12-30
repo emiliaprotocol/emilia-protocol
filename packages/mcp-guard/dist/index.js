@@ -383,11 +383,17 @@ export function withMcpLoopBreaker(handler, options = {}) {
 }
 /**
  * At Class A and quorum the caller verifies the approval itself, right after the
- * receipt. Below that, the receipt must record the approval it relies on.
+ * receipt. Below that, the receipt must record the approval it relies on. An
+ * approval recorded as used never runs a tool, whatever the options say.
  */
 function receiptPolicy(verifyOpts, action, requiredTier) {
     const verifiesApproval = requiredTier === 'class_a' || requiredTier === 'quorum';
-    return { ...verifyOpts, action, ...(verifiesApproval ? { allowUnrecordedApproval: true } : {}) };
+    return {
+        ...verifyOpts,
+        action,
+        ...(verifiesApproval ? { allowUnrecordedApproval: true } : {}),
+        allowConsumedApproval: false,
+    };
 }
 /**
  * Verify "no irreversible tool call without a valid receipt".

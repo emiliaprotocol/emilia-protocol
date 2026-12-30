@@ -113,6 +113,13 @@ const banner = `// @ts-nocheck
 //     assurance tier, verified offline (Ed25519/WebAuthn over canonical bytes).
 //   • Off by default: you decide which actions require a receipt.
 //
+//   NEW DEFAULT, not in release 0.9.2 (read this before you replace an older copy):
+//   a receipt that says \`allow_with_signoff\` must record that the approval was given, or
+//   carry evidence of it that verifies. Otherwise it is refused as
+//   approval_not_recorded. An approval recorded as refused or as already used
+//   (\`consumed\`) is refused too. \`allowUnrecordedApproval: true\` accepts a receipt
+//   that records no approval, on the issuer's word.
+//
 //   Quick use:
 //     import { makeReceiptGate } from './emilia-gate.mjs';
 //     const gate = makeReceiptGate({ action: 'db.records.delete', trustedKeys: [ISSUER_SPKI_B64URL] });

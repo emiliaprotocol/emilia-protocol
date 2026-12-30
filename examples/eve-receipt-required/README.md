@@ -49,6 +49,9 @@ PASS — no receipt, no mutation; if it runs, the proof travels.
    mkdir -p lib && curl -o lib/emilia-gate.mjs \
      https://raw.githubusercontent.com/emiliaprotocol/emilia-protocol/main/packages/require-receipt/dist/emilia-gate.mjs
    ```
+   The file follows `main`. If you replace an older copy, read the note "NEW DEFAULT"
+   in its header first: a receipt that says `allow_with_signoff` must now record the
+   approval.
 2. **Declare a gate for the dangerous action** (`lib/guards.mjs`):
    ```js
    import { makeReceiptGate } from './emilia-gate.mjs';

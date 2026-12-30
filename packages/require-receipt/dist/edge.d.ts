@@ -1,4 +1,5 @@
-export { recordedApprovalRefusal } from './acquisition.js';
+import { recordedApprovalRefusal } from './acquisition.js';
+export { recordedApprovalRefusal };
 type JsonObject = Record<string, unknown>;
 type HeaderValue = string | string[] | undefined;
 type HeaderSource = Headers | Iterable<[string, string]> | Record<string, HeaderValue>;
@@ -26,12 +27,17 @@ export type EdgeVerificationContext = {
         body_bytes: number;
     };
 };
+/**
+ * `payload` is for a verifier whose carrier is not the base64 receipt itself: it
+ * returns the signed payload it verified, and the approval rule reads that.
+ */
 export type EdgeVerificationResult = {
     ok: true;
     receipt_id?: string;
     receiptId?: string;
     action?: string;
     bound_action?: string;
+    payload?: unknown;
 } | {
     ok: false;
     reason?: string;
@@ -85,6 +91,12 @@ export type ReceiptRequiredEdgeOptions = {
     manifestUrl?: string;
     assuranceClass?: 'software' | 'class_a' | 'quorum';
     maxAgeSec?: number;
+    /**
+     * Accept a receipt that asks for an approval and records none. Set it when
+     * `verifyReceipt` verifies the approval itself (Class A or quorum). It waives no
+     * recorded refusal and no approval that was already used.
+     */
+    allowUnrecordedApproval?: boolean;
     proofHeader?: string;
     maxHeaderBytes?: number;
     maxReceiptBytes?: number;
@@ -96,7 +108,10 @@ export type ReceiptRequiredEdgeOptions = {
  * Create a reference edge authorization handler.
  *
  * The injected verifier MUST authenticate the receipt under relying-party pins
- * and bind it to `context.action`. When `consume` is supplied it MUST perform a
+ * and bind it to `context.action`. The handler then applies
+ * `recordedApprovalRefusal` to the receipt itself, so a verifier that checks only
+ * the signature cannot let through an approval that was not given, was refused or
+ * was already used. When `consume` is supplied it MUST perform a
  * durable atomic insert-if-absent and return exactly true only for the winner.
  * Omitting consumption is suitable for verification-only profiles, not for a
  * one-use irreversible consequence boundary.

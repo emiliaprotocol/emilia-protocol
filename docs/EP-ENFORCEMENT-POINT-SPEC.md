@@ -264,7 +264,7 @@ An enforcement point self-certifies by asserting each item below. Each row is on
 | C-11 | The EP-EP MUST compute `action_hash = sha256(canonicalize(canonical_action))` and MUST bind the decision to that exact canonical action object (WYSIWYS). |
 | C-12 | The EP-EP MUST recompute the action hash from the presented canonical action and MUST reject any request whose recomputed hash does not match the bound `action_hash`. |
 | C-13 | The EP-EP MUST enforce one-time consumption: a receipt's `nonce`/`receipt_id` MUST transition to a terminal state at most once, and any replay MUST be rejected. |
-| C-14 | The EP-EP MUST NOT execute an action whose receipt `receipt_status` is `consumed`, `denied`, `rejected`, `pending_signoff`, or expired (`expires_at` in the past). |
+| C-14 | The EP-EP MUST NOT execute an action whose receipt `receipt_status` is `consumed`, `denied`, `rejected`, `pending_signoff`, or expired (`expires_at` in the past). The same holds for these states in the signed `authorization.status`. A tool that only reads a receipt MAY accept `consumed`. |
 | C-15 | For a signed receipt, the EP-EP (or its verifier) MUST verify the Ed25519 signature over `canonicalize(payload)` and MUST pin the signer key to a server-independent trust root, never trusting an inline key alone. |
 | C-16 | The EP-EP MUST treat a receipt that fails signature verification, signer pinning, or claim binding as non-authorizing and MUST refuse the action. |
 | C-17 | The EP-EP MUST treat transport failures (DNS/TLS/connection) as errors, never as a policy decision; HTTP 4xx/5xx policy outcomes are returned as data, not exceptions. |

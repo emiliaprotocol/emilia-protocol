@@ -43,9 +43,16 @@ const NOT_GRANTED = [
     ['expired', { status: 'expired', signoff_required: true }],
     ['revoked', { status: 'revoked', signoff_required: true, approved_at: '2026-01-01T00:00:00Z' }],
     ['cancelled', { status: 'cancelled' }],
+    ['canceled, the other spelling', { status: 'canceled', signoff_required: true }],
+    ['refused', { status: 'refused' }],
+    ['withdrawn', { status: 'withdrawn', signoff_required: true, approver_id: APPROVER }],
+    ['superseded', { status: 'superseded', signoff_required: false }],
     ['indeterminate', { status: 'indeterminate' }],
     ['observed only', { status: 'observed', signoff_required: true }],
-    // Still required: the payload asks for a signoff and records none.
+];
+// Still required: the payload asks for a signoff and records none. Nothing says
+// that somebody refused, so evidence or the opt-out can still settle it.
+const REQUIRED_UNRECORDED = [
     ['required, no status', { signoff_required: true }],
     ['required, empty record', { signoff_required: true, status: null, approver_id: null, approved_at: null }],
     ['required, approver named but no approval time', { signoff_required: true, approver_id: APPROVER }],
@@ -63,12 +70,26 @@ for (const [name, authorization] of NOT_GRANTED) {
         }
     });
 }
+for (const [name, authorization] of REQUIRED_UNRECORDED) {
+    test(`refused: the payload asks for a signoff and records none (${name})`, () => {
+        for (const outcome of ['allow_with_signoff', 'allow']) {
+            const doc = receipt({ authorization }, outcome);
+            assert.equal(verify(doc).ok, false, `accepted ${outcome} with ${JSON.stringify(authorization)}`);
+            assert.equal(verify(doc).reason, 'approval_not_recorded');
+            assert.equal(verify(doc, { allowUnrecordedApproval: true }).ok, true);
+        }
+        // The person's own no, recorded beside it, is still a no.
+        const denied = receipt({ authorization, signoff: { context: { approver: APPROVER, decision: 'denied' } } });
+        for (const options of [{}, { allowUnrecordedApproval: true }]) {
+            assert.equal(verify(denied, options).reason, 'assurance_decision_not_approved');
+        }
+    });
+}
 const GRANTED = [
-    // The three states the EMILIA operator signs. `signoff_required` stays true
-    // on a granted approval, and one of the names contains "pending".
+    // `signoff_required` stays true on a granted approval, and one of the names
+    // contains "pending".
     ['approved', APPROVED],
     ['approved, not yet consumed', { status: 'approved_pending_consume', signoff_required: true }],
-    ['consumed', { status: 'consumed', signoff_required: true }],
     ['approved, flag not set', { status: 'approved_pending_consume', signoff_required: false, approver_id: null }],
     ['approver and time recorded without a status', {
             signoff_required: true, approver_id: APPROVER, approved_at: '2026-01-01T00:00:00Z',
@@ -81,6 +102,25 @@ for (const [name, authorization] of GRANTED) {
         assert.equal(result.outcome, 'allow_with_signoff');
     });
 }
+const CONSUMED = { status: 'consumed', signoff_required: true, approver_id: APPROVER, approved_at: '2026-01-01T00:00:00Z' };
+test('an approval recorded as used is refused by name, and only a reader can waive that', () => {
+    for (const outcome of ['allow_with_signoff', 'allow']) {
+        for (const status of ['consumed', 'Consumed']) {
+            const doc = receipt({ authorization: { ...CONSUMED, status } }, outcome);
+            assert.equal(verify(doc).ok, false);
+            assert.equal(verify(doc).reason, 'approval_already_consumed');
+            assert.equal(verify(doc, { allowUnrecordedApproval: true }).reason, 'approval_already_consumed');
+            assert.equal(verify(doc, { allowConsumedApproval: true }).ok, true);
+            for (const value of [false, undefined, null, 'true', 1]) {
+                assert.equal(verify(doc, { allowConsumedApproval: value }).reason, 'approval_already_consumed');
+            }
+        }
+    }
+    // Reading a used approval does not turn a recorded no into a yes.
+    const denied = receipt({ authorization: CONSUMED, signoff: { context: { decision: 'denied' } } });
+    assert.equal(verify(denied, { allowConsumedApproval: true }).reason, 'assurance_decision_not_approved');
+    assert.equal(verify(receipt({ authorization: PENDING }), { allowConsumedApproval: true }).reason, 'approval_not_granted');
+});
 for (const decision of ['denied', 'declined', 'amended', 'rejected', null, 'APPROVED']) {
     test(`refused: an embedded signoff records the decision ${JSON.stringify(decision)}`, () => {
         const signoff = { context: { approver: APPROVER, decision } };
@@ -160,6 +200,8 @@ test('recordedApprovalRefusal gives a custom verifier the same answers', () => {
     assert.equal(recordedApprovalRefusal(receipt().payload)?.reason, 'approval_not_recorded');
     assert.equal(recordedApprovalRefusal(receipt().payload, { allowUnrecordedApproval: true }), null);
     assert.equal(recordedApprovalRefusal(receipt({}, 'allow').payload), null);
+    assert.equal(recordedApprovalRefusal(receipt({ authorization: CONSUMED }).payload)?.reason, 'approval_already_consumed');
+    assert.equal(recordedApprovalRefusal(receipt({ authorization: CONSUMED }).payload, { allowConsumedApproval: true }), null);
     // What it cannot read, it does not pass. Neither can an odd prototype hide a refusal.
     for (const payload of [null, undefined, 'approved', []]) {
         assert.equal(recordedApprovalRefusal(payload, { allowUnrecordedApproval: true })?.reason, 'approval_not_recorded');
@@ -176,8 +218,8 @@ const device = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const approverKeys = { k1: { approver_id: APPROVER, key_class: 'A', public_key: spki(device.publicKey) } };
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest();
 /** A receipt that records no approval but carries the approver's own device signature over it. */
-function withProof() {
-    const doc = receipt();
+function withProof(members = {}) {
+    const doc = receipt(members);
     const digest = sha256(canonicalizeStrictJson({
         '@version': 'EP-ASSURANCE-CONTEXT-v1',
         receipt_id: doc.payload.receipt_id,
@@ -236,6 +278,7 @@ test('makeReceiptGate refuses before reserving the receipt or running the effect
     for (const [members, reason] of [
         [{ authorization: PENDING }, 'approval_not_granted'],
         [{ signoff: { context: { decision: 'denied' } } }, 'assurance_decision_not_approved'],
+        [{ authorization: CONSUMED }, 'approval_already_consumed'],
         [{}, 'approval_not_recorded'],
     ]) {
         const refused = await gate.run(receipt(members), {}, () => { effects += 1; });
@@ -263,6 +306,17 @@ test('at Class A the approval itself is verified, so a record is neither needed 
         assert.equal(refused.body.rejected.reason, 'assurance_proof_required');
     }
 });
+test('at Class A a verified approval stands where the record only says that one is required', async () => {
+    const gate = makeReceiptGate({ action: ACTION, trustedKeys, assuranceClass: 'class_a', approverKeys, ...RP });
+    for (const authorization of [{ signoff_required: true }, { status: 'verified', signoff_required: true }]) {
+        assert.equal((await gate.run(withProof({ authorization }), {}, () => 'ran')).ok, true, JSON.stringify(authorization));
+        assert.equal(verify(withProof({ authorization }), { approverKeys, ...RP }).ok, true);
+    }
+    // The proof does not bring a used approval back.
+    const used = await gate.run(withProof({ authorization: CONSUMED }), {}, () => assert.fail('the effect must not run'));
+    assert.equal(used.body.rejected.reason, 'approval_already_consumed');
+    assert.equal(verify(withProof({ authorization: CONSUMED }), { approverKeys, ...RP }).reason, 'approval_already_consumed');
+});
 test('requireEmiliaReceipt refuses and does not call the route', () => {
     const present = (doc, options = {}) => {
         let called = false;
@@ -278,6 +332,10 @@ test('requireEmiliaReceipt refuses and does not call the route', () => {
     assert.equal(present(receipt()), '428 approval_not_recorded');
     assert.equal(present(receipt({ authorization: APPROVED })), 'called');
     assert.equal(present(receipt(), { allowUnrecordedApproval: true }), 'called');
+    // A route runs something, so not even the reader's option opens it again.
+    for (const options of [{}, { allowConsumedApproval: true }]) {
+        assert.equal(present(receipt({ authorization: CONSUMED }), options), '428 approval_already_consumed');
+    }
     const classA = { assuranceClass: 'class_a', approverKeys, ...RP };
     assert.equal(present(withProof(), classA), 'called');
     assert.equal(present(receipt({ authorization: APPROVED }), classA), '428 assurance_proof_required');

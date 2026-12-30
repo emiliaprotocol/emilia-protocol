@@ -233,6 +233,21 @@ test('carried receipt/signoff/quorum material re-verifies; stripped payloads lan
     assert.deepEqual(rep.receipts.failed, []);
     assert.equal(rep.receipts.not_reverifiable, 1);
 });
+test('an audit can still read a receipt whose approval is recorded as used', async () => {
+    const { pub, privateKey } = makeKey();
+    const log = createEvidenceLog();
+    const doc = mint(privateKey, {
+        ...receipt(privateKey).payload,
+        authorization: { status: 'consumed', signoff_required: true, approver_id: 'ep:approver:test' },
+    });
+    await log.record({
+        kind: 'decision', at: new Date(T).toISOString(), allow: true, status: 200, reason: 'allow',
+        required_tier: 'software', action: 'payment.release', receipt_id: doc.payload.receipt_id, receipt: doc,
+    });
+    const rep = await reperformEvidence(log.all(), { issuerKeys: [pub], now: T, ...AUDIT_SCOPE });
+    assert.equal(rep.receipts.reverified, 1);
+    assert.deepEqual(rep.receipts.failed, []);
+});
 test('failed re-verification is a NAMED failure, never absorbed', async () => {
     const { pub, privateKey } = makeKey();
     const rogue = makeKey();

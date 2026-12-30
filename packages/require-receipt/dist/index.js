@@ -753,9 +753,10 @@ const verifiesApproval = (tier) => tier === 'class_a' || tier === 'quorum';
  * (`authorization.status`, or an embedded signoff whose decision is `approved`),
  * or the receipt carries Class-A or quorum evidence that verifies against the
  * `approverKeys` pinned here. Otherwise it is refused: `approval_not_recorded`
- * when nothing is recorded, and `approval_not_granted` or
- * `assurance_decision_not_approved` when the payload records an open, refused or
- * still required approval.
+ * when no approval is recorded, and `approval_not_granted` or
+ * `assurance_decision_not_approved` when the payload records an open or refused
+ * one. An approval that the payload records as used (`consumed`) is refused as
+ * `approval_already_consumed`, whatever evidence comes with it.
  *
  * A recorded approval is the issuer's statement. To require the person's own
  * signature, enforce `assuranceClass: 'class_a'` or `'quorum'`
@@ -773,10 +774,13 @@ const verifiesApproval = (tier) => tier === 'class_a' || tier === 'quorum';
  * @param {boolean} [opts.allowUnrecordedApproval=false] accept `allow_with_signoff`
  *   without a recorded or verified approval, on the issuer's word. It never waives
  *   a recorded refusal.
+ * @param {boolean} [opts.allowConsumedApproval=false] read a receipt whose approval
+ *   has already been used. For audits and other tools that run nothing; never set
+ *   it in front of an action.
  * @returns {{ok:boolean, reason?:string, detail?:string, outcome?:string, subject?:string, receipt_id?:string, signer?:string}}
  */
 export function verifyEmiliaReceipt(doc, opts = {}) {
-    const { trustedKeys = [], allowInlineKey = false, action = null, maxAgeSec = 900, now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'], actionHash = null, requiredFields = null, required_fields = null, caidSelector = null, caid_selector = null, maxFutureSkewSec = 60, allowUnrecordedApproval = false } = opts;
+    const { trustedKeys = [], allowInlineKey = false, action = null, maxAgeSec = 900, now = Date.now, allowedOutcomes = ['allow', 'allow_with_signoff'], actionHash = null, requiredFields = null, required_fields = null, caidSelector = null, caid_selector = null, maxFutureSkewSec = 60, allowUnrecordedApproval = false, allowConsumedApproval = false } = opts;
     if (!doc || doc['@version'] !== 'EP-RECEIPT-v1' || !doc.payload || !doc.signature?.value) {
         return { ok: false, reason: 'malformed_receipt' };
     }
@@ -903,7 +907,7 @@ export function verifyEmiliaReceipt(doc, opts = {}) {
     // outcome asks for, and must not contradict it.
     const refusal = outcome === 'deny' || outcome === 'observe'
         ? null
-        : recordedApprovalRefusal(payload, { allowUnrecordedApproval });
+        : recordedApprovalRefusal(payload, { allowUnrecordedApproval, allowConsumedApproval });
     if (refusal && !(refusal.reason === 'approval_not_recorded' && carriesVerifiedApproval(doc, opts))) {
         return { ok: false, ...refusal };
     }
@@ -1183,6 +1187,7 @@ export function requireEmiliaReceipt(opts = {}) {
                 ...opts,
                 action,
                 allowUnrecordedApproval: verifiesApproval(requiredTier) || opts.allowUnrecordedApproval,
+                allowConsumedApproval: false, // a route runs something: a used approval never opens it
             });
         if (!v.ok) {
             res.setHeader(RECEIPT_REQUIRED_HEADER, receiptRequiredHeader(challengeOpts));
