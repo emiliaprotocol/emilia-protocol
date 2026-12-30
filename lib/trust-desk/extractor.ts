@@ -80,8 +80,9 @@ const MAX_ZIP_COMPRESSION_RATIO = 200;
 const PARSER_DEADLINE_MS = 10_000;
 const PARSER_MEMORY_MB = 384;
 const PARSER_MEMORY_CHECK_MS = 50;
-// Documents read at the same time. Further ones wait, at most one deadline.
-const MAX_PARSER_PROCESSES = 2;
+// Documents read at the same time, so that the ceiling above is also the most
+// that all of them take together. Further ones wait, at most one deadline.
+const MAX_PARSER_PROCESSES = 1;
 // What a parser process may see of the server's environment: where the runtime
 // finds its libraries and which time zone dates are written in. No secrets.
 const PARSER_ENVIRONMENT = ['LD_LIBRARY_PATH', 'SystemRoot', 'TZ'];
@@ -492,7 +493,7 @@ read[kind]().then(
 let runningParsers = 0;
 const waitingForParser: Array<() => void> = [];
 
-/** Take one of the parser places; false when none comes free within a deadline. */
+/** Take a parser place; false when none comes free within a deadline. */
 function takeParserPlace(): Promise<boolean> {
   if (runningParsers < MAX_PARSER_PROCESSES) {
     runningParsers += 1;

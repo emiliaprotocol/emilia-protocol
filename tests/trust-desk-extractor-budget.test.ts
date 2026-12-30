@@ -411,17 +411,68 @@ describe('Trust Desk parsers: a small file cannot take the server with it', () =
     expect(await refusal(file, 'q.pdf')).toMatch(/memory to read|seconds to read|ended without an answer/);
   }, 60_000);
 
-  it('stops a PDF whose forms draw each other over and over', async () => {
+  /** Forms that draw each other: a small file that keeps the parser busy for good. */
+  const endlessPdf = () => {
     const depth = 9;
     const forms = Array.from({ length: depth }, (_, i) => pdfStream(
       `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /Font << /F1 5 0 R >> /XObject << /X${i + 1} ${7 + i} 0 R >> >>`,
       deflateSync(Buffer.from(i === depth - 1 ? QUESTION : `/X${i + 1} Do `.repeat(10))),
     ));
-    const file = pdf(pdfStream('', deflateSync(Buffer.from('/X0 Do'))), '/XObject << /X0 6 0 R >>', forms);
+    return pdf(pdfStream('', deflateSync(Buffer.from('/X0 Do'))), '/XObject << /X0 6 0 R >>', forms);
+  };
+
+  it('stops a PDF whose forms draw each other over and over', async () => {
+    const file = endlessPdf();
     expect(file.length).toBeLessThan(5_000);
     const started = performance.now();
     expect(await refusal(file, 'q.pdf', 1_500)).toMatch(/seconds to read|memory to read/);
     expect(performance.now() - started).toBeLessThan(6_000);
+  }, 30_000);
+
+  it('reads one document at a time, and an ordinary one still gets its turn', async () => {
+    const { spawn: start } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    let running = 0;
+    let most = 0;
+    vi.mocked(spawn).mockImplementation(((...args: Parameters<typeof start>) => {
+      const child = start(...args);
+      running += 1;
+      most = Math.max(most, running);
+      child.on('close', () => { running -= 1; });
+      return child;
+    }) as typeof spawn);
+    try {
+      const file = endlessPdf();
+      const [first, second, ordinary] = await Promise.all([
+        refusal(file, 'q.pdf', 700), refusal(file, 'q.pdf', 700), extract(workbook(), 'q.xlsx'),
+      ]);
+      expect([first, second].join()).toMatch(/seconds to read.*seconds to read/);
+      expect(ordinary.total_questions).toBe(1);
+      expect(most).toBe(1);
+    } finally {
+      vi.mocked(spawn).mockImplementation(start);
+    }
+  }, 30_000);
+
+  it('sends a document to the reviewer that waits too long for its turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // One timer each: the deadline of the document being read, and the wait of
+      // the next one.
+      const timers = (count: number) => vi.waitFor(
+        () => expect(vi.getTimerCount()).toBe(count), { interval: 5, timeout: 9_000 },
+      );
+      const slow = refusal(endlessPdf(), 'q.pdf');
+      await timers(1);
+      const waiting = refusal(workbook(), 'q.xlsx');
+      await timers(2);
+      vi.advanceTimersByTime(10_001);
+      expect(await Promise.all([slow, waiting])).toEqual([
+        expect.stringMatching(/takes longer than 10 seconds/), expect.stringMatching(/busy with other documents/),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await extract(workbook(), 'q.xlsx')).total_questions).toBe(1);
   }, 30_000);
 
   it('sends what a parser cannot read to the reviewer', async () => {

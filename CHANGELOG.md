@@ -67,7 +67,7 @@ Historical entries below retain the labels used when they were written.
   `.xls` an Excel 97-2003 file or older compound file. Web pages, text,
   OpenDocument, and other files under these names are no longer parsed.
 - `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
-  of their own, at most two at a time. It may take 10 seconds and 384 MB of
+  of their own, one after the other. It may take 10 seconds and 384 MB of
   memory and return 8 million characters, and it receives no secrets.
 - One pasted line with a long run of question marks no longer takes minutes.
 - Whatever goes over a limit or cannot be read gets the existing answer: a
