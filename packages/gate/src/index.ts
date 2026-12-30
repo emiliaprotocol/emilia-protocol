@@ -1987,12 +1987,26 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         });
       }
     }
+    // What the executor observed, compared with what the receipt signs. The high-risk
+    // action packs define material fields that must be observed by the executor from the
+    // system of record. A signed, harmless-looking claim cannot authorize a different real
+    // mutation. Where no list of fields applies, every field of an observation that was
+    // passed has to be signed. Only an action that a capability's signed scope already
+    // matched is not compared with the base receipt as well. A difference is refused
+    // further down, after the approval and the policy.
+    const listedFields = materialFieldsFor(requirement);
+    const observationPassed = passesObservation(input) && !(capability && isScopeMatched(observed));
+    const executionBinding = verifyExecutionBinding({
+      requirement, receipt, ...(listedFields.length > 0 || observationPassed ? { observedAction: observed } : {}),
+    });
     // A non-function clock fails closed here, as it does in verifyEmiliaReceipt.
     const approvalClock = typeof now === 'function' ? now : () => Number.NaN;
     const approvalBindingInputs = {
       now: approvalClock,
       observedAction: observed,
-      requiredFields: materialFieldsFor(requirement),
+      // At Class A and quorum the people must have signed every field that was compared, not
+      // only the issuer. Fields that differ are left to the refusal that names them.
+      requiredFields: executionBinding.ok ? executionBinding.required_fields : listedFields,
     };
     const assurance = evaluateReceiptAssurance(receipt, requiredTier, {
       approverKeys: approver_keys || approverKeys,
@@ -2079,17 +2093,6 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         assurance_tier_source: 'cryptographic_verification',
       });
     }
-    // The high-risk action packs define material fields that must be observed
-    // by the executor from the system of record. A signed, harmless-looking
-    // claim cannot authorize a different real mutation. Where no list of fields
-    // applies, every field of an observation that was passed has to be signed.
-    // Only an action that a capability's signed scope already matched is not
-    // compared with the base receipt as well.
-    const listsFields = materialFieldsFor(requirement).length > 0;
-    const observationPassed = passesObservation(input) && !(capability && isScopeMatched(observed));
-    const executionBinding = verifyExecutionBinding({
-      requirement, receipt, ...(listsFields || observationPassed ? { observedAction: observed } : {}),
-    });
     if (!executionBinding.ok) {
       return decide(false, RECEIPT_REQUIRED_STATUS, 'execution_binding_failed', { execution_binding: executionBinding, have_tier: have, assurance_tier_source: 'cryptographic_verification' });
     }

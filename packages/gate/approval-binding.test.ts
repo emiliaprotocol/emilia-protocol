@@ -80,6 +80,30 @@ for (const [name, build, refusal] of refusals) {
   });
 }
 
+test('REGRESSION: without a list of fields, the person has to have signed every fact that was observed', async () => {
+  // The issuer writes the facts of the wire into the claim, beside the action that the person
+  // signed. At the software tier its word is enough. Class A exists because it is not.
+  const { amount: _amount, ...withoutAmount } = WIRE;
+  const beside = (action: object) => single(hash(action), {}, { canonical_action: action, action_hash: hash(action) });
+  for (const [label, { doc, options }, detail] of [
+    ['the person signed the whole action', beside(WIRE), undefined],
+    ['the person signed the claim itself', single(hash(WIRE)), undefined],
+    ['the person signed no amount', beside(withoutAmount), 'assurance_action_mismatch'],
+    ['the person signed the type alone', beside({ action_type: WIRE.action_type }), 'assurance_action_mismatch'],
+  ] as [string, ReturnType<typeof single>, string | undefined][]) {
+    for (const [assurance_class, refusal] of [['class_a', detail], ['software', undefined]]) {
+      const gate: any = createGate({ trustedKeys: [issuerPub], allowEphemeralStore: true, allowUnrecordedApproval: true, ...SCOPE, ...options } as any);
+      const selector = { action_type: WIRE.action_type, assurance_class };
+      const out = await gate.run({ selector, receipt: doc, observedAction: WIRE }, async () => 'ran');
+      assert.deepEqual([out.ok, out.authorization.detail], [!refusal, refusal], `${label}, ${assurance_class}`);
+      // A field that differs is still named, whoever signed what.
+      const other = await gate.run({ selector, receipt: doc, observedAction: { ...WIRE, amount: '1' } }, async () => 'ran');
+      assert.equal(other.ok, false);
+      if (!refusal) assert.equal(other.authorization.detail, 'different in observedAction and in the receipt: "amount"');
+    }
+  }
+});
+
 // The receipt itself carries the refusal, so it is not a receipt of a lower
 // tier: it is refused before the tier check, whatever tier the action needs.
 test('REGRESSION: a DENIED signoff for this exact action is refused at every tier', async () => {
