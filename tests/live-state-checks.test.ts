@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Checks report the state at the time of the call, and an identical request
- * works on every server and never returns a commit that a check refuses.
+ * Checks report the state at the time of the call, and an identical request for
+ * a commit is evaluated again on every server.
  *
  * Runs the real protocolWrite() pipeline with the real commit and handshake
  * code over an in-memory database. The database enforces the rule that matters
@@ -20,6 +20,7 @@ type Row = Record<string, any>;
 // ── In-memory database ──────────────────────────────────────────────────────
 
 const db = vi.hoisted(() => ({ tables: {} as Record<string, any[]>, eventLogDown: false }));
+const trust = vi.hoisted(() => ({ lost: false }));
 
 function table(name: string): Row[] {
   db.tables[name] ??= [];
@@ -102,7 +103,9 @@ vi.mock('../lib/supabase.js', () => ({
 }));
 
 vi.mock('../lib/canonical-evaluator.js', () => ({
-  canonicalEvaluate: async () => ({ score: 90, policyResult: { pass: true, failures: [], warnings: [] } }),
+  canonicalEvaluate: async () => (trust.lost
+    ? { score: 5, policyResult: { pass: false, failures: ['min_score'], warnings: [] } }
+    : { score: 90, policyResult: { pass: true, failures: [], warnings: [] } }),
 }));
 
 import { fulfillCommit, _internals as commitInternals } from '../lib/commit.js';
@@ -149,6 +152,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: START });
   db.tables = {};
   db.eventLogDown = false;
+  trust.lost = false;
 });
 
 afterEach(() => {
@@ -288,14 +292,14 @@ describe('an identical request', () => {
   const onAnotherServer = () => _internals._idempotencyCache.clear();
 
   /** A request for a five-minute commit that can be repeated exactly, and that no other test sends. */
-  function commitRequest(options: { fresh?: boolean } = {}) {
+  function commitRequest() {
     const input = {
       entity_id: 'agent-1',
       action_type: 'install',
       scope: { request: crypto.randomUUID() },
       expiry_ms: 5 * MINUTE,
     };
-    return () => protocolWrite({ type: COMMAND_TYPES.ISSUE_COMMIT, actor: 'agent-1', input, ...options });
+    return () => protocolWrite({ type: COMMAND_TYPES.ISSUE_COMMIT, actor: 'agent-1', input });
   }
 
   /** The issue of every stored commit is recorded exactly once. */
@@ -306,12 +310,15 @@ describe('an identical request', () => {
     expect(recorded.sort()).toEqual(table('commits').map((commit) => commit.commit_id).sort());
   };
 
-  it('returns the first commit while a check accepts it', async () => {
+  it('is evaluated again, and gets its own commit while the first is still good', async () => {
     const request = commitRequest();
     const first = await request();
+    const second = await request();
+    trust.lost = true;
+    const third = await request();
 
-    expect(await request()).toEqual({ ...first, _idempotent: true });
-    expect(table('commits')).toHaveLength(1);
+    expect([first, second, third].map((commit) => commit.decision)).toEqual(['allow', 'allow', 'deny']);
+    expect(new Set([first, second, third].map((commit) => commit.commit_id)).size).toBe(3);
     expectEveryIssueRecorded();
   });
 
@@ -351,13 +358,6 @@ describe('an identical request', () => {
     const commits = await Promise.all(Array.from({ length: 5 }, request));
 
     expect(new Set(commits.map((commit) => commit.commit_id)).size).toBe(5);
-    expectEveryIssueRecorded();
-  });
-
-  it('gets its own commit when it asks for a fresh one', async () => {
-    const request = commitRequest({ fresh: true });
-
-    expect((await request()).commit_id).not.toBe((await request()).commit_id);
     expectEveryIssueRecorded();
   });
 
@@ -409,6 +409,7 @@ describe('the idempotency cache', () => {
 
     expect(notCached.sort()).toEqual([
       COMMAND_TYPES.CONSUME_HANDSHAKE_BINDING,
+      COMMAND_TYPES.ISSUE_COMMIT,
       COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW,
       COMMAND_TYPES.SIGNOFF_CONSUME,
       COMMAND_TYPES.VERIFY_COMMIT,

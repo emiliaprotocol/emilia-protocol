@@ -280,8 +280,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
         const commitResult = await protocolWrite({
           type: COMMAND_TYPES.ISSUE_COMMIT,
-          // A gate decision can be used once, so every request gets its own.
-          fresh: true,
           actor,
           input: {
             entity_id,

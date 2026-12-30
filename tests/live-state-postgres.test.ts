@@ -13,6 +13,7 @@ import { POST as revokeCommit } from '@/app/api/commit/[commitId]/revoke/route';
 import { POST as initiate } from '@/app/api/handshake/route';
 import { POST as present } from '@/app/api/handshake/[handshakeId]/present/route';
 import { POST as checkHandshake } from '@/app/api/handshake/[handshakeId]/verify/route';
+import { POST as askGate } from '@/app/api/trust/gate/route';
 import { canonicalizeFinite } from '@/lib/canonical-json';
 import { handshakeIssuerProofBytes, handshakePresentationHash } from '@/lib/handshake/issuer-proof';
 import { claimsToCanonicalHash, normalizeClaims } from '@/lib/handshake/normalize';
@@ -92,6 +93,26 @@ suite('the event of a commit check', () => {
   });
 });
 
+/** Gives an entity thirty receipts from ten others, all good or all bad. */
+async function history(of: Caller, outcome: 'good' | 'bad'): Promise<void> {
+  const [score, behavior] = outcome === 'good' ? [95, 'completed'] : [5, 'disputed'];
+  for (let n = 0; n < 30; n += 1) {
+    const [{ id: submitter }] = await sql(
+      `INSERT INTO entities (entity_id, owner_id, display_name, entity_type, description)
+       VALUES ($1, 'test', $1, 'agent', 'test') ON CONFLICT (entity_id) DO UPDATE SET description = 'test' RETURNING id`,
+      [`submitter-${n % 10}`],
+    );
+    await sql(
+      `INSERT INTO receipts (receipt_id, entity_id, submitted_by, transaction_ref, transaction_type, delivery_accuracy,
+         product_accuracy, price_integrity, return_processing, agent_satisfaction, composite_score, receipt_hash,
+         previous_hash, agent_behavior, submitter_score, submitter_established, provenance_tier)
+       SELECT 'ep_rcpt_' || md5($1), $2, $3, $1, 'purchase', $4, $4, $4, $4, $4, $4, $1,
+              (SELECT receipt_hash FROM receipts WHERE entity_id = $2 ORDER BY created_at DESC LIMIT 1), $5, 90, TRUE, 'bilateral'`,
+      [crypto.randomUUID(), of.id, submitter, score, behavior],
+    );
+  }
+}
+
 suite('an amount with cents', () => {
   it('is issued and recorded with the commit', async () => {
     const { id } = await commit({ max_value_usd: 19.99 });
@@ -99,6 +120,40 @@ suite('an amount with cents', () => {
     expect(event.payload_json).toMatchObject({ max_value_usd: 19.99 });
     expect(event.payload_hash).toBe(crypto.createHash('sha256').update(canonicalizeFinite(event.payload_json)).digest('hex'));
     expect(await post(checkCommit, { commit_id: id })).toMatchObject({ http: 200, valid: true });
+  });
+});
+
+suite('an identical request for a commit', () => {
+  it('is evaluated again', async () => {
+    const by = await caller('issuer');
+    await history(by, 'good');
+    const request = () => post(issueCommit, { action_type: 'install', entity_id: by.entity_id, policy: 'permissive' }, by);
+    const first = await request();
+    await revoke(first.commit.commit_id, by);
+    const second = await request();
+    await history(by, 'bad');
+    const third = await request();
+
+    expect([first, second, third].map((answer) => [answer.http, answer.decision])).toEqual([[201, 'allow'], [201, 'allow'], [201, 'deny']]);
+    expect(await sql('SELECT status, decision FROM commits WHERE entity_id = $1 ORDER BY created_at', [by.entity_id])).toEqual([
+      { status: 'revoked', decision: 'allow' }, { status: 'active', decision: 'allow' }, { status: 'active', decision: 'deny' },
+    ]);
+  });
+
+  it('gets a reference of its own from the trust gate, and each can be used once', async () => {
+    const by = await caller('payer');
+    await history(by, 'good');
+    const ask = () => post(askGate, { entity_id: by.entity_id, action: 'transact', policy: 'permissive', value_usd: 900 }, by);
+    const use = (gate_ref: string) => post(issueCommit, {
+      action_type: 'transact', entity_id: by.entity_id, policy: 'permissive', max_value_usd: 900, gate_ref,
+    }, by);
+    const [first, second] = [await ask(), await ask()];
+    expect([first.decision, second.decision]).toEqual(['allow', 'allow']);
+    expect(second.commit_ref).not.toBe(first.commit_ref);
+
+    expect((await use(first.commit_ref)).http).toBe(201);
+    expect(await use(first.commit_ref)).toMatchObject({ http: 403 });
+    expect((await use(second.commit_ref)).http).toBe(201);
   });
 });
 

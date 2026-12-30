@@ -64,8 +64,6 @@ export interface ProtocolCommand {
   input?: any;
   actor?: any;
   requestMeta?: { role?: string; source?: string; [key: string]: unknown };
-  /** Run the command even if an identical one was just answered. */
-  fresh?: boolean;
 }
 
 /** Appends the event of the current run. A handler may call it before it changes state. */
@@ -258,14 +256,14 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
  * listed, because their answer depends on the state at the time of the call:
  *   - checks (see CHECKS): what was good a minute ago may since have been
  *     revoked, used or expired;
+ *   - issue_commit: every request is evaluated again, because the trust in the
+ *     entity may have changed and the first commit may be used or revoked;
  *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
  *     to be refused.
- * issue_commit is listed with a condition, see isStillCurrent().
  */
 const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
   COMMAND_TYPES.SUBMIT_RECEIPT,
   COMMAND_TYPES.CONFIRM_RECEIPT,
-  COMMAND_TYPES.ISSUE_COMMIT,
   COMMAND_TYPES.REVOKE_COMMIT,
   COMMAND_TYPES.FILE_DISPUTE,
   COMMAND_TYPES.RESOLVE_DISPUTE,
@@ -1148,16 +1146,6 @@ async function appendProtocolEvent(event: ProtocolEvent, once = false): Promise<
   }
 }
 
-/**
- * May this cached result still be returned? A commit only while a check accepts
- * it. Once it was revoked, used or expired, the command runs again and issues a
- * new one.
- */
-async function isStillCurrent(command: ProtocolCommand, cachedResult: any): Promise<boolean> {
-  if (command.type !== COMMAND_TYPES.ISSUE_COMMIT) return true;
-  return (await verifyCommit(cachedResult.commit_id)).valid;
-}
-
 // ── The Protocol Write Function ─────────────────────────────────────────────
 
 /**
@@ -1182,7 +1170,6 @@ async function isStillCurrent(command: ProtocolCommand, cachedResult: any): Prom
  * @param {object} command.input - Type-specific input data
  * @param {object|string} command.actor - The acting entity (object from auth middleware or string ID)
  * @param {object} [command.requestMeta] - Request metadata (role, source, ip, etc.)
- * @param {boolean} [command.fresh] - Run even if an identical command was just answered
  * @returns {Promise<object>} The result projection from the underlying canonical function
  * @throws {ProtocolWriteError} On validation failure, invariant violation, or unknown command
  */
@@ -1243,10 +1230,10 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 5: Ensure idempotency ──
-  const commandKey = IDEMPOTENT_COMMANDS.has(command.type) && !command.fresh ? computeIdempotencyKey(command) : null;
+  const commandKey = IDEMPOTENT_COMMANDS.has(command.type) ? computeIdempotencyKey(command) : null;
   if (commandKey) {
     const cachedResult = checkIdempotencyCache(commandKey);
-    if (cachedResult !== null && await isStillCurrent(command, cachedResult)) {
+    if (cachedResult !== null) {
       return { ...cachedResult, _idempotent: true };
     }
   }

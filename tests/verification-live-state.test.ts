@@ -38,6 +38,7 @@ import { POST as revokeRoute } from '@/app/api/commit/[commitId]/revoke/route';
 import { POST as receiptRoute } from '@/app/api/commit/[commitId]/receipt/route';
 import { POST as verifyHandshakeRoute } from '@/app/api/handshake/[handshakeId]/verify/route';
 import { POST as revokeHandshakeRoute } from '@/app/api/handshake/[handshakeId]/revoke/route';
+import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { issueCommit } from '@/lib/commit';
 import {
   buildGateCommitBindingFromIssueRequest,
@@ -250,6 +251,18 @@ describe('POST /api/commit/issue', () => {
     expect(eventsOf('issue_commit')).toMatchObject([{ aggregate_id: commit.commit_id, payload_json: { max_value_usd: 19.99 } }]);
     expect(await verify(commit.commit_id)).toMatchObject({ valid: true, status: 'active' });
   });
+
+  it('evaluates an identical request again', async () => {
+    const request = { action_type: 'install', entity_id: callerId };
+    const first = await (await issueRoute(post(request))).json();
+    vi.mocked(canonicalEvaluate).mockResolvedValueOnce({
+      score: 5, policyResult: { pass: false, failures: ['min_score'], warnings: [] },
+    } as any);
+    const second = await (await issueRoute(post(request))).json();
+
+    expect([first.decision, second.decision]).toEqual(['allow', 'deny']);
+    expect(second.commit.commit_id).not.toBe(first.commit.commit_id);
+  });
 });
 
 describe('POST /api/commit/issue verifies its gate_ref against current state', () => {
@@ -445,6 +458,7 @@ it('replays creates and one-way transitions only', () => {
 
   expect(live).toEqual([
     'consume_handshake_binding',
+    'issue_commit',
     'signoff_challenge_view',
     'signoff_consume',
     'verify_commit',
@@ -464,7 +478,6 @@ it('replays creates and one-way transitions only', () => {
     'file_dispute',
     'file_report',
     'initiate_handshake',
-    'issue_commit',
     'resolve_appeal',
     'resolve_dispute',
     'respond_dispute',

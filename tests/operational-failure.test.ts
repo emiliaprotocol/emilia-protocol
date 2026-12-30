@@ -473,22 +473,23 @@ describe('Operational Failure Modeling', () => {
       const { protocolWrite, COMMAND_TYPES, _internals } = await import('../lib/protocol-write.js');
       _internals._idempotencyCache.clear();
 
-      let insertCount = 0;
-      let storedCommit = null;
+      // A request for a commit is evaluated every time. Its revocation is a
+      // write that a retry may be answered for from the cache.
+      let updateCount = 0;
       const client = buildEvaluationClient({
-        commits: () => ({
-          select: vi.fn().mockReturnThis(),
-          insert: vi.fn().mockImplementation((record) => {
-            insertCount++;
-            storedCommit = record;
-            return Promise.resolve({ data: null, error: null });
-          }),
-          eq: vi.fn().mockReturnThis(),
-          neq: vi.fn().mockReturnThis(),
-          limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-          // A retry gets the first commit back only while a check accepts it.
-          maybeSingle: vi.fn().mockImplementation(async () => ({ data: storedCommit, error: null })),
-        }),
+        commits: () => {
+          const commits = {
+            select: vi.fn().mockReturnThis(),
+            update: vi.fn().mockImplementation(() => {
+              updateCount++;
+              return commits;
+            }),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: { status: 'active' }, error: null }),
+            then: (resolve) => resolve({ data: [{ commit_id: 'epc_1' }], error: null }),
+          };
+          return commits;
+        },
       });
       // protocol_events — fire-and-forget
       const origFrom = client.from;
@@ -504,15 +505,15 @@ describe('Operational Failure Modeling', () => {
       const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
 
       const command = {
-        type: COMMAND_TYPES.ISSUE_COMMIT,
-        input: { entity_id: 'test-entity', action_type: 'install' },
+        type: COMMAND_TYPES.REVOKE_COMMIT,
+        input: { commit_id: 'epc_1', reason: 'no longer needed' },
         actor: 'actor-1',
       };
 
       // First call executes
       const result1 = await protocolWrite(command);
       expect(result1).toBeDefined();
-      expect(insertCount).toBe(1);
+      expect(updateCount).toBe(1);
 
       // Retry storm: same command 5 more times
       const results = await Promise.all([
@@ -526,8 +527,8 @@ describe('Operational Failure Modeling', () => {
       for (const r of results) {
         expect(r._idempotent).toBe(true);
       }
-      // DB insert count unchanged
-      expect(insertCount).toBe(1);
+      // DB update count unchanged
+      expect(updateCount).toBe(1);
 
       infoSpy.mockRestore();
     });

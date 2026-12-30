@@ -112,7 +112,7 @@ await supabase
 
 **Cache**: In-memory `Map` with 10-minute TTL, one per server process. If a write with the same idempotency key is received by the same process within the TTL, the cached result is returned with `_idempotent: true` flag.
 
-**Not cached**: Checks and one-time uses run on every call, so a revoked, used or expired commit or handshake is refused. A repeated `issue_commit` returns the first commit only while a check accepts it. Every approved `/api/trust/gate` request issues a new commit, because a gate decision can be used only once. See [Idempotency](../api/COMMANDS.md#idempotency).
+**Not cached**: Checks and one-time uses run on every call, so a revoked, used or expired commit or handshake is refused. Every request for a commit, also through `/api/trust/gate`, is evaluated again and gets its own commit. See [Idempotency](../api/COMMANDS.md#idempotency).
 
 **Additional dedup**: Handshake initiation supports an explicit `idempotency_key` parameter. If provided and a handshake with that key already exists, the existing handshake is returned instead of creating a duplicate.
 

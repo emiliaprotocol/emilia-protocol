@@ -337,14 +337,10 @@ Idempotency key: `SHA-256(command.type + ":" + actor + ":" + JSON.stringify(inpu
 
 `IDEMPOTENT_COMMANDS` in `lib/protocol-write.ts` lists the commands that may be cached. If one of them is submitted to the same server again within 10 minutes, the cached result is returned with `_idempotent: true` appended. No duplicate event is created.
 
-`issue_commit` is cached with two limits:
-
-- The first commit is returned only while a check accepts it. Once it has been revoked or used, or has expired, a new commit is issued.
-- `/api/trust/gate` sets `fresh: true`, so every approved gate request issues a new commit. A gate decision can be used only once.
-
 Every other command runs on every call, because its answer depends on the current state:
 
 - `verify_commit` and `verify_handshake`: a commit or handshake may have been revoked, used or expired since the last check.
+- `issue_commit`: every request is evaluated again and gets its own commit, also through `/api/trust/gate`. A commit that nobody uses ends by itself, within 15 minutes.
 - `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
 
 A new command is not cached until it is added to the list.
