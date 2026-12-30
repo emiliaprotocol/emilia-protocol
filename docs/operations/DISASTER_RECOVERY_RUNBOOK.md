@@ -1,6 +1,6 @@
 # EP Disaster Recovery Runbook
 **Version:** 1.0  
-**Last Updated:** 2026-04-07  
+**Last Updated:** 2026-12-30  
 **Owner:** On-call operator  
 **RTO Target:** 4 hours  
 **RPO Target:** 1 hour  
@@ -63,9 +63,12 @@ Or via Vercel dashboard: Deployments → select the prior green deployment → "
 
 **3c. Verify**
 ```bash
-curl https://emiliaprotocol.com/api/health
-# Expected: { "status": "ok" }
+curl -i https://www.emiliaprotocol.ai/api/health
+# Expected: HTTP status 200 and {"status":"ready"}
 ```
+HTTP status 503 with `{"status":"not_ready"}` means the app is running but a
+production dependency is not ready. The response never says which one; see
+[HEALTH_PROBES.md](HEALTH_PROBES.md) for what is checked.
 
 **3d. Root-cause the build failure**
 ```bash
@@ -240,7 +243,7 @@ Run this drill on a staging branch, not production.
 3. [ ] Restore from PITR to 1 hour ago on the staging branch
 4. [ ] Verify row counts on key tables match expectation
 5. [ ] Run `vercel rollback` to the previous deployment on a preview URL
-6. [ ] Verify `/api/health` returns 200
+6. [ ] Verify `/api/health` returns 200 with `{"status":"ready"}`
 7. [ ] Post results to `#security` Slack channel with timestamp and duration
 8. [ ] Update this runbook with any gaps found
 

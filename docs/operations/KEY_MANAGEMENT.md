@@ -52,7 +52,7 @@ const hash = crypto.createHash('sha256').update(key).digest('hex');
 1. Generate a new service role key in the Supabase dashboard (Settings > API).
 2. Update `SUPABASE_SERVICE_ROLE_KEY` in Vercel environment variables.
 3. Redeploy. The old key is invalidated by Supabase immediately.
-4. Verify via `/api/health` that `checks.database.status` is `"ok"`.
+4. Verify that `GET /api/health` returns `200` with `{"status":"ready"}` (live site: `https://www.emiliaprotocol.ai/api/health`). In production this check calls the database with the service role key, so a missing or rejected key returns `503` with `{"status":"not_ready"}`. Any other failed dependency returns the same `503`; see [HEALTH_PROBES.md](HEALTH_PROBES.md).
 
 ### 3. Auto-Submit Machine Secret (`EP_AUTO_SUBMIT_SECRET`)
 
