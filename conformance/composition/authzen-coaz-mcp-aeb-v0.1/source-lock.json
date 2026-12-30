@@ -226,7 +226,7 @@
     },
     {
       "path": "packages/verify/dist/consumption-proof.js",
-      "sha256": "28f310fb6ead2cc05227ced5950074cb5a1fa9490ed1a4535db8e5f819a710ab"
+      "sha256": "6c57eb05a535cf6ad13841ce58a84c6e4a1e8d4de44bf8c179c4a70dcd93fa0b"
     },
     {
       "path": "packages/verify/dist/currency.js",
@@ -250,7 +250,7 @@
     },
     {
       "path": "packages/verify/dist/federation.js",
-      "sha256": "556442054123ab9251dfb78a586d108fc2a35084a2b98a97a09c1ee9c0dd5f70"
+      "sha256": "72ef7c97ea77c1ed008efe0690d74fb3e7de785f8ce4125e93dd65c0b6c1caa0"
     },
     {
       "path": "packages/verify/dist/fido-ap2-bridge.js",
@@ -274,7 +274,7 @@
     },
     {
       "path": "packages/verify/dist/index.js",
-      "sha256": "0270cec2dbfb07f82331f4947a94f0dc98e25d47c292aee2fb09cc879ca7d3f1"
+      "sha256": "3895ab8f2128417bb5bab5e9590a1575c3ca497dac62daee64461d6f150dc5e0"
     },
     {
       "path": "packages/verify/dist/initiator-attestation.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "packages/verify/dist/timestamp-proof.js",
-      "sha256": "f0554fcf826eec74fbb7fcae852b4fa24941765baa82f409bbc098c7ad46c085"
+      "sha256": "2a0a570bff9bf7a80c0bdc7121c54ffe00b0f9fc9652ff0531b7db5fd3bf0d99"
     },
     {
       "path": "packages/verify/dist/witness.js",
@@ -478,7 +478,7 @@
     },
     {
       "path": "packages/verify/src/consumption-proof.ts",
-      "sha256": "79634deb41cd8e0caef5d24a0a8a46d1c6678e37218ef5bf24410d1b8e03d2ff"
+      "sha256": "c9f2c43fa8c9c1234d9250f170eec450b5f94b3477d72b94c568f1bc0e1fe29c"
     },
     {
       "path": "packages/verify/src/currency.ts",
@@ -502,7 +502,7 @@
     },
     {
       "path": "packages/verify/src/federation.ts",
-      "sha256": "25a3fb4fe03cf095016799ec7e6cccc65d6c6d8b3816bd0e8735e6ef2a44cec2"
+      "sha256": "7c88e558b378656ea231a3886454e136d4c49562dad42e6b5d41d500e2eb0328"
     },
     {
       "path": "packages/verify/src/fido-ap2-bridge.ts",
@@ -526,7 +526,7 @@
     },
     {
       "path": "packages/verify/src/index.ts",
-      "sha256": "90714d6b5c6714fe68c48011fe6f55aec8051cdfaf076291cb3c39c632296c9f"
+      "sha256": "a3b22e23f1003460aa197b7e3dc5dba6ff72ced1cda90aa12f0caa507f914e6f"
     },
     {
       "path": "packages/verify/src/initiator-attestation.ts",
@@ -614,7 +614,7 @@
     },
     {
       "path": "packages/verify/src/timestamp-proof.ts",
-      "sha256": "383c3e611a246b9fa3e6450a4c8c2f7728cddf28b216aa8982b85c4098a2b74f"
+      "sha256": "e8a195727f434077eafb383fd0c357e8f9ebdf84f6d96955dfcdfac05f0c5883"
     },
     {
       "path": "packages/verify/src/witness.ts",
