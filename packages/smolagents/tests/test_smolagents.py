@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import pickle
+import re
 import threading
 import traceback
 import uuid
@@ -291,6 +292,7 @@ def test_allow_with_signoff_runs_the_tool_only_with_its_approval(members, expect
 
 
 def check_approval(members, expected, **settings):
+    """Run the tool, or name the refusal. Both texts have to name the same one."""
     raw = RefundTool()
     guarded = wrap(raw, **settings)
     receipt = mint(guarded.bound_action_for(**ARGS), approval=None, **members)
@@ -300,6 +302,10 @@ def check_approval(members, expected, **settings):
     else:
         assert_refused(guarded, expected, receipt=receipt)
         assert raw.calls == []
+        for name in ("README.md", "CHANGELOG.md"):
+            text = (Path(__file__).parents[1] / name).read_text(encoding="utf-8")
+            _, breaking = re.split(r"^### Breaking.*`allow_with_signoff`.*$", text, flags=re.MULTILINE)
+            assert f"`{expected}`" in breaking.split("\n### ")[0], name
 
 
 @pytest.mark.parametrize("level", ["class_a", "quorum"])

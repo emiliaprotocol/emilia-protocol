@@ -107,6 +107,8 @@ def test_a_match_of_your_own_replaces_the_default():
 @pytest.mark.parametrize("name", ["provision_server", "mcp__aws__provision_database"])
 def test_the_word_provision_alone_holds_no_tool_until_it_is_named(name):
     """What the README says. Of the three guards only the Claude Code plugin asks about it."""
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "The word `provision` alone holds no tool" in readme
     ran = []
     gate = HoldingGate()
     tool = StructuredTool.from_function(lambda record: ran.append(record) or "done", name=name, description="Starts a server.")
