@@ -47,7 +47,7 @@ npm run dev
 - `EP_COMMIT_SIGNING_KEY` is required. Without it the application starts, but signing fails when it is first used
 - `EP_COMMIT_SIGNING_KEYS` must be valid JSON if set. If it is not, the application starts, but signing fails and `GET /api/health` does not detect it
 - Rate limiting: Upstash Redis (distributed across all serverless instances)
-- Rate limit categories in `FAIL_CLOSED_CATEGORIES` (`lib/rate-limit.ts`), which cover almost every write route, fail closed if Redis is unreachable: the middleware returns `503` rather than allowing unthrottled writes. If Redis is not configured it returns `429`; see [Missing `UPSTASH_REDIS_REST_URL`](#missing-upstash_redis_rest_url)
+- Rate limit categories in `FAIL_CLOSED_CATEGORIES` (`lib/rate-limit.ts`), which cover almost every write route, fail closed if Redis is unreachable: the middleware returns `503` rather than allowing unthrottled writes. If neither Redis nor `EP_RATE_LIMIT_BACKEND=postgres` is configured it returns `429`; see [Missing `UPSTASH_REDIS_REST_URL`](#missing-upstash_redis_rest_url)
 - Other categories, including `read`, fail open if Redis is unreachable (availability over throttling). The public Agent Record and adoption share pages are exceptions and return `503`
 - Blockchain anchoring: configured to production chain
 - Cron jobs active via `vercel.json`

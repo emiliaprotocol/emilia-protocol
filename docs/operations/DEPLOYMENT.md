@@ -165,7 +165,7 @@ Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`)
 - [ ] `SSO_STATE_SECRET`, `SSO_SESSION_SECRET`, and `TRUST_DESK_SESSION_SECRET` are distinct random production values
 - [ ] `TRUST_DESK_INTERNAL_TOKEN` has been rotated if it ever appeared in a URL; store the current bootstrap outside repository and deployment logs
 - [ ] The host lets the service start a Node process from the application root and leaves about 450 MB of memory for it. Trust Desk reads `.xlsx`, `.xls`, `.pdf`, and `.docx` files there, one at a time. Check it after deployment with one small file per format on `POST /api/trust-desk/triage`: 415 means that the service cannot read that format and sends it to a reviewer
-- [ ] Upstash Redis is configured (without it almost every write route returns `429`, and other limits are counted per serverless instance)
+- [ ] Upstash Redis is configured, or `EP_RATE_LIMIT_BACKEND=postgres` in an install without egress (without either, almost every write route returns `429`, and other limits are counted per serverless instance)
 - [ ] Database schema is applied and append-only triggers are active on `protocol_events` and `handshake_events`
 - [ ] `npm run check:protocol` passes (write-discipline CI enforcement)
 - [ ] `npm run test:run` passes

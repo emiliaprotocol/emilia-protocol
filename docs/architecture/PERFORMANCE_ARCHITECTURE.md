@@ -15,7 +15,7 @@ Request → Middleware → Auth → Protocol Write → RPC → Response
 
 ### 1. Middleware (Edge)
 
-Protocol write routes (`POST /api/handshake`, `/verify`, `/present`, `/revoke`) go through the Upstash rate limiter before the route handler runs. They count against the `protocol_write` limit: 60 requests per minute per client IP address, for all routes in that category together. If Redis is unreachable they return `503`. If Redis is not configured in production they return `429`.
+Protocol write routes (`POST /api/handshake`, `/verify`, `/present`, `/revoke`) go through the rate limiter before the route handler runs. They count against the `protocol_write` limit: 60 requests per minute per client IP address, for all routes in that category together. Upstash Redis counts them, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`. If that store is unreachable they return `503`. If production has no such store they return `429`.
 
 From 28 March to 2 April 2026 these routes bypassed the limiter. This document dates from that period, so the create and verify figures under [Roundtrip Budget](#roundtrip-budget) do not include the call to Redis.
 
