@@ -46,11 +46,92 @@ API_KEY = os.environ.get("EP_API_KEY", "")
 ORG_ID = os.environ.get("EP_ORG_ID", "")
 TIMEOUT_S = min(int(os.environ.get("EP_SIGNOFF_TIMEOUT_S", "280")), 590)
 
-_DESTRUCTIVE = re.compile(
-    r"\brm\s+-[a-z]*[rf][a-z]*[rf]?|\bgit\s+push\s+(-f\b|--force)|\bgit\s+reset\s+--hard"
-    r"|\b(drop|truncate)\s+(table|database)\b|\bdelete\s+from\b|\bdd\s+if=|\bmkfs\b"
-    r"|\bcurl\b[^|]*\|\s*(sudo\s+)?(ba)?sh|\bnpm\s+publish\b|\bterraform\s+(apply|destroy)"
-    r"|\bkubectl\s+delete|\bsudo\b", re.I)
+# ── destructive shell commands ───────────────────────────────────────────────
+# Each entry covers the usual ways to write one kind of command: flags together or
+# apart, short or long, before or after the other arguments. Its cost has to stay
+# linear in the length of the command, because the hook runs on the application's
+# event loop. guard.mts in ../claude-code-plugin/hooks has the same rm, git push,
+# terraform, kubectl and aws entries, and one table of commands
+# (tests/fixtures/guard-commands.json) tests both guards.
+
+# One shell word, and the options a tool takes before its subcommand, each with at
+# most one value: git -C dir push, kubectl --context prod -n web delete. Their
+# number is limited so that a long run of them is not read again from every start.
+_WORD = r"""(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+"""
+_BLANK = r"[^\S\n]+"  # a line break would end the command
+_OPTIONS = rf"(?:{_BLANK}-{_WORD}(?:{_BLANK}(?!-){_WORD})?){{0,6}}"
+
+# One character of what may stand between a command and its flags: anything that
+# does not end the simple command. _shell_texts deals with $( ) and ` `.
+_GAP = r"[^;&|()`\n]"
+
+
+def _command_with(command: str, *needs: str, gap: str = _GAP) -> str:
+    """`command` with every one of `needs` after it, in any order. `gap` is one
+    character of what may stand in between: by default the search ends with the
+    simple command.
+
+    It also ends at the next `command`. No part of the text is searched from two
+    places then, which keeps the cost linear.
+    """
+    later = rf"(?:(?!{command}){gap})*?"
+    return command + "".join(rf"(?={later}{need})" for need in needs)
+
+
+def _rm_flag(letter: str, word: str) -> str:
+    """A flag of rm: spelled out, alone or in a group. A group must hold nothing but
+    rm's own flags, or `rm {} + -print` in a find command would have an -r."""
+    return rf"\s-(?:(?=\w*{letter})[dfiprvwx]+(?![\w-])|-{word}\b)"
+
+
+_RM = r"\brm(?<!--rm)(?=\s)"  # not docker run --rm
+_RECURSIVE = _rm_flag("r", "recursive")
+_FORCE = _rm_flag("f", "force")
+_RM_GAP = rf"(?!\s--\s){_GAP}"  # no flags after --
+
+_DESTRUCTIVE = re.compile("|".join((
+    r"\brm\s+-[a-z]*[rf]",  # rm -rf, and either flag alone if it comes first
+    # Both flags, in any place: git rm src -r --force. _RM_RECURSIVE has rm -r.
+    _command_with(_RM, _RECURSIVE, _FORCE, gap=_RM_GAP),
+    # git push --force, --force-with-lease, -f, +main. --mirror forces every ref.
+    _command_with(rf"\bgit{_OPTIONS}\s+push(?=\s)", r"""(?:--force|\s(?:-[dnquv46]*f|--mirror\b|["']?\+\S))"""),
+    r"\bgit\s+reset\s+--hard", r"\b(?:drop|truncate)\s+(?:table|database)\b", r"\bdelete\s+from\b",
+    r"\bdd\s+if=", r"\bmkfs\b",
+    # curl … | sh, at the first pipe after the download
+    _command_with(r"\bcurl\b", r"\|\s*(?:sudo\s+)?(?:ba)?sh", gap=r"[^|]"),
+    r"\bnpm\s+publish\b",
+    rf"\bterraform(?:\s+--?chdir={_WORD})?\s+(?:apply|destroy)",
+    rf"\bkubectl{_OPTIONS}\s+delete",
+    # aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
+    rf"\baws{_OPTIONS}\s+[^\s;&|]+{_OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)|rm|rb)\b",
+    r"\bsudo\b",
+)), re.I)
+# rm -r in any place, with or without -f. Without -f, rm asks before it deletes a
+# write-protected file, but only on a terminal, and the Bash tool gives it none.
+# git rm and pnpm rm are taken out first: git refuses to lose uncommitted changes
+# unless forced, and pnpm removes a dependency.
+_RM_RECURSIVE = re.compile(_command_with(_RM, _RECURSIVE, gap=_RM_GAP), re.I)
+_OTHER_RM = re.compile(rf"\b(?:git{_OPTIONS}|p?npm){_BLANK}rm(?=\s)", re.I)
+
+
+def _shell_texts(command: str) -> set[str]:
+    """The texts to match: the command as written, with the lines joined that a
+    backslash joins, and then without what is in $( ) or ` `. For the command around
+    it that is part of an argument, so a | in there does not end the command and an
+    -r in there is not its flag. Five levels of ( ) are enough, and a fixed number
+    keeps the cost linear.
+    """
+    joined = outer = command.replace("\\\n", "")
+    for _ in range(5):
+        outer = re.sub(r"\([^()]*\)|`[^`]*`", "", outer)
+    return {command, joined, outer}
+
+
+def _is_destructive(command: str) -> bool:
+    return any(_DESTRUCTIVE.search(text) or _RM_RECURSIVE.search(_OTHER_RM.sub(" ", text))
+               for text in _shell_texts(command))
+
+
 _MONEY_TOOL = re.compile(
     r"(pay|transfer|wire|withdraw|payout|charge|refund|send|email|message|post"
     r"|publish|deploy|delete|terminate|disable|revoke|grant|trade|order|invoice)", re.I)
@@ -131,7 +212,7 @@ async def emilia_pretooluse(input_data, tool_use_id, context) -> dict:
         return {}
     tool, ti = input_data.get("tool_name", ""), input_data.get("tool_input", {}) or {}
 
-    if tool == "Bash" and _DESTRUCTIVE.search(ti.get("command", "")):
+    if tool == "Bash" and _is_destructive(ti.get("command", "")):
         return _decision("ask", f"EMILIA — destructive command: confirm a human intends `{ti.get('command', '')[:120]}`")
 
     if tool.startswith("mcp__") and _MONEY_TOOL.search(tool):
