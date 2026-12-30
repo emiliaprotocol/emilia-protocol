@@ -196,7 +196,7 @@ describe('every lookup a decision rests on', () => {
   it.each([
     ['the entity', 'entities', undefined, 'ENTITY_LOOKUP_FAILED'],
     ['its receipts', 'receipts', undefined, 'RECEIPTS_LOOKUP_FAILED'],
-    ['the receipts under dispute', 'disputes', selects('receipt_id'), 'DISPUTES_LOOKUP_FAILED'],
+    ['the receipts under dispute', 'disputes', selects('receipt_id,filed_by_type'), 'DISPUTES_LOOKUP_FAILED'],
     ['the dispute counts', 'disputes', selects('id'), 'DISPUTES_LOOKUP_FAILED'],
     ['the latest disputes', 'disputes', selects('dispute_id,status,reason'), 'DISPUTES_LOOKUP_FAILED'],
     ['the history', 'rpc/is_entity_established', undefined, 'ESTABLISHMENT_LOOKUP_FAILED'],
@@ -209,13 +209,19 @@ describe('every lookup a decision rests on', () => {
   });
 
   // The shipped policy for private repositories allows no active dispute, and a
-  // recent profile skips every other look at the disputes.
+  // recent profile skips every other look at the disputes. A dispute of a party
+  // counts when its receipt comes from an established submitter.
+  const DISPUTED = [{ receipt_id: 'ep_rcpt_1' }];
   it.each([
-    ['is met without disputes', [], 200, 'allow', []],
-    ['is broken by one', [{ id: 'd1' }], 200, 'deny', ['active_disputes: 1 exceeds max 0']],
-    ['is not taken as met when nobody can tell', 'down', 503, undefined, undefined],
-  ] as const)('the limit on active disputes %s', async (_label, disputes, status, decision, failed) => {
-    database = healthy({ entities: [{ ...ENTITY, principal_id: null, ...SNAPSHOT }], disputes: disputes as Answer });
+    ['is met without disputes', [], [], 200, 'allow', []],
+    ['is met when no dispute counts', DISPUTED, [], 200, 'allow', []],
+    ['is broken by one that counts', DISPUTED, DISPUTED, 200, 'deny', ['active_disputes: 1 exceeds max 0']],
+    ['is not taken as met when nobody can tell', 'down', [], 503, undefined, undefined],
+    ['is not taken as met when nobody can tell which disputes count', DISPUTED, 'down', 503, undefined, undefined],
+  ] as const)('the limit on active disputes %s', async (_label, disputes, receipts, status, decision, failed) => {
+    database = healthy({
+      entities: [{ ...ENTITY, principal_id: null, ...SNAPSHOT }], disputes: disputes as Answer, receipts: receipts as Answer,
+    });
 
     const response = await CALLERS['POST /api/trust/install-preflight']();
 

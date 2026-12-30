@@ -86,10 +86,23 @@ Historical entries below retain the labels used when they were written.
   that. It looks the internal ids up now.
 - A request that the abuse check refuses gets `429` with the name of the rule.
 - What to change: nothing.
-- An open dispute counts against an entity, in its trust profile and in the limit
-  `max_active_disputes` of the software policies, only when a party to the receipt filed
-  it: the entity the receipt is about, or the one who submitted it. A dispute by anybody
-  else is stored and shown, and takes effect when an operator decides it.
+
+### An open dispute lowers what a receipt counts
+
+- A receipt under an open dispute counts 30 percent. It counted in full: the scoring compared
+  the public id of a receipt with the internal one, and the stored profile of an entity left
+  disputes out.
+- This holds when a party to the receipt filed the dispute and the submitter of the receipt was
+  established. Every other dispute is stored and shown, and has its effect when an operator
+  resolves it. Otherwise a few accounts could lower the standing of any entity.
+- `max_active_disputes` in a software policy counts by the same rule. It counted every open
+  dispute, whoever filed it.
+- The profile is stored again when a dispute is filed, withdrawn or resolved, so the trust
+  gate and `/api/trust/evaluate` see the change at once.
+- When the disputes of an entity cannot be read, its profile is not stored, and an evaluation
+  answers `503` like every other failed lookup.
+- What to change: nothing. An entity whose receipts are disputed by a party can fall below a
+  threshold that it met before.
 
 ### An entity can confirm a receipt about it
 

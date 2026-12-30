@@ -124,7 +124,8 @@ describe('dispute dampening', () => {
   it('disputed receipt gets 0.3x weight in scoring', () => {
     // Build a baseline with 5 identical receipts, no disputes
     const receipts = Array(5).fill(null).map((_, i) => makeReceipt({
-      id: `receipt-${i}`,
+      id: `internal-${i}`,
+      receipt_id: `receipt-${i}`,
       submitted_by: `s-${i}`,
       submitter_established: true,
       submitter_score: 90,

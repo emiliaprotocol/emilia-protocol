@@ -289,6 +289,25 @@ describe('Operational Failure Modeling', () => {
       );
     });
 
+    it('trust profile materialization stores no profile when the disputes cannot be read', async () => {
+      const entities = { update: vi.fn(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        single: vi.fn().mockResolvedValue({ data: ENTITY_DATA, error: null }) };
+      const client = buildEvaluationClient({
+        entities: () => entities,
+        disputes: () => ({
+          select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+          then: (resolve) => resolve({ data: null, error: { message: 'connection refused' } }),
+        }),
+      });
+      client.rpc = vi.fn().mockResolvedValue({ data: 80, error: null });
+      mockGetServiceClient.mockReturnValue(client);
+
+      const { materializeTrustProfile } = await import('../lib/canonical-writer.js');
+
+      await expectProtocolWriteError(materializeTrustProfile('entity-db-id-1'), /dispute fetch error/);
+      expect(entities.update).not.toHaveBeenCalled();
+    });
+
     it('commit issuance fails closed when commits table is unavailable', async () => {
       const client = buildEvaluationClient({
         commits: () => ({

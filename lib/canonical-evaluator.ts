@@ -24,17 +24,10 @@
 
 import { getServiceClient } from '@/lib/supabase';
 import { computeTrustProfile, evaluateTrustPolicy, TRUST_POLICIES, EP_WEIGHTS_V2, validateScoringWeights, type TrustPolicy } from '@/lib/scoring-v2';
+import { fetchDisputedReceiptIds } from '@/lib/disputed-receipts';
 import { TrustEvaluationError } from '@/lib/errors';
 import { logger } from '@/lib/logger.js';
 import { strictJsonGate } from '@/lib/strict-json.js';
-
-/**
- * How a dispute is marked when its filer is neither the entity the receipt is about
- * nor the one who submitted it. canonicalFileDispute decides this, never the caller.
- * Such a dispute is stored and shown, but it counts against nobody before an operator
- * has decided it.
- */
-const NOT_A_PARTY = 'third_party';
 
 /**
  * A trust-scored entity row. Column set matches `entities`; the index
@@ -489,20 +482,13 @@ export async function canonicalEvaluate(
 
     // Both reads follow the receipt fetch. Establishment only reads receipt
     // history. Custom policies still validate before starting that lookup.
-    const supabase = getServiceClient();
-    const [{ data: activeDisputes }, history] = await Promise.all([
-      lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
-        .from('disputes')
-        .select('receipt_id')
-        .eq('entity_id', entity.id)
-        .in('status', ['open', 'under_review', 'adjudicating'])
-        .neq('filed_by_type', NOT_A_PARTY)),
+    const [disputedReceiptIds, history] = await Promise.all([
+      fetchDisputedReceiptIds(entity.id),
       includeEstablishment && (!policyInput || policyInput === 'standard')
         ? fetchEstablishment(entity.id)
         : null,
     ]);
     establishment = history;
-    const disputedReceiptIds = new Set((activeDisputes || []).map((d: any) => d.receipt_id));
 
     // Always compute canonical profile (protocol default weights)
     profile = computeTrustProfile(fetched.receipts, entity, disputedReceiptIds);
@@ -545,15 +531,9 @@ export async function canonicalEvaluate(
 
       // Check active disputes against policy
       if (resolved.software_requirements.max_active_disputes !== undefined) {
-        const supabase = getServiceClient();
-        const { count } = await lookup('Disputes', 'DISPUTES_LOOKUP_FAILED', supabase
-          .from('disputes')
-          .select('id', { count: 'exact', head: true })
-          .eq('entity_id', entity.id)
-          .in('status', ['open', 'under_review'])
-          .neq('filed_by_type', NOT_A_PARTY));
-        if ((count || 0) > resolved.software_requirements.max_active_disputes) {
-          swChecks.failed.push(`active_disputes: ${count} exceeds max ${resolved.software_requirements.max_active_disputes}`);
+        const { size } = await fetchDisputedReceiptIds(entity.id);
+        if (size > resolved.software_requirements.max_active_disputes) {
+          swChecks.failed.push(`active_disputes: ${size} exceeds max ${resolved.software_requirements.max_active_disputes}`);
         }
       }
 

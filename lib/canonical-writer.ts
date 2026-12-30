@@ -6,6 +6,7 @@
 
 import { getServiceClient } from '@/lib/supabase';
 import { createReceipt, type CreateReceiptResult } from '@/lib/create-receipt';
+import { fetchDisputedReceiptIds } from '@/lib/disputed-receipts';
 import { ProtocolWriteError } from '@/lib/errors';
 import { logger } from './logger.js';
 
@@ -117,7 +118,13 @@ async function materializeTrustProfile(entityDbId: string): Promise<void> {
     );
   }
 
-  const profile = computeTrustProfile(receipts || [], entity || {});
+  const disputedReceiptIds = await fetchDisputedReceiptIds(entityDbId).catch((error) => {
+    throw new ProtocolWriteError(
+      `Trust materialization failed — dispute fetch error: ${error.message}`,
+      { code: 'MATERIALIZATION_DISPUTES_FAILED', cause: error }
+    );
+  });
+  const profile = computeTrustProfile(receipts || [], entity || {}, disputedReceiptIds);
 
   const now = new Date().toISOString();
   const snapshot = {
@@ -151,6 +158,19 @@ async function materializeTrustProfile(entityDbId: string): Promise<void> {
 }
 
 export { materializeTrustProfile };
+
+/**
+ * Stores the profile again after a dispute has changed what a receipt counts,
+ * because the evaluator uses a stored profile for five minutes. The change of
+ * the dispute stands even when this fails.
+ */
+async function refreshTrustProfile(entityDbId: string): Promise<void> {
+  try {
+    await materializeTrustProfile(entityDbId);
+  } catch (error: any) {
+    logger.error('Trust profile not refreshed after a dispute', { entity_id: entityDbId, error: error.message });
+  }
+}
 
 // ── Receipt submission ───────────────────────────────────────────────────────
 
@@ -416,6 +436,7 @@ export async function canonicalFileDispute(params: FileDisputeParams, filerEntit
   if (insertError) return { error: 'Failed to file dispute', status: 500, _raw: insertError };
 
   await updateReceiptDisputeStatus(supabase, params.receipt_id, 'challenged');
+  await refreshTrustProfile(receipt.entity_id);
 
   return {
     dispute_id: dispute.dispute_id,
@@ -522,6 +543,7 @@ export async function canonicalResolveDispute(
     await materializeTrustProfile(dispute.entity_id);
   } else {
     await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
+    await refreshTrustProfile(dispute.entity_id);
   }
 
   return { dispute_id: disputeId, resolution, resolved_at: now };
@@ -561,6 +583,7 @@ export async function canonicalWithdrawDispute(disputeId: string, withdrawerEnti
     .eq('dispute_id', disputeId);
 
   await updateReceiptDisputeStatus(supabase, dispute.receipt_id, null);
+  await refreshTrustProfile(dispute.entity_id);
 
   return { dispute_id: disputeId, status: 'withdrawn', _message: 'Dispute withdrawn.' };
 }
