@@ -62,7 +62,8 @@ All environment variables are accessed through `lib/env.js`. No other file reads
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for key rotation | `null` |
+| `EP_COMMIT_SIGNING_KEY_ID` | Label (`kid`) of the current commit signing key; a new key needs a new one | `ep-signing-key-1` |
+| `EP_COMMIT_SIGNING_KEYS` | JSON map of `kid` to base64 public keys for [key rotation](KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key) | `null` |
 | `EP_RATE_LIMIT_BACKEND` | `postgres` counts requests in the deployment's own database instead of Upstash. Only for installs without egress, whose database has `deploy/airgap/sql/rate-limit.sql` | unset |
 | `EP_POSTGREST_DIRECT` | `true` when `NEXT_PUBLIC_SUPABASE_URL` points at PostgREST itself, which serves no `/rest/v1` prefix (see `deploy/airgap`) | `false` |
 | `EP_API_KEY` | Platform-level API key | `''` |
@@ -159,7 +160,7 @@ Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`)
 
 - [ ] All required environment variables are set (see matrix above)
 - [ ] `EP_COMMIT_SIGNING_KEY` is set (without it the application starts, but it is not ready and cannot sign)
-- [ ] `EP_COMMIT_SIGNING_KEYS` is valid JSON if set (if it is malformed the application starts but cannot sign, and `/api/health` does not detect it)
+- [ ] `EP_COMMIT_SIGNING_KEYS` is usable if set: valid JSON, only public keys, and no other key under the current label (otherwise the application starts, but it is not ready)
 - [ ] `EP_AGENT_RECORD_CREATION_CAPABILITY` is configured in Vercel and matches the one-way private database capability
 - [ ] `NEXT_PUBLIC_APP_URL` is the canonical HTTPS production origin
 - [ ] `SSO_STATE_SECRET`, `SSO_SESSION_SECRET`, and `TRUST_DESK_SESSION_SECRET` are distinct random production values

@@ -16,14 +16,14 @@
 // action that was hashed at receipt creation (WYSIWYS, draft §11.3 — the same
 // bytes the approval surface rendered), plus the decision and the named
 // approver/consume facts the immutable audit log records. The signer is the
-// operator's commit signing key (EP_COMMIT_SIGNING_KEY, published as
-// ep-signing-key-1). This is OPERATOR-CUSTODIED assurance (key_class C, draft
-// §5.1): it proves the operator's log states this exact action was approved by
-// this named human at this time, and that the operator attests to it. It is NOT
-// a forgery of the human's own device signature. When a Class A (WebAuthn)
-// assertion exists, the route surfaces it separately under evidence.signoff so a
-// relying party can independently verify the human-held key — but the headline
-// document here is the operator-attested receipt.
+// operator's commit signing key (EP_COMMIT_SIGNING_KEY, published under its
+// label, EP_COMMIT_SIGNING_KEY_ID). This is OPERATOR-CUSTODIED assurance
+// (key_class C, draft §5.1): it proves the operator's log states this exact
+// action was approved by this named human at this time, and that the operator
+// attests to it. It is NOT a forgery of the human's own device signature. When a
+// Class A (WebAuthn) assertion exists, the route surfaces it separately under
+// evidence.signoff so a relying party can independently verify the human-held
+// key — but the headline document here is the operator-attested receipt.
 //
 // HONESTY GATE. signEvidenceReceipt() returns null unless the receipt has
 // genuinely reached a terminal positive state (approved or consumed) AND carries
@@ -46,7 +46,7 @@
 import crypto from 'node:crypto';
 import { hybridReceiptSignedBytes, HYBRID_RECEIPT_PROFILE, HYBRID_RECEIPT_REQUIRED_ALGORITHMS } from '@emilia-protocol/verify/receipt-hybrid';
 import { canonicalize as canonicalizeProtocol } from './canonical-json.js';
-import { getCommitSigningConfig } from './env.js';
+import { getCommitSigningConfig, signingKeyIdConflict } from './env.js';
 import {
   describeApproval,
   receiptNeedsApproval,
@@ -66,6 +66,7 @@ import { recordedReceiptAudience } from './receipt-audience.js';
 
 // RFC 8410 DER prefixes for Ed25519 keys built from a 32-byte seed / raw key.
 const ED25519_PKCS8_DER_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+const ED25519_SPKI_DER_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 /**
  * Recursive canonical JSON — depth-first key sort at every level. BYTE-IDENTICAL
@@ -81,18 +82,32 @@ export function canonicalize(value) {
 // The operator's commit signing key (lib/commit.js uses the identical seed via
 // getCommitSigningConfig). In production EP_COMMIT_SIGNING_KEY is REQUIRED; in
 // dev/test an ephemeral key is generated so the round-trip still verifies. The
-// keypair is cached for the process lifetime.
+// keypair is cached for the process lifetime, together with its label: a receipt
+// names the key that signed it by that label (`signature.key_id`).
 
-type EvidenceSigningKeypair = { privateKey: crypto.KeyObject; publicKeySpkiB64u: string };
+type EvidenceSigningKeypair = { keyId: string; privateKey: crypto.KeyObject; publicKeySpkiB64u: string };
 
 let _cachedKeypair: EvidenceSigningKeypair | null = null;
 
+/** The keypair under its label, unless EP_COMMIT_SIGNING_KEYS gives that label to another key. */
+function labelledKeypair(
+  config: ReturnType<typeof getCommitSigningConfig>,
+  privateKey: crypto.KeyObject,
+  publicKey: crypto.KeyObject,
+): EvidenceSigningKeypair {
+  const spki = publicKey.export({ type: 'spki', format: 'der' });
+  const conflict = signingKeyIdConflict(config, spki.subarray(ED25519_SPKI_DER_PREFIX.length).toString('base64'));
+  if (conflict) throw new Error(`Receipt signing refused: ${conflict}`);
+  return { keyId: config.signingKeyId, privateKey, publicKeySpkiB64u: spki.toString('base64url') };
+}
+
 /**
- * Resolve the Ed25519 signing keypair. Returns { privateKey, publicKeySpkiB64u }
+ * Resolve the Ed25519 signing keypair. Returns { keyId, privateKey, publicKeySpkiB64u }
  * or null when no key is configured AND we are in production (fail closed — we
- * never sign with an unverifiable ephemeral key in prod).
+ * never sign with an unverifiable ephemeral key in prod). Throws when the
+ * configuration is malformed or gives the key's label to another key.
  *
- * @returns {{ privateKey: crypto.KeyObject, publicKeySpkiB64u: string } | null}
+ * @returns {{ keyId: string, privateKey: crypto.KeyObject, publicKeySpkiB64u: string } | null}
  */
 export function getEvidenceSigningKeypair(): EvidenceSigningKeypair | null {
   if (_cachedKeypair) return _cachedKeypair;
@@ -107,8 +122,7 @@ export function getEvidenceSigningKeypair(): EvidenceSigningKeypair | null {
     const pkcs8Der = Buffer.concat([ED25519_PKCS8_DER_PREFIX, seed]);
     const privateKey = crypto.createPrivateKey({ key: pkcs8Der, format: 'der', type: 'pkcs8' });
     const publicKey = crypto.createPublicKey(privateKey as unknown as crypto.PublicKeyInput);
-    const publicKeySpkiB64u = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-    _cachedKeypair = { privateKey, publicKeySpkiB64u };
+    _cachedKeypair = labelledKeypair(config, privateKey, publicKey);
     return _cachedKeypair;
   }
 
@@ -122,9 +136,32 @@ export function getEvidenceSigningKeypair(): EvidenceSigningKeypair | null {
 
   // Dev/test: an ephemeral key lets the offline round-trip verify locally.
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-  const publicKeySpkiB64u = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  _cachedKeypair = { privateKey, publicKeySpkiB64u };
+  _cachedKeypair = labelledKeypair(config, privateKey, publicKey);
   return _cachedKeypair;
+}
+
+/**
+ * The operator's public keys, by label, for the key document: the current signer
+ * and the keys kept in EP_COMMIT_SIGNING_KEYS. A receipt exported before a
+ * rotation names the old label, and one signed right after it names the new one,
+ * so both have to be found. A signer that must not sign is not listed, and an
+ * ephemeral development key never is.
+ */
+export function getOperatorVerificationKeys(): Array<{ keyId: string; publicKeySpkiB64u: string; current: boolean }> {
+  const config = getCommitSigningConfig();
+  if (!config.signingKey) return [];
+  const keys = new Map(Object.entries(config.trustedKeys ?? {}).map(([keyId, raw]) => [keyId, {
+    keyId,
+    publicKeySpkiB64u: Buffer.concat([ED25519_SPKI_DER_PREFIX, Buffer.from(raw, 'base64')]).toString('base64url'),
+    current: false,
+  }]));
+  try {
+    const signer = getEvidenceSigningKeypair();
+    if (signer) keys.set(signer.keyId, { keyId: signer.keyId, publicKeySpkiB64u: signer.publicKeySpkiB64u, current: true });
+  } catch {
+    // Not listed; GET /api/health logs the reason (lib/commit-signing-readiness.ts).
+  }
+  return [...keys.values()];
 }
 
 /** Reset the cached keypair. For tests only. @private */
@@ -298,9 +335,9 @@ export function signEvidenceReceipt({
       algorithm: 'Ed25519',
       signer: payload.issuer,
       // Operator-custodied attestation over the log's authoritative state.
-      // The key is discoverable at /.well-known/ep-keys.json (ep-signing-key-1).
+      // The key is discoverable at /.well-known/ep-keys.json under this label.
       key_class: 'C',
-      key_id: 'ep-signing-key-1',
+      key_id: keypair.keyId,
       key_source: 'operator-commit-signing-key',
       value: signatureValue,
     },

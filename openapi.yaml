@@ -2673,6 +2673,10 @@ paths:
           description: Validation error
         '401':
           description: Authentication required
+        '503':
+          description: >-
+            Nothing can be signed at the moment, for example because the signing
+            key is revoked (`commit_signing_key_revoked`) and not yet replaced.
 
   /api/commit/verify:
     post:
@@ -2876,11 +2880,12 @@ paths:
       tags: [Commits]
       summary: Public signing key discovery
       description: |
-        Returns the current Ed25519 public key(s) used to sign EP Commits.
+        Returns the Ed25519 public key(s) that EP Commits are verified with: the
+        current one, and those the operator keeps for a rotation.
         No authentication required — this is a trust root discovery endpoint
-        (JWKS-style). Consumers SHOULD cache this response and re-fetch
-        periodically (e.g., every hour or on signature verification failure)
-        to pick up key rotations.
+        (JWKS-style). Consumers SHOULD NOT keep this response for longer than a
+        minute, the time /.well-known/ep-keys.json allows: until they fetch it
+        again they go on trusting a key that was revoked.
       responses:
         '200':
           description: Current signing key set
@@ -2890,6 +2895,10 @@ paths:
                 $ref: '#/components/schemas/CommitKeySet'
         '500':
           description: Failed to retrieve signing keys
+        '503':
+          description: >-
+            It cannot be read at the moment which keys are revoked, so none is
+            listed. Retry later.
 
   # ===========================================================================
   # Handshake
@@ -9398,7 +9407,8 @@ components:
               enum: [C]
             key_id:
               type: string
-              enum: [ep-signing-key-1]
+              description: Label of the operator key that signed the receipt, as published in /.well-known/ep-keys.json. ep-signing-key-1 unless the operator configured another one.
+              pattern: '^(?!(?:constructor|prototype)$)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'
             key_source:
               type: string
               enum: [operator-commit-signing-key]
@@ -11800,6 +11810,10 @@ components:
               status:
                 type: string
                 enum: [active, rotated, revoked]
+                description: >-
+                  `revoked`: accept nothing this key signed, whenever it was
+                  signed. `active`: any other listed key, including one kept
+                  after a rotation. `rotated` is not returned at present.
               created_at:
                 type: string
                 format: date-time

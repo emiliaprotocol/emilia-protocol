@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { getAgentRecordConfigurationReadiness } from '../lib/agent-record/readiness';
 import { getAgentRecordRuntimeReadiness } from '../lib/agent-record/runtime-readiness';
+import { getAgentRecordSigningConfig } from '../lib/env';
 
 const SECRETS = Object.freeze({
   signingKey: Buffer.alloc(32, 7).toString('base64'),
@@ -155,6 +156,41 @@ describe('Agent Record runtime readiness', () => {
       expect(result.ready).toBe(false);
       expect(result.checks.signing_key).toBe(false);
     }
+  });
+
+  it('is not ready while EP_COMMIT_SIGNING_KEYS cannot be read, because the signer refuses then', () => {
+    const key = Buffer.alloc(32, 3).toString('base64');
+    for (const [value, ready] of [
+      ['{not json', false],
+      ['[]', false],
+      ['null', false],
+      ['"text"', false],
+      [`{"old":"${key}","old":"${key}"}`, false],
+      ['', true],
+      ['{}', true],
+      [`{"old":"${key}"}`, true],
+      // Useless, but it does not stop the signer: /api/health reports it.
+      ['{"old":"not a key"}', true],
+    ] as const) {
+      const environment = productionEnvironment({ EP_COMMIT_SIGNING_KEYS: value });
+      const result = getAgentRecordConfigurationReadiness(environment);
+      expect(result.ready, value).toBe(ready);
+      expect(result.unavailable, value).toEqual(ready ? [] : ['signing_key']);
+
+      for (const [name, setting] of Object.entries(environment)) vi.stubEnv(name, setting);
+      if (ready) expect(getAgentRecordSigningConfig, value).not.toThrow();
+      else expect(getAgentRecordSigningConfig, value).toThrow('EP_COMMIT_SIGNING_KEYS');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('checks the commit key label only when Agent Records have none of their own', () => {
+    const readyWith = (own: string | undefined, commit: string) => getAgentRecordConfigurationReadiness(
+      productionEnvironment({ EP_AGENT_RECORD_SIGNING_KEY_ID: own, EP_COMMIT_SIGNING_KEY_ID: commit }),
+    ).ready;
+    expect(readyWith(undefined, 'commit-key-2027')).toBe(true);
+    expect(readyWith(undefined, 'unsafe key id')).toBe(false);
+    expect(readyWith('agent-record-key', 'unsafe key id')).toBe(true);
   });
 
   it('rejects a malformed database creation capability', () => {

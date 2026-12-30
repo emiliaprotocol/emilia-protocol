@@ -45,7 +45,7 @@ npm run dev
 - `NODE_ENV=production`
 - Missing required variables do not block startup: `assertServerEnv()` in `lib/env.ts` throws on them, but nothing calls it. `GET /api/health` returns `503` when a variable it checks is missing (see [HEALTH_PROBES.md](HEALTH_PROBES.md))
 - `EP_COMMIT_SIGNING_KEY` is required. Without it the application starts, but signing fails when it is first used
-- `EP_COMMIT_SIGNING_KEYS` must be valid JSON if set. If it is not, the application starts, but signing fails and `GET /api/health` does not detect it
+- `EP_COMMIT_SIGNING_KEYS` must be usable if set. If it is not, the application starts, but `GET /api/health` returns `503`, and signing or verifying fails, depending on the mistake (see [KEY_MANAGEMENT.md](KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key))
 - Rate limiting: Upstash Redis (distributed across all serverless instances)
 - Rate limit categories in `FAIL_CLOSED_CATEGORIES` (`lib/rate-limit.ts`), which cover almost every write route, fail closed if Redis is unreachable: the middleware returns `503` rather than allowing unthrottled writes. If neither Redis nor `EP_RATE_LIMIT_BACKEND=postgres` is configured it returns `429`; see [Missing `UPSTASH_REDIS_REST_URL`](#missing-upstash_redis_rest_url)
 - Other categories, including `read`, fail open if Redis is unreachable (availability over throttling). The public Agent Record and adoption share pages are exceptions and return `503`
@@ -63,6 +63,7 @@ npm run dev
 | `EP_AUTO_SUBMIT_SECRET` | Optional (rejects if unset) | Staging secret | Production secret |
 | `CRON_SECRET` | Test value | Staging secret | Production secret |
 | `EP_COMMIT_SIGNING_KEY` | Optional (ephemeral) | Staging key | **Required** |
+| `EP_COMMIT_SIGNING_KEY_ID` | Optional | Label of the staging key | Label of the production key; new for every new key |
 | `EP_COMMIT_SIGNING_KEYS` | Optional | Staging key map | Production key map |
 | `UPSTASH_REDIS_REST_URL` | Optional (in-memory) | Staging Redis | Production Redis |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional | Staging token | Production token |

@@ -87,12 +87,12 @@
       "public_key_base64": "RUNTIME_GENERATED",
       "status": "active",
       "created_at": "2025-01-01T00:00:00Z",
-      "note": "In production, this key is derived from EP_COMMIT_SIGNING_KEY env var. The public key shown here is a placeholder — use the /api/commit/keys endpoint for the live key set."
+      "note": "In production, this key is derived from EP_COMMIT_SIGNING_KEY env var. The public key shown here is a placeholder, and the kid is the default one — use the /api/commit/keys endpoint for the live key set."
     },
     "rotation_policy": {
       "rotation_interval_days": 90,
       "overlap_period_days": 14,
-      "revocation_mechanism": "Key removed from active set; old signatures remain verifiable via archived keys"
+      "revocation_mechanism": "A revoked key has the status revoked or is no longer listed. Accept nothing it signed, whenever it was signed. A key kept after a rotation stays listed as active"
     },
     "discovery_endpoint": "/api/commit/keys"
   }

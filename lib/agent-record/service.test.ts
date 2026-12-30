@@ -11,7 +11,9 @@ vi.mock('./source', () => ({
   },
   prepareAgentRecordRefusalSource: vi.fn(),
 }));
+vi.mock('@/lib/signing-key-revocations.js', () => ({ assertSigningKeyNotRevoked: vi.fn() }));
 
+import { assertSigningKeyNotRevoked } from '@/lib/signing-key-revocations.js';
 import {
   AgentRecordSourceError,
   prepareAgentRecordRefusalSource,
@@ -361,6 +363,24 @@ describe('Agent Record service', () => {
       p_source_attempt_id: ATTEMPT_ID,
       p_source_commitment: SOURCE_COMMITMENT,
     }));
+  });
+
+  it('creates nothing under a signing key that is revoked, or that may be', async () => {
+    const client = createClient();
+    vi.mocked(assertSigningKeyNotRevoked).mockRejectedValueOnce(new Error('revoked, with a detail for the log'));
+
+    await expect(createAgentRecord({
+      authorization,
+      input: CREATION_INPUT,
+      client: client as any,
+      now: NOW,
+    })).rejects.toMatchObject({
+      status: 503,
+      code: 'agent_record_operator_key_unavailable',
+      message: expect.not.stringContaining('revoked'),
+    });
+    expect(assertSigningKeyNotRevoked).toHaveBeenCalledWith('ep-signing-key-1');
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
   it('maps a refusal timestamp after observation to an invalid bound refusal', async () => {

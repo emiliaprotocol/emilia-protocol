@@ -135,6 +135,38 @@ Historical entries below retain the labels used when they were written.
 - `GET /api/verify/{receiptId}` gives `anchored_at` only once the batch has a transaction,
   as the time the anchor was confirmed.
 
+### The commit signing key can be replaced
+
+- `EP_COMMIT_SIGNING_KEY_ID` is the label (`kid`) of the current `EP_COMMIT_SIGNING_KEY`.
+  Commits, evidence receipts, EP-APPROVAL-v1 receipts, `/api/commit/keys` and
+  `/.well-known/ep-keys.json` use it. Agent Records use it too, unless
+  `EP_AGENT_RECORD_SIGNING_KEY_ID` gives them a label of their own. Unset, it is
+  `ep-signing-key-1` as before, and nothing changes.
+- Until now every key signed under the label `ep-signing-key-1`. After a replacement,
+  either the new commits or the unexpired old ones were refused, and once the old label was
+  revoked, the new key was refused with it. Valid commits were refused; no invalid one was
+  accepted.
+- A label names one key. When `EP_COMMIT_SIGNING_KEYS` lists another key under the current
+  label, nothing is signed under it, and what the listed key signed still verifies.
+- `/.well-known/ep-keys.json` lists the keys kept in `EP_COMMIT_SIGNING_KEYS` next to the
+  current one, so a receipt exported before a rotation still finds its key. A key whose
+  label is revoked is marked as compromised there.
+- Nothing is signed under a revoked label any more. Until the key is replaced, issuing a new
+  commit answers `503 commit_signing_key_revoked`, `/api/trust/gate` denies, evidence is
+  unsigned, and no approval receipt or Agent Record is made.
+- `GET /api/commit/keys` reports such a key as `revoked`. Until now it called every listed
+  key `active`, and told readers to keep the list for an hour; now it says a minute. While it
+  cannot be read which keys are revoked, it answers `503` and lists none. Its
+  `revocation_mechanism`, also in `ep-trust.json` and `ep-protocol.json`, said that what a
+  revoked key signed stays verifiable. It now says to accept none of it.
+- `GET /api/health` answers `503` while `EP_COMMIT_SIGNING_KEYS` cannot be read, has an
+  entry that is not a public key, or lists another key under a current label. Before, it
+  said ready in all three cases.
+- If you check EP-APPROVAL-v1 receipts against the closed schema in `openapi.yaml`, take the
+  new schema: `signature.key_id` is any label, not only `ep-signing-key-1`.
+- **To replace the key, follow the corrected steps in `docs/operations/KEY_MANAGEMENT.md`.**
+  The steps that were printed there did not work.
+
 ### A stolen operator key verifies nothing
 
 - The federation verifier honours `compromised_at`, `revoked_at` and `status` in
