@@ -63,11 +63,19 @@ export function assertServerEnv(
 // SUPABASE
 // =============================================================================
 
-export function getSupabaseConfig(): { url: string | undefined; serviceRoleKey: string | undefined; anonKey: string | undefined } {
+export function getSupabaseConfig(): {
+  url: string | undefined;
+  serviceRoleKey: string | undefined;
+  anonKey: string | undefined;
+  postgrestDirect: boolean;
+} {
   return {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    // Supabase serves PostgREST under /rest/v1. An install that runs PostgREST
+    // itself (deploy/airgap) points the URL straight at it, without a prefix.
+    postgrestDirect: process.env.EP_POSTGREST_DIRECT === 'true',
   };
 }
 
@@ -475,7 +483,11 @@ export function getAuditRetentionConfig(): { hotDays: number; coldDays: number; 
  * Rate limiter deployment posture. High-assurance deployments must use a
  * durable/shared backend, not per-instance memory.
  */
-export function getRateLimitConfig(): { durableRequired: boolean; trustedClientIpHeader: string | null } {
+export function getRateLimitConfig(): {
+  durableRequired: boolean;
+  trustedClientIpHeader: string | null;
+  postgres: { endpoint: string; serviceRoleKey: string } | null;
+} {
   const configuredHeader = process.env.EP_TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase() || null;
   const allowedHeaders = new Set(['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'fly-client-ip']);
   return {
@@ -489,7 +501,20 @@ export function getRateLimitConfig(): { durableRequired: boolean; trustedClientI
     trustedClientIpHeader: configuredHeader && allowedHeaders.has(configuredHeader)
       ? configuredHeader
       : null,
+    postgres: getPostgresRateLimiter(),
   };
+}
+
+/**
+ * EP_RATE_LIMIT_BACKEND=postgres keeps the counters in the deployment's own
+ * database, for installs that cannot reach Upstash (deploy/airgap). It is never
+ * inferred, and the database needs deploy/airgap/sql/rate-limit.sql.
+ */
+function getPostgresRateLimiter(): { endpoint: string; serviceRoleKey: string } | null {
+  const { url, serviceRoleKey, postgrestDirect } = getSupabaseConfig();
+  if (process.env.EP_RATE_LIMIT_BACKEND !== 'postgres' || !url || !serviceRoleKey) return null;
+  const base = `${url.replace(/\/+$/, '')}${postgrestDirect ? '' : '/rest/v1'}`;
+  return { endpoint: `${base}/rpc/take_rate_limit`, serviceRoleKey };
 }
 
 /**

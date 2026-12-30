@@ -88,7 +88,7 @@ npm run dev
 ### Missing `UPSTASH_REDIS_REST_URL`
 
 - **Development**: Rate limiting uses in-memory sliding window. Works for a single process. State is lost on restart.
-- **Production**: Almost every write route is refused. A request in a fail-closed category (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`), such as `POST /api/handshake`, gets `429` from the first request on, not the `503` it gets when Redis is configured but unreachable. Other categories, including `read`, use the same fallback as development, counted per serverless instance, so they have effectively no global limit. `GET /api/health` returns `503` with `{"status":"not_ready"}`, because readiness requires Redis to be configured.
+- **Production**: Almost every write route is refused. A request in a fail-closed category (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`), such as `POST /api/handshake`, gets `429` from the first request on, not the `503` it gets when Redis is configured but unreachable. Other categories, including `read`, use the same fallback as development, counted per serverless instance, so they have effectively no global limit. `GET /api/health` returns `503` with `{"status":"not_ready"}`, because readiness requires Redis to be configured. An install without egress sets `EP_RATE_LIMIT_BACKEND=postgres` instead (see [`deploy/airgap`](../../deploy/airgap/README.md)).
 
 ### Missing `EP_AUTO_SUBMIT_SECRET`
 

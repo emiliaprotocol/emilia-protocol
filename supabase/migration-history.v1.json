@@ -25,10 +25,14 @@
   ],
   "retroactive_pending_versions": [],
   "forward_pending_versions": [
-    "20261230050000"
+    "20261230050000",
+    "20261230060000",
+    "20261230070000"
   ],
   "deployment_sequence": [
-    "20261230050000"
+    "20261230050000",
+    "20261230060000",
+    "20261230070000"
   ],
   "requires_include_all": false,
   "remote_versions": [
@@ -495,6 +499,8 @@
     "20261223100000_exchange_commitments.sql": "2ef42f88f5d65c2c5af24a30c240efd577db6e54e9a9fba5e79c9efa20add74e",
     "20261225100000_clearing_entries.sql": "eac05c1dea520aa659661d9d4e4830b4816839a5b4fd5abac201455170772ae8",
     "20261225101000_clearing_entries_fortress_db_security_invariants.sql": "60972d2e9e7bab10b08466f2dab58735eb00e2b3c643460b16f2004cda45b2ea",
-    "20261230050000_agent_record_reader_check.sql": "b39a92cc279c230ad4a8df764094a4572632de6ca5236b30ae54c2af69f6f251"
+    "20261230050000_agent_record_reader_check.sql": "b39a92cc279c230ad4a8df764094a4572632de6ca5236b30ae54c2af69f6f251",
+    "20261230060000_hosted_schema_drift.sql": "305e2de8caa3d00c0c2bf9c5dc5e54aac1753dcb667d108931c99e0cc49f8bb0",
+    "20261230070000_handshake_verification_reason_codes.sql": "073aab50f1667a9e1cadb29c01692e017910136189870d221260a54c81928bb1"
   }
 }

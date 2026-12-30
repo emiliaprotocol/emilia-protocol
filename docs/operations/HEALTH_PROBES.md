@@ -78,6 +78,8 @@ startupProbe:
 ```
 
 For Docker or standalone process supervision, use `/api/live` for restart
-decisions and `/api/health` for load-balancer admission. A successful liveness
+decisions and `/api/health` for load-balancer admission. The
+[air-gapped install](../../deploy/airgap/README.md) does so: its container check
+is `/api/live`, and `verify.sh` waits for `/api/health`. A successful liveness
 probe is never evidence that migrations, capability provisioning, or production
 dependencies are ready.

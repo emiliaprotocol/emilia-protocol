@@ -1129,8 +1129,8 @@ jobs:
 
   # ── Job 5c: Air-gap artifact audit ──────────────────────────────
   # Static self-containment audit (no Docker) + proof that EP receipt
-  # verification runs with zero network. The full containerized no-egress
-  # run is operator-side / workflow_dispatch (see deploy/airgap/README.md).
+  # verification runs with zero network. The docker-build job installs the
+  # bundle itself (see deploy/airgap/README.md).
   airgap-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -2246,11 +2246,31 @@ jobs:
     needs: [changes]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.outputs.lane != 'quick' && needs.changes.outputs.lane != 'docs')) && (github.event_name != 'push' || needs.changes.outputs.lane != 'tested') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build Docker image
         run: docker build -t ep-test .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Fetch the images the air-gap bundle vendors
+        # Shared runners exhaust Docker Hub's anonymous allowance, so its mirror
+        # comes first. bundle.sh does not pull an image that is already here.
+        run: |
+          for image in $(sed -n '/^DEP_IMAGES=(/,/^)/s/^ *"\(.*\)"/\1/p' deploy/airgap/bundle.sh); do
+            if docker pull --quiet "mirror.gcr.io/$image"; then
+              docker tag "mirror.gcr.io/$image" "$image"
+            else
+              docker pull --quiet "$image"
+            fi
+          done
+      - name: Install the air-gap bundle and use it
+        # Builds the bundle from the image above (cached layers), installs it on
+        # an internal network, and checks readiness, writes and restarts.
+        run: deploy/airgap/test-install.sh
 
   # ── Job 17: E2E smoke tests (Playwright) ─────────────────────────
   # Runs the Playwright smoke suite against the **production** Next.js
@@ -2329,6 +2349,8 @@ jobs:
           tests/agent-adoption-postgres.integration.test.ts
           tests/agent-record-postgres.test.ts
           tests/agent-record-acl-repair-postgres.test.ts
+          tests/airgap-rate-limit-postgres.test.ts
+          tests/hosted-schema-drift-postgres.test.ts
           tests/consequence-actuator-provider-record-postgres.test.ts
           tests/rollout-attempt-role-graph-postgres.test.ts
           tests/schema-gate-ci-role-postgres.test.ts
