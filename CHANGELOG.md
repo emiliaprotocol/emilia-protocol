@@ -8,6 +8,14 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### An approval asked for through `POST /api/v1/approvals` reaches its approver
+
+- The route that asks the approver compared the tenant of the request with the id of the
+  Cloud key instead of the tenant of that key. No request passed, so every EP-APPROVAL-v1
+  request ended as `indeterminate`. It compares tenant with tenant now. The key's
+  environment, the receipt and the request have to match as before.
+- What to change: nothing.
+
 ### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
 
 - What an action demands there follows from its exact name. The action types of the
