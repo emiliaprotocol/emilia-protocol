@@ -78,7 +78,7 @@ npm run dev
 ### Missing `SUPABASE_SERVICE_ROLE_KEY`
 
 - **Development**: `getServiceClient()` throws `Missing Supabase environment variables`. Application starts but any API call that needs the database fails.
-- **Production**: Same behavior. The health check reports `checks.database.status: "error"`.
+- **Production**: Same behavior. `GET /api/health` returns `503` with `{"status":"not_ready"}`; the response does not say which dependency failed.
 
 ### Missing `EP_COMMIT_SIGNING_KEY`
 
@@ -88,7 +88,7 @@ npm run dev
 ### Missing `UPSTASH_REDIS_REST_URL`
 
 - **Development**: Rate limiting uses in-memory sliding window. Works for a single process. State is lost on restart.
-- **Production**: Same fallback, but rate limit state is per-serverless-instance. Effectively no global rate limiting. The health check reports `checks.rate_limiter.backend: "in_memory"`.
+- **Production**: Same fallback, but rate limit state is per-serverless-instance. Effectively no global rate limiting. `GET /api/health` returns `503` with `{"status":"not_ready"}`, because production readiness requires Redis.
 
 ### Missing `EP_AUTO_SUBMIT_SECRET`
 

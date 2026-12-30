@@ -42,8 +42,12 @@ identify which credential to revoke.
    it. See "Deployment ownership" in [DEPLOYMENT.md](DEPLOYMENT.md).
 7. Verify the deployment goes READY and the API still works:
    ```bash
-   curl https://emiliaprotocol.ai/api/healthz  # or any read endpoint
+   curl -i https://www.emiliaprotocol.ai/api/health
+   # Expected: HTTP status 200 and {"status":"ready"}
    ```
+   This check reaches the database with the service role key, not the database
+   password. It shows that the new deployment works, not that the new password
+   does.
 
 ### Confirm done
 - [ ] New password generated and stored in password manager

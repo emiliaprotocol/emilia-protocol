@@ -7,7 +7,7 @@
 | **S1 -- Critical** | Trust system integrity compromised. Unauthorized writes possible or detected. | Immediate (< 15 min) | Service role key compromise, write-guard bypass, event store corruption |
 | **S2 -- High** | Trust system degraded. Incorrect trust decisions possible. | < 1 hour | Double consumption detected, policy resolution cascade failure, commit signing key compromise |
 | **S3 -- Medium** | Operational degradation. Trust system functional but impaired. | < 4 hours | Rate limiter backend offline, blockchain anchoring failure, abuse detection false positives |
-| **S4 -- Low** | Minor issue. No trust impact. | < 24 hours | Health check reporting degraded, non-critical cron failure, telemetry emission failure |
+| **S4 -- Low** | Minor issue. No trust impact. | < 24 hours | Non-critical cron failure, telemetry emission failure |
 
 ## Incident Response Procedures
 

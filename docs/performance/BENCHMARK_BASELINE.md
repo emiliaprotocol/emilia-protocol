@@ -2,7 +2,7 @@
 
 This document records the official performance baseline for the EMILIA Protocol.
 All SLOs below are enforced as k6 thresholds in `.github/workflows/k6.yml` and in
-`tests/k6/baseline.js`. A regression that breaks any threshold must be investigated
+`tests/k6/baseline.ts`. A regression that breaks any threshold must be investigated
 before merging.
 
 ## Environment
@@ -47,16 +47,36 @@ All SLO targets met at 500 VUs sustained.
 
 ## Regression Policy
 
-If a PR causes any of the following, it must not be merged:
+The k6 workflow cannot test a pull request: it runs only from `main`, refuses
+any target outside `emiliaprotocol.ai`, and pull requests here get no deployment
+of their own. Measure a change by hand before it merges, and with the workflow
+once it is live.
 
-- p95 increases by > 20% versus the baseline above
-- Error rate exceeds 0.5% under smoke load
-- k6 CI workflow exits with non-zero status
+**Before merging** a PR that touches `POST /api/handshake` or
+`POST /api/trust/evaluate` (the routes the smoke test covers), run the smoke
+test under [Running Locally](#running-locally) on the PR's base commit and then
+on the PR, using the same machine and database. The PR must not be merged if its
+run shows either of these:
+
+- p95 for either route more than 20% above the base run
+- Error rate above 0.5%
+
+A smoke run is short, so repeat both runs if the result is close.
+
+**After release**, the k6 workflow must pass against the live site. It runs
+daily. To run it sooner, start it from `main` with `workflow_dispatch` and
+`base_url` set to `https://www.emiliaprotocol.ai`. Merging alone does not update
+the live site; see "Deployment ownership" in
+[DEPLOYMENT.md](../operations/DEPLOYMENT.md). Treat a failed run as a regression
+unless its log shows another cause, such as a rejected API key.
 
 To investigate a regression:
-1. Compare the new PR's Vercel deployment URL against baseline using `workflow_dispatch`
+1. Compare the failing run with the last good one, route by route. k6 prints the
+   p95 for each route at the end of a run; for the workflow, look in the log of
+   the smoke test step.
 2. Identify the hot path (check `PERFORMANCE_PROOF.md` optimization history)
-3. Fix before merging; do not bump thresholds without a documented justification
+3. Fix before merging, or fix or roll back if the change is already live; do not
+   bump thresholds without a documented justification
 
 ## Running Locally
 
@@ -64,18 +84,18 @@ To investigate a regression:
 # Install k6 (macOS)
 brew install k6
 
-# Smoke test against local dev server
-k6 run tests/k6/baseline.js \
+# Smoke test against local dev server. The header of the script lists the
+# entities and policy that must exist in the database.
+k6 run tests/k6/baseline.ts \
   -e BASE_URL=http://localhost:3000 \
   -e API_KEY=ep_test_your_key \
   -e ENTITY_ID=your-entity-id
 
-# Full staircase load test (requires staging)
-k6 run tests/k6/baseline.js \
-  -e BASE_URL=https://staging.emiliaprotocol.com \
+# Full staircase load test (requires your own staging deployment)
+k6 run tests/k6/staircase.ts \
+  -e BASE_URL=https://staging.example.com \
   -e API_KEY="${EP_PERF_API_KEY}" \
-  -e ENTITY_ID=perf-test-entity-001 \
-  --vus 500 --duration 6m
+  -e ENTITY_ID=perf-test-entity-001
 ```
 
 ## History
