@@ -41,7 +41,7 @@ initiated --> pending_verification --> verified --> consumed
 
 ### State Transition Events
 
-Every state transition emits a mandatory `handshake_events` record via `requireHandshakeEvent()` **before** the state change is materialized. If the event write fails, the state change does not proceed.
+Every state transition writes a mandatory `handshake_events` record in the same transaction as the state change. Either both exist or neither does.
 
 ## Parties
 
@@ -163,8 +163,7 @@ On `accepted` outcome:
 Any party to a handshake (or system) may revoke it. Revocation:
 1. Verifies the actor is a party to the handshake.
 2. Rejects if handshake is already `revoked` or `expired`.
-3. Writes a mandatory event via `requireHandshakeEvent()`.
-4. Updates status to `revoked` with `decision_ref` (reason) and `revoked_by`.
+3. Writes the event and the status `revoked` in one transaction (`revoke_handshake_atomic`).
 
 ## Binding Material Specification
 

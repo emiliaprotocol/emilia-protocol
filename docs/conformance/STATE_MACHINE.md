@@ -149,18 +149,9 @@ These transitions are explicitly prevented by code guards. The formal model (TLA
 
 ---
 
-## Event Ordering Guarantee
+## Event Guarantee
 
-Every state transition records a durable event BEFORE the state change:
-
-1. `requireHandshakeEvent()` writes the event record
-2. If event write succeeds, state is updated
-3. If event write fails, state remains unchanged (safe)
-4. If state update fails after event write, the event exists as an uncommitted-transition log (safe for retry)
-
-This ordering is enforced in:
-- `lib/handshake/verify.js` lines 278-285
-- `lib/handshake/finalize.js` lines 88-94
+Every state transition of a handshake writes its event in the same transaction as the state change: `create_handshake_atomic`, `present_handshake_writes`, `verify_handshake_writes` and `revoke_handshake_atomic`. Either both exist or neither does.
 
 ---
 

@@ -55,8 +55,8 @@ interface IssueChallengeParams {
  * Issue a new signoff challenge linked to a verified handshake.
  *
  * Validates that the handshake exists and is in 'verified' status,
- * verifies the binding_hash matches, logs a signoff event (event-first),
- * and creates the challenge record.
+ * verifies the binding_hash matches, and creates the challenge record and its
+ * signoff event in one transaction.
  *
  * @param params
  * @param params.actor - The authenticated caller (resolved via resolveAuthEntityId)

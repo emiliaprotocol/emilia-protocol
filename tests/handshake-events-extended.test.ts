@@ -5,20 +5,9 @@
  *   137    recordHandshakeEvent: insert DB error → throws HandshakeEventError
  *   156    getHandshakeEvents: missing handshake_id → throws
  *   166    getHandshakeEvents: DB query error → throws
- *   217    requireHandshakeEvent: insert DB error → throws
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const mockGetServiceClient = vi.fn();
-
-vi.mock('../lib/supabase.js', () => ({
-  getServiceClient: (...args) => mockGetServiceClient(...args),
-}));
-
-vi.mock('../lib/actor.js', () => ({
-  resolveActorRef: (actor) => (typeof actor === 'string' ? actor : 'system'),
-}));
 
 vi.mock('@/lib/crypto', () => ({
   sha256: (s) => 'sha256:' + s,
@@ -27,7 +16,6 @@ vi.mock('@/lib/crypto', () => ({
 import {
   recordHandshakeEvent,
   getHandshakeEvents,
-  requireHandshakeEvent,
 } from '../lib/handshake/events.js';
 
 function makeChain(resolved) {
@@ -124,31 +112,5 @@ describe('getHandshakeEvents — DB query error', () => {
     await expect(getHandshakeEvents(supabase, 'hs-1')).rejects.toMatchObject({
       code: 'DB_ERROR',
     });
-  });
-});
-
-// ── requireHandshakeEvent: insert DB error (line 217) ────────────────────────
-
-describe('requireHandshakeEvent — insert DB error', () => {
-  it('throws Error when the mandatory event insert fails — line 217', async () => {
-    const chain = {
-      insert: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({
-        data: null,
-        error: { message: 'db write failed' },
-      }),
-    };
-    const supabase = { from: vi.fn(() => chain) };
-    mockGetServiceClient.mockReturnValue(supabase);
-
-    await expect(
-      requireHandshakeEvent({
-        handshake_id: 'hs-req-1',
-        event_type: 'verified',
-        actor: 'system',
-        detail: { outcome: 'accepted' },
-      })
-    ).rejects.toThrow('EVENT_WRITE_REQUIRED');
   });
 });

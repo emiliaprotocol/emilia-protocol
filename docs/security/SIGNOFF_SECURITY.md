@@ -130,6 +130,6 @@ Every signoff produces protocol events:
 - `signoff_provided`: Logged when the attestation is received, including the channel used and the approver's entity reference.
 - `signoff_consumed`: Logged when the downstream action consumes the binding.
 
-Events are written before state changes (event-first ordering). If event persistence fails, the signoff state change does not proceed.
+A sign-off writes the change and its event in one database function. Either both exist or neither does.
 
 The event trail enables forensic reconstruction of who approved what, when, through which channel, and what action consumed the approval.
