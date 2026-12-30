@@ -26,6 +26,7 @@ function makeChain(resolveValue) {
     limit: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
     insert: vi.fn().mockResolvedValue(resolveValue),
+    upsert: vi.fn().mockResolvedValue(resolveValue),
     update: vi.fn().mockReturnThis(),
     single: vi.fn().mockResolvedValue(resolveValue),
     maybeSingle: vi.fn().mockResolvedValue(resolveValue),
@@ -352,7 +353,7 @@ describe('command routing', () => {
   });
 
   it('verify_commit routes to verifyCommit', async () => {
-    const expected = { valid: true, status: 'active', decision: 'allow' };
+    const expected = { valid: true, status: 'active', decision: 'allow', reasons: [] };
     mockVerifyCommit.mockResolvedValue(expected);
 
     const result = await protocolWrite({

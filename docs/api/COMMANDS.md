@@ -323,7 +323,7 @@ Every command passes through these stages in `protocolWrite()`:
 2. `VALIDATORS[command.type](command)` -- type-specific input validation
 3. `resolveAuthority(command)` -- normalize actor identity to `{ id, role, source }`
 4. `checkAbuse()` -- abuse detection (for `file_dispute` and `file_report` only)
-5. `computeIdempotencyKey()` -- SHA-256 of `type:actor:JSON(input)`, checked against 10-minute TTL cache if the command may be cached (see [Idempotency](#idempotency))
+5. `computeIdempotencyKey()` -- for a command that may be cached (see [Idempotency](#idempotency)): SHA-256 of `type:actor:JSON(input)`, checked against a 10-minute TTL cache
 6. `HANDLERS[command.type](command)` -- delegate to canonical function
 7. `buildProtocolEvent()` -- construct append-only event record
 8. `appendProtocolEvent()` -- persist to `protocol_events` (MUST succeed or entire operation is rejected). For `issue_commit`, steps 7 and 8 run inside step 6, before the commit is stored
@@ -346,8 +346,17 @@ Every other command runs on every call, because its answer depends on the curren
 
 - `verify_commit` and `verify_handshake`: a commit or handshake may have been revoked, used or expired since the last check.
 - `signoff_consume` and `consume_handshake_binding`: a repeated one-time use must be refused.
-- `signoff_challenge_view`: every view is recorded.
 
 A new command is not cached until it is added to the list.
 
-Every run is recorded as its own event, with its own `idempotency_key`: the key above, hashed together with a random UUID. An identical command therefore also works on another server and after 10 minutes. Two kinds of run record nothing: a check of an unknown commit, and a scheduled run that finds nothing to change.
+## What Is Recorded
+
+Every write is recorded as its own event, with a random UUID as its `idempotency_key`. An identical command therefore also works on another server and after 10 minutes. Decimal amounts are recorded as they are. An input that has no canonical form (see `canonicalizeFinite()` in `lib/canonical-json.ts`) could not be recorded, so it is refused with 400 before anything changes.
+
+`verify_commit`, `verify_handshake` and `signoff_challenge_view` are checks. They are answered live on every call, and the log keeps one event for each answer and hour:
+
+- The `idempotency_key` is SHA-256 over the command, the actor, the aggregate, the answer and the UTC hour. The database ignores a second event with the same key. A changed answer, another actor or a new hour is a new event.
+- The event holds the answer: the status or outcome and the reasons. It never holds what the caller sent along, such as the payload and the nonce of a handshake check.
+- If the event log cannot be written, the check is not answered.
+
+Two kinds of run record nothing: a check of an unknown commit, and a scheduled run that finds nothing to change.

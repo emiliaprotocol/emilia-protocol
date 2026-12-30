@@ -59,6 +59,10 @@ function query(name: string) {
     order: () => chain,
     update: (values: Row) => { patch = values; return chain; },
     insert: async (row: Row) => insertRow(name, row),
+    upsert: async (row: Row, { ignoreDuplicates }: Row) => {
+      const inserted = insertRow(name, row);
+      return ignoreDuplicates && inserted.error?.code === '23505' ? { data: null, error: null } : inserted;
+    },
     eq: (column: string, value: unknown) => { filters.push((row) => row[column] === value); return chain; },
     neq: (column: string, value: unknown) => { filters.push((row) => row[column] !== value); return chain; },
     gte: () => chain,
@@ -192,16 +196,26 @@ describe('a commit check reports the current state', () => {
     expect(await post()).toMatchObject({ valid: false, status: 'revoked', reasons: ['revoked'] });
   });
 
-  it('answers and records every check, however often it is repeated', async () => {
+  it('answers every check, and records the same answer once an hour', async () => {
     const commit_id = storeCommit();
+    const answer = { commit_id, valid: true, status: 'active', reasons: [] };
 
     for (let i = 0; i < 3; i += 1) {
       expect(await checkCommit(commit_id)).toMatchObject({ valid: true });
     }
+    expect(eventsFor(commit_id).map((event) => event.payload_json)).toEqual([answer]);
 
-    const events = eventsFor(commit_id);
-    expect(events).toHaveLength(3);
-    expect(new Set(events.map((event) => event.idempotency_key)).size).toBe(3);
+    // The same answer to someone else is an event of its own.
+    await protocolWrite({ type: COMMAND_TYPES.VERIFY_COMMIT, actor: 'agent-2', input: { commit_id } });
+    expect(eventsFor(commit_id).map((event) => event.actor_authority_id)).toEqual(['public', 'agent-2']);
+
+    vi.setSystemTime(START.getTime() + 6 * MINUTE);
+    await checkCommit(commit_id);
+    await checkCommit(commit_id);
+    vi.setSystemTime(START.getTime() + 60 * MINUTE);
+    await checkCommit(commit_id);
+    const expired = { commit_id, valid: false, status: 'expired', reasons: ['expired'] };
+    expect(eventsFor(commit_id).map((event) => event.payload_json)).toEqual([answer, answer, expired, expired]);
   });
 
   it('gives no answer when the check cannot be recorded', async () => {
@@ -255,8 +269,8 @@ describe('a handshake check reports the current state', () => {
         reason_codes: ['binding_already_consumed'],
       });
     }
-    // The acceptance is recorded by the database function; each refusal here.
-    expect(eventsFor(handshake_id)).toHaveLength(2);
+    // The acceptance is recorded by the database function, the refusal here.
+    expect(eventsFor(handshake_id)).toHaveLength(1);
   });
 
   it('does not accept a handshake that was revoked after it was accepted', async () => {

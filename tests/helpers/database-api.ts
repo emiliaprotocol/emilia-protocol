@@ -4,18 +4,18 @@
 // by a real PostgreSQL. The real supabase-js client sends its requests here. So
 // a filter arrives as the text in its URL, and comparing two ids of different
 // types fails the way it fails in production.
-import type pg from 'pg';
+import pg from 'pg';
 
 const COMPARISONS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', cs: '@>' };
-const NOT_FILTERS = new Set(['select', 'order', 'limit', 'columns']);
+const NOT_FILTERS = new Set(['select', 'order', 'limit', 'columns', 'on_conflict']);
 
 /**
- * A fetch() that answers `/rest/v1/...` from the database behind `client`.
- * `onRefusal` hears of every request that the database refuses, also when the
+ * A fetch() that answers `/rest/v1/...` from the database behind `client`. With
+ * a pool, requests can meet inside the database. `onRefusal` hears of every request that the database refuses, also when the
  * application ignores the error.
  */
-export function databaseApi(client: pg.Client, onRefusal?: (refusal: string) => void): typeof fetch {
-  const id = (name: string): string => client.escapeIdentifier(name);
+export function databaseApi(client: Pick<pg.Client, 'query'>, onRefusal?: (refusal: string) => void): typeof fetch {
+  const id = pg.escapeIdentifier;
   const rowsOf = async (sql: string, values: unknown[] = []): Promise<any[]> => (await client.query(sql, values)).rows;
 
   /** `a,b,alias:table!foreign_key(c)`: columns, and columns of a referenced row. */
@@ -54,7 +54,7 @@ export function databaseApi(client: pg.Client, onRefusal?: (refusal: string) => 
     return set ? rows.map((row) => row.json) : rows[0].json;
   }
 
-  async function table(method: string, name: string, query: URLSearchParams, body: any): Promise<any[]> {
+  async function table(method: string, name: string, query: URLSearchParams, body: any, wants: string): Promise<any[]> {
     const from = `public.${id(name)}`;
     const values: unknown[] = [];
     let source = '';
@@ -67,8 +67,9 @@ export function databaseApi(client: pg.Client, onRefusal?: (refusal: string) => 
       values.push(JSON.stringify(body));
       const names = Object.keys(body).map(id);
       if (method === 'POST') {
+        const unlessStored = wants.includes('resolution=ignore-duplicates') ? ` ON CONFLICT (${id(query.get('on_conflict')!)}) DO NOTHING` : '';
         source = `INSERT INTO ${from} (${names.join(', ')}) SELECT ${names.join(', ')}
-          FROM json_populate_record(NULL::${from}, $1::json) RETURNING *`;
+          FROM json_populate_record(NULL::${from}, $1::json)${unlessStored} RETURNING *`;
       } else if (method === 'PATCH') {
         source = `UPDATE ${from} t SET ${names.map((column) => `${column} = new.${column}`).join(', ')}
           FROM json_populate_record(NULL::${from}, $1::json) new${where(query, values)} RETURNING t.*`;
@@ -88,7 +89,7 @@ export function databaseApi(client: pg.Client, onRefusal?: (refusal: string) => 
     const wants = `${headers.get('prefer')} ${headers.get('accept')}`;
     try {
       if (name.startsWith('rpc/')) return Response.json(await call(name.slice(4), sent) ?? null);
-      const rows = await table(method, name, searchParams, sent);
+      const rows = await table(method, name, searchParams, sent, wants);
       if (method === 'HEAD') return new Response(null, { headers: { 'content-range': `*/${rows.length}` } });
       if (method !== 'GET' && !wants.includes('return=representation')) return new Response(null, { status: 204 });
       if (!wants.includes('vnd.pgrst.object')) return Response.json(rows);

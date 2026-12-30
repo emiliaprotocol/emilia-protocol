@@ -450,7 +450,9 @@ export async function _handleVerifyHandshake(command: {
     : outcome === 'expired' ? 'handshake_expired'
     : 'handshake_rejected';
   const policyVersion = handshake.policy_version || handshake.policy_id;
-  const eventDetail = { outcome, reason_codes, assurance_achieved, policy_version: policyVersion };
+  // The caller sent a payload and a nonce along. Neither belongs in an
+  // append-only log, and the rest of the result is in handshake_results.
+  const eventDetail = { handshake_id, outcome, reason_codes };
 
   // Build party updates
   const partyUpdates = parties.map((party) => {

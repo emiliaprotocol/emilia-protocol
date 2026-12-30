@@ -52,8 +52,8 @@ const MINUTE = 60_000;
 
 /**
  * Tables that keep what is written to them, so a later read sees the change.
- * protocol_events.idempotency_key is unique, as in migration 032: an event that
- * repeats a key is refused, and protocolWrite then refuses the whole command.
+ * protocol_events.idempotency_key is unique, as in migration 032: an insert that
+ * repeats a key is refused, and an upsert can ignore it.
  */
 function createDatabase() {
   const tables: Record<string, Row[]> = {};
@@ -70,13 +70,14 @@ function createDatabase() {
         const filters: Array<(row: Row) => boolean> = [];
         let changes: Row | null = null;
         let inserted: Row | null = null;
+        let ignoreDuplicates = false;
         let max = Infinity;
         const run = () => {
           if (db.offline) return { data: null, error: { message: 'connection refused' } };
           if (inserted) {
             const key = name === 'protocol_events' ? inserted.idempotency_key : null;
             if (key && db.rows(name).some((row) => row.idempotency_key === key)) {
-              return {
+              return ignoreDuplicates ? { data: [], error: null } : {
                 data: null,
                 error: { code: '23505', message: 'duplicate key value violates unique constraint "protocol_events_idempotency_key_key"' },
               };
@@ -96,6 +97,7 @@ function createDatabase() {
         const query: any = {
           select: () => query,
           insert: (row: Row) => { inserted = row; return query; },
+          upsert: (row: Row, options: Row) => { ignoreDuplicates = options.ignoreDuplicates; inserted = row; return query; },
           update: (values: Row) => { changes = values; return query; },
           eq: (column: string, value: unknown) => where((row) => row[column] === value),
           neq: (column: string, value: unknown) => where((row) => row[column] !== value),
@@ -218,13 +220,16 @@ describe('POST /api/commit/verify reads current state', () => {
     expect(outage.valid).toBeUndefined();
   });
 
-  it('logs an event for every verification', async () => {
+  it('logs one event for each answer, however often it is asked for', async () => {
     const commitId = await issue();
+    await verify(commitId);
+    await verify(commitId);
+    await revokeRoute(post({ reason: 'principal withdrew approval' }), commitParams(commitId));
     await verify(commitId);
     await verify(commitId);
 
     const events = eventsOf('verify_commit');
-    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.payload_json.status)).toEqual(['active', 'revoked']);
     for (const event of events) {
       expect(event).toMatchObject({
         aggregate_type: 'commit',
@@ -233,6 +238,17 @@ describe('POST /api/commit/verify reads current state', () => {
         payload_json: { commit_id: commitId },
       });
     }
+  });
+});
+
+describe('POST /api/commit/issue', () => {
+  it('issues and records a commit for an amount with cents', async () => {
+    const issued = await issueRoute(post({ action_type: 'install', entity_id: callerId, max_value_usd: 19.99 }));
+    expect(issued.status).toBe(201);
+    const { commit } = await issued.json();
+
+    expect(eventsOf('issue_commit')).toMatchObject([{ aggregate_id: commit.commit_id, payload_json: { max_value_usd: 19.99 } }]);
+    expect(await verify(commit.commit_id)).toMatchObject({ valid: true, status: 'active' });
   });
 });
 
@@ -330,6 +346,16 @@ describe('POST /api/handshake/{id}/verify reads current state', () => {
     });
   });
 
+  it('logs only the answer when another check was a moment faster', async () => {
+    db.onRpc('verify_handshake_writes', () => ({ data: { ok: false, already_consumed: true, consumed_at: new Date().toISOString() } }));
+    const sent = { nonce: NONCE, payload: { iban: 'DE89370400440532013000' } };
+    const answer = { outcome: 'rejected', reason_codes: ['binding_already_consumed'] };
+
+    expect(await verifyHandshake(sent)).toMatchObject({ http: 200, ...answer });
+
+    expect(eventsOf('verify_handshake').map((event) => event.payload_json)).toEqual([{ handshake_id: handshakeId, ...answer }]);
+  });
+
   it('answers a repeat check of a rejected handshake with a state conflict', async () => {
     expect(await verifyHandshake({})).toMatchObject({ http: 200, outcome: 'rejected', reason_codes: ['nonce_required'] });
     expect(await verifyHandshake({})).toMatchObject({ http: 409, error: { code: 'EP-3003' } });
@@ -337,6 +363,19 @@ describe('POST /api/handshake/{id}/verify reads current state', () => {
 });
 
 // ── The other commands ──────────────────────────────────────────────────────
+
+it('refuses a write that could not be recorded before anything changes', async () => {
+  const consume = db.onRpc('consume_handshake_atomic', () => ({ data: [{ id: 'consumption-1' }] }));
+
+  await expect(protocolWrite({
+    type: COMMAND_TYPES.CONSUME_HANDSHAKE_BINDING,
+    actor: callerId,
+    // Past 2^53 a number no longer says exactly which one was meant.
+    input: { handshake_id: 'handshake-1', binding_hash: 'binding-hash', consumed_by_type: 'payment', consumed_by_id: 2 ** 53 },
+  })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+
+  expect(consume).not.toHaveBeenCalled();
+});
 
 describe('one-time consumption refuses an exact replay', () => {
   it('consume_handshake_binding', async () => {
@@ -384,9 +423,15 @@ describe('one-time consumption refuses an exact replay', () => {
   });
 });
 
-it('logs every signoff challenge view', async () => {
+it('logs that someone viewed a signoff challenge once an hour', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
   const view = { type: COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW, actor: callerId, input: { challenge_id: 'challenge-1' } };
+  vi.setSystemTime(Date.parse('2026-01-01T09:58:00.000Z'));
   await protocolWrite(view);
+  await protocolWrite(view);
+  expect(eventsOf('signoff_challenge_view')).toHaveLength(1);
+
+  vi.setSystemTime(Date.parse('2026-01-01T10:01:00.000Z'));
   await protocolWrite(view);
   expect(eventsOf('signoff_challenge_view')).toHaveLength(2);
 });

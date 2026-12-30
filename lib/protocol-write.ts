@@ -71,6 +71,18 @@ export interface ProtocolCommand {
 /** Appends the event of the current run. A handler may call it before it changes state. */
 type RecordEvent = (aggregateId: string) => Promise<void>;
 
+/** What a handler hands back to protocolWrite(). */
+interface HandlerResult {
+  result: any;
+  aggregateId: string;
+  /** The answer of a check. Its event holds this instead of the input. */
+  _answer?: Record<string, unknown>;
+  /** The event is already stored, in one transaction with the change. */
+  _protocolEventWritten?: boolean;
+  /** Nothing happened that an event could record. */
+  _skipProtocolEvent?: boolean;
+}
+
 // ── Command Type Constants ──────────────────────────────────────────────────
 
 /**
@@ -196,25 +208,22 @@ export { ProtocolWriteError };
 // ── Crypto Helpers ──────────────────────────────────────────────────────────
 
 /**
- * Compute an idempotency key from the command.
- * Same command type + same actor + same input = same key.
+ * The canonical form of a command: the same command from the same actor is the
+ * same text, whatever the insertion order of its keys. An input may carry
+ * decimals: a rating, an amount.
  *
- * Uses canonicalizeFinite to ensure deterministic key computation regardless of
- * object key insertion order. An input may carry decimals: a rating, an amount.
- *
- * @param {{ type: string, actor: string|object, input: object }} command - The protocol command
- * @returns {string} Hex-encoded SHA-256 hash used as idempotency key
+ * @throws {ProtocolWriteError} 400 if the input could not be recorded exactly
  */
-function computeIdempotencyKey(command: ProtocolCommand): string {
+function canonicalCommand(command: ProtocolCommand): string {
   const authority = resolveAuthority(command);
   try {
-    return sha256(canonicalizeFinite({
+    return canonicalizeFinite({
       command_type: command.type,
       actor_authority_id: authority.id,
       actor_role: authority.role,
       actor_source: authority.source,
       input: command.input ?? null,
-    }));
+    });
   } catch (error: any) {
     // For example a whole number above 2^53, which has already lost digits. The
     // cause names the field.
@@ -223,6 +232,17 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
       { code: 'VALIDATION_ERROR', status: 400, cause: error },
     );
   }
+}
+
+/**
+ * Compute an idempotency key from the command.
+ * Same command type + same actor + same input = same key.
+ *
+ * @param {{ type: string, actor: string|object, input: object }} command - The protocol command
+ * @returns {string} Hex-encoded SHA-256 hash used as idempotency key
+ */
+function computeIdempotencyKey(command: ProtocolCommand): string {
+  return sha256(canonicalCommand(command));
 }
 
 // ── Idempotency Cache ───────────────────────────────────────────────────────
@@ -236,11 +256,10 @@ function computeIdempotencyKey(command: ProtocolCommand): string {
  *
  * Only add a command whose first result stays the right answer to a retry. Not
  * listed, because their answer depends on the state at the time of the call:
- *   - checks (verify_commit, verify_handshake): what was good a minute ago may
- *     since have been revoked, used or expired;
+ *   - checks (see CHECKS): what was good a minute ago may since have been
+ *     revoked, used or expired;
  *   - one-time uses (signoff_consume, consume_handshake_binding): a repeat has
- *     to be refused;
- *   - signoff_challenge_view: every view is recorded.
+ *     to be refused.
  * issue_commit is listed with a condition, see isStillCurrent().
  */
 const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
@@ -274,6 +293,26 @@ const IDEMPOTENT_COMMANDS: ReadonlySet<string> = new Set([
   COMMAND_TYPES.EYE_CREATE_SUPPRESSION,
   COMMAND_TYPES.EYE_REVOKE_SUPPRESSION,
 ]);
+
+/**
+ * Commands that only answer a question. They run on every call, and their event
+ * holds the answer, never what the caller sent along.
+ */
+const CHECKS: ReadonlySet<string> = new Set([
+  COMMAND_TYPES.VERIFY_COMMIT,
+  COMMAND_TYPES.VERIFY_HANDSHAKE,
+  COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW,
+]);
+
+/**
+ * Event key of a check. Anyone may repeat a check as often as they like, so the
+ * same answer to the same actor is one event per hour: the key is unique in
+ * protocol_events. A changed answer or a new hour has a key of its own.
+ */
+function answerKey(commandType: string, actorId: string, aggregateId: string, answer: Record<string, unknown>): string {
+  const hour = new Date().toISOString().slice(0, 'YYYY-MM-DDTHH'.length);
+  return sha256(canonicalizeFinite([commandType, actorId, aggregateId, answer, hour]));
+}
 
 interface IdempotencyCacheEntry {
   result: any;
@@ -663,7 +702,7 @@ const VALIDATORS: Record<string, (command: ProtocolCommand) => void> = {
 // Each handler delegates to the existing canonical function and returns
 // { result, aggregateId } so the protocol layer can build the event.
 
-const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEvent) => Promise<any>> = {
+const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEvent) => Promise<HandlerResult>> = {
   async [COMMAND_TYPES.SUBMIT_RECEIPT](command: ProtocolCommand) {
     const result = await canonicalSubmitReceipt(command.input, command.actor);
     return {
@@ -698,10 +737,12 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
   },
 
   async [COMMAND_TYPES.VERIFY_COMMIT](command: ProtocolCommand) {
-    const result = await verifyCommit(command.input.commit_id);
+    const { commit_id } = command.input;
+    const result = await verifyCommit(commit_id);
     return {
       result,
-      aggregateId: command.input.commit_id,
+      aggregateId: commit_id,
+      _answer: { commit_id, valid: result.valid, status: result.status, reasons: [...result.reasons].sort() },
       // Anyone may ask about any id. An unknown one is not a commit, so there
       // is nothing to record an event about.
       _skipProtocolEvent: result.status === 'not_found',
@@ -797,7 +838,12 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
 
   async [COMMAND_TYPES.VERIFY_HANDSHAKE](command: ProtocolCommand) {
     const { _handleVerifyHandshake } = await import('@/lib/handshake/verify.js');
-    return _handleVerifyHandshake(command as any);
+    const handled = await _handleVerifyHandshake(command as any);
+    const { outcome, reason_codes } = handled.result;
+    return {
+      ...handled,
+      _answer: { handshake_id: command.input.handshake_id, outcome, reason_codes: [...reason_codes].sort() },
+    };
   },
 
   async [COMMAND_TYPES.REVOKE_HANDSHAKE](command: ProtocolCommand) {
@@ -821,7 +867,8 @@ const HANDLERS: Record<string, (command: ProtocolCommand, recordEvent?: RecordEv
 
   async [COMMAND_TYPES.SIGNOFF_CHALLENGE_VIEW](command: ProtocolCommand) {
     // View is a read-through-write for audit logging
-    return { result: { challenge_id: command.input.challenge_id }, aggregateId: command.input.challenge_id };
+    const { challenge_id } = command.input;
+    return { result: { challenge_id }, aggregateId: challenge_id, _answer: { challenge_id } };
   },
 
   async [COMMAND_TYPES.SIGNOFF_ATTEST](command: ProtocolCommand) {
@@ -1081,12 +1128,15 @@ function resolveAuthority(command: ProtocolCommand): { id: string; role: string;
  * operation must fail. An unlogged trust-changing transition is never acceptable.
  *
  * @param {ProtocolEvent} event - The protocol event record to persist
+ * @param {boolean} [once=false] - An event with the same key may already be stored, and is enough
  * @returns {Promise<void>}
  * @throws {ProtocolWriteError} If the event cannot be persisted (code: 'EVENT_PERSISTENCE_FAILED', status: 500)
  */
-async function appendProtocolEvent(event: ProtocolEvent): Promise<void> {
-  const supabase = getServiceClient();
-  const { error } = await supabase.from('protocol_events').insert(event);
+async function appendProtocolEvent(event: ProtocolEvent, once = false): Promise<void> {
+  const events = getServiceClient().from('protocol_events');
+  const { error } = once
+    ? await events.upsert(event, { onConflict: 'idempotency_key', ignoreDuplicates: true })
+    : await events.insert(event);
 
   if (error) {
     throw new ProtocolWriteError(
@@ -1147,6 +1197,9 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   if (validator) {
     validator(command);
   }
+  // The event of a write holds its input, so an input that cannot be recorded
+  // is refused before anything changes.
+  if (!CHECKS.has(command.type)) canonicalCommand(command);
 
   // ── Step 3: Resolve authority ──
   const authority = resolveAuthority(command);
@@ -1190,9 +1243,8 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   // ── Step 5: Ensure idempotency ──
-  const commandKey = computeIdempotencyKey(command);
-  const idempotent = IDEMPOTENT_COMMANDS.has(command.type) && !command.fresh;
-  if (idempotent) {
+  const commandKey = IDEMPOTENT_COMMANDS.has(command.type) && !command.fresh ? computeIdempotencyKey(command) : null;
+  if (commandKey) {
     const cachedResult = checkIdempotencyCache(commandKey);
     if (cachedResult !== null && await isStillCurrent(command, cachedResult)) {
       return { ...cachedResult, _idempotent: true };
@@ -1208,25 +1260,26 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   }
 
   let protocolEvent = null as ProtocolEvent | null;
-  const recordEvent: RecordEvent = async (eventAggregateId) => {
+  const recordEvent = async (eventAggregateId: string, answer?: Record<string, unknown>) => {
     const event = buildProtocolEvent({
       aggregateType: COMMAND_TO_AGGREGATE[command.type],
       aggregateId: eventAggregateId,
       commandType: command.type,
-      payload: command.input || {},
+      payload: answer ?? (command.input || {}),
       actorAuthorityId: authority.id,
-      // idempotency_key is UNIQUE in protocol_events, and an identical command
-      // can run again: on every call, on another server or after ten minutes.
-      // So every run records its event under its own key.
-      idempotencyKey: sha256(`${commandKey}:${crypto.randomUUID()}`),
+      // idempotency_key is UNIQUE in protocol_events, and an identical write can
+      // run again. So every run records its event under its own key.
+      idempotencyKey: answer
+        ? answerKey(command.type, authority.id, eventAggregateId, answer)
+        : crypto.randomUUID(),
       parentEventHash: null,
     });
-    await appendProtocolEvent(event);
+    await appendProtocolEvent(event, answer !== undefined);
     protocolEvent = event;
   };
 
   const handlerResult = await handler(command, recordEvent);
-  const { result, aggregateId, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
+  const { result, aggregateId, _answer, _protocolEventWritten, _skipProtocolEvent } = handlerResult;
 
   // If the canonical function returned an error (not thrown), propagate it
   if (result && result.error) {
@@ -1237,11 +1290,11 @@ export async function protocolWrite(command: ProtocolCommand): Promise<any> {
   // Skip if the handler already recorded the event, before the state change or
   // atomically with it (e.g., via RPC).
   if (!protocolEvent && !_protocolEventWritten && !_skipProtocolEvent) {
-    await recordEvent(aggregateId);
+    await recordEvent(aggregateId, _answer);
   }
 
   // ── Step 9: Cache for idempotency ──
-  if (idempotent) setIdempotencyCache(commandKey, result);
+  if (commandKey) setIdempotencyCache(commandKey, result);
 
   // ── Step 10: Emit telemetry ──
   const durationMs = Date.now() - startTime;

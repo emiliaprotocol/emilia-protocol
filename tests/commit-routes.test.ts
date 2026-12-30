@@ -34,6 +34,7 @@ vi.mock('@/lib/supabase', () => {
       })),
       insert: vi.fn().mockResolvedValue({ error: null }),
       in: vi.fn(async () => routeDbState.revokedKeys()),
+      upsert: vi.fn().mockResolvedValue({ error: null }),
     })),
     rpc: vi.fn(async () => ({
       data: routeDbState.consumeData,
@@ -413,6 +414,7 @@ describe('POST /api/commit/verify — response shape', () => {
       status: 'active',
       decision: 'allow',
       expires_at: '2026-03-19T00:00:00.000Z',
+      reasons: [],
       entity_id: 'test-entity',
       action_type: 'transact',
       scope: null,
@@ -528,7 +530,7 @@ describe('commit events name the authenticated caller', () => {
   /** [command, actor] of every event the routes appended. */
   const loggedActors = () => mockServiceClient.from.mock.calls.flatMap(([table], call) => (
     table === 'protocol_events'
-      ? mockServiceClient.from.mock.results[call].value.insert.mock.calls
+      ? ['insert', 'upsert'].flatMap((write) => mockServiceClient.from.mock.results[call].value[write].mock.calls)
         .map(([event]) => [event.command_type, event.actor_authority_id])
       : []
   ));
