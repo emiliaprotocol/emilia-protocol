@@ -550,6 +550,18 @@ result MUST NOT be described as proof of threshold, roster order, or ordered
 chain linkage unless `verifyQuorum` also accepts the exact members and pinned
 policy.
 
+Every member of a quorum document must be an approval. A device signs whatever
+its person answered, so `verifyQuorum` reads the decision inside each signed
+context: it must be exactly `approved`, or absent in a context that predates
+typed decisions. One member with any other value makes the whole document
+invalid, even when enough others approved: `checks.decisions_approved` is false
+and `reason` is `quorum_decision_not_approved`. Keep a signed denial as evidence
+of the denial, not as a member of a quorum. If any member's context carries
+`authorization_instance` or `audience`, every member must carry the same
+non-empty value; otherwise `authorization_instance_shared` or `audience_shared`
+is false and the reason is `quorum_authorization_instance_mismatch` or
+`quorum_audience_mismatch`.
+
 The strong ordered profile is `EP-QUORUM-SIGNOFF-CHAIN-v1`. Set
 `ordered_chain: true`, pin that exact `ordered_chain_profile`, and pass the
 entire trusted policy as `verifyQuorum(document, { expectedPolicy, ...opts })`.

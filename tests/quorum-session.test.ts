@@ -22,10 +22,10 @@ function rawToDer(raw) {
   const r = e(raw.subarray(0, 32)); const s = e(raw.subarray(32, 64)); const L = 2 + r.length + 2 + s.length;
   const o = new Uint8Array(2 + L); let p = 0; o[p++] = 0x30; o[p++] = L; o[p++] = 2; o[p++] = r.length; o.set(r, p); p += r.length; o[p++] = 2; o[p++] = s.length; o.set(s, p); return o;
 }
-async function mkMember(role, approver, i, { actionHash, wrongKey } = {}) {
+async function mkMember(role, approver, i, { actionHash, wrongKey, extra = {} } = {}) {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const ver = wrongKey ? (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])).publicKey : pair.publicKey;
-  const ctx = { action_hash: actionHash ?? ACTION, policy: 'p', role, approver, initiator: 'ent_agent_7', nonce: b64u(crypto.getRandomValues(new Uint8Array(16))), issued_at: new Date(Date.UTC(2026, 5, 11, 0, i)).toISOString() };
+  const ctx = { action_hash: actionHash ?? ACTION, policy: 'p', role, approver, initiator: 'ent_agent_7', nonce: b64u(crypto.getRandomValues(new Uint8Array(16))), issued_at: new Date(Date.UTC(2026, 5, 11, 0, i)).toISOString(), ...extra };
   const ch = b64u(await sha(utf8(canon(ctx))));
   const cd = utf8(JSON.stringify({ type: 'webauthn.get', challenge: ch, origin: `https://${HOST}`, crossOrigin: false }));
   const ad = new Uint8Array(37); ad.set(await sha(utf8(HOST)), 0); ad[32] = 0x05;
@@ -101,6 +101,27 @@ describe('lib/signoff/quorum-session.js — trail-of-signatories enforcement', (
   it('rejects a bad signature', async () => {
     const bad = await mkMember(...PO, 1, { wrongKey: true });
     expect(canAccept(POLICY, ACTION, [], bad, OPTS)).toMatchObject({ ok: false, reason: 'invalid_signature' });
+  });
+
+  it.each(['denied', 'rejected', 'later'])('rejects a signer whose signed answer is %j', async (decision) => {
+    const m0 = await mkMember(...PO, 1, { extra: { decision: 'approved' } });
+    const no = await mkMember(...AO, 2, { extra: { decision } });
+    expect(canAccept(TPOL, ACTION, [m0], no, OPTS)).toEqual({ ok: false, reason: 'decision_not_approved' });
+    // The refusal never enters the trail, so it cannot spoil a later approval.
+    const m2 = await mkMember(...IG, 3, { extra: { decision: 'approved' } });
+    const trail = evaluateTrail(TPOL, ACTION, [m0, no, m2], OPTS);
+    expect(trail.rejected).toEqual([{ approver: 'ep:ao', role: 'authorizing_official', reason: 'decision_not_approved' }]);
+    expect(trail.satisfied).toBe(true);
+    // Whoever assembles a trail without this rule is refused at the gate.
+    expect(quorumGate(TPOL, ACTION, [m0, no, m2], OPTS)).toMatchObject({ satisfied: false, checks: { decisions_approved: false } });
+  });
+
+  it.each(['authorization_instance', 'audience'])('rejects a signer from another %s than the trail', async (field) => {
+    const m0 = await mkMember(...PO, 1, { extra: { [field]: 'first' } });
+    expect(canAccept(TPOL, ACTION, [m0], await mkMember(...AO, 2, { extra: { [field]: 'first' } }), OPTS)).toEqual({ ok: true });
+    for (const extra of [{ [field]: 'second' }, {}]) {
+      expect(canAccept(TPOL, ACTION, [m0], await mkMember(...AO, 2, { extra }), OPTS)).toEqual({ ok: false, reason: `${field}_mismatch` });
+    }
   });
 
   it('evaluateTrail folds candidates: keeps valid, rejects bad, gates satisfied', async () => {

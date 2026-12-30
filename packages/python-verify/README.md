@@ -41,7 +41,12 @@ refused. Omitting `now` retains offline historical verification.
 For a quorum, call `verify_quorum(quorum, {"expectedPolicy": trusted_policy,
 "rpId": rp_id, "allowedOrigins": origins})`. `expectedPolicy` pins the entire
 policy; without it, a valid result means internal consistency, not satisfaction
-of the relying party's required floor. Strong ordered policies require
+of the relying party's required floor. Every member must be an approval: its
+signed context says exactly `approved`, or predates typed decisions and carries
+none. One member with any other decision makes the whole document invalid
+(`reason: "quorum_decision_not_approved"`), even when enough others approved.
+Members that name an `authorization_instance` or `audience` must all name the
+same one. Strong ordered policies require
 `ordered_chain_profile: "EP-QUORUM-SIGNOFF-CHAIN-v1"` and signed
 `prev_signoff_hash` links to completed predecessor proofs. Legacy context-only
 chains are refused and need new signatures, not relabelling. Plain roster

@@ -122,7 +122,7 @@ function pinnedApproverEntry(approverKeys, approver, carriedKey = null) {
     }
     return candidates.length === 1 ? candidates[0] : null;
 }
-function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approverKeys, quorumPolicy, quorumPolicies, }) {
+function reverifyMaterial(m, { issuerKeys, action, allowed, rpId, allowedOrigins, approverKeys, quorumPolicy, quorumPolicies, }) {
     if (m.type === 'receipt') {
         const r = verifyEmiliaReceipt(m.doc, {
             trustedKeys: issuerKeys, allowInlineKey: false, action, maxAgeSec: 0,
@@ -138,7 +138,12 @@ function reverifyMaterial(m, { issuerKeys, action, rpId, allowedOrigins, approve
         if (!entry)
             return 'signoff:approver_key_unpinned_or_ambiguous';
         const r = verifyWebAuthnSignoff(m.doc, entry.public_key, { mode: 'relying-party', rpId, allowedOrigins });
-        return r.valid ? null : `signoff:${r.error ? `error:${r.error}` : `checks_failed:${failingChecks(r.checks)}`}`;
+        if (!r.valid)
+            return `signoff:${r.error ? `error:${r.error}` : `checks_failed:${failingChecks(r.checks)}`}`;
+        // A signed denial is genuine evidence for a refusal. Under an entry that let
+        // the action run it contradicts the entry, so it is named, never counted.
+        const decision = m.doc.context.decision;
+        return allowed && decision !== undefined && decision !== 'approved' ? 'signoff:decision_not_approved' : null;
     }
     if (m.type === 'quorum') {
         if (typeof rpId !== 'string' || !rpId || !Array.isArray(allowedOrigins) || allowedOrigins.length === 0) {
@@ -287,6 +292,7 @@ export async function reperformEvidence(entries = [], { issuerKeys = [], approve
                     issuerKeys,
                     approverKeys,
                     action: typeof e.action === 'string' && e.action ? e.action : null,
+                    allowed: e.allow === true,
                     rpId,
                     allowedOrigins,
                     quorumPolicy,

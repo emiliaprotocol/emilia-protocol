@@ -32,6 +32,7 @@
  */
 import crypto from 'node:crypto';
 import { canonicalize, verifyTrustReceipt, verifyQuorum, verifyWebAuthnSignoff } from './index.js';
+import { isApprovalContext } from './quorum.js';
 import { EP_PLATFORM_ATTESTATION_COMPONENT, verifyPlatformAttestation, } from './platform-attestation.js';
 import { strictJsonGate, canonicalizeStrictJson } from './strict-json.js';
 import { verifyAuthorizationBundle } from './authorization-bundle.js';
@@ -303,12 +304,18 @@ function builtinVerifiers() {
                     return { valid: false, action_digest: null, detail: { reason: 'quorum member is not bound to the pinned approver directory and policy' } };
                 }
             }
-            const r = /** @type {{valid?:boolean, checks?:any}} */ (verifyQuorum(evidence, {
+            // A member that did not approve makes the quorum invalid here, not merely
+            // uncounted: verifyQuorum reads every signed decision.
+            const r = /** @type {{valid?:boolean, checks?:any, reason?:string}} */ (verifyQuorum(evidence, {
                 rpId: profile.rp_id,
                 allowedOrigins: [...allowedOrigins],
                 expectedPolicy: profile.policy,
             }) || {});
-            return { valid: !!r.valid, action_digest: r.valid ? (evidence?.action_hash ?? null) : null, detail: r.checks };
+            return {
+                valid: !!r.valid,
+                action_digest: r.valid ? (evidence?.action_hash ?? null) : null,
+                detail: r.reason ? { ...r.checks, reason: r.reason } : r.checks,
+            };
         },
         // A Section 6.2 human-authorization Trust Receipt. A bare operator-signed
         // EP-RECEIPT-v1 envelope is not human evidence. Acceptance requires a fresh
@@ -1158,13 +1165,15 @@ function structuredBuiltin(type, trust, hooks) {
         });
         if (result.valid !== true)
             return { verified: true, accepted: false, reason: 'native_builtin_pins_refused' };
-        // A terminal receipt may log selected contexts without completed signoffs.
-        // Inclusion is not human authorization: only contexts authenticated by the
-        // successfully verified human signoffs can supply subjects or time claims.
+        // A terminal receipt may log selected contexts without completed signoffs,
+        // and signed denials beside enough approvals. Inclusion is not human
+        // authorization: only contexts authenticated by the successfully verified
+        // human signoffs, and only those that approve, can supply subjects or time
+        // claims. A subject here is counted by the distinct-subject constraint.
         const signedDigests = type === 'ep-receipt'
             ? new Set(ev.signoffs.map((s) => normDigest(s.context_hash))) : null;
         const contexts = type === 'ep-quorum' ? ev.members.map((m) => m.signoff.context)
-            : ev.contexts.filter((c) => signedDigests.has(sha256hex(canonicalize(c))));
+            : ev.contexts.filter((c) => isApprovalContext(c) && signedDigests.has(sha256hex(canonicalize(c))));
         const native = humanNativeFacts(result, contexts, ctx.profile.native_format_revision);
         if (native.accepted && freshRegistrySnapshot(profile, ctx.verification_time)) {
             native.status = { authenticated: true, status: 'active', snapshot_digest: aecDigest(profile),

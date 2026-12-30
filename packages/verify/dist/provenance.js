@@ -21,6 +21,7 @@
  */
 import crypto from 'node:crypto';
 import { verifyTrustReceipt, canonicalize } from './index.js';
+import { isApprovalContext } from './quorum.js';
 import { canonicalizeStrictJson } from './strict-json.js';
 import { verifyAgileSignatureSet, } from './pq-signature-agility.js';
 export const PROVENANCE_VERSION = 'EP-PROVENANCE-CHAIN-v1';
@@ -49,26 +50,45 @@ function isWellFormedScopeToken(s) {
         ? isWellFormedActionType(s.slice(0, -2))
         : isWellFormedActionType(s);
 }
+/**
+ * The signoffs of a receipt that approve, each with the context it signed. A
+ * receipt can verify while it carries a signed denial beside enough approvals,
+ * or a context nobody signed. Neither one authorizes anything here.
+ */
+function receiptApprovals(receipt) {
+    const contexts = new Map();
+    for (const context of Array.isArray(receipt?.contexts) ? receipt.contexts : []) {
+        if (!isApprovalContext(context))
+            continue;
+        contexts.set(crypto.createHash('sha256').update(canonicalize(context), 'utf8').digest('hex'), context);
+    }
+    const signoffs = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
+    return signoffs.flatMap((signoff) => {
+        const context = contexts.get(hexOf(signoff?.context_hash));
+        return context ? [{ signoff, context }] : [];
+    });
+}
+/** Whether a person approved: a signoff of a human key class over an approving context. */
 function hasHumanSignoff(receipt, humanClasses) {
     const set = new Set(humanClasses);
-    const signoffs = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
-    return signoffs.some((s) => set.has(s?.key_class));
+    return receiptApprovals(receipt).some(({ signoff }) => set.has(signoff.key_class));
 }
 function receiptApprovers(receipt) {
     const ids = new Set();
-    for (const ctx of receipt?.contexts || [])
-        if (ctx?.approver)
-            ids.add(ctx.approver);
-    for (const s of receipt?.signoffs || [])
-        if (s?.approver_key_id)
-            ids.add(s.approver_key_id);
+    for (const { signoff, context } of receiptApprovals(receipt)) {
+        if (context.approver)
+            ids.add(context.approver);
+        if (signoff.approver_key_id)
+            ids.add(signoff.approver_key_id);
+    }
     return ids;
 }
 const executedActionType = (doc) => doc?.action_approval?.receipt?.action?.action_type ?? null;
-function latestContextExpiry(receipt) {
+/** Latest expiry among the approvals: the root's own time limit for the chain. */
+function latestApprovalExpiry(receipt) {
     let max = null;
-    for (const ctx of receipt?.contexts || []) {
-        const t = Date.parse(ctx?.expires_at);
+    for (const { context } of receiptApprovals(receipt)) {
+        const t = Date.parse(context.expires_at);
         if (!Number.isNaN(t) && (max === null || t > max))
             max = t;
     }
@@ -348,7 +368,7 @@ export function verifyProvenanceOffline(doc, opts = {}) {
     chain.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     const delegationKeys = opts.delegationKeys || {};
     const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-    const rootExpiry = latestContextExpiry(doc.root_signoff?.receipt);
+    const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
     const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
     let parent = {
         scope: rootScope, max_value_usd: null,
@@ -711,7 +731,7 @@ export async function verifyProvenanceOfflineV2(doc, opts = {}) {
     chain.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     const delegationKeys = opts.delegationKeys || {};
     const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-    const rootExpiry = latestContextExpiry(doc.root_signoff?.receipt);
+    const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
     const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
     let parent = {
         scope: rootScope, max_value_usd: null,

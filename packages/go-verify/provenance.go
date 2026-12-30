@@ -38,10 +38,34 @@ type ProvenanceResult struct {
 	Checks map[string]bool `json:"checks"`
 }
 
-func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) bool {
+// provApproval is one signoff that approves, with the context it signed.
+type provApproval struct{ signoff, context map[string]any }
+
+// provReceiptApprovals returns the signoffs of a receipt that approve. A receipt
+// can verify while it carries a signed denial beside enough approvals, or a
+// context nobody signed. Neither one authorizes anything here.
+func provReceiptApprovals(receipt map[string]any) []provApproval {
+	contexts := map[string]map[string]any{}
+	ctxs, _ := receipt["contexts"].([]any)
+	for _, c := range ctxs {
+		if ctx := getMap(c); contextAuthorizes(ctx) {
+			contexts[sha256HexOf(ctx)] = ctx
+		}
+	}
+	approvals := []provApproval{}
 	sos, _ := receipt["signoffs"].([]any)
 	for _, so := range sos {
-		if humanClasses[getStr(getMap(so), "key_class")] {
+		signoff := getMap(so)
+		if ctx, signed := contexts[hexStrip(signoff["context_hash"])]; signed {
+			approvals = append(approvals, provApproval{signoff, ctx})
+		}
+	}
+	return approvals
+}
+
+func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) bool {
+	for _, approval := range provReceiptApprovals(receipt) {
+		if humanClasses[getStr(approval.signoff, "key_class")] {
 			return true
 		}
 	}
@@ -50,33 +74,24 @@ func provHasHumanSignoff(receipt map[string]any, humanClasses map[string]bool) b
 
 func provReceiptApprovers(receipt map[string]any) map[string]bool {
 	ids := map[string]bool{}
-	if receipt == nil {
-		return ids
-	}
-	ctxs, _ := receipt["contexts"].([]any)
-	for _, c := range ctxs {
-		if a := getStr(getMap(c), "approver"); a != "" {
+	for _, approval := range provReceiptApprovals(receipt) {
+		if a := getStr(approval.context, "approver"); a != "" {
 			ids[a] = true
 		}
-	}
-	sos, _ := receipt["signoffs"].([]any)
-	for _, s := range sos {
-		if a := getStr(getMap(s), "approver_key_id"); a != "" {
+		if a := getStr(approval.signoff, "approver_key_id"); a != "" {
 			ids[a] = true
 		}
 	}
 	return ids
 }
 
-func provLatestContextExpiry(receipt map[string]any) (int64, bool) {
+// provLatestApprovalExpiry is the latest expiry among the approvals: the root's
+// own time limit for the chain.
+func provLatestApprovalExpiry(receipt map[string]any) (int64, bool) {
 	var mx int64
 	found := false
-	if receipt == nil {
-		return 0, false
-	}
-	ctxs, _ := receipt["contexts"].([]any)
-	for _, c := range ctxs {
-		if t, ok := parseMillis(getStr(getMap(c), "expires_at")); ok && (!found || t > mx) {
+	for _, approval := range provReceiptApprovals(receipt) {
+		if t, ok := parseMillis(getStr(approval.context, "expires_at")); ok && (!found || t > mx) {
 			mx, found = t, true
 		}
 	}
@@ -357,7 +372,7 @@ func VerifyProvenanceOffline(doc map[string]any, opts map[string]any) Provenance
 		rootScope = []any{at}
 	}
 	parent := map[string]any{"scope": rootScope, "max_value_usd": nil}
-	if rExp, ok := provLatestContextExpiry(getMap(root["receipt"])); ok {
+	if rExp, ok := provLatestApprovalExpiry(getMap(root["receipt"])); ok {
 		parent["expires_at"] = time.UnixMilli(rExp).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 

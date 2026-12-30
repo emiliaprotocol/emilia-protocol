@@ -285,6 +285,23 @@ test('tampered embedded signoff and unpinned approver fail named', async () => {
     assert.match(rep.receipts.failed[0].reason, /^signoff:checks_failed:.*challenge_binding/);
     assert.equal(rep.receipts.failed[1].reason, 'signoff:approver_key_unpinned_or_ambiguous');
 });
+test('a signed denial re-verifies under a refusal and is named under an entry that let the action run', async () => {
+    const at = new Date(T).toISOString();
+    const run = async (allow, decision) => {
+        const log = createEvidenceLog();
+        const s = mintDeviceSignoff({ actionHash: HASH_FOR('payment.release'), approver: 'ep:approver:test', decision });
+        await log.record({
+            kind: 'decision', at, action: 'payment.release', allow, status: allow ? 200 : 428, reason: allow ? 'allow' : 'assurance_too_low',
+            required_tier: 'class_a', receipt_id: 'rcpt_answer', signoff: s.signoff, approver_public_key: s.approver_public_key,
+        });
+        const entries = log.all();
+        const { receipts } = await reperformEvidence(entries, { now: T, ...auditorTrustFor(entries) });
+        return [receipts.reverified, receipts.failed.map((failure) => failure.reason)];
+    };
+    assert.deepEqual(await run(true, 'approved'), [1, []]);
+    assert.deepEqual(await run(false, 'denied'), [1, []]);
+    assert.deepEqual(await run(true, 'denied'), [0, ['signoff:decision_not_approved']]);
+});
 test('presenter-carried approver key and quorum policy never become auditor trust roots', async () => {
     const log = createEvidenceLog();
     const at = new Date(T).toISOString();

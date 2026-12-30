@@ -53,7 +53,7 @@ refusal:
 | `do_not_rely_unsigned` | The receipt did not cryptographically verify (or does not attest this action). |
 | `do_not_rely_untrusted_issuer` | The transparency checkpoint was not signed by a pinned issuer key. |
 | `do_not_rely_no_class_a` | Profile requires Class-A and no valid device-bound signoff is present. |
-| `do_not_rely_quorum_unsatisfied` | Profile requires quorum and no satisfied EP-QUORUM-v1 bound to the action is present. |
+| `do_not_rely_quorum_unsatisfied` | Profile requires quorum and no satisfied EP-QUORUM-v1 bound to the action is present. The document is judged as presented: one member that did not approve makes it unsatisfied. |
 | `do_not_rely_authority_missing` | Authority required, but no (or an unverifiable) EP-AUTHORITY-PROOF-v1. |
 | `do_not_rely_authority_subject_mismatch` | The authority proof belongs to a subject who is not the verified approver of this action. |
 | `do_not_rely_authority_organization_mismatch` | The signed action, authority proof, and organization-scoped registry pin do not name the same organization. |

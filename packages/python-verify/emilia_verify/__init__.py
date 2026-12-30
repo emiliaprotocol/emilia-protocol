@@ -634,11 +634,24 @@ def verify_resolution_receipt(receipt: Any, opts: Optional[dict] = None) -> dict
         return _resolution_refuse("malformed_resolution_receipt", checks)
 
 
+def _shared_by_all_contexts(contexts: list, field: str) -> bool:
+    """Either no context carries ``field``, or all of them carry one non-empty value."""
+    carried = [context[field] for context in contexts if isinstance(context, dict) and field in context]
+    if not carried:
+        return True
+    return (len(carried) == len(contexts) and isinstance(carried[0], str) and bool(carried[0])
+            and all(value == carried[0] for value in carried))
+
+
 def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
     """Verify an EP-QUORUM-v1 multi-party approval. Mirrors JS quorum.js;
-    fail-closed; composes verify_webauthn_signoff per member."""
+    fail-closed; composes verify_webauthn_signoff per member. Every member must
+    be an approval: a signed context that says exactly ``approved``, or predates
+    typed decisions and carries none. Members that name an authorization_instance
+    or audience must all name the same one."""
     opts = opts or {}
-    checks = {"all_signatures_valid": False, "action_binding": False, "distinct_humans": False,
+    checks = {"all_signatures_valid": False, "action_binding": False, "decisions_approved": False,
+              "authorization_instance_shared": False, "audience_shared": False, "distinct_humans": False,
               "distinct_keys": False, "initiator_excluded": False, "roles_admitted": False,
               "threshold_met": False, "order_satisfied": False, "chain_linked": False,
               "within_window": False, "required_algorithms_satisfied": False}
@@ -718,8 +731,22 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
         checks["all_signatures_valid"] = all_sigs
         checks["action_binding"] = all_bound
 
+        # What the members signed: every one an approval, and all of the same
+        # ceremony and for the same relying party wherever one of them names it.
+        contexts = [(m.get("signoff") or {}).get("context") for m in members]
+        checks["decisions_approved"] = all(_context_authorizes(context) for context in contexts)
+        checks["authorization_instance_shared"] = _shared_by_all_contexts(contexts, "authorization_instance")
+        checks["audience_shared"] = _shared_by_all_contexts(contexts, "audience")
+        if not checks["decisions_approved"]:
+            reason = "quorum_decision_not_approved"
+        elif not checks["authorization_instance_shared"]:
+            reason = "quorum_authorization_instance_mismatch"
+        elif not checks["audience_shared"]:
+            reason = "quorum_audience_mismatch"
+
         counted = [(i, m) for i, m in enumerate(members)
-                   if members_out[i]["valid"] and ((m.get("signoff") or {}).get("context") or {}).get("action_hash") == action_hash]
+                   if members_out[i]["valid"] and _context_authorizes(contexts[i])
+                   and contexts[i].get("action_hash") == action_hash]
         counted_apprs = [((m.get("signoff") or {}).get("context") or {}).get("approver") for _, m in counted]
         checks["distinct_humans"] = (len(set(counted_apprs)) == len(counted_apprs)) if distinct_humans else True
         # Distinct device keys: no single public key may fill two counted slots.
@@ -794,13 +821,14 @@ def verify_quorum(quorum: Any, opts: Optional[dict] = None) -> dict:
                        for alg in required_algorithms if alg not in algs]
             checks["required_algorithms_satisfied"] = (len(counted) > 0 and len(algs_by_approver) > 0
                                                        and not missing and not unrecognized)
-            if not checks["required_algorithms_satisfied"]:
+            if not checks["required_algorithms_satisfied"] and reason is None:
                 reason = ("required_algorithms_unrecognized_credential" if unrecognized
                           else f"required_algorithms_missing:{','.join(missing)}" if missing
                           else "required_algorithms_no_counted_members")
     except Exception:
         return {"valid": False, "checks": checks, "members": members_out}
-    valid = all([checks["all_signatures_valid"], checks["action_binding"], checks["distinct_humans"],
+    valid = all([checks["all_signatures_valid"], checks["action_binding"], checks["decisions_approved"],
+                 checks["authorization_instance_shared"], checks["audience_shared"], checks["distinct_humans"],
                  checks["distinct_keys"], checks["initiator_excluded"], checks["roles_admitted"],
                  checks["threshold_met"], checks["order_satisfied"], checks["chain_linked"],
                  checks["within_window"], checks["required_algorithms_satisfied"]])
@@ -1203,9 +1231,9 @@ def _trust_receipt_canonical_profile_error(receipt: dict) -> Optional[str]:
     return None
 
 
-def _context_authorizes(context: dict) -> bool:
+def _context_authorizes(context: Any) -> bool:
     """Legacy contexts implicitly approve; typed decisions must say approved."""
-    return "decision" not in context or context.get("decision") == "approved"
+    return isinstance(context, dict) and ("decision" not in context or context.get("decision") == "approved")
 
 
 def verify_trust_receipt(receipt: Any, opts: Optional[dict] = None) -> dict:
@@ -1423,25 +1451,41 @@ _DELEGATION_PROOF_FIELDS = ["delegation_id", "delegator", "delegatee", "scope", 
 _PROVENANCE_ACTION_TYPE_RE = _re.compile(r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$")
 
 
+def _receipt_approvals(receipt):
+    """The signoffs that approve, each with the context it signed. A receipt can
+    verify while it carries a signed denial beside enough approvals, or a context
+    nobody signed. Neither one authorizes anything here."""
+    receipt = receipt or {}
+    contexts = {}
+    for ctx in receipt.get("contexts") or []:
+        if _context_authorizes(ctx):
+            try:
+                contexts[_sha256_hex(canonicalize(ctx))] = ctx
+            except Exception:  # not canonical JSON, so nobody signed it
+                continue
+    pairs = ((so, contexts.get(_hex_of(so.get("context_hash"))))
+             for so in receipt.get("signoffs") or [] if isinstance(so, dict))
+    return [(so, ctx) for so, ctx in pairs if ctx is not None]
+
+
 def _has_human_signoff(receipt, human_classes):
     s = set(human_classes)
-    return any((so or {}).get("key_class") in s for so in (receipt or {}).get("signoffs") or [])
+    return any(so.get("key_class") in s for so, _ in _receipt_approvals(receipt))
 
 
 def _receipt_approvers(receipt):
     ids = set()
-    for ctx in (receipt or {}).get("contexts") or []:
+    for so, ctx in _receipt_approvals(receipt):
         if ctx.get("approver"):
             ids.add(ctx["approver"])
-    for so in (receipt or {}).get("signoffs") or []:
         if so.get("approver_key_id"):
             ids.add(so["approver_key_id"])
     return ids
 
 
-def _latest_context_expiry(receipt):
+def _latest_approval_expiry(receipt):
     mx = None
-    for ctx in (receipt or {}).get("contexts") or []:
+    for _, ctx in _receipt_approvals(receipt):
         t = _instant_ms(ctx.get("expires_at"))
         if t is not None and (mx is None or t > mx):
             mx = t
@@ -1646,7 +1690,7 @@ def verify_provenance_offline(doc, opts=None):
     chain = sorted(list(doc.get("delegation_chain") or []), key=lambda x: x.get("sequence") or 0)
     delegation_keys = opts.get("delegationKeys") or {}
     root_approvers = _receipt_approvers((doc.get("root_signoff") or {}).get("receipt")) if doc.get("root_signoff") else set()
-    root_expiry = _latest_context_expiry((doc.get("root_signoff") or {}).get("receipt"))
+    root_expiry = _latest_approval_expiry((doc.get("root_signoff") or {}).get("receipt"))
     root_at = (((doc.get("root_signoff") or {}).get("receipt") or {}).get("action") or {}).get("action_type")
     root_scope = [root_at] if isinstance(root_at, str) and root_at else []
     from datetime import datetime, timezone

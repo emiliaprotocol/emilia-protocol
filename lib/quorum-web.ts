@@ -25,6 +25,19 @@ export async function completedSignoffHash(signoff) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** An approval says exactly `approved`, or predates typed decisions and carries none. */
+function isApprovalContext(context) {
+  if (context === null || typeof context !== 'object' || Array.isArray(context)) return false;
+  return context.decision === undefined || context.decision === 'approved';
+}
+
+/** Either no context carries `field`, or all of them carry one non-empty value. */
+function sharedByAllContexts(contexts, field) {
+  const values = contexts.map((context) => context?.[field]);
+  return values.every((value) => value === undefined)
+    || (typeof values[0] === 'string' && values[0].length > 0 && values.every((value) => value === values[0]));
+}
+
 async function canonicalKeyFingerprint(spkiB64u) {
   try {
     if (typeof spkiB64u !== 'string' || !spkiB64u) return null;
@@ -47,6 +60,9 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
   const checks = {
     all_signatures_valid: false,
     action_binding: false,
+    decisions_approved: false,
+    authorization_instance_shared: false,
+    audience_shared: false,
     distinct_humans: false,
     distinct_keys: false,
     initiator_excluded: false,
@@ -58,6 +74,7 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
   };
   const members = Array.isArray(quorum?.members) ? quorum.members : null;
   const memberResults: Array<{ approver: string | null; role: string | null; valid: boolean }> = [];
+  let reason: string | null = null;
 
   try {
     const policy = quorum?.policy;
@@ -115,8 +132,20 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
     checks.all_signatures_valid = allSigsValid;
     checks.action_binding = allBound;
 
+    // Every member an approval, of the same ceremony and for the same relying
+    // party wherever one of them names it. Mirrors packages/verify/quorum.js.
+    const contexts = members.map((m) => m?.signoff?.context);
+    checks.decisions_approved = contexts.every((context) => isApprovalContext(context));
+    checks.authorization_instance_shared = sharedByAllContexts(contexts, 'authorization_instance');
+    checks.audience_shared = sharedByAllContexts(contexts, 'audience');
+    if (!checks.decisions_approved) reason = 'quorum_decision_not_approved';
+    else if (!checks.authorization_instance_shared) reason = 'quorum_authorization_instance_mismatch';
+    else if (!checks.audience_shared) reason = 'quorum_audience_mismatch';
+
     const counted = members
-      .map((m, i) => ({ m, i, ok: memberResults[i].valid && m?.signoff?.context?.action_hash === actionHash }))
+      .map((m, i) => ({ m, i, ok: memberResults[i].valid
+        && m?.signoff?.context?.action_hash === actionHash
+        && isApprovalContext(m?.signoff?.context) }))
       .filter((x) => x.ok);
 
     const countedApprovers = counted.map((x) => x.m?.signoff?.context?.approver);
@@ -189,6 +218,9 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
 
   const valid = checks.all_signatures_valid
     && checks.action_binding
+    && checks.decisions_approved
+    && checks.authorization_instance_shared
+    && checks.audience_shared
     && checks.distinct_humans
     && checks.distinct_keys
     && checks.initiator_excluded
@@ -197,5 +229,7 @@ export async function verifyQuorum(quorum, opts: Record<string, unknown> = {}) {
     && checks.order_satisfied
     && checks.chain_linked
     && checks.within_window;
-  return { valid, checks, members: memberResults };
+  return reason === null
+    ? { valid, checks, members: memberResults }
+    : { valid, checks, members: memberResults, reason };
 }

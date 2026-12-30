@@ -31,9 +31,12 @@ In `lib/signoff/attest.js`, when the challenge has a `quorum_policy`:
 2. Build the incoming candidate member the same way.
 3. `canAccept(quorum_policy, action_hash, existingMembers, incoming, { rpId })`.
    - If `!ok`, reject the attestation with the returned `reason`
-     (`duplicate_human` · `out_of_order` · `ineligible_role` · `action_mismatch`
-     · `window_exceeded` · `non_increasing_time` · `invalid_signature`) — the
-     bad signer never enters the trail.
+     (`action_mismatch` · `decision_not_approved` ·
+     `authorization_instance_mismatch` · `audience_mismatch` · `ineligible_role`
+     · `duplicate_human` · `out_of_order` · `window_exceeded` ·
+     `non_increasing_time` · `invalid_signature`) — the bad signer never enters
+     the trail. A signed denial is recorded as the refusal it is, not as a member:
+     one member that did not approve makes `quorumGate()` refuse the whole trail.
    - If `ok`, proceed with the existing atomic attestation write.
 
 ### 2. At consume — `quorumGate()` must be satisfied

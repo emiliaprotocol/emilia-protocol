@@ -37,6 +37,7 @@ import crypto from 'node:crypto';
 // — so this file uses the identical bytes as the published @emilia-protocol/*
 // packages by construction.
 import { verifyTrustReceipt } from '../../packages/verify/index.js';
+import { isApprovalContext } from '../../packages/verify/quorum.js';
 import { canonicalize } from '../../packages/issue/index.js';
 import { canonicalizeStrictJson } from '../../packages/verify/strict-json.js';
 // The EP-PROVENANCE-CHAIN-v2 hybrid verifier and its delegation-proof bytes
@@ -65,21 +66,36 @@ function hexOf(h: any): string {
   return /^[0-9a-f]{64}$/.test(value) ? value : '';
 }
 
-/** A receipt carries a human signoff if any signoff has a human key_class. */
-function hasHumanSignoff(receipt: any, humanClasses: string[]): boolean {
-  const set = new Set(humanClasses);
-  const signoffs = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
-  return signoffs.some((s: any) => set.has(s?.key_class));
+/**
+ * The signoffs of a receipt that approve, each with the context it signed. A
+ * receipt can verify while it carries a signed denial beside enough approvals,
+ * or a context nobody signed. Neither one authorizes anything here.
+ */
+function receiptApprovals(receipt: any): Array<{ signoff: any; context: any }> {
+  const contexts = new Map<string, any>();
+  for (const context of Array.isArray(receipt?.contexts) ? receipt.contexts : []) {
+    if (!isApprovalContext(context)) continue;
+    contexts.set(crypto.createHash('sha256').update(canonicalize(context), 'utf8').digest('hex'), context);
+  }
+  const signoffs: any[] = Array.isArray(receipt?.signoffs) ? receipt.signoffs : [];
+  return signoffs.flatMap((signoff) => {
+    const context = contexts.get(hexOf(signoff?.context_hash));
+    return context ? [{ signoff, context }] : [];
+  });
 }
 
-/** Approvers named by a receipt's contexts (the entities that signed). */
+/** Whether a person approved: a signoff of a human key class over an approving context. */
+function hasHumanSignoff(receipt: any, humanClasses: string[]): boolean {
+  const set = new Set(humanClasses);
+  return receiptApprovals(receipt).some(({ signoff }) => set.has(signoff.key_class));
+}
+
+/** The people who approved the receipt's action, by identity and by key id. */
 function receiptApprovers(receipt: any): Set<string> {
   const ids = new Set<string>();
-  for (const ctx of receipt?.contexts || []) {
-    if (ctx?.approver) ids.add(ctx.approver);
-  }
-  for (const s of receipt?.signoffs || []) {
-    if (s?.approver_key_id) ids.add(s.approver_key_id);
+  for (const { signoff, context } of receiptApprovals(receipt)) {
+    if (context.approver) ids.add(context.approver);
+    if (signoff.approver_key_id) ids.add(signoff.approver_key_id);
   }
   return ids;
 }
@@ -89,11 +105,11 @@ function executedActionType(doc: any): string | null {
   return doc?.action_approval?.receipt?.action?.action_type ?? null;
 }
 
-/** Latest expires_at across a receipt's contexts (the root's temporal bound). */
-function latestContextExpiry(receipt: any): number | null {
+/** Latest expiry among the approvals: the root's own time limit for the chain. */
+function latestApprovalExpiry(receipt: any): number | null {
   let max: number | null = null;
-  for (const ctx of receipt?.contexts || []) {
-    const t = Date.parse(ctx?.expires_at);
+  for (const { context } of receiptApprovals(receipt)) {
+    const t = Date.parse(context.expires_at);
     if (!Number.isNaN(t) && (max === null || t > max)) max = t;
   }
   return max;
@@ -520,7 +536,7 @@ export function verifyProvenanceOffline(doc: any, opts: any = {}): any {
   const delegationKeys = opts.delegationKeys || {};
 
   const rootApprovers = doc.root_signoff?.receipt ? receiptApprovers(doc.root_signoff.receipt) : new Set();
-  const rootExpiry = latestContextExpiry(doc.root_signoff?.receipt);
+  const rootExpiry = latestApprovalExpiry(doc.root_signoff?.receipt);
   const rootScope = doc.root_signoff?.receipt ? rootAuthorizedScope(doc.root_signoff.receipt) : [];
   const rootAuthority: any = {
     scope: rootScope,

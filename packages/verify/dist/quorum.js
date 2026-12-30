@@ -18,6 +18,15 @@
  * predicate holds. Any missing field, parse error, or unmet predicate yields
  * `valid: false`. A partial quorum is a positive "not authorized" signal.
  *
+ * EVERY MEMBER IS AN APPROVAL. A device signs whatever its person answered, so a
+ * valid signature over a denial is still a denial. The decision is inside the
+ * signed context: a member counts only when that context says exactly
+ * `approved`, or predates typed decisions and carries none (the rule
+ * verifyTrustReceipt applies). One member with any other value makes the whole
+ * document invalid. Members that name the ceremony (`authorization_instance`) or
+ * the relying party (`audience`) must all name the same one, so approvals given
+ * in two rounds, or for two parties, cannot be joined into one quorum.
+ *
  * VERIFIED ≠ AUTHORIZED-BY-ORG — the policy is an INPUT, not a trust anchor
  * (mirroring federation.js's verified-vs-accepted discipline). `valid: true`
  * means the members are internally consistent with the `policy` and
@@ -75,6 +84,23 @@ export function completedSignoffHash(signoff) {
     return crypto.createHash('sha256')
         .update(`${SIGNOFF_CHAIN_PROFILE}\0`, 'utf8')
         .update(canonicalize(signoff), 'utf8').digest('hex');
+}
+/**
+ * Whether a signed Authorization Context is an approval: it says exactly
+ * `approved`, or it predates typed decisions and carries no decision at all.
+ * The caller verifies the signature separately.
+ */
+export function isApprovalContext(context) {
+    if (context === null || typeof context !== 'object' || Array.isArray(context))
+        return false;
+    const { decision } = context;
+    return decision === undefined || decision === 'approved';
+}
+/** Either no context carries `field`, or all of them carry one non-empty value. */
+function sharedByAllContexts(contexts, field) {
+    const values = contexts.map((context) => context?.[field]);
+    return values.every((value) => value === undefined)
+        || (typeof values[0] === 'string' && values[0].length > 0 && values.every((value) => value === values[0]));
 }
 function rosterSlotKey(role, approver) {
     return JSON.stringify([role, approver]);
@@ -137,6 +163,9 @@ export function verifyQuorum(quorum, opts = {}) {
     const checks = {
         all_signatures_valid: false, // every member's device assertion verifies
         action_binding: false, // every member signed the SAME quorum action_hash
+        decisions_approved: false, // every member's signed decision is an approval
+        authorization_instance_shared: false, // members that name a ceremony all name the same one
+        audience_shared: false, // members that name a relying party all name the same one
         distinct_humans: false, // no human fills two slots (separation of duties)
         distinct_keys: false, // no single device key fills two slots
         initiator_excluded: false, // the action's initiator is not one of the approvers (SoD)
@@ -214,9 +243,23 @@ export function verifyQuorum(quorum, opts = {}) {
         }
         checks.all_signatures_valid = allSigsValid;
         checks.action_binding = allBound;
-        // Only members whose assertion verified AND is bound count toward the quorum.
+        // 2b. What the members signed: every one an approval, and all of the same
+        //     ceremony and for the same relying party wherever one of them names it.
+        const contexts = members.map((m) => m?.signoff?.context);
+        checks.decisions_approved = contexts.every((context) => isApprovalContext(context));
+        checks.authorization_instance_shared = sharedByAllContexts(contexts, 'authorization_instance');
+        checks.audience_shared = sharedByAllContexts(contexts, 'audience');
+        if (!checks.decisions_approved)
+            reason = 'quorum_decision_not_approved';
+        else if (!checks.authorization_instance_shared)
+            reason = 'quorum_authorization_instance_mismatch';
+        else if (!checks.audience_shared)
+            reason = 'quorum_audience_mismatch';
+        // Only members whose assertion verified, is bound AND approves count toward the quorum.
         const counted = members
-            .map((m, i) => ({ m, i, ok: memberResults[i].valid && m?.signoff?.context?.action_hash === actionHash }))
+            .map((m, i) => ({ m, i, ok: memberResults[i].valid
+                && m?.signoff?.context?.action_hash === actionHash
+                && isApprovalContext(m?.signoff?.context) }))
             .filter((x) => x.ok);
         // The signature algorithm of each counted member, read from the ENROLLED
         // KEY itself, never from a label anywhere in the quorum document.
@@ -292,7 +335,7 @@ export function verifyQuorum(quorum, opts = {}) {
                 && missing.length === 0
                 && !unrecognized;
             if (!checks.required_algorithms_satisfied) {
-                reason = unrecognized
+                reason ??= unrecognized
                     ? 'required_algorithms_unrecognized_credential'
                     : missing.length > 0
                         ? `required_algorithms_missing:${missing.join(',')}`
@@ -354,6 +397,9 @@ export function verifyQuorum(quorum, opts = {}) {
     }
     const valid = checks.all_signatures_valid
         && checks.action_binding
+        && checks.decisions_approved
+        && checks.authorization_instance_shared
+        && checks.audience_shared
         && checks.distinct_humans
         && checks.distinct_keys
         && checks.initiator_excluded
@@ -363,8 +409,8 @@ export function verifyQuorum(quorum, opts = {}) {
         && checks.chain_linked
         && checks.within_window
         && checks.required_algorithms_satisfied;
-    // `reason` is present only when a hybrid predicate named the failure, so the
-    // single-algorithm result shape is unchanged for every existing caller.
+    // `reason` names a refusal the checks alone do not explain: a pinned policy, the
+    // members' decisions, ceremony or audience, or the hybrid predicate.
     return reason === null
         ? { valid, checks, members: memberResults }
         : { valid, checks, members: memberResults, reason };

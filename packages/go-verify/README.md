@@ -50,7 +50,12 @@ source-compatible. Relying parties that pin browser origins use
 For an externally required quorum floor, use
 `VerifyQuorumWithPolicy(quorum, rpID, allowedOrigins, expectedPolicy)`. It compares
 the complete policy with the relying party's trusted pin before verification;
-the unpinned APIs establish internal consistency only. Strong ordered policies
+the unpinned APIs establish internal consistency only. Every member must be an
+approval: its signed context says exactly `approved`, or predates typed decisions
+and carries none. One member with any other decision makes the whole document
+invalid (`Reason: "quorum_decision_not_approved"`), even when enough others
+approved. Members that name an `authorization_instance` or `audience` must all
+name the same one. Strong ordered policies
 now require `ordered_chain_profile: "EP-QUORUM-SIGNOFF-CHAIN-v1"` and signed
 `prev_signoff_hash` links to completed predecessor proofs. Legacy
 `prev_context_hash` chains are refused by this profile. They cannot be upgraded

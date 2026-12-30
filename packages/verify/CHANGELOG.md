@@ -5,6 +5,32 @@ This package follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Security: every member of a quorum must be an approval
+
+- `verifyQuorum` reads what each member signed. A context must say exactly
+  `decision: "approved"`, or carry no decision at all (contexts older than typed
+  decisions). Any other value makes the whole document invalid with
+  `checks.decisions_approved: false` and `reason: "quorum_decision_not_approved"`,
+  and that member fills no seat in `threshold_met`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `verifyAuthorizationChain` and of
+  `createAuthorizationChainEvaluator` follows, and names the reason. In the
+  `ep-receipt` leg of the current evaluator, a signed denial that stands beside
+  enough approvals no longer adds a distinct subject.
+- `evaluateReliance` judges the quorum document as presented instead of leaving
+  out members that did not approve, and adds the reason to its refusal.
+- `verifyProvenanceOffline` and `verifyProvenanceOfflineV2` take the human
+  signoff, the approvers a delegation may hang on, and the root's time limit
+  only from contexts that somebody signed and that approve.
+- The command line prints the reason of a refused quorum.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
 ### Security: presented fields are type-checked before they are decoded
 
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`

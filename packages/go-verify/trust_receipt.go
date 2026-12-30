@@ -152,7 +152,13 @@ func trustReceiptCanonicalProfileOK(receipt map[string]any) bool {
 	return true
 }
 
+// contextAuthorizes reports whether a signed Authorization Context is an
+// approval: it says exactly "approved", or it predates typed decisions and
+// carries none. A signature over any other decision is not an approval.
 func contextAuthorizes(ctx map[string]any) bool {
+	if ctx == nil {
+		return false
+	}
 	decision, present := ctx["decision"]
 	if !present {
 		return true

@@ -87,6 +87,15 @@ test('CLI is fail-closed across every EP-QUORUM-v1 vector', () => {
   }
 });
 
+test('CLI names the reason when a quorum member did not approve', () => {
+  const quorum = structuredClone(vectors.vectors.find((v) => v.expect.valid === true).quorum);
+  quorum.members[0].signoff.context.decision = 'denied';
+  const r = runCli(quorum, QUORUM_TRUST);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /decisions_approved/);
+  assert.match(r.out, /reason: quorum_decision_not_approved/);
+});
+
 test('CLI refuses a WebAuthn quorum when relying-party pins are omitted', () => {
   const ok = vectors.vectors.find((v) => v.id === 'accept_ordered_3of3');
   const r = runCli(ok.quorum);

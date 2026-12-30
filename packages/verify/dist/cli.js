@@ -685,8 +685,8 @@ for (const file of files) {
             console.log(`  ${m.valid ? '✓' : '✕'} signer${m.role ? ` [${m.role}]` : ''} ${m.approver || ''}`.trimEnd());
         }
     }
-    if (!ok && result.error)
-        console.log(`  reason: ${result.error}`);
+    if (!ok && (result.error || result.reason))
+        console.log(`  reason: ${result.error || result.reason}`);
     if (kind === 'bundle' && typeof result.verified === 'number') {
         console.log(`  ${result.verified}/${result.total} documents verified`);
     }

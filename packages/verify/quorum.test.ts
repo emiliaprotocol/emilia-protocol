@@ -223,3 +223,77 @@ test('EP-QUORUM-v1: roster fields containing separators cannot alias another sea
   assert.equal(valid, false);
   assert.equal(checks.roles_admitted, false);
 });
+
+// ── What the members signed ─────────────────────────────────────────────────
+// A device signs whatever its person answered, so every quorum below carries
+// genuine signatures of distinct people over one action, admitted by the policy.
+// Only the signed text decides whether those people approved.
+function signedQuorum(extras, required = extras.length) {
+  const members = extras.map((extra, index) => {
+    const key = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const seat = index + 1;
+    const context = { ...ctx(`ep:approver:p${seat}`, 'ent_agent_7', `2026-06-11T00:0${seat}:00.000Z`, `n${seat}`), ...extra };
+    return { role: `r${seat}`, approver_public_key: spkiB64u(key.publicKey), signoff: mintSignoff(context, key.privateKey) };
+  });
+  return {
+    '@type': 'ep.quorum', action_hash: ACTION_HASH, members,
+    policy: {
+      mode: 'threshold', required, distinct_humans: true, window_sec: 900,
+      approvers: members.map((member) => ({ role: member.role, approver: member.signoff.context.approver })),
+    },
+  };
+}
+const failing = (checks) => Object.keys(checks).filter((name) => !checks[name]);
+
+test('EP-QUORUM-v1: contexts that say approved, or predate typed decisions, make a quorum', () => {
+  for (const extras of [
+    [{ decision: 'approved' }, { decision: 'approved' }],
+    [{}, {}],
+    [{ decision: 'approved' }, {}],
+  ]) {
+    const result = verifyQuorum(signedQuorum(extras), OPTS);
+    assert.deepEqual([result.valid, failing(result.checks)], [true, []], JSON.stringify(extras));
+    assert.equal('reason' in result, false);
+  }
+});
+
+test('EP-QUORUM-v1: two signed refusals are not an approval', () => {
+  const { valid, checks, reason, members } = verifyQuorum(
+    signedQuorum([{ decision: 'denied' }, { decision: 'denied' }]), OPTS);
+  assert.equal(valid, false);
+  assert.equal(reason, 'quorum_decision_not_approved');
+  assert.equal(checks.decisions_approved, false);
+  assert.equal(checks.threshold_met, false, 'a refusal fills no seat');
+  // The signatures are genuine: the document is refused for what they say.
+  assert.equal(checks.all_signatures_valid, true);
+  assert.deepEqual(members.map((member) => member.valid), [true, true]);
+});
+
+test('EP-QUORUM-v1: one member that did not approve invalidates a document with enough approvals', () => {
+  for (const decision of ['denied', 'rejected', 'Approved', 'approved ', 'yes', '', null, true, 1, ['approved'], { value: 'approved' }]) {
+    const result = verifyQuorum(signedQuorum([{ decision: 'approved' }, { decision: 'approved' }, { decision }], 2), OPTS);
+    assert.deepEqual([result.valid, failing(result.checks), result.reason],
+      [false, ['decisions_approved'], 'quorum_decision_not_approved'], JSON.stringify(decision));
+  }
+});
+
+for (const [field, check, reason] of [
+  ['authorization_instance', 'authorization_instance_shared', 'quorum_authorization_instance_mismatch'],
+  ['audience', 'audience_shared', 'quorum_audience_mismatch'],
+]) {
+  test(`EP-QUORUM-v1: members that name an ${field} all name the same one`, () => {
+    const verify = (first, second) => {
+      const result = verifyQuorum(signedQuorum([{ decision: 'approved', ...first }, { decision: 'approved', ...second }]), OPTS);
+      return [result.valid, failing(result.checks), result.reason];
+    };
+    assert.deepEqual(verify({ [field]: 'one' }, { [field]: 'one' }), [true, [], undefined]);
+    for (const [first, second] of [
+      [{ [field]: 'one' }, { [field]: 'two' }],
+      [{ [field]: 'one' }, {}],
+      [{}, { [field]: 'one' }],
+      [{ [field]: '' }, { [field]: '' }],
+      [{ [field]: null }, { [field]: null }],
+      [{ [field]: ['one'] }, { [field]: ['one'] }],
+    ]) assert.deepEqual(verify(first, second), [false, [check], reason], JSON.stringify([first, second]));
+  });
+}

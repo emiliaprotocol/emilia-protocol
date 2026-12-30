@@ -132,8 +132,29 @@ func verifyWebAuthnSignoff(signoff map[string]any, approverPubKeyB64u string, rp
 type QuorumResult struct {
 	Valid  bool            `json:"valid"`
 	Checks map[string]bool `json:"checks"`
-	// Reason names the first policy-level refusal (mirrors quorum.ts `reason`).
+	// Reason names a refusal the checks alone do not explain (mirrors quorum.ts `reason`).
 	Reason string `json:"reason,omitempty"`
+}
+
+// sharedByAllContexts reports whether no context carries field, or all of them
+// carry one non-empty string.
+func sharedByAllContexts(contexts []map[string]any, field string) bool {
+	carried := []any{}
+	for _, context := range contexts {
+		if value, present := context[field]; present {
+			carried = append(carried, value)
+		}
+	}
+	if len(carried) == 0 {
+		return true
+	}
+	first, _ := carried[0].(string)
+	for _, value := range carried {
+		if text, isString := value.(string); !isString || text != first {
+			return false
+		}
+	}
+	return first != "" && len(carried) == len(contexts)
 }
 
 func parseMillis(ts string) (int64, bool) {
@@ -171,7 +192,8 @@ func VerifyQuorumWithPolicy(quorum map[string]any, rpID string, allowedOrigins [
 
 func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string) QuorumResult {
 	checks := map[string]bool{
-		"all_signatures_valid": false, "action_binding": false, "distinct_humans": false,
+		"all_signatures_valid": false, "action_binding": false, "decisions_approved": false,
+		"authorization_instance_shared": false, "audience_shared": false, "distinct_humans": false,
 		"distinct_keys": false, "initiator_excluded": false, "roles_admitted": false,
 		"threshold_met": false, "order_satisfied": false, "chain_linked": false,
 		"within_window": false, "required_algorithms_satisfied": false,
@@ -263,13 +285,36 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 	checks["all_signatures_valid"] = allSigs
 	checks["action_binding"] = allBound
 
+	// What the members signed: every one an approval, and all of the same
+	// ceremony and for the same relying party wherever one of them names it.
+	contexts := make([]map[string]any, len(members))
+	allApproved := true
+	for i, m := range members {
+		contexts[i] = ctxOf(m)
+		if !contextAuthorizes(contexts[i]) {
+			allApproved = false
+		}
+	}
+	checks["decisions_approved"] = allApproved
+	checks["authorization_instance_shared"] = sharedByAllContexts(contexts, "authorization_instance")
+	checks["audience_shared"] = sharedByAllContexts(contexts, "audience")
+	reason := ""
+	switch {
+	case !checks["decisions_approved"]:
+		reason = "quorum_decision_not_approved"
+	case !checks["authorization_instance_shared"]:
+		reason = "quorum_authorization_instance_mismatch"
+	case !checks["audience_shared"]:
+		reason = "quorum_audience_mismatch"
+	}
+
 	type idxMember struct {
 		i int
 		m map[string]any
 	}
 	counted := []idxMember{}
 	for i, m := range members {
-		if memberValid[i] && getStr(ctxOf(m), "action_hash") == actionHash {
+		if memberValid[i] && contextAuthorizes(contexts[i]) && getStr(contexts[i], "action_hash") == actionHash {
 			counted = append(counted, idxMember{i, m})
 		}
 	}
@@ -399,7 +444,6 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 		checks["within_window"] = ok && float64(mx-mn) <= windowSec*1000
 	}
 
-	reason := ""
 	if requiredAlgorithms == nil {
 		checks["required_algorithms_satisfied"] = true // policy absent: not applicable
 	} else {
@@ -429,7 +473,7 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 			}
 		}
 		checks["required_algorithms_satisfied"] = len(counted) > 0 && len(algsByApprover) > 0 && len(missing) == 0 && !unrecognized
-		if !checks["required_algorithms_satisfied"] {
+		if !checks["required_algorithms_satisfied"] && reason == "" {
 			switch {
 			case unrecognized:
 				reason = "required_algorithms_unrecognized_credential"
@@ -441,7 +485,8 @@ func verifyQuorum(quorum map[string]any, rpID string, allowedOrigins ...[]string
 		}
 	}
 
-	valid := checks["all_signatures_valid"] && checks["action_binding"] && checks["distinct_humans"] &&
+	valid := checks["all_signatures_valid"] && checks["action_binding"] && checks["decisions_approved"] &&
+		checks["authorization_instance_shared"] && checks["audience_shared"] && checks["distinct_humans"] &&
 		checks["distinct_keys"] && checks["initiator_excluded"] && checks["roles_admitted"] &&
 		checks["threshold_met"] && checks["order_satisfied"] && checks["chain_linked"] &&
 		checks["within_window"] && checks["required_algorithms_satisfied"]

@@ -1,6 +1,28 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+### Security: every member of a quorum must be an approval
+
+- `verify_quorum` reads what each member signed. A context must say exactly
+  `decision: "approved"`, or carry no decision at all (contexts older than typed
+  decisions). Any other value makes the whole document invalid:
+  `checks["decisions_approved"]` is false and `reason` is
+  `quorum_decision_not_approved`.
+- If any member's context carries `authorization_instance` or `audience`, all
+  members must carry the same non-empty string. The new checks are
+  `authorization_instance_shared` and `audience_shared`; the reasons are
+  `quorum_authorization_instance_mismatch` and `quorum_audience_mismatch`.
+- The `ep-quorum` leg of `verify_authorization_chain` follows.
+- `verify_provenance_offline` takes the human signoff, the approvers a
+  delegation may hang on, and the root's time limit only from contexts that
+  somebody signed and that approve.
+
+What to change: leave signed denials out of the `members` of a quorum document
+and keep them as separate evidence. If your contexts name an instance or an
+audience, give every member of one quorum the same one.
+
 ## 2.9.0 (2026-10-04)
 
 ### Added

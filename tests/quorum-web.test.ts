@@ -133,6 +133,52 @@ describe.each([
   });
 });
 
+// The signed text decides whether a member approved. The browser twin and the
+// package must give the same verdict, the same failing check and the same reason.
+describe.each([
+  ['browser', verifyQuorum],
+  ['node', verifyNodeQuorum],
+])('%s reads what every member signed', (_name, verify) => {
+  const APPROVED = { decision: 'approved' };
+  const policy = { mode: 'threshold', required: 2, approvers: ROSTER.map((r) => ({ role: r.role, approver: r.approver })), distinct_humans: true, window_sec: 900 };
+  const judge = async (...extras) => {
+    ACTION = 'a'.repeat(64);
+    const members = await Promise.all(extras.map(async (extra, i) => (
+      { ...await signSim({ ...ctx(ROSTER[i], i), ...extra }), role: ROSTER[i].role })));
+    const { valid, checks, reason } = await verify(quorum(members, policy), { rpId: HOST });
+    return [valid, Object.keys(checks).filter((name) => !checks[name]), reason];
+  };
+
+  it.each([
+    ['say approved', APPROVED, APPROVED],
+    ['predate typed decisions', {}, {}],
+    ['name one ceremony and one audience', { ...APPROVED, authorization_instance: 'i1', audience: 'https://a.example' }, { ...APPROVED, authorization_instance: 'i1', audience: 'https://a.example' }],
+  ])('accepts members that %s', async (_case, first, second) => {
+    expect(await judge(first, second)).toEqual([true, [], undefined]);
+  });
+
+  it.each(['denied', 'rejected', 'APPROVED', '', null, true])('refuses a document with a third member that answered %j', async (decision) => {
+    expect(await judge(APPROVED, APPROVED, { decision })).toEqual([false, ['decisions_approved'], 'quorum_decision_not_approved']);
+  });
+
+  it('counts no refusal toward the threshold', async () => {
+    const [valid, failing, reason] = await judge({ decision: 'denied' }, { decision: 'denied' });
+    expect([valid, reason]).toEqual([false, 'quorum_decision_not_approved']);
+    expect(failing).toContain('threshold_met');
+    expect(failing).not.toContain('all_signatures_valid');
+  });
+
+  it.each([
+    ['authorization_instance', 'authorization_instance_shared', 'quorum_authorization_instance_mismatch'],
+    ['audience', 'audience_shared', 'quorum_audience_mismatch'],
+  ])('refuses members that do not share one %s', async (field, check, reason) => {
+    for (const [first, second] of [['one', 'two'], ['one', undefined], [undefined, 'one'], ['', ''], [null, null]]) {
+      const extra = (value) => (value === undefined ? APPROVED : { ...APPROVED, [field]: value });
+      expect(await judge(extra(first), extra(second))).toEqual([false, [check], reason]);
+    }
+  });
+});
+
 describe('lib/quorum-web.js — EP-QUORUM-v1 (Web Crypto)', () => {
   it('authorizes a genuine ordered 3-of-3 quorum (every check passes)', async () => {
     ACTION = Array.from(await sha(utf8(canon({ a: 'release', amt: 40000000 }))), (x) => x.toString(16).padStart(2, '0')).join('');
