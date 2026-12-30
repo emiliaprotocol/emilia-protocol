@@ -16,7 +16,7 @@ import { getRpConfig } from '../webauthn.js';
 import { epProblem } from '../errors.js';
 import { getGuardedClient } from '../write-guard.js';
 import { domainShows, passkeyRecord, proofRecordValue } from '../standing/domain.js';
-import { call, hostedDirectory, read, Refusal } from '../standing/service.js';
+import { call, callIfThere, hostedDirectory, read, Refusal } from '../standing/service.js';
 import { EXCHANGE_ACTIONS, type Fields, type VouchedBy } from './instruction.js';
 
 export const random = () => crypto.randomBytes(32).toString('base64url');
@@ -114,10 +114,11 @@ export async function endPasskey(company: string, id: unknown): Promise<{ ended:
   const [passkey] = typeof id === 'string' ? await noted(company, stored(company).eq('credential_id', id)) : [];
   if (!passkey) throw new Refusal('passkey_not_found');
   if (!passkey.ended_at) {
-    await read(db().from('audit_events').insert({
+    // The database ends it and writes that down. Before migration 20261230130000 the note is all there is.
+    await callIfThere('end_company_passkey', { p_organization_id: company, p_credential_id: passkey.credential_id }, () => read(db().from('audit_events').insert({
       event_type: ENDED, actor_id: company, actor_type: 'principal', target_type: 'passkey', target_id: passkey.credential_id, action: 'ended', before_state: null,
       after_state: { organization_id: company, subject_ref: passkey.subject_ref },
-    }));
+    })));
   }
   return { ended: true };
 }
@@ -252,7 +253,9 @@ export async function register(token: unknown, response: any, confirmation?: unk
     event_type: VOUCHED, actor_id: invite.organization_id, actor_type: 'principal', target_type: 'passkey', target_id: id, action: 'vouched', before_state: null,
     after_state: { organization_id: invite.organization_id, subject_ref: invite.subject_ref, token_hash: invite.token_hash, ...behind },
   }));
-  await call('register_company_passkey', { p_token_hash: invite.token_hash, p_credential_id: id, p_public_key: Buffer.from(publicKey).toString('base64url'), p_counter: counter });
+  // The database holds the rule as well, under a name of its own, once migration 20261230130000 is applied.
+  const stored = { p_token_hash: invite.token_hash, p_credential_id: id, p_public_key: Buffer.from(publicKey).toString('base64url'), p_counter: counter };
+  await callIfThere('register_company_passkey_confirmed', stored, () => call('register_company_passkey', stored));
   return { registered: true };
 }
 

@@ -6229,8 +6229,9 @@ paths:
                     type: string
                     enum: [own_passkey, colleague, before_directory, enrollment_key]
                   counts_from:
-                    type: [string, 'null']
+                    type: string
                     format: date-time
+                    nullable: true
                     description: From when the passkey counts. Null when it counts now
         '400':
           description: Attestation invalid or unsupported key type

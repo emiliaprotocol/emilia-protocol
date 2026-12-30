@@ -24,8 +24,12 @@
     "20260930090000"
   ],
   "retroactive_pending_versions": [],
-  "forward_pending_versions": [],
-  "deployment_sequence": [],
+  "forward_pending_versions": [
+    "20261230130000"
+  ],
+  "deployment_sequence": [
+    "20261230130000"
+  ],
   "requires_include_all": false,
   "remote_versions": [
     "001",
@@ -506,6 +510,7 @@
     "20261230090000_release_lock_function_repairs.sql": "ed1d6a2d54d8c571aa2dfe3a6d9e14111f42843d1098f2bc084a509f9acdca65",
     "20261230100000_protocol_event_types_of_every_command.sql": "8b2e1aed40b782313cb4d5bfd3a5befd25702ef1204caaeaf06e686fc3ea8096",
     "20261230113000_policy_rollout_decimal_rules.sql": "97588dd45f4c540d404ca78a6b0b89e26dbdd1747c12ae737b7056d41cc2212b",
-    "20261230120000_entity_id_not_a_row_id.sql": "437e12f6147cad3cb87093d9da76e425b5b5fadb1b8adb961db86a404d897382"
+    "20261230120000_entity_id_not_a_row_id.sql": "437e12f6147cad3cb87093d9da76e425b5b5fadb1b8adb961db86a404d897382",
+    "20261230130000_passkey_confirmation.sql": "5e760961a6e07dddcad39f5ddb3e6a62a201552d6ef5b5b06c44602e9428a16b"
   }
 }

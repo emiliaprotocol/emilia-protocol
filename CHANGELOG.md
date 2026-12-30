@@ -715,6 +715,9 @@ Historical entries below retain the labels used when they were written.
   (`approver.passkey.removed`).
 - A device keeps its older passkey when it makes a new one, so the older one is there
   to confirm it. Only a passkey of Class A can sign an approval.
+- The migration `20261230130000_passkey_confirmation` holds these rules in the
+  database as well, for approvers and for the exchange. The service holds them
+  without the migration too.
 - What to change: nothing in your agents or keys. Have the approver's passkey at
   hand when you enroll another one for them. If your own program enrolls passkeys,
   handle the new answer.

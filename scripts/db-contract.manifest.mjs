@@ -591,7 +591,7 @@ export const contract = {
         'open_company_account', 'company_keys', 'replace_company_key', 'add_company_directory',
         'connect_company_directory', 'grant_company_authority', 'grant_company_agent',
         'end_company_authority', 'create_company_link', 'accept_company_link', 'end_company_link',
-        'set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey',
+        'set_exchange_terms', 'end_exchange_terms', 'add_exchange_agent', 'invite_company_passkey', 'register_company_passkey', 'register_company_passkey_confirmed', 'end_company_passkey',
         'ask_exchange_approval', 'answer_exchange_approval', 'exchange_job_taken', 'clear_exchange_job', 'report_exchange_job', 'release_exchange_job',
         'exchange_order_state', 'open_exchange_orders', 'offer_exchange_order', 'accept_exchange_order', 'close_exchange_order', 'accept_exchange_commitment', 'release_exchange_commitment', 'exchange_freed_before',
         'clearing_join', 'clearing_arrive', 'clearing_badge', 'clearing_company', 'clearing_keep', 'clearing_list', 'clearing_take_back', 'clearing_find', 'clearing_count', 'clearing_desk',
