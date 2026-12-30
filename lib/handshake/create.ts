@@ -275,6 +275,52 @@ export async function initiateHandshake({
   return result;
 }
 
+/** What _handleInitiateHandshake returns to protocolWrite(). */
+interface InitiateHandlerResult {
+  result: InitiateHandshakeResult;
+  aggregateId: string;
+  _protocolEventWritten?: boolean;
+  _skipProtocolEvent?: boolean;
+}
+
+/** The answer for a handshake that an earlier request of the same caller opened with the same key. */
+async function findEarlierHandshake(supabase: any, storedKey: string): Promise<InitiateHandlerResult | null> {
+  const { data: existing, error: idempError } = await supabase
+    .from('handshakes')
+    .select('*')
+    .eq('idempotency_key', storedKey)
+    .maybeSingle();
+
+  if (idempError) {
+    throw new HandshakeError(`Idempotency lookup failed: ${idempError.message}`, 500, 'DB_ERROR');
+  }
+  if (!existing) return null;
+
+  // Fetch associated parties and binding for the existing handshake
+  const [partiesRes, bindingRes] = await Promise.all([
+    supabase.from('handshake_parties').select('*').eq('handshake_id', existing.handshake_id),
+    supabase.from('handshake_bindings').select('*').eq('handshake_id', existing.handshake_id).maybeSingle(),
+  ]);
+
+  return {
+    result: {
+      handshake_id: existing.handshake_id,
+      mode: existing.mode,
+      policy_id: existing.policy_id,
+      policy_version: existing.policy_version,
+      policy_version_number: existing.policy_version_number ?? null,
+      action_hash: existing.action_hash ?? null,
+      policy_hash: existing.policy_hash ?? null,
+      status: existing.status,
+      parties: partiesRes.data || [],
+      binding: bindingRes.data || null,
+      idempotent: true,
+    },
+    aggregateId: existing.handshake_id,
+    _skipProtocolEvent: true, // Nothing was created, so nothing is recorded
+  };
+}
+
 /**
  * Internal protocol-write handler for initiate_handshake commands.
  * Called by protocolWrite() — not intended for direct use.
@@ -286,12 +332,7 @@ export async function initiateHandshake({
  * @returns {Promise<{ result: InitiateHandshakeResult, aggregateId: string, _protocolEventWritten?: boolean }>}
  * @throws {HandshakeError} DB_ERROR on database failures
  */
-export async function _handleInitiateHandshake(command: { actor: ActorRef; input: InitiateCommandInput }): Promise<{
-  result: InitiateHandshakeResult;
-  aggregateId: string;
-  _protocolEventWritten?: boolean;
-  _skipProtocolEvent?: boolean;
-}> {
+export async function _handleInitiateHandshake(command: { actor: ActorRef; input: InitiateCommandInput }): Promise<InitiateHandlerResult> {
   const {
     mode, policy_id, policy_version, interaction_id,
     parties, payload_hash, nonce, expires_at, metadata,
@@ -301,42 +342,17 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
 
   const supabase = getServiceClient();
 
+  // Resolve actor reference for the idempotency key and for event recording
+  const { resolveActorRef } = await import('@/lib/actor.js');
+  const actorRef = resolveActorRef(command.actor);
+
   // Idempotency check: if an idempotency_key is provided, return existing handshake
-  // instead of creating a duplicate (Critical Finding 4).
-  if (idempotency_key) {
-    const { data: existing, error: idempError } = await supabase
-      .from('handshakes')
-      .select('*')
-      .eq('idempotency_key', idempotency_key)
-      .maybeSingle();
-
-    if (idempError) {
-      throw new HandshakeError(`Idempotency lookup failed: ${idempError.message}`, 500, 'DB_ERROR');
-    }
-
-    if (existing) {
-      // Fetch associated parties and binding for the existing handshake
-      const [partiesRes, bindingRes] = await Promise.all([
-        supabase.from('handshake_parties').select('*').eq('handshake_id', existing.handshake_id),
-        supabase.from('handshake_bindings').select('*').eq('handshake_id', existing.handshake_id).maybeSingle(),
-      ]);
-
-      return {
-        result: {
-          handshake_id: existing.handshake_id,
-          mode: existing.mode,
-          policy_id: existing.policy_id,
-          policy_version: existing.policy_version,
-          status: existing.status,
-          parties: partiesRes.data || [],
-          binding: bindingRes.data || null,
-          idempotent: true,
-        },
-        aggregateId: existing.handshake_id,
-        _skipProtocolEvent: true, // Nothing was created, so nothing is recorded
-      };
-    }
-  }
+  // instead of creating a duplicate (Critical Finding 4). A key belongs to its
+  // caller: it is stored as a hash over both, so the same key from somebody else
+  // neither finds this handshake nor is in its way.
+  const storedKey = idempotency_key ? sha256(JSON.stringify([actorRef, idempotency_key])) : null;
+  const earlier = storedKey && await findEarlierHandshake(supabase, storedKey);
+  if (earlier) return earlier;
 
   // Compute policy_hash and pin policy_version_number at initiation time.
   // policy_hash: cryptographic snapshot of policy rules — detects in-place mutation.
@@ -408,10 +424,6 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
   const initiatorParty = parties.find((p) => p.role === 'initiator');
   const initiator_entity_ref = initiatorParty ? initiatorParty.entity_ref : null;
 
-  // Resolve actor reference for event recording
-  const { resolveActorRef } = await import('@/lib/actor.js');
-  const actorRef = resolveActorRef(command.actor);
-
   // Single RPC call: handshake + parties + binding + event in one DB roundtrip.
   // This replaces 4 serial REST API calls (~320ms) with 1 (~80ms).
   const { data: rpcResult, error: rpcError } = await supabase.rpc('create_handshake_atomic', {
@@ -426,7 +438,7 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
     p_intent_ref: intent_ref || null,
     p_action_hash: action_hash || null,
     p_policy_hash: policy_hash || null,
-    p_idempotency_key: idempotency_key || null,
+    p_idempotency_key: storedKey,
     p_party_set_hash: party_set_hash,
     p_metadata_json: metadata || {},
     p_parties: parties.map((p) => ({
@@ -479,6 +491,9 @@ export async function _handleInitiateHandshake(command: { actor: ActorRef; input
   });
 
   if (rpcError) {
+    // Another request with the same key was faster. Both get its handshake.
+    const faster = storedKey && rpcError.code === '23505' && await findEarlierHandshake(supabase, storedKey);
+    if (faster) return faster;
     throw new HandshakeError(`Failed to create handshake: ${rpcError.message}`, 500, 'DB_ERROR');
   }
 

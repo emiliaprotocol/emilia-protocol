@@ -114,7 +114,7 @@ await supabase
 
 **Not cached**: Checks and one-time uses run on every call, so a revoked, used or expired commit or handshake is refused. Every request for a commit, also through `/api/trust/gate`, is evaluated again and gets its own commit. A repeated receipt is found in the database. A repeated presentation, dispute or signoff is a conflict while the first one stands. See [Idempotency](../api/COMMANDS.md#idempotency).
 
-**Additional dedup**: Handshake initiation supports an explicit `idempotency_key` parameter. If provided and a handshake with that key already exists, the existing handshake is returned instead of creating a duplicate.
+**Additional dedup**: Handshake initiation supports an explicit `idempotency_key` parameter. If the same caller already opened a handshake with that key, the existing handshake is returned instead of creating a duplicate. The key is stored as a hash over the caller and the key, so callers who happen to use the same key do not meet.
 
 **Properties**:
 - Same cached command + same actor + same input, on the same server within the TTL = same result.

@@ -145,7 +145,7 @@ These are NOT aliases. To know whether a handshake can still be used, ask `hands
 | `outcome` | enum string | Verification result: `accepted`, `rejected`, `partial`, `expired`. **Distinct from `status`**: `outcome` is the result of a verification evaluation; `status` is the handshake lifecycle state. An `accepted` outcome transitions status to `verified`. A `rejected` outcome transitions status to `rejected`. | DB: `handshake_results.outcome`; Code: `verify.js` |
 | `interaction_id` | string or null | Links a handshake to a subject interaction in the calling system. An external correlation ID. | DB: `handshakes.interaction_id`; `CANONICAL_BINDING_FIELDS` |
 | `session_ref` | string or null | An optional session reference on the binding. Tracks which session created the binding. **Not in `CANONICAL_BINDING_FIELDS`** -- informational only, not part of the hash. | DB: `handshake_bindings.session_ref` |
-| `idempotency_key` | string or null | Client-provided key for idempotent handshake initiation. If a handshake with the same key exists, it is returned instead of creating a duplicate. | DB: `handshakes.idempotency_key` |
+| `idempotency_key` | string or null | Client-provided key for idempotent handshake initiation. If the same caller already opened a handshake with this key, that one is returned instead of creating a duplicate. The same key of another caller is another key. | API: `POST /api/handshake` request body; DB: `handshakes.idempotency_key`, as SHA-256 over caller and key |
 | `delegation_id` | string | Identifier for a delegation record (agent acting on behalf of principal). | DB: `delegations.id`; API: `/api/trust/gate` request body |
 
 ### Lifecycle Terms That Are NOT Aliases

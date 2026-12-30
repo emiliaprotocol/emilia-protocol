@@ -199,8 +199,9 @@ create and consume operations improve by ~20ms at p50.
 **Risk**: Retry-happy clients submit the same handshake creation thousands of
 times during a transient failure.
 
-**Mitigation**: Idempotency key with unique index (`uq_handshakes_idempotency_key`).
-The first insert wins; subsequent attempts return the existing handshake. Rate
+**Mitigation**: Idempotency key, stored as a hash over caller and key, with unique
+index (`uq_handshakes_idempotency_key`). The first insert wins; subsequent
+attempts of the same caller return the existing handshake. Rate
 limiting at the ingress layer caps per-entity request volume.
 
 ### 7B. Double Consume

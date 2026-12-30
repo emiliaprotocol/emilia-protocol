@@ -377,7 +377,7 @@ Threat classes reference GOD FILE section 9.1 taxonomy.
 - **Attack description**: 100 concurrent requests attempt to create the same handshake (identical idempotency key) simultaneously.
 - **Expected result**: Exactly 1 handshake created; all callers receive the same `handshake_id`.
 - **Test coverage**: `concurrency-warfare.test.js` line 442 -- "100 concurrent creates with same idempotency_key -> exactly 1 handshake created"; line 476 -- "all successful callers receive identical handshake_id"; line 503 -- "no duplicate rows exist after storm"
-- **Code mitigation**: DB unique constraint on `handshakes.idempotency_key` (23505); `lib/protocol-write.js` idempotency cache
+- **Code mitigation**: DB unique constraint on `handshakes.idempotency_key` (23505), which holds a hash over the caller and the key; `lib/handshake/create.js` returns the caller's earlier handshake
 
 ### RT-043: Revoke/consume race
 

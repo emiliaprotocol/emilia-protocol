@@ -3252,9 +3252,10 @@ paths:
                 idempotency_key:
                   type: string
                   description: |
-                    A second request with the same key returns the first handshake instead of
-                    creating another. Use a value that cannot occur twice, such as a random
-                    UUID.
+                    Makes it safe to send the request again: a second request of the same caller
+                    with the same key returns the first handshake instead of creating another.
+                    Use a new value for every new handshake. The same key of another caller is
+                    another key.
       responses:
         '201':
           description: Handshake initiated
@@ -12567,10 +12568,9 @@ components:
     HandshakeResponse:
       type: object
       description: |
-        A new handshake. When `idempotent` is true it is the first one with this
-        `idempotency_key`, and `policy_version_number`, `action_hash` and `policy_hash`
-        are left out: read them with `GET /api/handshake/{handshakeId}`.
-      required: [handshake_id, mode, policy_id, policy_version, status, parties, binding]
+        A new handshake. When `idempotent` is true it is the one that the caller opened
+        first with this `idempotency_key`, as it is now, with everything `/verify` needs.
+      required: [handshake_id, mode, policy_id, policy_version, policy_version_number, action_hash, policy_hash, status, parties, binding]
       properties:
         handshake_id:
           type: string
@@ -12644,6 +12644,7 @@ components:
         idempotency_key:
           type: string
           nullable: true
+          description: A hash over the caller and the key that it sent
         initiated_at:
           type: string
           format: date-time

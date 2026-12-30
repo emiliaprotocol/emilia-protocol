@@ -139,7 +139,7 @@ Initiate a new handshake.
 | `resource_ref` | string | No | Target resource reference |
 | `intent_ref` | string | No | Intent reference |
 | `binding_ttl_ms` | number | No | Binding TTL in ms (default 600s, clamped to 60s--1800s) |
-| `idempotency_key` | string | No | Client-provided dedup key. Use a random value, such as a UUID |
+| `idempotency_key` | string | No | Client-provided dedup key, a new one for every new handshake. It belongs to the caller: a repeat with the same key returns the caller's own handshake, with everything `verify` needs and `idempotent: true`. The handshake record shows a hash of the key |
 
 **Party object**:
 

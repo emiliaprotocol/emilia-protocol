@@ -166,6 +166,6 @@ This document catalogs how EP behaves when components fail. The governing princi
 6. Unique constraint on `handshake_consumptions` provides a secondary guard.
 
 **Idempotency race**:
-- If two concurrent `initiateHandshake()` calls use the same `idempotency_key`, the database unique constraint on `idempotency_key` prevents duplicate handshake creation. One succeeds; the other receives the existing handshake with `idempotent: true`.
+- If two concurrent `initiateHandshake()` calls of one caller use the same `idempotency_key`, the database unique constraint on `idempotency_key` prevents duplicate handshake creation. One succeeds; the other receives the existing handshake with `idempotent: true`.
 
 **Rationale**: Application-level locks (mutexes, advisory locks) are fragile under horizontal scaling. Database constraints are atomic and survive process crashes. EP relies on the database as the serialization point for all trust-bearing state transitions.

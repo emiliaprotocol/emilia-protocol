@@ -222,12 +222,8 @@ async function issuer() {
   return { key_id, privateKey };
 }
 
-/**
- * A handshake that an initiator opened, with the bodies of its next requests.
- * With rules for a signoff, the other party responds and has to approve.
- */
-async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, signoff?: Record<string, unknown>) {
-  const [by, other, issued] = [await caller('initiator'), await caller('other'), await issuer()];
+/** A policy that asks every party for an approved claim, and for a signoff if there are rules for one. */
+async function policyFor(signoff?: Record<string, unknown>): Promise<string> {
   const required = { required_claims: ['authorized_signer'], minimum_assurance: 'medium' };
   const [{ policy_id }] = await sql(
     `INSERT INTO handshake_policies (policy_key, version, name, mode, rules) VALUES ($1, 1, 'test', $2, $3) RETURNING policy_id`,
@@ -238,6 +234,16 @@ async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, sig
       ...(signoff ? { accountable_signoff: signoff } : {}),
     }],
   );
+  return policy_id;
+}
+
+/**
+ * A handshake that an initiator opened, with the bodies of its next requests.
+ * With rules for a signoff, the other party responds and has to approve.
+ */
+async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, signoff?: Record<string, unknown>) {
+  const [by, other, issued] = [await caller('initiator'), await caller('other'), await issuer()];
+  const policy_id = await policyFor(signoff);
   const started = await post(initiate, {
     mode: signoff ? 'mutual' : 'basic', policy_id, payload, action_type: 'transact',
     parties: [
@@ -269,6 +275,50 @@ async function handshake(payload: Record<string, unknown> = PRIVATE_PAYLOAD, sig
     check: (body: Record<string, unknown> = question) => post(checkHandshake, body, by, { handshakeId: id }),
   };
 }
+
+suite('the idempotency key of a handshake', () => {
+  const open = (policy_id: string, by: Caller, idempotency_key: string) => post(initiate, {
+    mode: 'basic', policy_id, payload: PRIVATE_PAYLOAD, action_type: 'transact', idempotency_key,
+    parties: [{ role: 'initiator', entity_ref: by.entity_id }, { role: 'verifier', entity_ref: 'any-verifier' }],
+  }, by);
+
+  it('belongs to the caller: the same key of somebody else is another key', async () => {
+    const [policy_id, first, second] = [await policyFor(), await caller('company'), await caller('company')];
+    const key = `order-${crypto.randomInt(1e6)}`;
+    const [ofFirst, ofSecond] = [await open(policy_id, first, key), await open(policy_id, second, key)];
+
+    expect([ofFirst.http, ofSecond.http]).toEqual([201, 201]);
+    expect(ofSecond.handshake_id).not.toBe(ofFirst.handshake_id);
+    expect(JSON.stringify(ofSecond)).not.toContain(first.entity_id);
+    expect(JSON.stringify(ofSecond)).not.toContain(ofFirst.binding.nonce);
+    for (const [by, answer] of [[first, ofFirst], [second, ofSecond]] as const) {
+      expect(await open(policy_id, by, key)).toMatchObject({ http: 201, idempotent: true, handshake_id: answer.handshake_id });
+    }
+  });
+
+  it('gives a repeated request all it needs to go on', async () => {
+    const [policy_id, by] = [await policyFor(), await caller('company')];
+    const first = await open(policy_id, by, 'one');
+    const again = await open(policy_id, by, 'one');
+    for (const field of ['handshake_id', 'mode', 'policy_id', 'policy_version_number', 'status', 'action_hash', 'policy_hash']) {
+      expect([field, again[field]]).toEqual([field, first[field]]);
+      expect(first[field]).toBeTruthy();
+    }
+    expect(again.binding).toMatchObject({ nonce: first.binding.nonce, binding_hash: first.binding.binding_hash });
+    expect(await events('initiate_handshake', first.handshake_id)).toHaveLength(1);
+  });
+
+  it('opens one handshake for requests that arrive at once, whatever the length of the key', async () => {
+    const [policy_id, by] = [await policyFor(), await caller('company')];
+    const key = crypto.randomBytes(8192).toString('base64');
+    const answers = await Promise.all(Array.from({ length: 6 }, () => open(policy_id, by, key)));
+    expect(answers.map((answer) => answer.http)).toEqual(Array(6).fill(201));
+    expect(new Set(answers.map((answer) => answer.handshake_id)).size).toBe(1);
+    expect(await sql(
+      `SELECT count(*)::int AS opened FROM handshake_parties WHERE entity_ref = $1 AND party_role = 'initiator'`, [by.entity_id],
+    )).toEqual([{ opened: 1 }]);
+  });
+});
 
 suite('a handshake check', () => {
   it('is answered whatever numbers the payload holds', async () => {
