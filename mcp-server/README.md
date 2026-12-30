@@ -299,7 +299,7 @@ ep_report_outcome(
 
 There is no way yet to record that an action failed, or that nobody knows whether it ran. Leave it unreported.
 
-For your own tool handlers, `withMcpReceiptGuard` in `@emilia-protocol/mcp-guard` asks for the approval, uses it up and runs the handler. Give it `observedAction` in `receiptParams`, and it reports what ran as well.
+For your own tool handlers, `withMcpReceiptGuard` in `@emilia-protocol/mcp-guard` asks for the approval, uses it up and runs the handler. Give it `observedAction` in `receiptParams`, and it reports what ran as well. A tool that throws or answers `isError: true` is not reported as done.
 
 ### Letting the agent use an approval up
 

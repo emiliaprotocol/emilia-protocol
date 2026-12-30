@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
+import { EPClient } from '../sdks/typescript/src/client.js';
 import { readFileSync } from 'node:fs';
 import {
   classifyToolCall,
@@ -879,6 +880,42 @@ describe('@emilia-protocol/mcp-guard boundary hardening', () => {
     await guarded('wire', original);
     expect(callbackDestinations).toEqual(['acct:A', 'acct:A', 'acct:A']);
     expect(observed).toEqual(original);
+  });
+
+  describe('withMcpReceiptGuard with the SDK, after the approval is used', () => {
+    /** A payment tool. `reported` is what the service is told about it. */
+    async function pay(tool: () => Promise<any>, options: object = {}) {
+      const reported: unknown[] = [];
+      const fetchImpl = async (url: string, init: RequestInit) => {
+        if (new URL(url).pathname.endsWith('/execution')) reported.push(JSON.parse(init.body as string).observed_action);
+        return Response.json({ receipt_id: 'tr_1', decision: 'allow', signoff_required: false, status: 'consumed', canonical_action: { amount: 10 } });
+      };
+      const guarded = withMcpReceiptGuard(tool, {
+        client: new EPClient({ apiKey: 'ep_live_test', fetchImpl: fetchImpl as unknown as typeof fetch }),
+        annotations: { wire: { irreversible: true, actionType: 'large_payment_release', targetResourceId: 'acct:A' } },
+        receiptParams: ({ args }) => ({ observedAction: { amount: args.amount } }),
+        ...options,
+      });
+      return { answer: await guarded('wire', { amount: 10 }), reported };
+    }
+    const FAILED = { isError: true, content: [{ type: 'text', text: 'the bank did not answer' }] };
+
+    it('reports a tool that worked', async () => {
+      const done = { content: [{ type: 'text', text: 'paid' }] };
+      expect(await pay(async () => done)).toEqual({ answer: done, reported: [{ amount: 10 }] });
+    });
+
+    it('does not report a tool that answers isError as done, and passes that answer on', async () => {
+      expect(await pay(async () => FAILED)).toEqual({ answer: FAILED, reported: [] });
+      const { answer, reported } = await pay(async () => FAILED, { returnEnvelope: true });
+      expect(answer).toMatchObject({ result: FAILED, receipt: { receipt_id: 'tr_1' }, consume: { status: 'consumed' }, executionStatus: 'unobserved' });
+      expect(reported).toEqual([]);
+    });
+
+    it('passes the error of a tool that throws on', async () => {
+      const error = new Error('boom');
+      await expect(pay(async () => { throw error; })).rejects.toBe(error);
+    });
   });
 
   it('receipt parameter callbacks and clients cannot rewrite the arguments that execute', async () => {

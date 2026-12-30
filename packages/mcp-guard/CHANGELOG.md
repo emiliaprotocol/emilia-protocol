@@ -5,6 +5,13 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ## Unreleased
 
+### A tool that failed is not reported as done
+
+- MCP tools usually answer `isError: true` when they fail and do not throw.
+  `withMcpReceiptGuard` took that for a success. With `observedAction` in `receiptParams`
+  it reported the action as carried out as approved. Such an answer is no longer reported.
+  The caller gets it unchanged.
+
 ### Breaking: `allow_with_signoff` needs its approval below Class A
 
 This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first, then

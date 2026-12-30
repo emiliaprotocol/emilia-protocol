@@ -1080,13 +1080,29 @@ export function withCustomerOwnedProtectionGateway(handler, options = {}) {
     return guarded;
 }
 /**
+ * A tool that fails usually answers `isError: true` and does not throw.
+ * requireReceipt() takes whatever comes back for a success and reports it as done, so
+ * such an answer is thrown past it and then handed to the caller unchanged.
+ */
+class ToolAnsweredError extends Error {
+    answer;
+    lifecycle;
+    constructor(answer, lifecycle) {
+        super('the tool answered isError: true');
+        this.answer = answer;
+        this.lifecycle = lifecycle;
+        this.name = 'ToolAnsweredError';
+    }
+}
+/**
  * Wrap an MCP dispatcher with the live v1 enforcement loop from
  * @emilia-protocol/sdk's `client.requireReceipt()`.
  *
  * This is the tiny adoption path for tool authors who want the system-of-record
  * guarantee, not just a demand-side 402 proof check: irreversible calls are
  * classified here, but the SDK performs create → signoff → consume → mutate →
- * execution-attest. If consume fails, the handler is never called.
+ * execution-attest. If consume fails, the handler is never called. A handler that
+ * throws or answers `isError: true` is not reported as done.
  *
  * Required option:
  *   client: an object with `requireReceipt(params, mutate)` (EPClient).
@@ -1194,11 +1210,21 @@ export function withMcpReceiptGuard(handler, options = {}) {
                 });
             }
         }
-        const lifecycle = await client.requireReceipt(params, async () => {
-            const result = await handler(name, executionArgs, extra);
-            return canactid === null ? result : attachCanactidMetadata(result, canactid);
-        });
-        return returnEnvelope ? lifecycle : lifecycle.result;
+        try {
+            const lifecycle = await client.requireReceipt(params, async ({ receipt, consume } = {}) => {
+                const result = await handler(name, executionArgs, extra);
+                const answer = canactid === null ? result : attachCanactidMetadata(result, canactid);
+                if (answer?.isError === true)
+                    throw new ToolAnsweredError(answer, { receipt, consume });
+                return answer;
+            });
+            return returnEnvelope ? lifecycle : lifecycle.result;
+        }
+        catch (error) {
+            if (!(error instanceof ToolAnsweredError))
+                throw error;
+            return returnEnvelope ? { ...error.lifecycle, result: error.answer, executionStatus: 'unobserved' } : error.answer;
+        }
     };
     return guarded;
 }
