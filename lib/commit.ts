@@ -9,7 +9,7 @@
  * Action types: install / connect / delegate / transact
  * Signature algorithm: Ed25519 (fast, small, no patents)
  *
- * EP does not enforce, hold, or settle monetary value.
+ * EP does not hold or settle monetary value.
  * EP proves evaluation happened, not money movement.
  *
  * State machine:
@@ -445,8 +445,9 @@ export interface IssueCommitParams {
   action_type: string;
   /** Action scope details */
   scope?: Record<string, unknown> | null;
-  /** Advisory only. This field informs policy evaluation.
-   * EP does not enforce, hold, or settle monetary value. */
+  /** The value the commit covers, in US dollars, signed into it. Under a
+   * delegation with a value limit it is required and may not be higher
+   * (lib/delegation-limit.ts). Policy evaluation does not read it. */
   max_value_usd?: number | null;
   /** Context for trust evaluation */
   context?: Record<string, unknown> | null;
