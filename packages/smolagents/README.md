@@ -80,6 +80,7 @@ guarded = guard_smolagents_tool(
     refund_tool,
     action="refund.issue",
     trusted_keys=[APPROVER_PUBLIC_KEY],
+    audience=MY_AUDIENCE,  # only if the issuer names one: "ep:org:<organization id>:<environment>"
     get_receipt=lambda arguments: approval_store.lookup(arguments),
 )
 
@@ -93,6 +94,12 @@ agent = ToolCallingAgent(tools=[guarded], model=model)
 authority already granted by the host's approval flow. Do not sign whatever the
 agent requests inside this callback. The receipt never becomes a model-visible
 tool input. Provider outputs still go to the model; return only appropriate data.
+
+`audience` names you in receipts. The EMILIA hosted service signs for all its customers with
+one key and names the customer in every receipt. A receipt for somebody else is refused as
+`audience_mismatch`, and while the setting is missing every receipt that names an audience is
+refused as `audience_unpinned`. [Where to find your value](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#only-receipts-that-are-for-you).
+If your issuer signs only for you and names no audience, leave the setting out.
 
 For a local script, `using_receipt(receipt)` supplies the receipt through a context
 variable. smolagents 1.26.0 copies that context into its parallel tool workers;
@@ -112,7 +119,8 @@ unrelated users.
 - Frozen tool name, schema, callable, and default values at wrapper construction.
   The provider still owns its implementation and any internal mutable state.
 - Host-pinned keys, receipt age and signed expiry checks, accepted allow outcomes,
-  and optional independently configured Class-A or quorum verification. An
+  the audience a receipt names, and optional independently configured Class-A or quorum
+  verification. An
   `assurance_class` other than `software`, `class_a` or `quorum` raises `ValueError`
   when the tool is wrapped.
 - A default process-local atomic replay store, or a host-supplied store with

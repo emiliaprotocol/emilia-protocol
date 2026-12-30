@@ -26,6 +26,22 @@ on `<0.4` and does not move to it on its own.
 - Unchanged: a receipt that records nothing and says `allow`, or is judged above
   the software tier. There `verify_assurance` decides.
 
+### Breaking: a receipt that names an audience counts only for that audience
+
+- `ReceiptGate`, `require_receipt` and `guard_crewai_tool` take `audience`: the value, or a
+  list of the values, that name you in receipts. One issuer key can sign for many
+  customers. A receipt that says for whom it is, in its signed member `audience`, is
+  accepted only when `audience` has exactly that value. Otherwise it is refused as
+  `audience_mismatch`, or as `audience_unpinned` when none is set. A receipt that names
+  nobody is accepted as before, until `audience` is set: then it is `audience_missing`.
+  The rules and the answers are those of `@emilia-protocol/require-receipt`.
+- **What to change if you trust the key of the EMILIA hosted service: pass `audience` with
+  your own value, `ep:org:<organization id>:<environment>`.** Until you do, every receipt of
+  the hosted service is refused as `audience_unpinned`.
+- If your issuer signs only for you and its receipts name no audience, change nothing.
+- An `audience` that names nobody raises `ValueError` when the gate is built
+  (`audience_option_invalid`).
+
 ### Security
 
 - `guard_crewai_tool` guards a tool on every way CrewAI starts it: `run`, `arun`,

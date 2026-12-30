@@ -71,6 +71,7 @@ guard_crewai_tool(
     my_wire_tool,
     action="payment.release",
     trusted_keys=[ISSUER_SPKI_B64URL],     # pin the issuer keys you trust
+    audience=MY_AUDIENCE,              # names you in receipts, e.g. "ep:org:acme:production"
     target_for=lambda to, amount: to,  # optional semantic selector
     assurance_class="class_a",
     verify_assurance=verify_pinned_class_a_evidence,
@@ -89,6 +90,21 @@ of the function that does the work:
 ```python
 bind_call_action("payment.release", my_wire_tool.name, {"to": "acct_1", "amount": 50})
 ```
+
+### Only receipts that are for you
+
+A pinned key says who issued a receipt, not for whom. The EMILIA hosted service signs for
+all its customers with one key and names the customer in every receipt, in the signed
+member `audience`. Set `audience` to your own value, `ep:org:<organization id>:<environment>`,
+or to a list of the values you accept. The answer that issues a Cloud API key has your value
+as `receipt_audience`, and the answer to every receipt you create as `audience`; [more on
+it](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#only-receipts-that-are-for-you).
+
+A receipt for somebody else is refused as `audience_mismatch`. While `audience` is not set,
+every receipt that names one is refused as `audience_unpinned`. Once it is set, a receipt
+that names nobody is refused as `audience_missing`. If your issuer signs only for you and
+names no audience, leave the setting out. An empty value raises `ValueError` when the gate
+is built.
 
 ### What the guard covers
 
@@ -111,7 +127,7 @@ Or decorate a plain tool function:
 ```python
 from emilia_crewai import require_receipt, using_receipt
 
-@require_receipt("payment.release", trusted_keys=[ISSUER_SPKI_B64URL])
+@require_receipt("payment.release", trusted_keys=[ISSUER_SPKI_B64URL], audience=MY_AUDIENCE)
 def send_payment(to: str, amount: int) -> str:
     return do_transfer(to, amount)
 ```
@@ -120,7 +136,7 @@ Lower-level gate (verify -> reserve -> execute -> commit yourself):
 
 ```python
 from emilia_crewai import ReceiptGate
-gate = ReceiptGate("payment.release", trusted_keys=[ISSUER_SPKI_B64URL])
+gate = ReceiptGate("payment.release", trusted_keys=[ISSUER_SPKI_B64URL], audience=MY_AUDIENCE)
 result = gate.run(receipt, lambda: do_transfer(to, amount), target=to)
 ```
 

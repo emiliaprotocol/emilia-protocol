@@ -572,6 +572,116 @@ def test_unexpired_signed_expires_at_still_runs():
     assert g.run(mint("payment.release"), lambda: "ran") == "ran"
 
 
+# One issuer key can sign for many relying parties, and says in the signed receipt for
+# whom it is. The same cases, with the same answers, are in
+# packages/require-receipt/audience.test.ts.
+OURS = "ep:org:acme:production"
+THEIRS = "ep:org:mallory:production"
+
+
+def receipt_for(action, *audience):
+    """A receipt for ``audience``. Without an argument it names nobody."""
+    members = {"authorization": _APPROVED}
+    if audience:
+        members["audience"] = audience[0]
+    return mint(action, members=members)
+
+
+def outcome(g, receipt):
+    ran = []
+    try:
+        g.run(receipt, lambda: ran.append(True))
+        assert ran == [True]
+        return "ran"
+    except ReceiptRequired as e:
+        assert ran == []
+        return e.reason
+
+
+def test_a_receipt_opens_only_the_gate_of_the_party_it_names():
+    action = "payment.release"
+    assert outcome(gate(audience=OURS), receipt_for(action, OURS)) == "ran"
+    assert outcome(gate(audience=THEIRS), receipt_for(action, THEIRS)) == "ran"
+    assert outcome(gate(audience=OURS), receipt_for(action, THEIRS)) == "audience_mismatch"
+    assert outcome(gate(audience=THEIRS), receipt_for(action, OURS)) == "audience_mismatch"
+    # Not set: a receipt that names somebody is refused, one that names nobody is as before.
+    assert outcome(gate(), receipt_for(action, OURS)) == "audience_unpinned"
+    assert outcome(gate(), receipt_for(action)) == "ran"
+    assert outcome(gate(audience=OURS), receipt_for(action)) == "audience_missing"
+    # Several values.
+    for several in ([OURS, "ep:org:acme:staging"], (OURS, "ep:org:acme:staging"), {OURS, "ep:org:acme:staging"}):
+        assert outcome(gate(audience=several), receipt_for(action, OURS)) == "ran"
+        assert outcome(gate(audience=several), receipt_for(action, "ep:org:acme:staging")) == "ran"
+        assert outcome(gate(audience=several), receipt_for(action, "ep:org:acme:development")) == "audience_mismatch"
+
+
+def test_only_the_exact_audience_matches():
+    for named in (
+        "ep:org:acme:development", "ep:org:ACME:production", f"{OURS} ", f"{OURS}:x", "ep:org:acme", "",
+        None, [OURS], {"value": OURS}, 7, True,
+    ):
+        assert outcome(gate(audience=OURS), receipt_for("payment.release", named)) == "audience_mismatch", named
+        assert outcome(gate(), receipt_for("payment.release", named)) == "audience_unpinned", named
+
+
+def test_the_audience_is_read_only_after_the_signature():
+    altered = receipt_for("payment.release", THEIRS)
+    altered["payload"]["audience"] = OURS
+    for g in (gate(audience=OURS), gate()):
+        assert outcome(g, altered) == "untrusted_or_invalid_signature"
+
+
+def test_no_other_setting_stands_in_for_the_audience():
+    proves_everything = {"assurance_class": "quorum", "verify_assurance": lambda _r, _c: True}
+    waivers = {"allow_unrecorded_approval": True, "allowed_outcomes": None, "max_age_sec": None, **proves_everything}
+    assert outcome(gate(**waivers), receipt_for("payment.release", THEIRS)) == "audience_unpinned"
+    assert outcome(gate(audience=OURS, **waivers), receipt_for("payment.release", THEIRS)) == "audience_mismatch"
+    assert outcome(gate(audience=OURS, **waivers), receipt_for("payment.release", OURS)) == "ran"
+
+
+def test_a_receipt_for_somebody_else_is_not_spent():
+    g = gate(audience=OURS)
+    foreign = receipt_for("payment.release", THEIRS)
+    assert outcome(g, foreign) == "audience_mismatch"
+    assert outcome(gate(audience=THEIRS, store=g._store), foreign) == "ran"
+
+
+def test_an_audience_that_names_nobody_stops_the_program_when_the_gate_is_built():
+    for audience in ("", "  ", [], (), set(), [""], [OURS, ""], [OURS, None], 7, True, {}, {"value": OURS}):
+        for build in (
+            lambda a: gate(audience=a),
+            lambda a: require_receipt("payment.release", trusted_keys=[TRUSTED_KEY], audience=a)(lambda: "ran"),
+        ):
+            try:
+                build(audience)
+                assert False, f"built with audience={audience!r}"
+            except ValueError as e:
+                assert "audience_option_invalid" in str(e)
+
+
+def test_the_decorator_and_the_crewai_tool_ask_the_same_question():
+    def wire(amount):
+        return f"sent {amount}"
+
+    class Tool:
+        name = "wire"
+
+        def __init__(self):
+            self.func = wire
+
+    for build, tool_name in (
+        (lambda a: require_receipt("payment.release", trusted_keys=[TRUSTED_KEY], audience=a)(wire), "wire"),
+        (lambda a: guard_crewai_tool(Tool(), "payment.release", trusted_keys=[TRUSTED_KEY], audience=a).func, "wire"),
+    ):
+        bound = bind_call_action("payment.release", tool_name, {"amount": 5})
+        for audience, expected in ((OURS, "sent 5"), (THEIRS, "audience_mismatch")):
+            with using_receipt(receipt_for(bound, audience)):
+                try:
+                    assert build(OURS)(5) == expected
+                except ReceiptRequired as e:
+                    assert e.reason == expected
+
+
 def test_assurance_verifier_must_return_an_explicit_ok():
     # A bare string was previously read as "ok, and here is the tier", so any
     # verifier returning a label, an error code, or an unproven tier passed.
