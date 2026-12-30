@@ -506,6 +506,16 @@ Historical entries below retain the labels used when they were written.
   `/quickstart.html`) work as written and show what a new account gets. CI runs them. The
   Copy buttons of the page work, and copy no prompt.
 
+### A commit is fulfilled only by a receipt that exists and is about its entity
+
+- `POST /api/commit/{commitId}/receipt` took any text as `receipt_id` and marked the commit
+  as fulfilled for good. It now looks the receipt up. A receipt that does not exist gets
+  `404` (`receipt_not_found`). A receipt about another entity gets `409`
+  (`receipt_entity_mismatch`): it has to be about the entity of the commit, or about the
+  agent that acted for that entity under the delegation of the commit. A refused receipt
+  leaves the commit active.
+- A server error of this endpoint no longer shows the message of the database.
+
 ### The handshake endpoints name the caller's mistake
 
 - These mistakes used to be answered with `500`, a malformed ID in part with `403`:

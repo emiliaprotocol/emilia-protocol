@@ -71,10 +71,12 @@ function makeChain(resolveValue) {
 /**
  * Build a mock DB where:
  * - the first from('commits') select returns fetchResult
+ * - a select from a table in `otherTables` returns what is given for it
  * - updates return updateResult
  */
-function buildSelectMockDb(fetchResult, updateResult = { data: null, error: null }) {
-  const selectChain = makeChain(fetchResult);
+function buildSelectMockDb(fetchResult, updateResult = { data: null, error: null }, otherTables = {}) {
+  const chains = {};
+  const chainOf = (table) => (chains[table] ??= makeChain(otherTables[table] ?? fetchResult));
   const updateChain = {
     eq: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
@@ -85,10 +87,10 @@ function buildSelectMockDb(fetchResult, updateResult = { data: null, error: null
   };
 
   return {
-    from: vi.fn(() => ({
+    from: vi.fn((table) => ({
       select: (...args) => {
-        selectChain.select(...args);
-        return selectChain;
+        chainOf(table).select(...args);
+        return chainOf(table);
       },
       update: () => updateChain,
       insert: vi.fn().mockResolvedValue({ data: null, error: null }),
@@ -232,10 +234,14 @@ describe('bindReceiptToCommit — update DB_ERROR (line ~837)', () => {
   });
 
   it('throws CommitError DB_ERROR when update fails', async () => {
-    const commit = { commit_id: 'epc_bind_err', status: 'active' };
+    const commit = { commit_id: 'epc_bind_err', status: 'active', entity_id: 'entity-1' };
     const db = buildSelectMockDb(
       { data: commit, error: null },
-      { data: null, error: { message: 'constraint violation' } }
+      { data: null, error: { message: 'constraint violation' } },
+      {
+        receipts: { data: { entity_id: 'row-of-entity-1' }, error: null },
+        entities: { data: [{ id: 'row-of-entity-1' }], error: null },
+      },
     );
     mockGetServiceClient.mockReturnValue(db);
 

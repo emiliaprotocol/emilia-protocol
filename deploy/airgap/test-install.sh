@@ -98,7 +98,7 @@ KEY="$(post /api/entities/register \
 # While registration is open, because each of these registers its own accounts.
 # They send about as many requests as one address may, so the counts start anew
 # after each.
-for check in quick-start handshake-gate api-reference; do
+for check in quick-start handshake-gate api-reference commit-receipt; do
   EP_BASE="$APP" \
   EP_TEST_PSQL="docker compose --env-file .env.airgap -f docker-compose.airgap.yml exec -T db psql -qXAt -v ON_ERROR_STOP=1 -U ep -d emilia" \
     node "$ROOT/tests/running-service/$check.mjs" > "$WORK/$check" 2>&1 \
@@ -108,6 +108,7 @@ done
 ok "every command of the quick start guide gets the answer that the guide shows"
 ok "an accepted handshake passes the gate once, and only for the entity that started it"
 ok "the handshake endpoints and the gate answer as openapi.yaml and the API examples say"
+ok "a commit is fulfilled only by a receipt that exists and is about its entity"
 unset EP_ENABLE_PUBLIC_ENTITY_REGISTRATION
 restart_app
 policy="$(sql "SELECT policy_id FROM handshake_policies WHERE mode = 'mutual' AND status = 'active' LIMIT 1")"

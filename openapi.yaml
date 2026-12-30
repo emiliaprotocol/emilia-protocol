@@ -2987,6 +2987,11 @@ paths:
       description: |
         Bind a receipt to a commit and mark it as fulfilled. This closes the
         commit lifecycle — the pre-authorization has been acted upon.
+
+        Only the entity of the commit can do this, and only while the commit is
+        active. The receipt has to exist. It has to be about the entity of the
+        commit, or about the agent that acted for that entity under the
+        delegation of the commit.
       security:
         - BearerAuth: []
       parameters:
@@ -3005,6 +3010,7 @@ paths:
               properties:
                 receipt_id:
                   type: string
+                  description: ID of the receipt, from `POST /api/receipts/submit`
       responses:
         '200':
           description: Receipt bound and commit fulfilled
@@ -3020,12 +3026,19 @@ paths:
                     enum: [fulfilled]
                   receipt_id:
                     type: string
+        '400':
+          description: '`receipt_id` is missing (`missing_receipt_id`)'
         '401':
           description: Authentication required
+        '403':
+          description: The caller is not the entity of the commit (`not_authorized`)
         '404':
-          description: Commit or receipt not found
+          description: There is no such commit (`commit_not_found`) or no such receipt (`receipt_not_found`)
         '409':
-          description: Commit is not in active state
+          description: |
+            The commit stays as it is: it is not active (`invalid_state_for_receipt`),
+            another receipt is bound to it (`receipt_already_bound`), or the
+            receipt is about another entity (`receipt_entity_mismatch`).
 
   /api/commit/{commitId}/dispute:
     post:
