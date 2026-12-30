@@ -35,10 +35,14 @@ the following independent checks passes — any failure fails CLOSED:
      approver equal what THIS agent actually requested. A genuinely-signed $1
      receipt can no longer approve an $82k wire, and a real receipt for a
      different action cannot be substituted (`claim_mismatch`).
-  5. REPLAY — a receipt_id is single-use within the injected `replay_store`;
+  5. DECISION — the signed outcome is `allow` or `allow_with_signoff`
+     (`outcome_not_accepted`), a signoff embedded in the receipt says `approved`
+     (`assurance_decision_not_approved`), and the payload records that the approval
+     was given (`approval_not_recorded`, `approval_not_granted`).
+  6. REPLAY — a receipt_id is single-use within the injected `replay_store`;
      re-presenting it is rejected (`replay`). The receipt_status `consumed`
      (already spent) is treated as a non-approval (`already_consumed`).
-  6. ANCHOR (optional, `require_anchor=True`) — the Merkle inclusion proof must
+  7. ANCHOR (optional, `require_anchor=True`) — the Merkle inclusion proof must
      be present and valid; a stripped/partial anchor is rejected
      (`anchor_required`).
 
@@ -189,6 +193,9 @@ TERMINAL_STATUSES = APPROVED_STATUSES | CONSUMED_STATUSES | REJECTED_STATUSES
 # The same states as the operator SIGNS them in payload.authorization.status. An
 # EP-APPROVAL-v1 receipt spells the granted state "approved".
 SIGNED_APPROVED_STATUSES = APPROVED_STATUSES | {"approved"}
+# What the operator's policy decided, as signed in payload.claim.outcome. A signed record
+# of an action it denied or only observed is a record, never a permission.
+ACCEPTED_OUTCOMES = frozenset({"allow", "allow_with_signoff"})
 
 
 # ── Replay store (single-use enforcement) ────────────────────────────────────
@@ -465,6 +472,8 @@ class VerifiedReceipt:
     status: str                    # "verified" | "unsigned_evidence" | "verifier_unavailable"
     #                                | "signature_invalid" | "untrusted_signer" | "claim_mismatch"
     #                                | "audience_mismatch" | "audience_unpinned" | "audience_missing"
+    #                                | "outcome_not_accepted" | "assurance_decision_not_approved"
+    #                                | "approval_not_recorded" | "approval_not_granted"
     #                                | "anchor_required" | "expired" | "not_yet_valid"
     #                                | "replay" | "already_consumed"
     #                                | "verifier_error" | "no_evidence" | "rejected" | "timeout"
@@ -794,6 +803,18 @@ def _signed_approver(payload: dict) -> Any:
     return None
 
 
+def _signed_signoff_decisions(payload: dict) -> list:
+    """The decision of each signoff that the payload or its claim embeds. A signoff that
+    states none, or that cannot be read, counts as the decision None."""
+    claim = payload.get("claim") if isinstance(payload.get("claim"), dict) else {}
+    decisions = []
+    for signoff in (payload.get("signoff"), claim.get("signoff")):
+        if signoff is not None:
+            context = signoff.get("context") if isinstance(signoff, dict) else None
+            decisions.append(context.get("decision") if isinstance(context, dict) else None)
+    return decisions
+
+
 def _signed_action_type(payload: dict) -> Any:
     claim = payload.get("claim") if isinstance(payload.get("claim"), dict) else {}
     return claim.get("action_type")
@@ -906,6 +927,8 @@ def _verify_evidence_offline(
       - signed for somebody else, or audience not set  -> "audience_mismatch" /
                                           "audience_unpinned" / "audience_missing"
       - signed claim != requested claim                -> "claim_mismatch"
+      - signed outcome allows nothing                  -> "outcome_not_accepted"
+      - an embedded signoff does not say approved      -> "assurance_decision_not_approved"
       - signed payload records no given approval       -> "approval_not_recorded" /
                                           "approval_not_granted" / "already_consumed"
       - signed created_at outside freshness policy     -> "expired" / "not_yet_valid"
@@ -1057,6 +1080,32 @@ def _verify_evidence_offline(
                     "signed receipt does not match the requested action — "
                     + mismatch
                 ),
+                checks=checks,
+                raw=evidence,
+            )
+
+    # OUTCOME: what the operator's policy decided about the action. It comes first: no
+    # record of an approval turns a denied or observed action into an allowed one.
+    claim = _signed_payload(document).get("claim")
+    outcome = claim.get("outcome") if isinstance(claim, dict) else None
+    if not isinstance(outcome, str) or outcome not in ACCEPTED_OUTCOMES:
+        return VerifiedReceipt(
+            verified=False,
+            status="outcome_not_accepted",
+            detail=f"signed outcome is {outcome!r}, which allows nothing",
+            checks=checks,
+            raw=evidence,
+        )
+
+    # EMBEDDED SIGNOFF: the decision that the person signed, when the receipt carries it.
+    # Anything but `approved` refuses, whatever the operator's record says. The person's
+    # signature itself is verified separately (see the top of this file).
+    for decision in _signed_signoff_decisions(_signed_payload(document)):
+        if decision != "approved":
+            return VerifiedReceipt(
+                verified=False,
+                status="assurance_decision_not_approved",
+                detail=f"the embedded signoff records the decision {decision!r}, not 'approved'",
                 checks=checks,
                 raw=evidence,
             )
