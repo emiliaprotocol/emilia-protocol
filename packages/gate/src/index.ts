@@ -1991,13 +1991,20 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     // action packs define material fields that must be observed by the executor from the
     // system of record. A signed, harmless-looking claim cannot authorize a different real
     // mutation. Where no list of fields applies, every field of an observation that was
-    // passed has to be signed. Only an action that a capability's signed scope already
-    // matched is not compared with the base receipt as well. A difference is refused
-    // further down, after the approval and the policy.
+    // passed has to be signed. An action that a capability's signed scope already matched is
+    // compared with the base receipt in the listed fields alone: that receipt says what the
+    // budget is for and cannot name each spend. A difference is refused further down, after
+    // the approval and the policy.
     const listedFields = materialFieldsFor(requirement);
-    const observationPassed = passesObservation(input) && !(capability && isScopeMatched(observed));
+    const scopeMatched = Boolean(capability) && isScopeMatched(observed);
     const executionBinding = verifyExecutionBinding({
-      requirement, receipt, ...(listedFields.length > 0 || observationPassed ? { observedAction: observed } : {}),
+      requirement,
+      receipt,
+      ...(listedFields.length > 0 || (passesObservation(input) && !scopeMatched) ? {
+        observedAction: scopeMatched
+          ? Object.fromEntries(Object.entries(observed).filter(([field]) => listedFields.includes(field)))
+          : observed,
+      } : {}),
     });
     // A non-function clock fails closed here, as it does in verifyEmiliaReceipt.
     const approvalClock = typeof now === 'function' ? now : () => Number.NaN;

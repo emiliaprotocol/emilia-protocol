@@ -104,6 +104,7 @@ const PAYMENT = {
   action_type: 'payment.release', amount_usd: 40000, currency: 'USD',
   payment_instruction_id: 'pi_123', beneficiary_account_hash: APPROVED.beneficiary_account_hash,
 };
+const NAMED = { ...PAYMENT, counterparty_name: APPROVED.counterparty_name };
 
 /** Who approves: what the README tells you to fill in, one approval of PAYMENT, and the same one for somebody else. */
 const OWN_ISSUER = {
@@ -161,7 +162,7 @@ for (const source of SOURCES) {
     };
     await runExample(USE_IT, standIns);
     assert.deepEqual(printed, ['rely']);
-    assert.deepEqual(paid, [PAYMENT]);
+    assert.deepEqual(paid, [NAMED]);
     await assert.rejects(runExample(USE_IT, standIns), (body) => body.status === 428, 'the receipt works once');
     await assert.rejects(runExample(USE_IT, { ...standIns, receipt: null }), (body) => body.status === 428);
     const fresh = () => ({ ...standIns, sharedConsumptionStore: new SharedStore() });
@@ -193,6 +194,12 @@ test('"Use it" says when an approval has expired', async (t) => {
     (body) => body.detail === 'assurance_too_low' && body.rejected.detail === 'assurance_approval_expired');
   at(Date.parse(payload.created_at) + 15 * 60_000 + 1);
   await assert.rejects(runExample(USE_IT, refused()), (body) => body.detail === 'receipt_rejected:receipt_expired');
+});
+
+test('"Use it" refuses a payment to another payee by name', async (t) => {
+  HOSTED_SERVICE.clock(t);
+  await assert.rejects(runExample(USE_IT.replace("'Example Supplies'", "'Mallory Ltd'"), refused()),
+    (body) => body.detail === 'execution_binding_failed' && body.rejected.detail.endsWith(': "counterparty_name"'));
 });
 
 test('the action-control example runs on a hosted approval, with the whole approved action', async (t) => {

@@ -79,8 +79,12 @@ for (const [name, options, selector] of [
     const paid = await attempt(options, { selector, observedAction: listed });
     assert.equal(paid.said, 'paid');
     assert.equal(paid.packet.verdict, 'rely');
-    // Facts that the manifest does not list are not compared, as before.
+    // What the approval does not sign and the manifest does not list is not compared, as before.
     assert.equal((await attempt(options, { selector, observedAction: { ...listed, memo: 'rush' } })).said, 'paid');
+    // The manifest does not list the name of the payee, but the person read it.
+    assert.equal((await attempt(options, { selector, observedAction: { ...listed, counterparty_name: ACTION.counterparty_name } })).said, 'paid');
+    const renamed = await attempt(options, { selector, observedAction: { ...listed, counterparty_name: 'Mallory Ltd' } });
+    assert.equal(renamed.detail, 'different in observedAction and in the receipt: "counterparty_name"', 'REGRESSION: another payee by name');
     for (const [label, change] of CHANGES) {
       const refused = await attempt(options, { selector, observedAction: { ...listed, ...change } });
       assert.equal(refused.said, 'execution_binding_failed', label);

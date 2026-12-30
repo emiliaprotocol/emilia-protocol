@@ -31,6 +31,9 @@ export declare function wholeActionDifference(receipt: any, observedAction: unkn
  * from the agent request body.
  *
  * A manifest entry lists the fields to compare (`execution_binding.required_fields`).
+ * A field outside the list is not required. But where the receipt says something about it
+ * and `observedAction` does too, both have to say the same.
+ *
  * Without such a list, every field of `observedAction` is compared: an observation that
  * was passed is never ignored. Only without a list and without `observedAction` is there
  * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,

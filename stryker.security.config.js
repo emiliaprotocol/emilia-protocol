@@ -72,13 +72,14 @@ const config = {
     // Resolved from semantic anchors for the same reason as the index.ts range
     // above. The comparison of what was observed with what was signed is in
     // observed-action.ts: how one signed field is read, when an observation can
-    // be compared at all, the whole per-field pass, and the whole aggregate-plus-
+    // be compared at all, the whole pass over the fields on the list and beside
+    // it, and the whole aggregate-plus-
     // verdict block. An edit inside one of them cannot slide code out of the
     // mutated surface.
     mutationRange(
       'packages/gate/src/observed-action.ts',
       'function ownField(container: unknown, field: PropertyKey): FieldRead {',
-      "equalValue(inAction.value, direct.value)) ? direct : { state: 'conflict' };",
+      'names: () => new Set([claim, action]',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
@@ -93,7 +94,7 @@ const config = {
     mutationRange(
       'packages/gate/src/observed-action.ts',
       'for (const field of requiredFields) {',
-      '&& !equalValue(expected.value, actual.value)) mismatched.push(key);',
+      'else if (!equalValue(expected.value, actual.value)) mismatched.push(key);',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',

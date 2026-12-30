@@ -633,6 +633,74 @@ describe('Gate execution-binding — fields signed as claim.canonical_action', (
   });
 });
 
+// A list says what a receipt must sign. What the receipt and the executor both state beside
+// it must agree all the same.
+describe('Gate execution-binding — a field that the list does not name', () => {
+  const ACTION = { action_type: 'payment.release', amount: 40, payee: 'Bicycle Shop' };
+  const BOUND = { action_type: 'payment.release', canonical_action: ACTION, action_hash: approvalActionHash(ACTION) };
+  const verify = (claim, observedAction) => verifyExecutionBinding({
+    requirement: { execution_binding: { required_fields: ['amount'] } }, receipt: { payload: { claim } }, observedAction,
+  });
+
+  it.each([
+    ['in the claim', { ...ACTION }],
+    ['in canonical_action', BOUND],
+    ['in both alike', { ...BOUND, payee: 'Bicycle Shop' }],
+    ['in a canonical_action without its digest', { action_type: 'payment.release', amount: 40, canonical_action: ACTION }],
+  ])('REFUSES another value than the receipt states %s', (_name, claim) => {
+    const same = verify(claim, { amount: 40, payee: 'Bicycle Shop' });
+    expect(same.ok).toBe(true);
+    expect(same.required_fields).toEqual(['amount']);
+    // The record binds the list, as before.
+    expect(same.signed_hash).toBe(hashCanonical({ amount: 40 }));
+    expect(same.observed_hash).toBe(same.signed_hash);
+    for (const payee of ['Mallory Ltd', null, 7]) {
+      const other = verify(claim, { amount: 40, payee });
+      expect(other.ok).toBe(false);
+      expect(other.mismatched_fields).toEqual(['payee']);
+      expect(other.detail).toBe('different in observedAction and in the receipt: "payee"');
+    }
+    const unreadable = verify(claim, { amount: 40, payee: undefined });
+    expect(unreadable.ok).toBe(false);
+    expect(unreadable.invalid_observed_fields).toEqual(['payee']);
+    expect(unreadable.mismatched_fields).toEqual([]);
+  });
+
+  it('REFUSES when the receipt states two values, or one that cannot be read', () => {
+    const twice = verify({ ...BOUND, payee: 'Mallory Ltd' }, { amount: 40, payee: 'Bicycle Shop' });
+    expect(twice.ok).toBe(false);
+    expect(twice.conflicting_signed_fields).toEqual(['payee']);
+    expect(twice.mismatched_fields).toEqual([]);
+    const behindGetter = Object.defineProperty({ ...BOUND }, 'payee', { get: () => 'Bicycle Shop', enumerable: true });
+    const unread = verify(behindGetter, { amount: 40, payee: 'Bicycle Shop' });
+    expect(unread.ok).toBe(false);
+    expect(unread.invalid_signed_fields).toEqual(['payee']);
+  });
+
+  it('compares nothing that only one of the two states', () => {
+    expect(verify(BOUND, { amount: 40 }).ok).toBe(true);
+    expect(verify({ action_type: 'payment.release', amount: 40 }, { amount: 40, payee: 'Bicycle Shop', at: new Date(0) }).ok).toBe(true);
+    // A field on the list is reported once, by the list.
+    expect(verify(BOUND, { amount: 41 }).mismatched_fields).toEqual(['amount']);
+    expect(verify(BOUND, {})).toMatchObject({ ok: false, missing_observed_fields: ['amount'], mismatched_fields: [] });
+    // No action at all is a refusal of the list, and of nothing else.
+    for (const observedAction of [undefined, null, 'text', [40]]) {
+      const r = verify(BOUND, observedAction);
+      expect(r.ok).toBe(false);
+      expect([...r.missing_observed_fields!, ...r.invalid_observed_fields!]).toEqual(['amount']);
+    }
+  });
+
+  it('looks for the names in the receipt, however many members the executor passes', () => {
+    let looks = 0;
+    const observedAction = new Proxy({ amount: 40, ...Object.fromEntries(Array.from({ length: 5000 }, (_, n) => [`k${n}`, n])) }, {
+      getOwnPropertyDescriptor(target, field) { looks += 1; return Reflect.getOwnPropertyDescriptor(target, field); },
+    });
+    expect(verify(BOUND, observedAction).ok).toBe(true);
+    expect(looks).toBeLessThan(20);
+  });
+});
+
 // Without a list of required fields nothing used to be compared, although observedAction
 // was passed. Now each of its fields has to be signed.
 describe('Gate execution-binding — an observation without a list of required fields', () => {

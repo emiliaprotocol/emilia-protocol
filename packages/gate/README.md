@@ -501,6 +501,7 @@ const observedAction = {
   currency: 'USD',
   payment_instruction_id: 'pi_123',
   beneficiary_account_hash: BENEFICIARY_ACCOUNT_HASH, // 'sha256:' and 64 hex digits
+  counterparty_name: 'Example Supplies', // the payee by name, as your records have it
 };
 
 const out = await gate.run({
@@ -528,6 +529,7 @@ the EMILIA hosted service (`EP-APPROVAL-v1`) that was given for exactly this pay
 | `receipt` | The signed approval: `receipt` in the answer of `GET /api/v1/approvals/<request_id>` once its `status` is `approved`. [How to ask for one](../../docs/RECEIPT-REQUIRED.md#ep-approval-v1-acquisition). It counts until five minutes after the person began to approve, and never longer than 15 minutes after you asked for it (`maxAgeSec`). |
 | `sharedConsumptionStore` | Your durable store, see [Production custody](#production-custody). |
 | `BENEFICIARY_ACCOUNT_HASH` | The hash of the payee's account from your own records, the one you asked the approval for. |
+| `counterparty_name` | The payee's name from your own records. It is the only fact about the payee that the approver can read, so pass it. The default manifest does not demand it: leave it out, and nobody compares it. |
 
 With an issuer of your own, pin its key and name each entry as your receipts do in
 `approver_key_id`. `rpId` and `allowedOrigins` are then the site where your approvers use their
@@ -1202,8 +1204,12 @@ amount-based:
 
 Each pack also defines `execution_binding.required_fields`. The executor must pass those observed
 fields from the real system of record. If the signed claim and observed mutation differ, the gate
-refuses with `execution_binding_failed` before consuming the receipt. Anything else in
-`observedAction` is not compared: list every field that matters.
+refuses with `execution_binding_failed` before consuming the receipt.
+
+A field that the list does not name is not required. But where the receipt states it and
+`observedAction` does too, both must say the same. So a payment to another `counterparty_name`
+than the approved one is refused, although the default list does not have that field. What only one
+of the two states is not compared: list every field that matters.
 
 **Where the receipt must sign them.** Directly in the claim (`payload.claim.amount_usd`), or in
 the action that the issuer signs as one object, `payload.claim.canonical_action`. The EMILIA hosted

@@ -73,18 +73,23 @@ function signedFields(claim) {
     const held = ownField(claim, 'canonical_action');
     const action = held.state === 'valid' ? held.value : null;
     const refusal = held.state === 'valid' ? canonicalActionRefusal(claim, action) : null;
+    /** What the receipt says about a field, also in a canonical action that does not count. */
+    const stated = (field) => {
+        const direct = ownField(claim, field);
+        if (direct.state === 'invalid' || held.state === 'invalid')
+            return { state: 'invalid' };
+        const inAction = isPlainObject(action) ? ownField(action, field) : { state: 'missing' };
+        if (direct.state !== 'valid')
+            return inAction;
+        return inAction.state === 'missing'
+            || (inAction.state === 'valid' && equalValue(inAction.value, direct.value)) ? direct : { state: 'conflict' };
+    };
     return {
         refusal,
-        read(field) {
-            const direct = ownField(claim, field);
-            if (direct.state === 'invalid' || held.state === 'invalid')
-                return { state: 'invalid' };
-            const inAction = isPlainObject(action) ? ownField(action, field) : { state: 'missing' };
-            if (direct.state !== 'valid')
-                return refusal === null ? inAction : { state: 'missing' };
-            return inAction.state === 'missing'
-                || (inAction.state === 'valid' && equalValue(inAction.value, direct.value)) ? direct : { state: 'conflict' };
-        },
+        stated,
+        read: (field) => (refusal !== null && ownField(claim, field).state === 'missing' ? { state: 'missing' } : stated(field)),
+        /** Every field that the receipt says something about. */
+        names: () => new Set([claim, action].flatMap((holder) => (isPlainObject(holder) ? Reflect.ownKeys(holder) : []))),
     };
 }
 export function materialFieldsFor(requirement) {
@@ -139,6 +144,9 @@ export function wholeActionDifference(receipt, observedAction) {
  * from the agent request body.
  *
  * A manifest entry lists the fields to compare (`execution_binding.required_fields`).
+ * A field outside the list is not required. But where the receipt says something about it
+ * and `observedAction` does too, both have to say the same.
+ *
  * Without such a list, every field of `observedAction` is compared: an observation that
  * was passed is never ignored. Only without a list and without `observedAction` is there
  * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,
@@ -177,11 +185,13 @@ export function verifyExecutionBinding(input = {}) {
     // key -- including names no `Object.keys` walk can return.
     const signedAccepted = [];
     const observedAccepted = [];
+    const required = new Set();
     for (const field of requiredFields) {
         // Resolve the property key exactly once per iteration. A non-string entry
         // is coerced on every use, so reading through the raw entry and writing
         // through it again can address two different properties.
         const key = typeof field === 'symbol' ? field : String(field);
+        required.add(key);
         const expected = read(signed.read(key));
         const actual = read(ownField(observed, key));
         if (expected.state === 'missing') {
@@ -209,6 +219,22 @@ export function verifyExecutionBinding(input = {}) {
         }
         if (expected.state === 'valid' && actual.state === 'valid'
             && !equalValue(expected.value, actual.value))
+            mismatched.push(key);
+    }
+    // Beside the list: what the receipt and the executor both state has to agree. The names
+    // come from the receipt, so their number does not depend on the caller.
+    for (const key of byList && isPlainObject(observed) ? signed.names() : []) {
+        const actual = ownField(observed, key);
+        if (required.has(key) || actual.state === 'missing')
+            continue;
+        const expected = signed.stated(key);
+        if (expected.state === 'conflict')
+            conflictingSigned.push(key);
+        else if (expected.state !== 'valid')
+            invalidSigned.push(key);
+        else if (actual.state !== 'valid')
+            invalidObserved.push(key);
+        else if (!equalValue(expected.value, actual.value))
             mismatched.push(key);
     }
     // Per-field checks do not see one object reused by two required fields.
