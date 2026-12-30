@@ -553,6 +553,42 @@ describe('Trust Desk plain text', () => {
   });
 });
 
+// These formats are read in the server itself, so nothing but their shape bounds
+// what they cost.
+describe('Trust Desk text formats: rows, lines, items, and text are bounded', () => {
+  const QUESTION = 'Do you encrypt customer data at rest?';
+
+  it('reads a file that is padded with millions of blank rows without keeping them', async () => {
+    for (const [filename, blank] of [['q.csv', ' ,'], ['q.tsv', ' \t'], ['q.txt', ' ']]) {
+      const content = `Question\n${'\n'.repeat(2_500_000)}${`${blank}\r\n`.repeat(500_000)}${QUESTION}\n`;
+      const before = process.memoryUsage.rss();
+      const result = await extractQuestions({ content, filename });
+      expect(process.memoryUsage.rss() - before).toBeLessThan(250 * 1024 * 1024);
+      expect(result.questions.map((q) => q.text)).toEqual([QUESTION]);
+    }
+  }, 60_000);
+
+  it.each([
+    ['csv', (count: number) => `Question\n${`${QUESTION}\n`.repeat(count - 1)}`],
+    ['tsv', (count: number) => `Question\n${`${QUESTION}\n`.repeat(count - 1)}`],
+    ['txt', (count: number) => `${QUESTION}\n`.repeat(count)],
+    ['json', (count: number) => JSON.stringify(Array.from({ length: count }, () => QUESTION))],
+  ])('sends a .%s file with more than 100,000 of them to the reviewer', async (extension, build) => {
+    const filename = `q.${extension}`;
+    expect((await extract(Buffer.from(build(100_000)), filename)).total_questions).toBeGreaterThanOrEqual(99_999);
+    expect(await refusal(Buffer.from(build(100_001)), filename)).toMatch(/more than 100000 rows, lines, or items/);
+  }, 60_000);
+
+  it('sends a row with more than 4,096 fields, or more than 8 million characters, to the reviewer', async () => {
+    const row = (fields: number) => Buffer.from(`${'x,'.repeat(fields - 1)}x\n`);
+    expect((await extract(row(4_096), 'q.csv')).total_questions).toBe(0);
+    expect(await refusal(row(4_097), 'q.csv')).toMatch(/more than 4096 fields/);
+    for (const extension of ['csv', 'txt', 'json']) {
+      expect(await refusal(Buffer.alloc(8 * 1024 * 1024 + 1, 0x20), `q.${extension}`)).toMatch(/characters of text/);
+    }
+  });
+});
+
 describe('Trust Desk DOCX extractor parser budget', () => {
   const questionDocument = Buffer.from(
     '<?xml version="1.0" encoding="UTF-8"?>'

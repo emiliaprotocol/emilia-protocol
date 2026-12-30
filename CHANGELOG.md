@@ -166,7 +166,10 @@ Historical entries below retain the labels used when they were written.
 - `.xlsx`, `.xls`, `.pdf`, and `.docx` files are read in a short-lived process
   of their own, one after the other. It may take 10 seconds and 384 MB of
   memory and return 8 million characters, and it receives no secrets.
-- One pasted line with a long run of question marks no longer takes minutes.
+- Pasted text and `.csv`, `.tsv`, `.json`, `.md`, and `.txt` files are read in the
+  server itself. They may hold 100,000 rows, lines, or list items with text,
+  4,096 fields in a row, and 8 million characters. Blank rows and lines do not
+  count.
 - Whatever goes over a limit or cannot be read gets the existing answer: a
   reviewer looks at it (`extraction_unsupported:<format>`), and
   `POST /api/trust-desk/triage` returns 415. A file that a parser rejected used

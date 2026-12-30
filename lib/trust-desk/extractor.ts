@@ -52,8 +52,8 @@ const NATIVE_FORMATS = new Set(['csv', 'tsv', 'md', 'markdown', 'txt', 'text', '
 // edge limit. Every code path that extracts is bounded here.
 const MAX_EXTRACT_BYTES = 20 * 1024 * 1024; // 20 MB
 
-// Text a binary document may hold, in characters. One long string that many
-// cells share counts every time. 40,000 rows of questions hold about 5 million.
+// Text a document may hold, in characters. One long string that many cells share
+// counts every time. 40,000 rows of questions hold about 5 million.
 const MAX_DOCUMENT_TEXT = 8 * 1024 * 1024;
 
 // XLSX parser budget (defense-in-depth against cell-count amplification).
@@ -65,6 +65,11 @@ const MAX_XLSX_SHEETS = 64;
 const MAX_XLSX_ROWS_PER_SHEET = 100_000;
 const MAX_XLSX_COLS_PER_SHEET = 4_096;
 const MAX_XLSX_TOTAL_CELLS = 2_000_000;
+
+// The text formats are read in the server itself, not in a parser process, so
+// their shape is bounded too: rows, lines or list items that hold text. Each of
+// them takes many times its own size in memory.
+const MAX_TEXT_ITEMS = MAX_XLSX_ROWS_PER_SHEET;
 
 // DOCX and XLSX are ZIP containers. Their parsers safely read normal documents,
 // but must not be the first code to inflate an attacker-controlled archive.
@@ -154,7 +159,11 @@ export async function extractQuestions({
 
   let questions;
   if (NATIVE_FORMATS.has(format)) {
-    questions = extractNative(format, buf.toString('utf8'), warnings);
+    const text = buf.toString('utf8');
+    if (text.length > MAX_DOCUMENT_TEXT) {
+      throw forReviewer(format, `document holds more than ${MAX_DOCUMENT_TEXT} characters of text`);
+    }
+    questions = extractNative(format, text, warnings);
   } else if (format === 'xlsx' || format === 'xls') {
     questions = await extractWorkbook(format, buf, warnings, deadlineMs);
   } else if (format === 'pdf') {
@@ -191,9 +200,9 @@ function detectFormat(filename: string): string {
 function extractNative(format: string, text: string, warnings: string[]): RawQuestion[] {
   switch (format) {
     case 'csv':
-      return extractDelimited(text, ',', warnings);
+      return extractDelimited(format, text, ',', warnings);
     case 'tsv':
-      return extractDelimited(text, '\t', warnings);
+      return extractDelimited(format, text, '\t', warnings);
     case 'json':
       return extractJson(text, warnings);
     case 'md':
@@ -201,7 +210,7 @@ function extractNative(format: string, text: string, warnings: string[]): RawQue
     case 'txt':
     case 'text':
     default:
-      return extractText(text, warnings);
+      return extractText(format, text, warnings);
   }
 }
 
@@ -210,11 +219,10 @@ function extractNative(format: string, text: string, warnings: string[]): RawQue
  * bulleted list item, or a line under a "## Section" heading. Section headings
  * are tracked so each question carries its section.
  */
-function extractText(text: string, warnings: string[]): RawQuestion[] {
-  const lines = text.split(/\r?\n/);
+function extractText(format: string, text: string, warnings: string[]): RawQuestion[] {
   const out: RawQuestion[] = [];
   let section = '';
-  for (const line of lines) {
+  for (const line of linesOf(text)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
@@ -235,11 +243,22 @@ function extractText(text: string, warnings: string[]): RawQuestion[] {
       );
 
     if (looksLikeQuestion && candidate.length >= 8) {
+      if (out.length >= MAX_TEXT_ITEMS) throw tooManyItems(format);
       out.push({ text: oneQuestionMark(candidate), section, locator: `line` });
     }
   }
   if (out.length === 0) warnings.push('no questions detected in text/markdown body');
   return out;
+}
+
+/** The lines of a text, one at a time, so that no list of all of them is needed. */
+function* linesOf(text: string): Generator<string> {
+  let start = 0;
+  for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', start)) {
+    yield text.slice(start, end);
+    start = end + 1;
+  }
+  yield text.slice(start);
 }
 
 /**
@@ -258,8 +277,8 @@ function oneQuestionMark(text: string): string {
  * question|control|requirement|ask, else the column with the longest average
  * cell text). Each data row becomes one question.
  */
-function extractDelimited(text: string, delim: string, warnings: string[]): RawQuestion[] {
-  const rows = parseDelimited(text, delim);
+function extractDelimited(format: string, text: string, delim: string, warnings: string[]): RawQuestion[] {
+  const rows = parseDelimited(format, text, delim);
   if (rows.length === 0) {
     warnings.push('empty delimited file');
     return [];
@@ -307,6 +326,7 @@ function extractJson(text: string, warnings: string[]): RawQuestion[] {
     warnings.push('JSON shape not recognized (expected array or {questions:[]})');
     return [];
   }
+  if (arr.length > MAX_TEXT_ITEMS) throw tooManyItems('json');
   return arr.map((item, i): RawQuestion => {
     if (typeof item === 'string') return { text: item.trim(), section: '', locator: `[${i}]` };
     const obj = (item ?? {}) as { question?: unknown; text?: unknown; q?: unknown; section?: unknown; category?: unknown };
@@ -325,6 +345,10 @@ function forReviewer(format: string, detail: string): ExtractionUnsupportedError
   return new ExtractionUnsupportedError(format, `${detail} — escalate to a human reviewer`);
 }
 
+function tooManyItems(format: string): ExtractionUnsupportedError {
+  return forReviewer(format, `document holds more than ${MAX_TEXT_ITEMS} rows, lines, or items`);
+}
+
 async function extractWorkbook(
   format: 'xlsx' | 'xls', buf: Buffer, warnings: string[], deadlineMs: number,
 ): Promise<RawQuestion[]> {
@@ -341,7 +365,7 @@ async function extractWorkbook(
   const sheets: Array<{ name: string; csv: string }> = await runParser(format, 'workbook', buf, deadlineMs);
   const out: RawQuestion[] = [];
   for (const { name, csv } of sheets) {
-    const qs = extractDelimited(csv, ',', warnings);
+    const qs = extractDelimited(format, csv, ',', warnings);
     qs.forEach((q) => out.push({ ...q, section: q.section || name }));
   }
   return out;
@@ -356,7 +380,7 @@ async function extractPdf(buf: Buffer, warnings: string[], deadlineMs: number): 
       'the "pdf-parse" package is not installed — escalate to a human reviewer or `npm i pdf-parse`',
     );
   }
-  return extractText(await runParser('pdf', 'pdf', buf, deadlineMs), warnings);
+  return extractText('pdf', await runParser('pdf', 'pdf', buf, deadlineMs), warnings);
 }
 
 async function extractDocx(buf: Buffer, warnings: string[], deadlineMs: number): Promise<RawQuestion[]> {
@@ -369,7 +393,7 @@ async function extractDocx(buf: Buffer, warnings: string[], deadlineMs: number):
       'the "mammoth" package is not installed — escalate to a human reviewer or `npm i mammoth`',
     );
   }
-  return extractText(await runParser('docx', 'docx', buf, deadlineMs), warnings);
+  return extractText('docx', await runParser('docx', 'docx', buf, deadlineMs), warnings);
 }
 
 // ── What a workbook must be ─────────────────────────────────────────────────
@@ -849,12 +873,30 @@ function hasZip64Field(extra: Buffer): boolean {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-/** RFC-4180-ish delimited parser: handles quoted fields + embedded delims. */
-function parseDelimited(text: string, delim: string): string[][] {
+/**
+ * RFC-4180-ish delimited parser: handles quoted fields + embedded delims. Rows
+ * without any text are left out as they come.
+ */
+function parseDelimited(format: string, text: string, delim: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
   let inQuotes = false;
+  const endField = () => {
+    if (row.length >= MAX_XLSX_COLS_PER_SHEET) {
+      throw forReviewer(format, `a row holds more than ${MAX_XLSX_COLS_PER_SHEET} fields`);
+    }
+    row.push(field);
+    field = '';
+  };
+  const endRow = () => {
+    endField();
+    if (row.some((cell) => cell.trim().length > 0)) {
+      if (rows.length >= MAX_TEXT_ITEMS) throw tooManyItems(format);
+      rows.push(row);
+    }
+    row = [];
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (inQuotes) {
@@ -871,23 +913,16 @@ function parseDelimited(text: string, delim: string): string[][] {
     } else if (c === '"') {
       inQuotes = true;
     } else if (c === delim) {
-      row.push(field);
-      field = '';
+      endField();
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
+      endRow();
     } else {
       field += c;
     }
   }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((cell) => cell.trim().length > 0));
+  endRow();
+  return rows;
 }
 
 function widestColumn(rows: string[][]): number {
