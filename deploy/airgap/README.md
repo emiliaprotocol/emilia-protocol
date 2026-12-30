@@ -110,6 +110,9 @@ The answer contains the key (`api_key`) once. Store it.
   echo "$tokens" >> .env.airgap
   ./install.sh
   ```
+- **Replace a secret:** put the new value into `.env.airgap` and run `install.sh`. A
+  new `SUPABASE_JWT_SECRET` needs new tokens, as above. This does not work for
+  `EP_SECRET_KEY`, which you have to keep, and the signing key has steps of its own:
 - **Replace the commit signing key:** follow the steps in
   [KEY_MANAGEMENT.md](../../docs/operations/KEY_MANAGEMENT.md#5-commit-signing-key-ep_commit_signing_key).
   `node scripts/airgap-keys.mjs` prints a new seed as `EP_COMMIT_SIGNING_KEY`. The

@@ -84,9 +84,13 @@ for path in migrations/*.sql; do
 done
 echo "    $count applied"
 
-echo "▸ Setting up the rate limiter, the REST login and the creation capability…"
+echo "▸ Setting up the rate limiter, the passwords and the creation capability…"
 db < sql/rate-limit.sql
+# psql takes the superuser's password from the container's environment and quotes it.
+# Without this, a new password would not replace the one the database was made with.
 db >/dev/null <<SQL
+\getenv superuser_password POSTGRES_PASSWORD
+ALTER ROLE $POSTGRES_USER PASSWORD :'superuser_password';
 ALTER ROLE authenticator PASSWORD '$POSTGREST_DB_PASSWORD';
 SELECT public.configure_agent_record_creation_capability('$EP_AGENT_RECORD_CREATION_CAPABILITY');
 NOTIFY pgrst, 'reload schema';
