@@ -106,8 +106,10 @@ live advisory at low severity or above fails the gate.
 
 `node-forge` is reached only through the Expo CLI
 (`expo -> @expo/cli -> node-forge`, and via `@expo/code-signing-certificates`).
-The CLI uses it in its development-server manifest signer, which this app does
-not configure, and none of it ships in the exported bundles.
+The CLI uses it on the developer's machine in two places: its development-server
+manifest signer, which this app does not configure, and `expo run:ios`, which
+reads the developer's own Apple signing certificate. None of it ships in the
+exported bundles.
 `lib/audit-gate.test.mjs` fails if `app.json` gains
 `updates.codeSigningCertificate` or `extra.eas.projectId`, if `expo-updates`
 enters the lock, or if app source imports node-forge.

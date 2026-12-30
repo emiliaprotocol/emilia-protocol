@@ -82,8 +82,10 @@ it cannot parse or an `EMILIA_HOOK_PATTERNS` that is not a valid expression.
 What the hook does not see:
 
 - The list is a heuristic over the command text. It misses a command hidden in
-  a script or an encoded string, and it holds a harmless one whose text matches,
-  such as `cat docs/payout-create.md`.
+  a script or an encoded string, plain commands that are not on the list, such
+  as `find . -delete` or `git push --delete`, and unusual spellings. It holds a
+  harmless command whose text matches, such as `cat docs/payout-create.md`. It
+  catches slips. It does not stop an agent that looks for a way around it.
 - An approval covers the command text and the directory, not the files there or
   the other options of the call. An approved `terraform apply` applies whatever
   the configuration says by the time it runs.

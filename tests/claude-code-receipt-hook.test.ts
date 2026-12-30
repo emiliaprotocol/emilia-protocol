@@ -604,6 +604,16 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
       ['aws --profile prod ec2 terminate-instances --instance-ids i-1', 2],
       ['aws ec2 --region us-east-1 terminate-instances --instance-ids i-1', 2],
       ['aws s3 rm s3://bucket/key', 2],
+      ['aws --profile prod s3 --region us-east-1 rb s3://bucket', 2],
+      // Only aws s3 has rm and rb: these delete one ordinary file.
+      ['cd infra/aws && rm -f plan.out', 0],
+      ['git checkout -b feature/aws && rm old.tf', 0],
+      ['ls ~/.aws 2>/dev/null; rm -f /tmp/x', 0],
+      // The exception for git rm and pnpm rm ends with the line and the option.
+      ['npm install -g pnpm\nrm -r build', 2],
+      ['pnpm -r exec rm -r dist/assets', 2],
+      ['git rm -r old-docs', 0],
+      ['pnpm rm -r left-pad/dist', 0],
       ['aws ecr batch-delete-image --repository-name app', 2],
       ['aws --profile prod s3 cp delete-me.txt s3://bucket', 0],
       ['aws cloudformation wait stack-delete-complete --stack-name app', 0],

@@ -95,8 +95,10 @@ const DANGEROUS = [
     /(?:^|["'`;(])[ \t]*TRUNCATE\s+(?:ONLY\s+)?[\w."`\\]+\s*(?:$|[;,"'`]|(?:CASCADE|RESTRICT|RESTART|CONTINUE)\b)/m,
     new RegExp(re `\bterraform(?:\s+--?chdir=${WORD})?\s+(?:apply|destroy)\b`, 'i'),
     new RegExp(re `\bkubectl${OPTIONS}\s+delete\b`, 'i'),
-    // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
-    new RegExp(re `\baws${OPTIONS}\s+\S+${OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)-|(?:rm|rb)\b)`, 'i'),
+    new RegExp(re `\baws${OPTIONS}\s+\S+${OPTIONS}\s+(?:batch-)?(?:delete|terminate|remove)-`, 'i'),
+    // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket. Only
+    // s3 has them: `cd infra/aws && rm -f plan.out` is an ordinary rm.
+    new RegExp(re `\baws${OPTIONS}\s+s3${OPTIONS}\s+(?:rm|rb)\b`, 'i'),
     commandWith(re `\b(?:stripe|wire|payout|transfer)\b`, [re `\b(?:create|send|post)\b`], TO_LINE_END),
     /\b(?:wire|payout|transfer)s\s+(?:create|send|post)\b/i, // payouts create, ach-transfers create
     // curl … -X POST|PUT|DELETE … prod, on one line. Each gap stops at the next
