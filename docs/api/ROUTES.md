@@ -284,7 +284,7 @@ Issue a signed pre-action authorization token.
 | `counterparty_entity_id` | string | No | Counterparty entity |
 | `delegation_id` | string | No | Delegation reference |
 | `scope` | object | No | Additional scope constraints |
-| `max_value_usd` | number | No | Transaction value cap |
+| `max_value_usd` | number | No | Transaction value cap. A number that is not negative; anything else, also a number written as text, is refused with `400 invalid_max_value_usd` |
 | `context` | object | No | Additional context. A member `gate_ref` in it is not stored: the service writes it itself |
 | `policy` | string | No | Policy name |
 | `gate_ref` | string | Conditional | Required for `transact` and `connect` actions -- must reference a prior gate `allow` commit. The commit then carries it as `context.gate_ref`. Other actions ignore it |
