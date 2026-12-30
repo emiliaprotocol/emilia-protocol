@@ -30,18 +30,78 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+// ── the built-in list ────────────────────────────────────────────────────────
+// Each entry covers the usual ways to write one kind of command: flags together
+// or apart, short or long, before or after the other arguments. Its cost has to
+// stay linear in the length of the command.
+const re = String.raw;
+// One shell word, and the options a tool takes before its subcommand, each with
+// at most one value: git -C dir push, kubectl --context prod -n web delete. Their
+// number is limited so that a long run of them is not read again from every start.
+const WORD = re `(?:"[^"]*"|'[^']*'|\\\s|\\(?=\S)|[^\s"'\\;&|])+`;
+const OPTIONS = re `(?:\s+-${WORD}(?:\s+(?!-)${WORD})?){0,6}`;
+/**
+ * `command` with every one of `needs` after it, in any order, and without
+ * `unless`. `gap` is one character of what may stand in between. The default
+ * ends the search with the simple command: at ; & | or the end of the line.
+ *
+ * The search also ends at the next `command`. No part of the text is searched
+ * from two places then, which keeps the cost linear.
+ */
+function commandWith(command, needs, { gap = re `[^;&|\n]`, unless = '', flags = 'i' } = {}) {
+    const later = `(?:(?!${command})${gap})*?`;
+    return new RegExp(command + (unless && `(?!${later}${unless})`) + needs.map((need) => `(?=${later}${need})`).join(''), flags);
+}
+const TO_LINE_END = { gap: '.' };
+// A flag of rm: spelled out, alone or in a group. A group must hold nothing but
+// rm's own flags, or `rm -f {} + -print` in a find command would have an -r.
+const rmFlag = (letter, word) => re `\s-(?:(?=\w*${letter})[dfiprvwx]+(?![\w-])|-${word}\b)`;
+const RECURSIVE = rmFlag('r', 'recursive');
+const FORCE = rmFlag('f', 'force');
+const RM_FLAGS = { gap: re `(?!\s--\s)[^;&|\n]` }; // none after --
+// curl: a method, or a body, which means POST or PUT unless -G or -X GET says
+// otherwise. CURL_GROUP is the flags without a value that can come before one of
+// these in the same group. Case matters: -D, -f and -t are not -d, -F and -T.
+const CURL = re `\bcurl(?=\s)`;
+const CURL_GROUP = re `-[0-46aBfgijJklLnNOpqRsSvZ#]*`;
+const CURL_METHOD = re `\s(?:${CURL_GROUP}X\s*|--request[\s=]+)["']?`;
+const CURL_BODY = re `\s(?:${CURL_GROUP}[dFT]|--(?:data|form|json|upload-file))`;
+const CURL_ARGUMENTS = { gap: re `(?:[^;&|\n]|&(?=\w))`, flags: '' }; // a=1&b=2 is one argument
+// A URL, a variable, or a host with a port or path, that has `prod` in it, which
+// `product` is not, or that is Stripe's API.
+const ADDRESS = re `[\s"'=](?:\w+://|\$\{?|(?=[\w.-]+(?::\d|/)))[^\s"'=]*?`;
+const PROD = re `${ADDRESS}(?:(?:\b|_)(?:[Pp]rod(?!uc(?!tion))|PROD(?!UC(?!TION)))|\bapi\.stripe\.com\b)`;
 const DANGEROUS = [
-    /\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)[a-z]*\b/i, // rm -rf and friends
-    /\bgit\s+push\s+.*--force/i,
+    /\brm\s+-(?=[a-z]*r)(?=[a-z]*f)/i, // rm -rf and friends
+    // rm -r, with or without -f: rm -r -f, rm --force --recursive, rm ./build -r.
+    // Without -f, rm asks before it deletes a write-protected file, but only on a
+    // terminal, and Claude Code gives a command none. Not docker run --rm.
+    commandWith(re `\brm(?<!--rm|\b(?:git|p?npm)${OPTIONS}\s+rm)(?=\s)`, [RECURSIVE], RM_FLAGS),
+    // git rm and pnpm rm only with both flags: git refuses to lose uncommitted
+    // changes unless forced, and pnpm removes a dependency.
+    commandWith(re `\brm(?<!--rm)(?=\s)`, [RECURSIVE, FORCE], RM_FLAGS),
+    // git push … --force, --force-with-lease and so on, even past a pipe in $( )
+    commandWith(re `\bgit\s+push\s+(?!\s)`, ['--force'], TO_LINE_END),
+    // git push -f, git push origin +main, git -C dir push --force. --mirror forces every ref.
+    commandWith(re `\bgit${OPTIONS}\s+push(?=\s)`, [re `\s(?:-[dnquv46]*f|--force|--mirror\b|["']?\+\S)`]),
     /\b(DROP|TRUNCATE)\s+(TABLE|DATABASE|SCHEMA)\b/i,
-    /\bterraform\s+(apply|destroy)\b/i,
-    /\bkubectl\s+delete\b/i,
-    /\baws\s+\S+\s+(delete|terminate|remove)-/i,
-    /\b(stripe|wire|payout|transfer)\b.*\b(create|send|post)\b/i,
+    // TRUNCATE users. PostgreSQL and MySQL do not need the word TABLE. Only in
+    // capitals and as a whole statement: truncate is also a word and a command.
+    /(?:^|["'`;(])[ \t]*TRUNCATE\s+(?:ONLY\s+)?[\w."`\\]+\s*(?:$|[;,"'`]|(?:CASCADE|RESTRICT|RESTART|CONTINUE)\b)/m,
+    new RegExp(re `\bterraform(?:\s+--?chdir=${WORD})?\s+(?:apply|destroy)\b`, 'i'),
+    new RegExp(re `\bkubectl${OPTIONS}\s+delete\b`, 'i'),
+    // aws s3 rm and aws s3 rb are short for delete-object and delete-bucket.
+    new RegExp(re `\baws${OPTIONS}\s+\S+${OPTIONS}\s+(?:(?:batch-)?(?:delete|terminate|remove)-|(?:rm|rb)\b)`, 'i'),
+    commandWith(re `\b(?:stripe|wire|payout|transfer)\b`, [re `\b(?:create|send|post)\b`], TO_LINE_END),
+    /\b(?:wire|payout|transfer)s\s+(?:create|send|post)\b/i, // payouts create, ach-transfers create
     // curl … -X POST|PUT|DELETE … prod, on one line. Each gap stops at the next
     // "curl" or "-X <method>", which keeps the cost linear. With plain `.*` gaps
     // a long command could hold the hook past its timeout.
     /\bcurl\b(?:(?!\bcurl\b).)*?-X\s*(?:POST|PUT|DELETE)\b(?:(?!-X\s*(?:POST|PUT|DELETE)\b).)*?\bprod/i,
+    // The same request in other words: --request POST, -sX POST or -X 'POST', then
+    // -d @body or --json {}, each before or after the URL.
+    commandWith(CURL, [re `${CURL_METHOD}(?:POST|PUT|PATCH|DELETE)\b`, PROD], CURL_ARGUMENTS),
+    commandWith(CURL, [CURL_BODY, PROD], { ...CURL_ARGUMENTS, unless: re `(?:${CURL_METHOD}GET\b|\s(?:${CURL_GROUP}G|--get\b))` }),
 ];
 const MAX_AGE_SEC = 900;
 const sha256Hex = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
@@ -79,7 +139,10 @@ async function decide() {
     catch (e) {
         block(`EMILIA_HOOK_PATTERNS cannot be used (${e.message}). Without it this hook cannot tell which commands need a receipt, so no Bash command runs until it is fixed or unset.`);
     }
-    if (![...DANGEROUS, ...extra].some((re) => re.test(command)))
+    // The shell reads a line that ends in a backslash as one with the next, so the
+    // patterns see the command both as written and as the shell reads it.
+    const texts = [...new Set([command, command.replace(/\\\n/g, '')])];
+    if (![...DANGEROUS, ...extra].some((pattern) => texts.some((text) => pattern.test(text))))
         process.exit(0); // no match: untouched
     // ── dangerous: a named human must have approved THIS command, HERE ────────
     // Resolved, so that two spellings of one directory compare equal. A directory

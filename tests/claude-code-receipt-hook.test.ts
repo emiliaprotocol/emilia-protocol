@@ -517,14 +517,139 @@ describe('Claude Code receipt hook', { timeout: 60_000 }, () => {
 
   describe('which commands need a receipt', () => {
     it.each([
+      // rm: the flags together or apart, in either order, before or after a path
+      ['rm -r -f ./build', 2],
+      ['rm -f -r ./build', 2],
+      ['rm --recursive --force ./build', 2],
+      ['rm --force --recursive ./build', 2],
+      ['rm -R --force ./build', 2],
+      ['rm ./build -rf', 2],
+      ['rm -v ./build "my dist" -f -r', 2],
+      ['cd app && sudo rm -r -f build', 2],
+      ['rm \\\n  -r -f ./build', 2],
+      ['gsutil rm -raf gs://bucket/dir', 2],
+      ['git rm -r -f src', 2],
+      ['git rm src -r --force', 2],
+      ['rm build.log', 0],
+      ['rm -f build.log', 0],
+      ['rm -f build.log && grep -r TODO src', 0],
+      ['rm -f build.log; ls -r', 0],
+      ['rm -f build.log\ngrep -r TODO src', 0],
+      ['rm -- -rf', 0],
+      ['rm -f $(grep -rl stale out)', 0],
+      ['find . -name "*.orig" -exec rm -f {} + -print', 0],
+      ['docker run --rm -v "$PWD":/w alpine cp -rf a b', 0],
+
+      // rm -r deletes what rm -rf deletes when there is no terminal to ask on.
+      // As a subcommand of git or pnpm it is something else.
+      ['rm -r ./build', 2],
+      ['rm ./build --recursive', 2],
+      ['find . -name dist -prune -exec rm -r {} +', 2],
+      ['docker run --rm alpine rm -r /data', 2],
+      ['git rm -r --cached node_modules', 0],
+      ['git -C web rm -r --cached dist', 0],
+      ['pnpm rm -r --filter ./apps lodash', 0],
+
+      ['git push -f origin main', 2],
+      ['git push origin main -f', 2],
+      ['git push -uf origin main', 2],
+      ['git push origin +main', 2],
+      ["git push origin main '+refs/heads/dev:refs/heads/dev'", 2],
+      ['git push --mirror backup', 2],
+      ['git -C app push --force', 2],
+      ['git -c user.name="A B" -C my\\ app push origin main -f', 2],
+      ['git push origin main \\\n  --force-with-lease', 2],
+      ['git push origin $(git branch --show-current | head -n 1) --force', 2],
+      ['git push -u origin HEAD', 0],
+      ['git push --follow-tags origin feature/a+b-f', 0],
+      ['git push origin main && rm -f push.log', 0],
+      ['git push origin main 2>&1 | tail -f', 0],
+      ['git push origin main; echo +1', 0],
+      ['git push origin main\nrm -f push.log', 0],
+      ['git fetch origin +main:main', 0],
+
+      ['psql -c "drop table users"', 2],
+      ['psql -c "TRUNCATE users, orders CASCADE"', 2],
+      ["mysql -e 'TRUNCATE `users`'", 2],
+      ['truncate -s 0 app.log', 0],
+      ['grep -rn TRUNCATE src', 0],
+      ['git commit -m "truncate titles"', 0],
+      ['git commit -m "TRUNCATE is faster"', 0],
+
+      ['terraform -chdir=infra apply', 2],
+      ['terraform -chdir="$ROOT/my infra" destroy', 2],
+      ['terraform -chdir=infra plan -out=apply.tfplan', 0],
+
+      ['kubectl -n prod delete pod web', 2],
+      ['kubectl \\\n  --context "my prod" --namespace=web \\\n  delete pod api', 2],
+      ['kubectl -n prod auth can-i delete pods', 0],
+      ['kubectl --context prod get pod delete-me', 0],
+
+      ['aws --profile prod ec2 terminate-instances --instance-ids i-1', 2],
+      ['aws ec2 --region us-east-1 terminate-instances --instance-ids i-1', 2],
+      ['aws s3 rm s3://bucket/key', 2],
+      ['aws ecr batch-delete-image --repository-name app', 2],
+      ['aws --profile prod s3 cp delete-me.txt s3://bucket', 0],
+      ['aws cloudformation wait stack-delete-complete --stack-name app', 0],
+
+      ['stripe refunds create --charge ch_1', 2],
+      ['cat wire.json | bank send', 2],
+      ['bank payouts create --amount 100', 2],
+      ['curl https://api.stripe.com/v1/payouts -u "$KEY:" -d amount=1100', 2],
+      ['curl https://api.stripe.com/v1/balance -u "$KEY:"', 0],
+      ['git add app/transfers/create.tsx', 0],
+
       ['curl -X POST https://prod.example.com/v1', 2],
       ['curl -s -XDELETE "https://api.prod.example.com/v1"', 2],
       ['curl -X GET https://a.example && curl -X PUT -d @f https://prod.example.com', 2],
+      ['curl -X POST -H "A: $(curl -s https://auth.example.com)" https://prod.example.com/v1', 2],
+      ['curl -sX POST https://prod.example.com/v1', 2],
+      ["curl -X 'DELETE' 'https://prod.example.com/v1'", 2],
+      ['curl --request PATCH prod-api:8080/v1', 2],
+      ['curl "https://prod.example.com/v1?a=1&b=2" -X DELETE', 2],
+      ['curl -d @body.json https://prod.example.com/v1', 2],
+      ['curl https://prod.example.com/v1 --json "{}"', 2],
+      ['curl -sT app.zip "$PROD_URL/upload"', 2],
+      ['curl -G --request POST -d a=1 "https://$API_PROD_HOST/v1"', 2],
+      ['curl -X POST \\\n  -H "A: b" \\\n  https://prod.example.com/v1', 2],
       ['curl -X POST https://staging.example.com/v1', 0],
       ['curl -X GET https://prod.example.com/v1', 0],
       ['curl -X POST https://staging.example.com\necho prod', 0],
+      ['curl -fsSL -D - -uadmin:pw https://prod.example.com/health', 0],
+      ['curl -s https://prod.example.com/items | cut -d, -f1', 0],
+      ['curl -G https://prod.example.com/search -d q=x', 0],
+      ["curl -X GET https://prod.example.com/_search -d '{}'", 0],
+      ['curl https://prod.example.com/health && curl -d @f http://localhost:3000', 0],
+      ['curl --request POST https://staging.example.com/products', 0],
+      ['curl -d \'{"text":"Okta production"}\' https://hooks.example.com', 0],
     ])('%s exits %i', (command, status) => {
-      expect(runHook(command).status).toBe(status);
+      const result = runHook(command);
+      expect(result.status, result.stderr).toBe(status);
+      // Exit 2 also stands for an error in the hook. This one is the refusal of
+      // a command on the list.
+      if (status === 2) expect(result.stderr).toContain('classified dangerous');
+    });
+
+    it('shows a pattern from EMILIA_HOOK_PATTERNS the lines that a backslash joins', () => {
+      const patterns = { EMILIA_HOOK_PATTERNS: 'docker\\s+system\\s+prune' };
+      expectBlocked(runHook('docker system \\\n  prune', patterns), 'no trusted approver keys configured');
+      expect(runHook('docker system df', patterns).status).toBe(0);
+    });
+
+    // None of these is on the list, so the hook passes one only after every
+    // built-in pattern has read all of it. A pattern whose cost grows with the
+    // square of the length needs most of a minute here, and the run is killed
+    // before that.
+    it.each([
+      ['rm with a long group of flags', `rm -${'f'.repeat(300_000)}`],
+      ['rm', 'rm -f '.repeat(100_000)],
+      ['git push', 'git push '.repeat(100_000)],
+      ['git push and spaces', `git push${' '.repeat(300_000)}`],
+      ['options without a subcommand', 'git -a kubectl -a aws -a '.repeat(40_000)],
+      ['payments', 'wire '.repeat(100_000)],
+      ['curl', 'curl -d https://a://b=prod '.repeat(40_000)],
+    ])('decides on a long command without delay: %s', (_label, command) => {
+      expect(runHook(command).status).toBe(0);
     });
 
     // The next two pin limits the README states: the list is a heuristic over
