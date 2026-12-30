@@ -91,8 +91,10 @@ That's the point of the whole protocol: the decision isn't just made, it's
 ## Hosted vs. local
 This file uses the engine **in-process** (no key, no network) — ideal for hooks
 and CI. To gate against the **hosted** network policy (centrally managed
-policies, audit, multi-tenant), call `POST /api/trust/gate` with an API key from
-[/signup](https://www.emiliaprotocol.ai/signup) instead. Same decision vocabulary.
+policies, audit, multi-tenant), call `POST /api/trust/gate` with an API key of your
+organization instead ([ask for a pilot](https://www.emiliaprotocol.ai/pilot)). Same
+decision vocabulary. The test key from
+[/signup](https://www.emiliaprotocol.ai/signup) only watches; it cannot call this route.
 
 ---
 Apache-2.0 · part of [EMILIA Protocol](https://www.emiliaprotocol.ai)
