@@ -16,7 +16,10 @@ const policy = sql(`SELECT policy_id FROM handshake_policies WHERE policy_key = 
 async function acceptedHandshake() {
   const { body: handshake } = await request('/api/handshake', agent.key, {
     mode: 'mutual', policy_id: policy, action_type: 'transact', resource_ref: 'order-1',
-    parties: [{ role: 'initiator', entity_ref: agent.id }, { role: 'responder', entity_ref: counterparty.id }],
+    parties: [
+      { role: 'initiator', entity_ref: agent.id, assurance_level: 'high' },
+      { role: 'responder', entity_ref: counterparty.id, assurance_level: 'substantial' },
+    ],
   });
   const id = handshake.handshake_id;
   const present = (role, entity, claims) =>

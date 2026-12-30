@@ -3104,12 +3104,13 @@ paths:
         trust policies of `GET /api/policies`.
 
         A new install has two. Both accept only claims that a registered issuer has
-        signed.
+        signed, and each sets the lowest `assurance_level` that a handshake may ask
+        of a party.
 
-        | `policy_key` | The initiator presents | The responder presents |
-        |---|---|---|
-        | `authorized_signer_basic_v1` | `authorized_signer` | |
-        | `mutual_counterparty_high_value_v1` | `legal_entity`, `authorized_signer` | `legal_name`, `sanctions_screened` |
+        | `policy_key` | The initiator presents | At least | The responder presents | At least |
+        |---|---|---|---|---|
+        | `authorized_signer_basic_v1` | `authorized_signer` | `medium` | | |
+        | `mutual_counterparty_high_value_v1` | `legal_entity`, `authorized_signer` | `high` | `legal_name`, `sanctions_screened` | `substantial` |
       security:
         - BearerAuth: []
       parameters:
@@ -3212,7 +3213,10 @@ paths:
                       assurance_level:
                         type: string
                         enum: [low, medium, substantial, high]
-                        description: If given, `/verify` compares it with the minimum that the policy has for the role.
+                        description: |
+                          The level that the handshake asks of this party. If given, every
+                          presentation of the party has to be verified, and `/verify` compares
+                          the level with the minimum that the policy has for the role.
                       delegation_chain:
                         type: object
                         description: |

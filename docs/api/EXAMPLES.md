@@ -46,7 +46,7 @@ Response (200):
 }
 ```
 
-The IDs differ from one install to the next. The first policy asks the initiator for the claim `authorized_signer`, signed by a registered issuer. The policies of `GET /api/policies` are for the trust gate: a handshake does not take them.
+The IDs differ from one install to the next. The first policy asks the initiator for the claim `authorized_signer`, signed by a registered issuer, at the assurance level `medium` or higher. The policies of `GET /api/policies` are for the trust gate: a handshake does not take them.
 
 ### Step 2: Initiate Handshake
 
@@ -59,7 +59,7 @@ POST /api/handshake
   "mode": "basic",
   "policy_id": "61594bad-fb30-4f3e-a005-0dd9a437c911",
   "parties": [
-    { "role": "initiator", "entity_ref": "acme-tools" },
+    { "role": "initiator", "entity_ref": "acme-tools", "assurance_level": "medium" },
     { "role": "verifier", "entity_ref": "acme-security" }
   ],
   "action_type": "install",
@@ -80,7 +80,7 @@ Response (201):
   "policy_hash": "7272d6e86317d52b80af1fe3ccdef9e26b17bc0e2d31d0ddf78f06606e3aeec5",
   "status": "initiated",
   "parties": [
-    { "party_role": "initiator", "entity_ref": "acme-tools", "verified_status": "pending" },
+    { "party_role": "initiator", "entity_ref": "acme-tools", "assurance_level": "medium", "verified_status": "pending" },
     { "party_role": "verifier", "entity_ref": "acme-security", "verified_status": "pending" }
   ],
   "binding": {
@@ -152,7 +152,7 @@ Response (200):
 {
   "handshake_id": "905d6ffa-26d7-439b-a576-55ffd84b680a",
   "outcome": "partial",
-  "reason_codes": ["unverified_presentation_initiator"],
+  "reason_codes": ["assurance_not_met_initiator", "unverified_presentation_initiator"],
   "assurance_achieved": null,
   "policy_version": "61594bad-fb30-4f3e-a005-0dd9a437c911"
 }
@@ -211,7 +211,7 @@ All requests are authenticated as `vendor-corp`, unless the step names somebody 
 
 ### Step 1: Initiate Mutual Handshake
 
-The policy is `mutual_counterparty_high_value_v1`, the second one of Example 1. It asks the initiator for `legal_entity` and `authorized_signer`, and the responder for `legal_name` and `sanctions_screened`.
+The policy is `mutual_counterparty_high_value_v1`, the second one of Example 1. It asks the initiator for `legal_entity` and `authorized_signer` at the level `high`, and the responder for `legal_name` and `sanctions_screened` at `substantial`.
 
 ```
 POST /api/handshake
@@ -222,8 +222,8 @@ POST /api/handshake
   "mode": "mutual",
   "policy_id": "38d189ec-cfa8-4d10-a3ae-31b027a985db",
   "parties": [
-    { "role": "initiator", "entity_ref": "vendor-corp" },
-    { "role": "responder", "entity_ref": "buyer-inc" }
+    { "role": "initiator", "entity_ref": "vendor-corp", "assurance_level": "high" },
+    { "role": "responder", "entity_ref": "buyer-inc", "assurance_level": "substantial" }
   ],
   "action_type": "transact",
   "resource_ref": "order:PO-2025-001"
@@ -351,7 +351,7 @@ Response (200):
   "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
   "outcome": "accepted",
   "reason_codes": [],
-  "assurance_achieved": null,
+  "assurance_achieved": "substantial",
   "policy_version": "38d189ec-cfa8-4d10-a3ae-31b027a985db"
 }
 ```
