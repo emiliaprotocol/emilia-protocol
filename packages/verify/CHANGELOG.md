@@ -10,6 +10,11 @@ This package follows [Semantic Versioning](https://semver.org/).
 - `verifyProvenanceOffline`, the `ep-receipt` leg of `verifyAuthorizationChain`
   and the quorum key check in `evaluateReliance` refuse a key, payload or
   signature that is not a string without decoding it. Verdicts are unchanged.
+- `verifyProvenanceOffline` checks scope containment in time that follows the
+  size of the scopes, not their product, and reports the first five tokens that
+  do not fit with a shortened quote of the parent scope. Containment itself is
+  unchanged; a child `scope` that is not a list is now a violation instead of an
+  exception.
 - `canonicalizeStrictJson`, `canonicalizeFiniteJson` and `isStrictCanonicalJson`
   charge a container's members to `maxNodes` before enumerating them, so an
   oversized or deeply nested value is refused early. The same values are
