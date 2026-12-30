@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+- Correct what the README and the method comment say about `health()`. It
+  resolves with status `ready`, not `ok`, and throws an `EPError` with HTTP
+  status 503 when the API is not ready. The code is unchanged.
+
 ## 0.11.1 (2026-10-04)
 
 - Remove trailing base URL slashes in linear time. Long interior slash runs

@@ -1015,12 +1015,14 @@ export class EPClient {
   }
 
   /**
-   * Health check. Returns subsystem status.
+   * Readiness check. Resolves only when the API is ready. When it is not, the
+   * API answers 503 and this throws an `EPError` with `status` 503; the error
+   * does not carry the `not_ready` response body.
    *
    * @example
    * ```typescript
    * const health = await ep.health();
-   * console.log(health.status); // "ok"
+   * console.log(health.status); // "ready"
    * ```
    */
   async health(): Promise<{ status: string; [key: string]: unknown }> {
