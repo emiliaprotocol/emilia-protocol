@@ -149,7 +149,7 @@ Defined in `vercel.json`. Times are UTC.
 | `/api/cron/trust-desk-monitor` | Daily at 13:00 | Emails customers when their published trust page is within 30 days of expiry, and again when it has expired |
 | `/api/cron/collusion-scan` | Mondays at 08:00 | Scans receipts for signs of collusion and records high and medium findings in `security_events` |
 
-Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token.
+Each job returns `401` unless the request carries `CRON_SECRET` or a per-operator token. In production the anchor job also needs Upstash Redis, for the lease that keeps two runs from overlapping; `EP_RATE_LIMIT_BACKEND=postgres` does not replace it.
 
 Three of the four are not rate limited (`rateCategory: null` in `middleware.ts`). `/api/cron/trust-desk-monitor` is not listed there, so it gets the default for unlisted `GET` routes: `read`, 120 requests per minute per client IP address. No route uses the `anchor` category in `lib/rate-limit.ts`.
 

@@ -123,6 +123,18 @@ Historical entries below retain the labels used when they were written.
   see the changelogs of `packages/verify`, `packages/python-verify` and
   `packages/go-verify`.
 
+### A failed blockchain anchor is tried again
+
+- When the on-chain step of the anchor job failed, its receipts stayed assigned to a batch
+  that nothing published later. The next run now publishes that batch again, with the same
+  root, before it takes new receipts.
+- A batch counts as anchored only when its own transaction is mined and successful. A
+  reverted or replaced transaction does not count.
+- A batch is published only when it holds all its receipts, so no receipt ends up in two
+  confirmed batches.
+- `GET /api/verify/{receiptId}` gives `anchored_at` only once the batch has a transaction,
+  as the time the anchor was confirmed.
+
 ### A stolen operator key verifies nothing
 
 - The federation verifier honours `compromised_at`, `revoked_at` and `status` in
