@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { authEntityActor } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { CommitError } from '@/lib/commit';
 import { authorizeCommitIssuance } from '@/lib/commit-auth';
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
       try {
         gateVerification = await protocolWrite({
           type: COMMAND_TYPES.VERIFY_COMMIT,
-          actor: auth,
+          actor: authEntityActor(auth),
           input: { commit_id: body.gate_ref },
         });
       } catch (error) {
@@ -188,7 +189,7 @@ export async function POST(request: NextRequest) {
 
     const commit = await protocolWrite({
       type: COMMAND_TYPES.ISSUE_COMMIT,
-      actor: auth,
+      actor: authEntityActor(auth),
       input: issueInput,
     });
 

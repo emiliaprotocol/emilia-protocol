@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/supabase';
+import { authEntityActor } from '@/lib/auth-projections.js';
 import { getCommitStatus, CommitError } from '@/lib/commit';
 import { authorizeCommitAccess } from '@/lib/commit-auth';
 import { protocolWrite, COMMAND_TYPES, ProtocolWriteError } from '@/lib/protocol-write';
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const result = await protocolWrite({
       type: COMMAND_TYPES.REVOKE_COMMIT,
-      actor: auth,
+      actor: authEntityActor(auth),
       input: { commit_id: commitId, reason: body.reason },
     });
 
