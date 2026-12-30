@@ -1,7 +1,7 @@
 {
   "@version": "EP-SECURITY-CASE-RESOLVED-v2",
   "source": "security/claims.v1.json",
-  "evidence_bundle_sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519",
+  "evidence_bundle_sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533",
   "claim_count": 35,
   "evidence_file_count": 264,
   "execution": {
@@ -1114,31 +1114,31 @@
     "gate-sdk": {
       "kind": "npm-tarball",
       "package": "@emilia-protocol/gate",
-      "version": "0.30.2",
-      "filename": "emilia-protocol-gate-0.30.2.tgz",
-      "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3",
+      "version": "0.30.3",
+      "filename": "emilia-protocol-gate-0.30.3.tgz",
+      "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051",
       "file_count": 853
     },
     "mobile-sdk": {
       "kind": "npm-tarball",
       "package": "@emilia-protocol/mobile",
-      "version": "0.4.0",
-      "filename": "emilia-protocol-mobile-0.4.0.tgz",
-      "sha256": "3c27a866d7167bbf2e27f94ede48c255f4f402f48878d97cada9ee221b5c2186",
+      "version": "0.4.1",
+      "filename": "emilia-protocol-mobile-0.4.1.tgz",
+      "sha256": "949a651b629355c338e67b32f6996da3656a738d29116c89ba48a4c753080b28",
       "file_count": 54
     },
     "security-evidence": {
       "kind": "content-addressed-evidence-bundle",
       "filename": "security-case-evidence.v1",
-      "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519",
+      "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533",
       "file_count": 264
     },
     "verify-sdk": {
       "kind": "npm-tarball",
       "package": "@emilia-protocol/verify",
-      "version": "8.0.0",
-      "filename": "emilia-protocol-verify-8.0.0.tgz",
-      "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550",
+      "version": "8.0.1",
+      "filename": "emilia-protocol-verify-8.0.1.tgz",
+      "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1",
       "file_count": 495
     }
   },
@@ -1311,11 +1311,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -1574,11 +1574,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -1683,11 +1683,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -1849,11 +1849,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -1973,11 +1973,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -2172,7 +2172,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -2529,11 +2529,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -2730,11 +2730,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -2913,11 +2913,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -3133,11 +3133,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -3367,11 +3367,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -3596,7 +3596,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -3701,11 +3701,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -3915,11 +3915,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -4057,11 +4057,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -4516,11 +4516,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -4677,11 +4677,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -4924,11 +4924,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5062,7 +5062,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5181,11 +5181,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5321,7 +5321,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5552,7 +5552,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5767,7 +5767,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -5983,7 +5983,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -6287,7 +6287,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -6495,11 +6495,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -6661,11 +6661,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -6836,15 +6836,15 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "mobile-sdk",
-          "sha256": "3c27a866d7167bbf2e27f94ede48c255f4f402f48878d97cada9ee221b5c2186"
+          "sha256": "949a651b629355c338e67b32f6996da3656a738d29116c89ba48a4c753080b28"
         },
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -7015,11 +7015,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "mobile-sdk",
-          "sha256": "3c27a866d7167bbf2e27f94ede48c255f4f402f48878d97cada9ee221b5c2186"
+          "sha256": "949a651b629355c338e67b32f6996da3656a738d29116c89ba48a4c753080b28"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -7161,15 +7161,15 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "mobile-sdk",
-          "sha256": "3c27a866d7167bbf2e27f94ede48c255f4f402f48878d97cada9ee221b5c2186"
+          "sha256": "949a651b629355c338e67b32f6996da3656a738d29116c89ba48a4c753080b28"
         },
         {
           "artifact_id": "verify-sdk",
-          "sha256": "1c0f3633cee6554bffb0d061c3aa5a79f6b2eadfebbbea6d0b226c3ad5e9b550"
+          "sha256": "728b76ea470b46e777e22ee55f0aa49d8bb94cc36b7aa185d80088bbd75a0ba1"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -7306,11 +7306,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "mobile-sdk",
-          "sha256": "3c27a866d7167bbf2e27f94ede48c255f4f402f48878d97cada9ee221b5c2186"
+          "sha256": "949a651b629355c338e67b32f6996da3656a738d29116c89ba48a4c753080b28"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -7509,7 +7509,7 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -7919,11 +7919,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -8300,11 +8300,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     },
@@ -8503,11 +8503,11 @@
       "release_artifact_hashes": [
         {
           "artifact_id": "gate-sdk",
-          "sha256": "05fc8b996d610eb7ba0731450a44cb9add1b21e4d523a38d59362fa2d79779f3"
+          "sha256": "b0969e7cc37e42bae08d8431bbe6d73eb979da117beb8bf6fb82e2ed65544051"
         },
         {
           "artifact_id": "security-evidence",
-          "sha256": "2134be13dc514eb31cb5cbec05c6f222e028870e4b8498c10d14bc9eb5515519"
+          "sha256": "d5c6514a0b26f30d165fae4ab2a0ad56de8fd2c85057837f49d1eb8143ff7533"
         }
       ]
     }
@@ -8635,7 +8635,7 @@
     },
     {
       "path": "conformance/vectors/quorum.v1.json",
-      "sha256": "f8149c155003a2a5de7e4c1d869244d775000aa2237a9c40f0de7b7f01fea2c4"
+      "sha256": "b67aa2e6f05844eadbf2c4c7d4f73fb4c938022396b6bcc1bf02170bc42add88"
     },
     {
       "path": "conformance/vectors/reliance.v1.json",
@@ -8647,7 +8647,7 @@
     },
     {
       "path": "conformance/vectors/revocation.exec.v2.json",
-      "sha256": "84df5f5a9057878f77a556faccfb0a4fb45f92f87edd02dc679294fa8367f115"
+      "sha256": "00b354a86fc6e3f03d2092fdc850dcfad71b9c2534b554f056571f1f567c73ac"
     },
     {
       "path": "conformance/vectors/timestamp-proof.v1.json",
@@ -8655,7 +8655,7 @@
     },
     {
       "path": "conformance/vectors/trust-receipt.exec.v1.json",
-      "sha256": "f7c88e60ebfa21788700485d72573506b824d315c8acf5a10751acb106700bcc"
+      "sha256": "13b9202d82afb0b0297348e3916434493166cdb5d6fb0812c911b001684bd545"
     },
     {
       "path": "examples/action-escrow/scenario.test.mjs",
@@ -8875,7 +8875,7 @@
     },
     {
       "path": "formal/results/formal-runtime-scenario-conformance.v2.json",
-      "sha256": "8e1c90aabaef7a85ba5f88fa4ad8eb4911e968fdcff2ae12f5b230fc8d833402"
+      "sha256": "240355d86f3f65204f8c084d847462c41c62f8071d4a1ce8ed505d6b0ae4bf76"
     },
     {
       "path": "formal/results/outcome-authority-join.summary.txt",
@@ -8923,7 +8923,7 @@
     },
     {
       "path": "lib/authority/authority-doc.ts",
-      "sha256": "81d019186efa4e04ab3cab1da06a13cc6fe31025fd1b7a387f1085c5e6ade7cb"
+      "sha256": "733b6a24774baf4e3ab04e99040d65bc64899041fc85eea0496afeb08380ed2e"
     },
     {
       "path": "lib/authority/document-proof-join.ts",
@@ -9043,7 +9043,7 @@
     },
     {
       "path": "packages/gate/gate.test.js",
-      "sha256": "d4246f2359080dbed33f511f574a0a8dba00deb323cf3ef21a161b4747c413e5"
+      "sha256": "37f928e88abdab9aef9d709d4bf660b41e4e9ca2f5e2d6f3fa99395442c7d089"
     },
     {
       "path": "packages/gate/loss-allocation-schedule.test.js",
@@ -9071,11 +9071,11 @@
     },
     {
       "path": "packages/gate/receipt-program.test.js",
-      "sha256": "57711d63ba8be59b0c960e61337cb233204c95391595a087d3873e46fea90bfb"
+      "sha256": "af51a7dbfab85caad15d77236b7c7cee6449101652b252d4fe86dfc3232106e8"
     },
     {
       "path": "packages/gate/receipt-provider-entry-freshness.test.js",
-      "sha256": "961dec04ec291d784f0c890d9ddac86d14eeaddf28e35e7b3125961b1f2cbbd8"
+      "sha256": "91890ec7ba3b0a15558ebf8cebb5b119f9ea24bbff3d771119fbf972753895ce"
     },
     {
       "path": "packages/gate/src/action-escrow-custodian.ts",
@@ -9135,7 +9135,7 @@
     },
     {
       "path": "packages/gate/src/index.ts",
-      "sha256": "2f6a784b881b4ac0f7b752d21d1a39b0bb30fe859722cc9d63a22425a67c331a"
+      "sha256": "a2e937db64f67b1b961c7fae82f1ae56a16cf96a41547a750f01a22279738b38"
     },
     {
       "path": "packages/gate/src/loss-allocation-schedule.ts",
@@ -9163,7 +9163,7 @@
     },
     {
       "path": "packages/gate/src/receipt-program.ts",
-      "sha256": "adbe0f8faa06d731a0e9e2e0f53de8c8111528918aa024772e9e2fb621c09c50"
+      "sha256": "feb0b3272677dff3f9ce5e6712f3500e173235c467da242ee27e14d6a0394ed8"
     },
     {
       "path": "packages/gate/src/store.ts",
@@ -9183,7 +9183,7 @@
     },
     {
       "path": "packages/go-verify/authority_join.go",
-      "sha256": "3180cda29ed2f405226ac221e3edc14476697f17a8ba287c0cc9384e7f1e8d66"
+      "sha256": "3cefec0f6e041895e833afe4f3d0ce81fd2e9eb231bf4830e3008f4cdec77c8f"
     },
     {
       "path": "packages/go-verify/evidence_chain.go",
@@ -9195,27 +9195,27 @@
     },
     {
       "path": "packages/go-verify/outcome_binding.go",
-      "sha256": "0ea550d7d5c82a5f343675ee9bf43b446734a46ee00a324f5a8a3bd243af0be2"
+      "sha256": "eb964dfce5ee4961937e4109c7baea5ca4bc6482fe45dfb7678d1b7e96f03af6"
     },
     {
       "path": "packages/go-verify/resolution.go",
-      "sha256": "3659a04b8e7bcc0506808a444615e76f9c72db670f750d92fbbfd7693874e32a"
+      "sha256": "087833e0d086b6f68259937de02765f6c6f0e64f17dbfde2c0c59890cab83ec7"
     },
     {
       "path": "packages/go-verify/revocation.go",
-      "sha256": "d81593eb38a5ef139c068c992aeea826f7cdf9e5668d3de259388a295d14b7b4"
+      "sha256": "05b80c95e469e7bcc9cf55075a0de416326e216ed7107b672295356e2613d04b"
     },
     {
       "path": "packages/go-verify/signoff.go",
-      "sha256": "fd0a33f4ef6912e534fd00d7f2bf19c545a41d363d66dc81697c2535af3df19f"
+      "sha256": "c5df7834edb4e7340e412593f387b504800ab90f9343d6222f17caf942ff2c86"
     },
     {
       "path": "packages/go-verify/timestamp_proof.go",
-      "sha256": "65eb33ae9cca1288cdffb85fff2796a596386f42a8e4ab0cf24a34df20114072"
+      "sha256": "10ec6d65c860cef96a15d2007f35958402d6541479e44229b555a357c67cf277"
     },
     {
       "path": "packages/go-verify/trust_receipt.go",
-      "sha256": "725ec779bc2ebded320effdd1a9ed5e34b6dade1c219fe2ea98a5f5a6f0be213"
+      "sha256": "822f3463839023d1bb48d7645b6d89c0a92c793025df1d3d8210e3275e5b24c2"
     },
     {
       "path": "packages/mobile/enrollment.js",
@@ -9267,23 +9267,23 @@
     },
     {
       "path": "packages/python-verify/emilia_verify/__init__.py",
-      "sha256": "3ab645e96f888d569b44b1c6e18fa987993a53c30ba28354bf2f6900bf031d7d"
+      "sha256": "9647e5d87a23c0c20c60eb5c1cc807433c2d8dd2bb706174740c1fd49c999bcf"
     },
     {
       "path": "packages/python-verify/emilia_verify/authority_join.py",
-      "sha256": "2da22f7e04ed5601c632e4bf8c86ba9d0b2825030735f763bea5d8e05aeb27fc"
+      "sha256": "0dee3b6dc1d565cdfa7cbf078301c853018f09c869c9c390d50710dd9bd2ead7"
     },
     {
       "path": "packages/python-verify/emilia_verify/outcome_binding.py",
-      "sha256": "d0504c71a3c77244372c768fbbdc0c55b499419c61ad5d30f17faddc9ff893c9"
+      "sha256": "c92fde293ae88a1e1d715e1504d9385dac020d7f935613f3dac60db93cbc8e16"
     },
     {
       "path": "packages/require-receipt/security-profile.test.js",
-      "sha256": "8cea2f4431848cec1b4fa5c16756ffc65ea5bd767efab04fd081c216dad57f7b"
+      "sha256": "62f32a949327af29727b7dabb16652b392a342f26eb6816ba8e8275405c60ce2"
     },
     {
       "path": "packages/require-receipt/src/index.ts",
-      "sha256": "1024fecfb05271fb9a91713c72f8d76ba86016d990cb031a0eb0244e7b0a83f2"
+      "sha256": "b5d0114ebe44f03bedefad095b88b89ce62ab2c45ae07e48be39b459e7c39a2e"
     },
     {
       "path": "packages/verify/aeb-adapter-contract.test.js",
@@ -9323,7 +9323,7 @@
     },
     {
       "path": "packages/verify/quorum.test.js",
-      "sha256": "8736958b648943c59548faf04a1cae5cc7fe737cd209de0632df12cd374369b9"
+      "sha256": "1fe3035930d90767ea409e0d432a761db3aaf8bea53a1cd3d74707764362344b"
     },
     {
       "path": "packages/verify/reliance.js",
@@ -9343,7 +9343,7 @@
     },
     {
       "path": "packages/verify/revocation.test.js",
-      "sha256": "92660221e784797eb89958a59eeff8e3dbdee17c50dbaeb0f98f0333753e7ae8"
+      "sha256": "ef3d77ac1f089c98d0bddc9a89b7a8a4286a5fad7091c95bd99ab5ddcf549698"
     },
     {
       "path": "packages/verify/src/authority-program.ts",
@@ -9355,15 +9355,15 @@
     },
     {
       "path": "packages/verify/src/evidence-chain.ts",
-      "sha256": "e982dd730843733a8991b15076a35462c46c36cb84b9684e04391335c0d4c4bf"
+      "sha256": "89b412efc4e7345607e281a449325a843e16cefdc0df0997013a8f0505bf6521"
     },
     {
       "path": "packages/verify/src/index.ts",
-      "sha256": "90714d6b5c6714fe68c48011fe6f55aec8051cdfaf076291cb3c39c632296c9f"
+      "sha256": "860544da40eecdd1097101e6f62fbb2f4241b931079b34c52f78940e3c1bd879"
     },
     {
       "path": "packages/verify/src/outcome-binding.ts",
-      "sha256": "9a674113122f23001567eaeb673190ac4658b5273f7433e234c8ecbb5be704b0"
+      "sha256": "44e261cdc38921bae7be36fb1c5963d91b56bb721eae332b24bf9292864c0e1f"
     },
     {
       "path": "packages/verify/src/platform-attestation.ts",
@@ -9371,23 +9371,23 @@
     },
     {
       "path": "packages/verify/src/quorum.ts",
-      "sha256": "0c157cd2fd6fc71c86bde6df8f3f6765238321e59467c6dc92182e171cdee2a5"
+      "sha256": "4cf9b2b4724103a58996a7ee7fac11df0cd234852edf514c2c1e692f1c5804fa"
     },
     {
       "path": "packages/verify/src/reliance.ts",
-      "sha256": "ff9125e83ea10e1dd9a9f5e7b3e69ffa8b1d4ae6ac1b0f9e5199992b8c61392a"
+      "sha256": "587c5509c2733392b33c357772c1d8dfe65cb2c09e67ab7cbcd117fea236167f"
     },
     {
       "path": "packages/verify/src/resolution.ts",
-      "sha256": "ec76f9fd9bcabd54c43a1177c5e1a20d5a32cc5eeaa0d2ac7aba709dcd64e5d1"
+      "sha256": "c451fbffae1416cf786dffd6d21cfc6094773002c5d1d206b95ab668613f11a7"
     },
     {
       "path": "packages/verify/src/revocation.ts",
-      "sha256": "8be0d41e65855c97e3ef260efd7248de3a38d42ee8e0229f0d389935cfdddf1c"
+      "sha256": "84af02c85db4b5d8ebdc993343fba1eda4af53c88cacd07ef7339a80169c4766"
     },
     {
       "path": "packages/verify/src/timestamp-proof.ts",
-      "sha256": "3b4a313a45c0d5b248d79b31616f4e800e0d5dfced2a3dc4fdc72b8605a12c65"
+      "sha256": "e2a945757578fc97a0f4e75be1229746a90643a35e9fcfa6d7aa16e63b33b1c6"
     },
     {
       "path": "packages/verify/timestamp-proof.js",
@@ -9395,15 +9395,15 @@
     },
     {
       "path": "packages/verify/timestamp-proof.test.js",
-      "sha256": "cbff219388aa1fbb0270b88fb20c976b14f1f8e9e9d414c3be1b685dd2757032"
+      "sha256": "0d90e1f142efa00c2f28000a1a01f458eca38108cc37c6253b50136e5779377c"
     },
     {
       "path": "packages/verify/trust-receipt.test.js",
-      "sha256": "baaa5f4ea7ba561d3135dc95ff48d8348d30e1ceffa61f8a478f9c2ba6f8da28"
+      "sha256": "5f5b367345ed63d3eb385f240f71690e9d15493770dfb69f7a91ecd9bc4d7474"
     },
     {
       "path": "release/release-packages.v1.json",
-      "sha256": "1f9df65ee6aa3dac9ad1516b49c2fb0677dfdc4654938386441d71607a8a44ce"
+      "sha256": "d9e77981e6efad1acf881257762f46f4f45009f091f915701d8e15f3e9a0a6e1"
     },
     {
       "path": "scripts/check-formal-runtime-traces.mjs",
@@ -9507,7 +9507,7 @@
     },
     {
       "path": "tests/mobile-action-continuity-routes.test.ts",
-      "sha256": "f69e891f8cfeb260ab7008cc4c58d8c3680206b0c5881913978812a675db71fb"
+      "sha256": "19a909e974908530b0029897c471d9203a072c1966c2ba6afaebed2888e28763"
     },
     {
       "path": "tests/mobile-action-continuity.test.ts",
@@ -9539,7 +9539,7 @@
     },
     {
       "path": "tests/reliance-kernel.test.ts",
-      "sha256": "4343b3b354cfb43a6cf19492eee636408d8e0daf0b9062f159f73eea237d8751"
+      "sha256": "a45084d1a7ed250b5dfbc939318f5a3eff8427ee538178fa98330e4306468d50"
     },
     {
       "path": "tests/reliance-risk-plane-refinement.test.ts",
@@ -9559,7 +9559,7 @@
     },
     {
       "path": "tests/v1-api.test.ts",
-      "sha256": "a5556f6d63912a76c420595399d7acd1d160b1aca2e0df423b61e474f35f0fc5"
+      "sha256": "d1f6f3fac8c71e848f1d6224280e95d4560778213673532946283ae9b554957d"
     },
     {
       "path": "tests/webauthn-approve-route.test.ts",
