@@ -113,6 +113,7 @@ const ROUTE_POLICIES = {
   'POST /api/v1/exchange/agents':              { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/jobs/release':        { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/passkeys/invite':     { rateCategory: 'submit', useAuth: true },
+  'POST /api/v1/exchange/passkeys/end':        { rateCategory: 'submit', useAuth: true },
   'POST /api/v1/exchange/clear':               { rateCategory: 'protocol_write', useAuth: true },
   'POST /api/v1/exchange/outcome':             { rateCategory: 'protocol_write', useAuth: true },
   'POST /api/v1/exchange/record':              { rateCategory: 'protocol_write', useAuth: true },

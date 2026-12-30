@@ -20,8 +20,8 @@ import { checkRateLimit } from '../rate-limit.js';
 import { normalizeDomain } from '../standing/domain.js';
 import { call, companyAccount, read, Refusal, standingSigner } from '../standing/service.js';
 import { cleanText, detailsHash, instructionHash, isFields, misfit, needsPerson, termsHash, type Fields, type Instruction } from './instruction.js';
-import { random } from './passkeys.js';
-import { confirmedNow, decisionOn, publishedTerms, signedInstruction, signedRecord, type Agent } from './service.js';
+import { answerOn, random, type Answer } from './passkeys.js';
+import { confirmedNow, publishedTerms, signedInstruction, signedRecord, withoutAddress, type Agent } from './service.js';
 
 const ORDER = 'order.place';
 /** The database decides whether an order was still in time. Do not call it over before that is certain. */
@@ -46,18 +46,21 @@ async function linked(link: unknown): Promise<Order> {
 }
 
 type State = Order['state'] | 'taken' | 'given_back' | 'refused' | 'expired';
-/** The order as it is at this moment. See exchange_order_state for what each state means. */
-async function now(order: Order): Promise<{ state: State; order: Order }> {
+/** The order as it is at this moment, and what the person said about it. See exchange_order_state for what each state means. */
+async function now(order: Order): Promise<{ state: State; order: Order; said: Answer | null }> {
   const { state, clearing_id } = await call('exchange_order_state', { p_order_id: order.order_id });
   const over = state === 'waiting' && Date.parse(order.expires_at) + CLOCK_MARGIN_MS <= Date.now();
-  return { state: over ? 'expired' : state, order: { ...order, clearing_id } };
+  const said = await answerOn(order.instruction_hash);
+  // Approved with a passkey that has been ended since. For the other company the order is simply over.
+  const ended = state === 'waiting' && said?.counts === false;
+  return { state: over ? 'expired' : ended ? 'given_back' : state, order: { ...order, clearing_id }, said };
 }
 
 const jobOf = (order: Order) => read(getGuardedClient().from('exchange_jobs').select('*').eq('clearing_id', order.clearing_id).maybeSingle());
 
 /** What the agent is told. The link comes only once a person who has to approve has approved. */
 async function forAgent(asked: Order): Promise<Response | Record<string, unknown>> {
-  const { state, order } = await now(asked);
+  const { state, order, said } = await now(asked);
   if (state === 'accepted') {
     const { accepted_by: name, reference, reported_at: at } = await jobOf(order);
     // Apart, because anyone with the link can have typed anything.
@@ -73,9 +76,10 @@ async function forAgent(asked: Order): Promise<Response | Record<string, unknown
     return { state, ...(holder ? { to: holder.receiver_domain, clearing_id: holder.clearing_id, outcome: holder.state } : {}) };
   }
   if (state === 'refused') throw new Refusal('person_refused');
+  if (state === 'given_back' && said?.counts === false) throw new Refusal('approval_ended');
   if (state !== 'waiting') return { state };
   const { person_rule: rule } = await agentOf(order);
-  if (needsPerson(rule, { ...order, action: ORDER }) && await decisionOn(order.instruction_hash) !== 'yes') {
+  if (!said && needsPerson(rule, { ...order, action: ORDER })) {
     const asked = await call('ask_exchange_approval', {
       p_organization_id: order.organization_id, p_authority_id: order.authority_id, p_instruction_hash: order.instruction_hash, p_instruction: order.instruction, p_fields: order.fields,
       p_expires_at: order.expires_at, p_yes_challenge: random(), p_no_challenge: random(),
@@ -135,17 +139,14 @@ export async function show(body: Record<string, any>): Promise<Response | Record
   const found = await opened(body);
   if (found instanceof Response) return found;
   const { sender } = found;
-  const { state, order } = await now(found.order);
+  const { state, order, said } = await now(found.order);
   const db = getGuardedClient();
-  const [agent, approval] = await Promise.all([
-    read(db.from('authorities').select('subject_ref, delegation_parent').eq('authority_id', order.authority_id).maybeSingle()),
-    read(db.from('exchange_approvals').select('decision, decided_at').eq('instruction_hash', order.instruction_hash).maybeSingle()),
-  ]);
+  const agent = await read(db.from('authorities').select('subject_ref, delegation_parent').eq('authority_id', order.authority_id).maybeSingle());
   const { subject_ref: email } = await read(db.from('authorities').select('subject_ref').eq('authority_id', agent.delegation_parent).maybeSingle());
   const person = await read(db.from('company_people').select('display_name').eq('organization_id', order.organization_id).eq('subject_ref', email).maybeSingle());
   return {
     state, from: sender.domain, since: sender.verified_at, to: order.receiver_domain, agent: agent.subject_ref, person: person.display_name,
-    approved_at: approval?.decision === 'yes' ? approval.decided_at : null, job: order.job, total: order.total, expires_at: order.expires_at,
+    ...(said?.decision === 'yes' ? { approved_at: said.decided_at, passkey: withoutAddress(said.passkey) } : { approved_at: null, passkey: null }), job: order.job, total: order.total, expires_at: order.expires_at,
     // In the order the agent wrote them. Its signature was checked when this was stored.
     details: Object.entries(decodeJwt(order.instruction).details as Order['details']).map(([name, value]) => ({ label: order.fields[name].label, value })),
     ...(state === 'accepted' ? { accepted: await accepted(order) } : {}),
@@ -162,7 +163,7 @@ export async function respond(body: Record<string, any>): Promise<Response | Rec
     return { state: 'declined' };
   }
   // First, so that a link that is over says nothing about the person behind it, and costs their directory nothing.
-  const { state, order } = await now(found.order);
+  const { state, order, said } = await now(found.order);
   // `before`: somebody accepted it earlier. It may have been this reader, when the reply got lost, or another company with the same link.
   if (state === 'accepted') return { state, before: true, accepted: await accepted(order) };
   if (state === 'taken') throw new Refusal('order_taken');
@@ -174,7 +175,7 @@ export async function respond(body: Record<string, any>): Promise<Response | Rec
 
   const agent = await agentOf(order);
   const person = needsPerson(agent.person_rule, { ...order, action: ORDER });
-  if (person && await decisionOn(order.instruction_hash) !== 'yes') throw new Refusal('person_must_approve');
+  if (person && !said) throw new Refusal('person_must_approve');
   const confirmed = await confirmedNow(agent, ORDER);
   if (confirmed === 'unknown') return epProblem(503, 'temporarily_unavailable', 'We could not find out just now, so nothing was accepted. Do not fill the order yet. Try again.');
   if (confirmed === 'no') throw new Refusal('may_not_act');

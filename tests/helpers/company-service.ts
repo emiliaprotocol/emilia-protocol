@@ -45,20 +45,30 @@ export const knobs = {
 class Table implements PromiseLike<{ data: any; error: any }> {
   private filters: [string, unknown][] = [];
   private empty: string[] = [];
+  private lists: [string, unknown[]][] = [];
   private columns = '*';
   private counted = false;
   private tail = '';
+  private added: Record<string, unknown> | null = null;
   constructor(private readonly name: string) {}
+  insert(row: Record<string, unknown>) { this.added = row; return this; }
   select(columns: string, options?: { count?: string }) { this.columns = columns.replace(/(\w+):(\w+)/g, '$2 AS $1'); this.counted = options?.count === 'exact'; return this; }
-  order(column: string) { this.tail = ` ORDER BY ${column}`; return this; }
+  order(column: string, { ascending = true } = {}) { this.tail = ` ORDER BY ${column}${ascending ? '' : ' DESC'}`; return this; }
   range(from: number, to: number) { this.tail += ` OFFSET ${from} LIMIT ${to - from + 1}`; return this; }
   eq(column: string, value: unknown) { this.filters.push([column, value]); return this; }
   is(column: string, _value: null) { this.empty.push(column); return this; }
+  in(column: string, values: unknown[]) { this.lists.push([column, values]); return this; }
   limit() { return this; }
   private async run() {
     const params: unknown[] = [];
-    const where = [...this.filters.map(([k, v]) => `${k} = $${params.push(v)}`), ...this.empty.map((k) => `${k} IS NULL`)].join(' AND ');
+    const where = [...this.filters.map(([k, v]) => `${k} = $${params.push(v)}`), ...this.empty.map((k) => `${k} IS NULL`), ...this.lists.map(([k, v]) => `${k} = ANY ($${params.push(v)})`)].join(' AND ');
     try {
+      if (this.added) {
+        const names = Object.keys(this.added);
+        await sql(`INSERT INTO public.${this.name} (${names.join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})`,
+          Object.values(this.added).map((v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v)), 'service_role');
+        return { data: null, count: null, error: null };
+      }
       await knobs.beforeRead?.(this.name);
       const data = (await sql(`SELECT ${this.columns} FROM public.${this.name} WHERE ${where}${this.tail}`, params, 'service_role')).slice(0, knobs.rowCap);
       const [{ n }] = this.counted ? await sql(`SELECT count(*)::int AS n FROM public.${this.name} WHERE ${where}`, params, 'service_role') : [{ n: null }];
@@ -159,6 +169,8 @@ export async function askAs(buyer: Company, accepted: any, change: Record<string
   })).standing;
 }
 
+const migration = (file: string) => readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8');
+
 /** Each test file gets a database of its own name, so files can run side by side. */
 export async function openDatabase(name: string): Promise<void> {
   const DATABASE = preloaded ? controlDatabase : name;
@@ -171,7 +183,6 @@ export async function openDatabase(name: string): Promise<void> {
   }
   client = new pg.Client({ ...connection, database: DATABASE });
   await client.connect();
-  const migration = (file: string) => readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8');
   if (!preloaded) {
     for (const role of ['anon', 'authenticated', 'service_role']) {
       await sql(`DO $r$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $r$`);
@@ -199,7 +210,7 @@ export async function openDatabase(name: string): Promise<void> {
     await sql(`CREATE TRIGGER trg_bump_authority_registry_epoch AFTER INSERT OR UPDATE OR DELETE ON public.authorities
       FOR EACH ROW EXECUTE FUNCTION public.bump_authority_registry_epoch()`);
     await sql(statement('20260718231537_explicit_api_key_auth_strength.sql', 'CREATE OR REPLACE FUNCTION public.resolve_authenticated_actor('));
-    await sql('GRANT USAGE ON SCHEMA public TO service_role; GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role');
+    await sql('GRANT USAGE ON SCHEMA public TO service_role; GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role; GRANT INSERT ON public.audit_events TO service_role');
   }
   await sql(migration('20261222210000_company_standing_service.sql'));
   await sql(migration('20261222220000_company_standing_fortress_db_security_invariants.sql'));

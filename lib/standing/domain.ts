@@ -28,6 +28,15 @@ export function domainProof(domain: string, secret: string): { host: string; val
 export const directoryRecord = (domain: string, provider: string, directory: string) =>
   ({ type: 'TXT', host: recordHost(domain), value: `emilia-directory=${provider}:${directory}` });
 
+/**
+ * The record with which the company's domain stands behind one new passkey. It
+ * names whose it is, so that whoever adds the record can ask that person first.
+ * The hash is of the passkey itself. A record for the link would confirm whatever
+ * passkey is made by whoever opens the link first.
+ */
+export const passkeyRecord = (domain: string, address: string, passkeyHash: string) =>
+  ({ type: 'TXT', host: recordHost(domain), value: `emilia-passkey=${address}:${passkeyHash}` });
+
 export type ResolveTxt = (host: string) => Promise<string[][]>;
 
 const resolveTxt: ResolveTxt = (host) => new Resolver({ timeout: 1500, tries: 2 }).resolveTxt(host);

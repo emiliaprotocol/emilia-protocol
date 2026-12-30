@@ -495,6 +495,29 @@ Historical entries below retain the labels used when they were written.
 - The link that an approver gets opens the sign-off again. The page behind it said
   "Signoff not found" for every link.
 
+### A new passkey in the exchange is confirmed by a passkey, or in the company's domain
+
+- The passkey a person has confirms their next one. Somebody who never had one is
+  confirmed by a colleague who has one, is active in the company's directory and may
+  approve something. In every case a TXT record in the company's domain can do it
+  instead. It names the person and the new passkey, and can be deleted afterwards.
+- Only the very first passkey of a company needs no confirmation, on the day the
+  company opened its account. A passkey that was ended still counts as one, so
+  ending one never makes the next one easier.
+- `POST /api/v1/exchange/passkeys/invite` and `/show` say in `confirm` who has to do
+  it. `/register` answers `409 passkey_needs_confirmation` with what has to be signed,
+  and takes it as `confirmation`. The page `/company/passkey` does all of this.
+- A clearing, a signed record and the page of an order sent as a link say since when
+  the person has the passkey they approved with, what stood behind it, and which
+  colleague confirmed it.
+- The company page lists every passkey with its date and origin, and can end one:
+  `POST /api/v1/exchange/passkeys/end`. What an ended passkey approved no longer
+  counts (`409 approval_ended`), unless its owner replaced it with it. The agent then
+  signs a new instruction. Work that was already cleared stays cleared.
+- What to change: nothing in your agents. Have the old passkey at hand when you
+  replace one. If your own program makes passkeys, handle the new answer. If your
+  system acts on clearings, treat `approval_ended` like any other stop.
+
 ### Approval page: payee, destination, and hidden characters
 
 - The approval page prints payee and destination as labelled lines next to

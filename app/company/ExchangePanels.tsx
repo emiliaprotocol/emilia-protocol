@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Copy, day, exchange, Field, formValue, money, send, useSend } from './account';
 import type { Authority, Directory, Overview } from './CompanyPage';
+import type { VouchedBy } from '@/lib/exchange/instruction';
 import OrdersPanel, { type OrderRules, type SentOrder } from './OrdersPanel';
 import css from './company.module.css';
 
@@ -15,10 +16,11 @@ interface Job {
   clearing_id: string; sender_domain: string; receiver_domain: string; agent: string | null; person_name: string; action_type: string; job: string;
   cleared_at: string; state: 'open' | 'done' | 'not_done' | 'unknown'; reference: string | null; released_at: string | null; accepted_by: string | null;
 }
+interface Passkey { credential_id: string; subject_ref: string; name: string; created_at: string; vouched_by: VouchedBy; confirmed_by: { name: string; email: string } | null; ended_at: string | null }
 interface Exchange {
   exchange: string; key: object | null; actions: Record<string, string>; always_a_person: string[];
   terms: { action_type: string; fields: Fields; person_rule: Rule }[];
-  agents: { authority_id: string; person_rule: Rule }[]; passkeys: { subject_ref: string; created_at: string }[];
+  agents: { authority_id: string; person_rule: Rule }[]; passkeys: Passkey[];
   orders: SentOrder[]; order_rules: OrderRules; sent: Job[]; received: Job[]; signed: Job[] | null; loadedAt: number;
 }
 interface Panel { apiKey: string; mine: Exchange; reload: () => Promise<void> }
@@ -68,6 +70,7 @@ export default function ExchangePanels({ apiKey, data, connected, reload }: { ap
     <>
       <TermsPanel {...{ apiKey, mine }} reload={load} domain={data.company.domain} />
       {connected && <AgentsPanel {...{ apiKey, mine, data, connected }} reload={all} />}
+      {mine.passkeys.length > 0 && <PasskeysPanel apiKey={apiKey} mine={mine} reload={load} />}
       {mine.agents.length > 0 && <OrdersPanel apiKey={apiKey} domain={data.company.domain} orders={mine.orders} rules={mine.order_rules} reload={load} />}
       {mine.received.length > 0 && <JobsPanel title="Jobs other companies’ agents brought you" side="received" {...{ apiKey, mine }} reload={load} />}
       {mine.sent.length > 0 && <JobsPanel title="Jobs your agents took to other companies" side="sent" {...{ apiKey, mine }} reload={load} />}
@@ -135,11 +138,48 @@ function TermsPanel({ apiKey, mine, reload, domain }: Panel & { domain: string }
   );
 }
 
+/** `confirm`: who has to confirm the passkey made with this link. */
+interface PasskeyLink { url: string; expires_at: string; confirm: { by: 'own_passkey' | 'colleague' | 'domain' } | null }
+const CONFIRMS = {
+  own_passkey: (name: string) => `${name} confirms the new passkey with the one they have now. If that is lost, their page shows a record that you can add to your domain instead.`,
+  colleague: (name: string) => `Somebody here who already has a passkey confirms it, on the screen of ${name}. If nobody can, their page shows a record that you can add to your domain instead.`,
+  domain: (name: string) => `No passkey here can confirm it. The page of ${name} shows a record that you add to your domain. Call ${name} before you do.`,
+};
+function SendLink({ name, link: { url, expires_at: until, confirm } }: { name: string; link: PasskeyLink }) {
+  return (
+    <>
+      <Copy label={`Send this to ${name}`} value={url} />
+      <p>It works once, until {day(until)}. {confirm ? CONFIRMS[confirm.by](name) : `Whoever opens it first can approve as ${name}, so send it in a way only they can read.`}</p>
+    </>
+  );
+}
+
+/** Everybody who can approve for the company, also those without an agent. A passkey that a stolen key made shows up here. */
+function PasskeysPanel({ apiKey, mine, reload }: Panel) {
+  const { busy, run, problem } = useSend();
+  const behind = ({ vouched_by: by, confirmed_by: who }: Passkey) => ({
+    own_passkey: 'confirmed with the one before it', colleague: `confirmed by ${who?.name}`, domain: 'confirmed in your web domain', company_key: 'made with your company key alone', not_recorded: 'we did not write down who confirmed it',
+  }[by]);
+  return (
+    <section className={css.panel}>
+      <h2>Passkeys at your company</h2>
+      <p>Whoever has one of these approves in that person&rsquo;s name. If the person does not know it, end it here and find out who made it.</p>
+      {problem}
+      {mine.passkeys.map((passkey) => (
+        <div key={passkey.credential_id} className={css.row}>
+          <div><strong>{passkey.name}</strong><small>{passkey.subject_ref}. Set up {day(passkey.created_at)}, {behind(passkey)}.{passkey.ended_at ? ` Ended ${day(passkey.ended_at)}.` : ''}</small></div>
+          {!passkey.ended_at && <button type="button" className={`${css.link} ${css.danger}`} disabled={busy} onClick={() => { if (window.confirm(`End the passkey of ${passkey.name}? Approvals given with it stop counting, except for work that was already cleared. A new passkey for ${passkey.name} then has to be confirmed in your web domain.`)) void run(async () => { await exchange('/passkeys/end', apiKey, { credential_id: passkey.credential_id }); await reload(); }); }}>End it</button>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: Overview; connected: Directory }) {
   const { busy, run, problem } = useSend();
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState('order.place');
-  const [link, setLink] = useState<{ email: string; url: string; expires_at: string } | null>(null);
+  const [link, setLink] = useState<PasskeyLink & { email: string } | null>(null);
   const active = data.authorities.filter((a) => a.status === 'active' && Date.parse(a.valid_to) > data.loadedAt);
   const agents = mine.agents.flatMap((agent) => {
     const own = active.find((a) => a.authority_id === agent.authority_id);
@@ -148,7 +188,7 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
   });
   const nameOf = (a: Authority) => data.people.find((p) => p.subject_ref === a.subject_ref)?.display_name ?? a.subject_ref;
   const people = [...new Map(agents.map(({ person }) => [person.subject_ref, person])).values()];
-  const passkey = (email: string) => mine.passkeys.find((p) => p.subject_ref === email);
+  const passkey = (email: string) => mine.passkeys.find((p) => p.subject_ref === email && !p.ended_at);
 
   const add = (form: HTMLFormElement, at: (name: string) => string) => run(async () => {
     let publicKey: unknown;
@@ -175,9 +215,9 @@ function AgentsPanel({ apiKey, mine, data, connected, reload }: Panel & { data: 
         <div key={person.subject_ref}>
           <div className={css.row}>
             <div><strong>{nameOf(person)}</strong><small>{passkey(person.subject_ref) ? `Approves with a passkey set up ${day(passkey(person.subject_ref)!.created_at)}.` : 'Has no passkey yet, so cannot approve anything.'}</small></div>
-            <button type="button" className={css.link} disabled={busy} onClick={() => run(async () => { setLink({ email: person.subject_ref, ...await exchange<{ url: string; expires_at: string }>('/passkeys/invite', apiKey, { email: person.subject_ref }) }); })}>{passkey(person.subject_ref) ? 'Replace the passkey' : 'Make a passkey link'}</button>
+            <button type="button" className={css.link} disabled={busy} onClick={() => run(async () => { setLink({ email: person.subject_ref, ...await exchange<PasskeyLink>('/passkeys/invite', apiKey, { email: person.subject_ref }) }); })}>{passkey(person.subject_ref) ? 'Replace the passkey' : 'Make a passkey link'}</button>
           </div>
-          {link?.email === person.subject_ref && <><Copy label={`Send this to ${nameOf(person)}`} value={link.url} /><p>It works once, until {day(link.expires_at)}. Whoever opens it first can approve as {nameOf(person)}, so send it in a way only they can read.</p></>}
+          {link?.email === person.subject_ref && <SendLink name={nameOf(person)} link={link} />}
         </div>
       ))}
       {!open ? <div className={css.two} style={{ marginTop: agents.length ? 20 : 0 }}><Button onClick={() => setOpen(true)}>Add an agent</Button></div> : (

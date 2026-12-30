@@ -8706,7 +8706,7 @@ paths:
       tags: [Exchange]
       summary: Clear another company's agent to do one job, once
       description: >-
-        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way. When your company accepted this number before, from a signed file, and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same.
+        Answers in one call who sent the instruction, what exactly they may do, whether that holds right now, whether the job was already taken by any agent at any company, and who answers for it. Act only on a 200 with a valid signed clearing, and never charge more than its `total`. When a person approved, `passkey` in it says since when they have the passkey they used (`since`, in seconds), what stood behind it at that moment (`vouched_by`: own_passkey, colleague, domain, company_key, or not_recorded for an older one), and which colleague that was (`confirmed_by`). An approval whose passkey was ended since does not count: approval_ended, and the agent has to sign a new instruction. When the domain is now proved by a different account than the one you dealt with before, the answer is sender_account_changed with the new `account`; send that as accept_account only after you have asked the company another way. When your company accepted this number before, from a signed file, and the other one freed it since, the answer is accepted_earlier; send `again` as true only when you want it all the same.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.ask]
       requestBody:
@@ -8831,6 +8831,8 @@ paths:
       operationId: readExchangeAccount
       tags: [Exchange]
       summary: Your terms, agents, passkeys, approvals and jobs
+      description: >-
+        `passkeys` holds the latest 200 of everybody at your company, ended ones too: since when each exists, what stood behind it (`vouched_by`), which colleague confirmed it (`confirmed_by`) and when it was ended.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.manage]
       responses:
@@ -8928,6 +8930,8 @@ paths:
       operationId: invitePasskey
       tags: [Exchange]
       summary: A one-time link for a person to set up their passkey
+      description: >-
+        `confirm` says who has to confirm the passkey made with this link, as things are now: `own_passkey`, the one this person has, a `colleague` who has one, or only the company's `domain`. It is null for the very first passkey of a company, on the day it opened its account. Whoever opens such a link first can then approve in that person's name.
       security: [{ BearerAuth: [] }]
       x-emilia-permissions: [company.manage]
       requestBody:
@@ -8955,6 +8959,8 @@ paths:
       operationId: showPasskeyInvite
       tags: [Exchange]
       summary: Who a passkey link is for
+      description: >-
+        `options` is what the browser needs to make the passkey. `confirm` says who has to confirm it afterwards, as for the invitation, so that they can be at hand.
       security: []
       requestBody:
         required: true
@@ -8979,6 +8985,8 @@ paths:
       operationId: registerPasskey
       tags: [Exchange]
       summary: Store a new passkey
+      description: >-
+        `response` is what the browser made. When something has to confirm it, the answer is passkey_needs_confirmation (409), and `confirm` holds the `challenge` that the other passkey signs, its `credential_ids` (empty: let the browser choose) and the TXT `record` with which the company's domain can confirm it instead. Send the same request again with the signed answer as `confirmation`, or once the record is in the domain. Both are about this person and this new passkey only.
       security: []
       requestBody:
         required: true
@@ -8989,6 +8997,7 @@ paths:
               properties:
                 invite: { type: string }
                 response: { type: object }
+                confirmation: { type: object }
       responses:
         '200':
           description: Done
@@ -8998,6 +9007,34 @@ paths:
         '400': { description: 'Something in the request is not valid' }
         '409': { description: 'Refused; the code says why' }
         '410': { description: 'Already used, ended or expired' }
+        '503': { description: 'Not known or not available just now. Ask again' }
+
+  /api/v1/exchange/passkeys/end:
+    post:
+      operationId: endPasskey
+      tags: [Exchange]
+      summary: End a passkey of somebody at your company
+      description: >-
+        For a passkey that is lost, or that the person does not know. It approves nothing more, and what it approved no longer counts, except for work that was already cleared. A new passkey for that person then has to be confirmed in your web domain. `credential_id` is in the answer of GET /api/v1/exchange/account.
+      security: [{ BearerAuth: [] }]
+      x-emilia-permissions: [company.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                credential_id: { type: string }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: 'No valid key' }
+        '403': { description: 'This key may not do this' }
+        '404': { description: 'Your company has no such passkey' }
         '503': { description: 'Not known or not available just now. Ask again' }
 
   /api/v1/clearing/company:
