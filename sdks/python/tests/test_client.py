@@ -596,6 +596,88 @@ class TestRequireReceipt(unittest.TestCase):
         self.assertEqual(mutation_calls, [])
         self.assertEqual(len(client.calls), 2)
 
+    def test_amount_decides_whether_one_person_or_both_are_asked(self) -> None:
+        one = {"signoff_id": "sig_1", "approver_id": "controller-1"}
+        both = {"signoffs": [one, {"signoff_id": "sig_2", "approver_id": "cfo-1"}], "approvals_required": 2}
+        for tier, answer, asked in (
+            ("dual", both, {"approver_ids": ["controller-1", "cfo-1"]}),
+            ("single", one, {"approver_id": "controller-1"}),
+        ):
+            with self.subTest(tier=tier):
+                pending = receipt_payload(
+                    decision="allow_with_signoff",
+                    signoff_required=True,
+                    signoff_tier=tier,
+                    receipt_status="pending_signoff",
+                )
+                client = ScriptedClient(
+                    [pending, {"receipt_id": RECEIPT_ID, "status": "pending", **answer}, consumed_payload()]
+                )
+                seen: List[Any] = []
+                client.require_receipt(
+                    self.params(
+                        approver_id="controller-1",
+                        approver_ids=["controller-1", "cfo-1"],
+                        on_signoff_required=seen.append,
+                    ),
+                    lambda _: None,
+                )
+                self.assertEqual(client.calls[1]["body"], {"receipt_id": RECEIPT_ID, **asked})
+                self.assertEqual(seen[0].signoff.signoffs, answer.get("signoffs", []))
+
+    def test_two_person_receipt_fails_closed_unless_both_requests_are_confirmed(self) -> None:
+        pending = receipt_payload(
+            decision="allow_with_signoff",
+            signoff_required=True,
+            signoff_tier="dual",
+            receipt_status="pending_signoff",
+        )
+        controller = {"signoff_id": "sig_1", "approver_id": "controller-1"}
+        for signoffs in ([], [controller], [controller, {"signoff_id": "", "approver_id": "cfo-1"}],
+                         [controller, {"signoff_id": "sig_2", "approver_id": "somebody-else"}]):
+            with self.subTest(signoffs=signoffs):
+                client = ScriptedClient(
+                    [pending, {"receipt_id": RECEIPT_ID, "status": "pending", "signoffs": signoffs}]
+                )
+                mutation_calls: List[Any] = []
+                with self.assertRaises(EPError) as raised:
+                    client.require_receipt(
+                        self.params(
+                            approver_ids=["controller-1", "cfo-1"],
+                            on_signoff_required=lambda _: True,
+                        ),
+                        mutation_calls.append,
+                    )
+                self.assertEqual(raised.exception.code, "invalid_signoff_response")
+                self.assertEqual(mutation_calls, [])
+
+    def test_two_names_do_not_answer_who_approves_a_one_person_receipt(self) -> None:
+        pending = receipt_payload(
+            decision="allow_with_signoff",
+            signoff_required=True,
+            signoff_tier="single",
+            receipt_status="pending_signoff",
+        )
+        client = ScriptedClient([pending])
+        with self.assertRaises(EPError) as raised:
+            client.require_receipt(
+                self.params(approver_ids=["controller-1", "cfo-1"]), lambda _: None
+            )
+        self.assertEqual(raised.exception.code, "missing_approver_id")
+        self.assertEqual(len(client.calls), 1)
+
+    def test_status_states_how_many_people_approved(self) -> None:
+        client = ScriptedClient([{
+            "receipt_id": RECEIPT_ID,
+            "receipt_status": "pending_signoff",
+            "approvals_required": 2,
+            "approvals_counted": 1,
+            "approval_refusal": "dual_authorization_required",
+        }])
+        state = client.get_trust_receipt(RECEIPT_ID)
+        self.assertEqual((state.approvals_counted, state.approvals_required), (1, 2))
+        self.assertEqual(state.approval_refusal, "dual_authorization_required")
+
     def test_quorum_fanout_is_confirmed_then_server_consume_is_authority(self) -> None:
         quorum_policy = QuorumPolicy(
             required=2,

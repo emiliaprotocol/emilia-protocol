@@ -615,6 +615,57 @@ describe('requireReceipt wrapper', () => {
     expect(paths).toEqual(['/api/v1/trust-receipts', '/api/v1/signoffs/request']);
   });
 
+  it('asks both people when the amount needs two, and one person otherwise', async () => {
+    const signoffs = [
+      { signoff_id: 'sig_1', approver_id: 'ap_controller' },
+      { signoff_id: 'sig_2', approver_id: 'ap_cfo' },
+    ];
+    for (const [tier, asked] of [
+      ['dual', { approver_ids: ['ap_controller', 'ap_cfo'] }],
+      ['single', { approver_id: 'ap_controller' }],
+    ] as const) {
+      const mockFetch = makeSequenceFetch([
+        { payload: { ...TRUST_RECEIPT, signoff_required: true, signoff_tier: tier, receipt_status: 'pending_signoff' } },
+        { payload: { receipt_id: TRUST_RECEIPT.receipt_id, status: 'pending', approvals_required: 2, signoffs }, status: 201 },
+        { payload: { receipt_id: TRUST_RECEIPT.receipt_id, status: 'consumed' } },
+      ]);
+      const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: mockFetch as unknown as typeof fetch });
+      const onSignoffRequired = vi.fn(async () => true);
+
+      await client.requireReceipt({
+        actionType: 'large_payment_release',
+        targetResourceId: 'payment_123',
+        executingSystem: 'payments-api',
+        approverId: 'ap_controller',
+        approverIds: ['ap_controller', 'ap_cfo'],
+        onSignoffRequired,
+      }, async () => ({ payment_id: 'payment_123' }));
+
+      const [, init] = mockFetch.mock.calls[1] as unknown as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toEqual({ receipt_id: TRUST_RECEIPT.receipt_id, ...asked });
+      expect(onSignoffRequired).toHaveBeenCalledWith(expect.objectContaining({
+        signoff: expect.objectContaining({ signoffs }),
+      }));
+    }
+  });
+
+  it('fails closed when the receipt needs a signoff and nobody is named', async () => {
+    const mockFetch = makeSequenceFetch([
+      { payload: { ...TRUST_RECEIPT, signoff_required: true, signoff_tier: 'single', receipt_status: 'pending_signoff' } },
+    ]);
+    const client = new EPClient({ apiKey: 'ep_live_test_key', fetchImpl: mockFetch as unknown as typeof fetch });
+    const runMutation = vi.fn();
+    await expect(client.requireReceipt({
+      actionType: 'large_payment_release',
+      targetResourceId: 'payment_123',
+      executingSystem: 'payments-api',
+      // Two names do not say which of them approves a one-person receipt.
+      approverIds: ['ap_controller', 'ap_cfo'],
+    }, runMutation)).rejects.toMatchObject({ code: 'missing_approver_id' });
+    expect(runMutation).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('does not run the mutation when consume fails', async () => {
     const mockFetch = makeSequenceFetch([
       { payload: TRUST_RECEIPT },

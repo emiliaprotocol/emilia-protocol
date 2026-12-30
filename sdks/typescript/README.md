@@ -103,6 +103,11 @@ console.log(out.executionStatus);            // "attested" or "unobserved"
 console.log(out.execution?.binding_status);  // "match" or "drift"
 ```
 
+Payments of 1,000,000 and above need two different people. Name both in
+`approverIds`; the SDK uses them when the receipt says `signoff_tier: 'dual'`, and
+`approverId` otherwise. `signoff.signoffs` then has one entry for each of them,
+and the mutation runs only after both approved.
+
 For existing functions:
 
 ```typescript

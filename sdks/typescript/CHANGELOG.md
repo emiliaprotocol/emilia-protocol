@@ -1,6 +1,18 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
+## Unreleased
+
+- Add `approverIds` to `requestSignoff()` and `requireReceipt()`: both people to
+  ask when a receipt needs two (`signoff_tier: 'dual'`, payments of 1,000,000
+  and above). The service refuses a request that names only one of them.
+  `requireReceipt()` uses `approverIds` for such a receipt and `approverId`
+  otherwise, so one call can carry both.
+- Type the members the service added: `signoff_tier`, `approvals_required`,
+  `approvals_counted`, `approval_refusal` and the list of approvals in the
+  evidence packet. `receipt_status` is `approved_pending_consume` only when
+  everyone who must approve has.
+
 ## 0.11.1 (2026-10-04)
 
 - Remove trailing base URL slashes in linear time. Long interior slash runs

@@ -547,7 +547,10 @@ export class EPClient {
     );
   }
 
-  /** Request human signoff for a receipt that requires approval. */
+  /**
+   * Request human signoff for a receipt that requires approval: from one person
+   * (approverId), or from both people of a two-person receipt (approverIds).
+   */
   async requestSignoff(params: RequestSignoffParams): Promise<SignoffRequest> {
     return this.request<SignoffRequest>('/api/v1/signoffs/request', {
       method: 'POST',
@@ -555,6 +558,7 @@ export class EPClient {
       body: {
         receipt_id: params.receiptId,
         approver_id: params.approverId,
+        approver_ids: params.approverIds,
         expires_in_minutes: params.expiresInMinutes,
         comment: params.comment,
       },
@@ -628,12 +632,18 @@ export class EPClient {
 
     let signoff: SignoffRequest | undefined;
     if (receipt.signoff_required) {
-      if (!params.approverId && !params.quorumPolicy) {
-        throw new EPError('Receipt requires signoff; pass approverId or quorumPolicy', 409, 'missing_approver_id');
+      // The amount decides whether one person or two must approve.
+      const twoPeople = receipt.signoff_tier === 'dual' && !params.quorumPolicy ? params.approverIds : undefined;
+      if (!twoPeople && !params.approverId && !params.quorumPolicy) {
+        throw new EPError(
+          'Receipt requires signoff; pass approverId (approverIds when two people must approve) or quorumPolicy',
+          409,
+          'missing_approver_id',
+        );
       }
       signoff = await this.requestSignoff({
         receiptId: receipt.receipt_id,
-        approverId: params.approverId,
+        ...(twoPeople ? { approverIds: twoPeople } : { approverId: params.approverId }),
         expiresInMinutes: params.signoffExpiresInMinutes,
         comment: params.signoffComment,
       });
