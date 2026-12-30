@@ -60,10 +60,15 @@ export interface MigratedDatabase {
 /** Applies every migration older than `before`. */
 export async function createMigratedDatabase(before: string): Promise<MigratedDatabase> {
   const name = `ep_migrated_${randomBytes(6).toString('hex')}_test`;
-  const existingRoles = await onServer(async (admin) => {
+  // Roles belong to the server. An earlier suite can have left service_role
+  // without BYPASSRLS, which hosted Supabase and platform.sql give it. An update
+  // that row-level security hides then changes nothing and reports no error.
+  const { existingRoles, limited } = await onServer(async (admin) => {
     const roles = await roleNames(admin);
+    const { rowCount } = await admin.query(
+      "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role' AND NOT rolbypassrls");
     await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
-    return roles;
+    return { existingRoles: roles, limited: rowCount === 1 };
   });
   let client = new pg.Client({ ...server, database: name });
 
@@ -73,12 +78,14 @@ export async function createMigratedDatabase(before: string): Promise<MigratedDa
       await admin.query(`DROP DATABASE IF EXISTS ${name}`);
       const added = (await roleNames(admin)).filter((role) => !existingRoles.includes(role));
       if (added.length) await admin.query(`DROP ROLE ${added.map((role) => `"${role}"`).join(', ')}`);
+      if (limited) await admin.query('ALTER ROLE service_role NOBYPASSRLS');
     });
   };
 
   try {
     await client.connect();
     await client.query(read('deploy/airgap/sql/platform.sql'));
+    if (limited) await client.query('ALTER ROLE service_role BYPASSRLS');
     await client.query(read('supabase/roles.sql'));
     // platform.sql sets the search path of new connections.
     await client.end();

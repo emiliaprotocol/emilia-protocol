@@ -105,7 +105,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 
 | Code | Status | Cause |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation |
+| `VALIDATION_ERROR` | 400 | Command input fails type-specific validation, or contains a value that cannot be recorded exactly, such as a whole number above 2^53. The message names the field |
 | `INVARIANT_VIOLATION` | 400 | Protocol-level structural invariant violated |
 | `UNKNOWN_COMMAND_TYPE` | 400 | Command type is not in COMMAND_TYPES |
 | `ABUSE_DETECTED` | 429 | Abuse detection blocked the action |

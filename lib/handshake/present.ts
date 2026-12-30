@@ -73,7 +73,15 @@ export async function addPresentation(
     );
   }
 
-  const presentation_hash = handshakePresentationHash(presentation.data);
+  // An issuer signs this hash, so a presentation has whole numbers only: every
+  // language has to compute the same bytes.
+  let presentation_hash: string;
+  try {
+    presentation_hash = handshakePresentationHash(presentation.data);
+  } catch (error: any) {
+    throw new HandshakeError(
+      `presentation data cannot be signed: ${error.cause?.message ?? error.message}`, 400, 'INVALID_PRESENTATION');
+  }
 
   const result = await protocolWrite({
     type: COMMAND_TYPES.ADD_PRESENTATION,

@@ -186,6 +186,29 @@ describe('resolveProvenanceTier — pass-through for non-identified_signed tiers
   });
 });
 
+describe('resolveProvenanceTier — a digest that is computed when a signature is checked', () => {
+  const { publicKey, privateKey } = generateKeypair();
+  const enrolled = exportPublicKeyBase64(publicKey);
+  const digestOf = (delivery_accuracy: number) => () => (
+    buildIdentifiedSubmissionDigest({ targetEntityRef: 'e1', signals: { delivery_accuracy } }).digest);
+
+  it('accepts a signed submission with whole numbers', () => {
+    const evidence = { signature: signHash(privateKey, digestOf(92)()) };
+    expect(resolveProvenanceTier('identified_signed', digestOf(92), evidence, enrolled)).toEqual({ tier: 'identified_signed' });
+  });
+
+  it('downgrades a signed submission with decimals, whose digest is not defined', () => {
+    const evidence = { signature: signHash(privateKey, digestOf(92)()) };
+    const result = resolveProvenanceTier('identified_signed', digestOf(92.5), evidence, enrolled);
+    expect(result.tier).toBe('self_attested');
+    expect(result.warning).toMatch(/canonicalization profile.*downgraded to self_attested/);
+  });
+
+  it('is not needed for an unsigned submission, which may carry decimals', () => {
+    expect(resolveProvenanceTier('self_attested', digestOf(92.5), {}, enrolled)).toEqual({ tier: 'self_attested' });
+  });
+});
+
 describe('resolveProvenanceTier — identified_signed downgrade paths', () => {
   it('downgrades to self_attested when evidence has no signature', () => {
     const { publicKey } = generateKeypair();

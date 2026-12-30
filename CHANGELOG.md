@@ -67,6 +67,21 @@ Historical entries below retain the labels used when they were written.
   environment, the receipt and the request have to match as before.
 - What to change: nothing.
 
+### Requests may contain decimal numbers
+
+- A receipt rated 92.5, a commit with `max_value_usd` 49.99 and a gate request for 49.99
+  got `500`. They are accepted now, as `openapi.yaml` describes them. The keys and hashes
+  of requests with whole numbers stay the same.
+- A whole number above 2^53 has already lost digits when it arrives. It gets
+  `400 validation_error` with the name of the field. Send such a number as a string.
+- A receipt that claims `identified_signed` and contains decimals is stored as
+  `self_attested` with a warning. What a signature covers has whole numbers only, so that
+  every language computes the same bytes. For the same reason a claim with a decimal in a
+  handshake presentation gets `400` with the name of the field.
+- The receipt and dispute routes answer a refused request with its documented status
+  (`docs/api/ERRORS.md`) instead of `500`.
+- What to change: nothing.
+
 ### `/api/v1/guarded` knows the guard actions, and says so when it does not know one
 
 - What an action demands there follows from its exact name. The action types of the

@@ -91,6 +91,9 @@ export async function POST(
     if (err.name === 'HandshakeError' && err.status === 403) {
       return epError(EP_ERROR_CODES.FORBIDDEN, err.message);
     }
+    if (err.name === 'HandshakeError' && err.status === 400) {
+      return epError(EP_ERROR_CODES.INVALID_INPUT, err.message);
+    }
     logger.error('Handshake presentation error:', err);
     return epError(EP_ERROR_CODES.INTERNAL);
   }

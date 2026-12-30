@@ -23,7 +23,7 @@ import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
 import { resolveActorRef } from '@/lib/actor';
 import { sha256 } from '@/lib/crypto';
-import { canonicalize } from '@/lib/canonical-json';
+import { canonicalizeFinite } from '@/lib/canonical-json';
 import {
   canonicalSubmitReceipt,
   canonicalSubmitAutoReceipt,
@@ -194,21 +194,30 @@ export { ProtocolWriteError };
  * Compute an idempotency key from the command.
  * Same command type + same actor + same input = same key.
  *
- * Uses canonicalStringify to ensure deterministic key computation
- * regardless of object key insertion order.
+ * Uses canonicalizeFinite to ensure deterministic key computation regardless of
+ * object key insertion order. An input may carry decimals: a rating, an amount.
  *
  * @param {{ type: string, actor: string|object, input: object }} command - The protocol command
  * @returns {string} Hex-encoded SHA-256 hash used as idempotency key
  */
 function computeIdempotencyKey(command: ProtocolCommand): string {
   const authority = resolveAuthority(command);
-  return sha256(canonicalize({
-    command_type: command.type,
-    actor_authority_id: authority.id,
-    actor_role: authority.role,
-    actor_source: authority.source,
-    input: command.input ?? null,
-  }));
+  try {
+    return sha256(canonicalizeFinite({
+      command_type: command.type,
+      actor_authority_id: authority.id,
+      actor_role: authority.role,
+      actor_source: authority.source,
+      input: command.input ?? null,
+    }));
+  } catch (error: any) {
+    // For example a whole number above 2^53, which has already lost digits. The
+    // cause names the field.
+    throw new ProtocolWriteError(
+      `input cannot be recorded exactly: ${error.cause?.message ?? error.message}`,
+      { code: 'VALIDATION_ERROR', status: 400, cause: error },
+    );
+  }
 }
 
 // ── Idempotency Cache ───────────────────────────────────────────────────────
@@ -286,7 +295,7 @@ function buildProtocolEvent({
   idempotencyKey: string;
   parentEventHash?: string | null;
 }): ProtocolEvent {
-  const canonicalPayload = canonicalize(payload);
+  const canonicalPayload = canonicalizeFinite(payload);
   return {
     event_id: crypto.randomUUID(),
     aggregate_type: aggregateType,

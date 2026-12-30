@@ -855,12 +855,13 @@ describe('canonicalStringify (via computeIdempotencyKey)', () => {
     expect(first).not.toBe(second);
   });
 
-  it('refuses input fields that would disappear from an idempotency key', () => {
-    expect(() => _internals.computeIdempotencyKey({
-      type: 'submit_receipt',
-      actor: { id: 'actor_a' },
-      input: { entity_id: 'e', hidden: undefined },
-    })).toThrow(/canonicalization profile/);
+  it.each([
+    ['fields that would disappear from an idempotency key', { entity_id: 'e', hidden: undefined }, '$.input.hidden'],
+    ['whole numbers that have lost digits', { entity_id: 'e', order: 2 ** 53 }, '$.input.order'],
+  ])('refuses %s and names the field', (_label, input, path) => {
+    const compute = () => _internals.computeIdempotencyKey({ type: 'submit_receipt', actor: { id: 'actor_a' }, input });
+    expect(compute).toThrow(expect.objectContaining({ code: 'VALIDATION_ERROR', status: 400 }));
+    expect(compute).toThrow(path);
   });
 });
 

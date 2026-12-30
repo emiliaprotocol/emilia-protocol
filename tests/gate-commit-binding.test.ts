@@ -69,6 +69,14 @@ describe('gate commit exact-action binding', () => {
     expect(hashGateCommitBinding(issueBinding)).toBe(hashGateCommitBinding(gateBinding));
   });
 
+  it('binds a decimal amount', () => {
+    const gate = (value_usd: number) => hashGateCommitBinding(buildGateCommitBindingFromGateRequest({ ...gateRequest, value_usd }));
+    const issue = hashGateCommitBinding(buildGateCommitBindingFromIssueRequest({ ...issueRequest, max_value_usd: 49.99 }));
+
+    expect(gate(49.99)).toBe(issue);
+    expect(gate(49.98)).not.toBe(issue);
+  });
+
   it.each([
     ['principal_id', 'human-2'],
     ['counterparty_entity_id', 'attacker-merchant'],
