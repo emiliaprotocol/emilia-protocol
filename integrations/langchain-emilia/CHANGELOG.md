@@ -2,12 +2,12 @@
 
 ## Unreleased
 
-- A tool whose name says that it changes where money goes is gated by default: a bank
-  account, an IBAN, a routing number, a wallet, a funding source, a payee, or the
-  record of a vendor or supplier, such as `update_vendor` or `set_vendor_iban`. A verb
-  that the list does not know is gated too. A name that says it only reads, such as
-  `get_vendor`, is no reason to gate a tool. Your own `match` replaces all of this, as
-  before.
+- A tool whose name says that it changes where money goes or comes from is gated by
+  default: a bank account, an IBAN, a routing number, a wallet, a payment card, a
+  funding source, a payee, or the record of a vendor or supplier, such as
+  `update_vendor` or `set_vendor_iban`. A verb that the list does not know is gated
+  too. A name that says it only reads, such as `get_vendor`, is no reason to gate a
+  tool. Your own `match` replaces all of this, as before.
 - **A tool that spends money under another name is gated by default**, such as
   `buy_token`, `checkout`, `book_flight`, `deposit_funds`, `approve_loan` or
   `leave_tip`. Until now only a name with one of the default words was, such as "pay"

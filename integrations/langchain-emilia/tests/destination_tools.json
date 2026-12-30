@@ -1,5 +1,5 @@
 {
-  "about": "Names of tools, put to all three agent guards. 'holds' change where money goes: each waits for a person, and EMILIA is asked. 'acts' spend money, or have one of the old words, such as pay, send or delete, in their own or their server's name, and do more than read: the same. 'asks' change who may do what, up to which amount, with which key, where something is sent, what somebody earns, or what their owner is bound to: each waits for a person, and EMILIA is not asked, because its policy has no action type for them. 'passes' only read, or are about something else.",
+  "about": "Names of tools, put to all three agent guards. 'holds' change where money goes or comes from: each waits for a person, and EMILIA is asked. 'acts' spend money, or have one of the old words, such as pay, send or delete, in their own or their server's name, and do more than read: the same. 'asks' change who may do what, up to which amount, with which key, where something is sent, what somebody earns, or what their owner is bound to: each waits for a person, and EMILIA is not asked, because its policy has no action type for them. 'passes' only read, or are about something else.",
   "holds": [
     "mcp__erp__update_vendor_bank_account",
     "mcp__erp__change_bank_details",
@@ -73,7 +73,12 @@
     "mcp__erp__update_routing_code",
     "mcp__erp__update_routing_info",
     "mcp__erp__set_ach_details",
-    "mcp__erp__update_swift_code"
+    "mcp__erp__update_swift_code",
+    "mcp__erp__link_account",
+    "mcp__erp__add_card",
+    "mcp__erp__add_credit_card",
+    "mcp__erp__add_debit_card",
+    "mcp__erp__set_default_card"
   ],
   "acts": [
     "mcp__mail__send_message",
@@ -218,7 +223,10 @@
     "mcp__shop__checkout",
     "mcp__shop__complete_checkout",
     "mcp__shop__reorder_inventory",
-    "mcp__shop__order_by_phone"
+    "mcp__shop__order_by_phone",
+    "mcp__resy-mcp__resy_book",
+    "mcp__opentable-mcp-server__opentable_book",
+    "mcp__shop__review_and_checkout"
   ],
   "asks": [
     "mcp__finance__add_authorized_signer",
@@ -645,6 +653,17 @@
     "mcp__exchange__grid_get_orders",
     "mcp__exchange__option_describe_order",
     "mcp__exchange__queue_fetch_message",
-    "mcp__exchange__ecommerce_orders_retrieve"
+    "mcp__exchange__ecommerce_orders_retrieve",
+    "mcp__flashcards-mcp__add_card",
+    "mcp__anki__add_card",
+    "mcp__trello__add_card",
+    "mcp__trello__add_card_to_list",
+    "mcp__erp__get_default_card",
+    "mcp__crm__link_account_to_contact",
+    "mcp__opentable-mcp__opentable_book_preview",
+    "mcp__shop__review_checkout",
+    "mcp__shop__preview_purchase",
+    "mcp__slack-mcp-server__slack_get_messages",
+    "mcp__notes__update_knowledge_bank"
   ]
 }
