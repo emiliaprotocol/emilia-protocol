@@ -41,10 +41,10 @@ else
 fi
 
 echo "▸ 3/4 Offline receipt verification…"
-if [ -d verify-lib ] && node verify-lib/test.js >/dev/null 2>&1; then
-  say "✓" "packages/verify suite passes with no network"
+if offline="$(./verify-offline.sh 2>&1)"; then
+  say "✓" "receipts verify with no network (verify-offline.sh)"
 else
-  say "✗" "offline verification suite failed"; fail=1
+  say "✗" "offline verification failed:"; echo "$offline"; fail=1
 fi
 
 echo "▸ 4/4 Egress is blocked (air-gap is real)…"

@@ -27,8 +27,9 @@ bundle.sh                               install.sh
 | `skip-migrations.txt` | the few migrations that concern only the hosted database, each with its reason |
 | `install.sh` | offline install + bring-up; safe to run again |
 | `verify.sh` | post-install smoke: readiness, rate limiter, offline verification, **proves no egress** |
-| `verify-offline.sh` | EP receipts verify with zero network (the core property) |
+| `verify-offline.sh` | EP receipts verify with zero network (the core property), with the verifier and test vectors in `packages/`, `lib/` and `conformance/` |
 | `.env.airgap.example` | settings and secrets template |
+| `docs/` | the documents this page links to |
 
 ## Build (connected machine)
 
@@ -128,7 +129,8 @@ covers the database. See
 
 - **Statically (CI, no Docker):** `deploy/airgap/audit.sh` asserts the network
   is internal, every image is built/vendored (no surprise pulls), `install.sh`
-  performs no network fetch, and the offline-verification inputs are present.
+  performs no network fetch, and the bundle's files pass `verify-offline.sh` by
+  themselves.
 - **Offline core (anywhere):** `deploy/airgap/verify-offline.sh` proves EP
   receipt verification runs with zero network.
 - **The whole install (CI, Docker):** `deploy/airgap/test-install.sh` builds the

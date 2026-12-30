@@ -7,7 +7,7 @@
 #   1. the stack network is `internal: true` (no egress by construction)
 #   2. every compose `image:` is one bundle.sh builds or vendors (no surprise pulls)
 #   3. install.sh performs no outbound network fetch
-#   4. the offline-verification inputs the bundle promises are present
+#   4. the files of the bundle, by themselves, pass verify-offline.sh
 #   5. every migration a new database skips exists
 #
 # Usage: deploy/airgap/audit.sh
@@ -38,9 +38,11 @@ else
   ok "install.sh performs no network fetch"
 fi
 
-echo "▸ 4/5 Offline-verification inputs present…"
-[ -f "$ROOT/conformance/vectors/receipts.v1.json" ] && ok "conformance vectors present" || bad "conformance vectors missing"
-[ -f "$ROOT/packages/verify/test.js" ] && ok "verify suite present" || bad "verify suite missing"
+echo "▸ 4/5 The bundle's files work by themselves…"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+"$HERE/bundle.sh" --files-only "$stage" || bad "the files of the bundle cannot be put together"
+if out="$("$stage/verify-offline.sh" 2>&1)"; then ok "verify-offline.sh passes"; else bad "verify-offline.sh fails:"; echo "$out"; fi
 
 echo "▸ 5/5 Skipped migrations exist…"
 while IFS= read -r file; do
