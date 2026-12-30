@@ -397,5 +397,5 @@ test('HOSTILE: a receipt that the same issuer signed for somebody else is refuse
     assert.equal(decision.code, expected === 'authorized' ? GRPC_STATUS.OK : GRPC_STATUS.PERMISSION_DENIED);
     assert.equal(store.calls.length, expected === 'authorized' ? 1 : 0);
   }
-  assert.throws(() => newGuard({ audience: '' }), { code: 'audience_option_invalid' });
+  assert.throws(() => newGuard({ audience: '' }), { code: 'audience_option_invalid', message: /^createGrpcReceiptGuard:/u });
 });

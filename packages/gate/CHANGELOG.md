@@ -52,6 +52,83 @@ change. Publish that first, then move this package's pin to it.
 - An `audience` that names nobody, such as an empty string, throws when the gate is built
   (`audience_option_invalid`).
 
+### Breaking: `observedAction` is compared whenever it is passed
+
+- A gate built without a manifest now compares every field of `observedAction` with the
+  receipt. The receipt must sign each one, with the same value. A field that it does not
+  sign, an empty `observedAction`, one with more than 256 members, and one that is
+  `undefined`, `null` or not a plain object, are refused as `execution_binding_failed`. The
+  same holds for every other action without a list of `required_fields`. At Class A and
+  quorum the people must have signed each of these fields too, not only the issuer
+  (`assurance_too_low`).
+- An action with such a list compares its list, as before. In addition, a field outside the
+  list that both the receipt and `observedAction` state must have the same value in both. The
+  default manifest does not list `counterparty_name`, for example: a payment to a payee of
+  another name than the approved one is now refused when you pass the name.
+- `gateMcpTool()` without the option `observedAction` compares the arguments of the tool.
+  On a gate without a manifest each of them has to be signed, and a call without arguments
+  is refused. The members that carry the receipt are not counted as arguments any more. An
+  option that is there and `undefined` or `null` is refused, like a lookup that finds nothing.
+- `run()`, `guard()`, `route()` and `gateMcpTool()` compare `observedAction` once more right
+  before the action runs. If the object was edited in place meanwhile, the call is refused as
+  `observed_action_changed`, and the receipt can be used again.
+  With a capability the answer is `effect_indeterminate`: the action does not run, but the
+  store has recorded the spend by then, and it stays used. The evidence says
+  `observed_action_changed`.
+- A capability is compared with the scope that its issuer signed, as before. `check()`
+  called directly with a `capability` compares the fields with the base receipt. A call that
+  passes a capability and an `observedAction` of `undefined` or `null` is refused
+  (`execution_binding_failed`). The action in the capability no longer stands in for it.
+- **What to change:** pass the facts under the names that your receipts sign, and only
+  those. A whole row of your database can have a column that is named like a signed field and
+  means something else. Leave the option out if you have no facts: then only the action type
+  is compared, as before. The README says what that leaves open. If you call `check()` and
+  `recordExecution()` yourself, give both the same `observedAction`, or the reliance packet
+  says `do_not_rely` (`execution_fields_not_bound`).
+
+### Breaking: a field that a receipt signs twice must have one value
+
+- An issuer can sign a fact in the claim and again in `claim.canonical_action`. When Gate
+  compares a field that both have, they must agree, whatever the digest says. Otherwise the
+  call is refused as `execution_binding_failed`. Until now Gate read only the claim.
+- **What to change:** nothing, if your issuer builds both from the same action.
+
+### Fixed: an approval of the EMILIA hosted service opens the gate
+
+- The hosted service signs the facts of a payment only as `claim.canonical_action`. Gate
+  looked for them in the claim itself, so it refused every payment approval of the service
+  (`EP-APPROVAL-v1`), with the default manifest, the default action-control manifest and
+  the one that the service publishes. A field that the claim does not have is now read from
+  `claim.canonical_action`, by the rule of `@emilia-protocol/require-receipt`: only when
+  `claim.action_hash` is the digest of exactly that object. Both must also name the same
+  action type. Only a direct member counts.
+- An action-control manifest compares the whole action, as before. Pass every field that
+  was approved: for a hosted payment also `counterparty_name` and `action_caid`.
+- The examples in the README run on a hosted approval, and a table says what to fill in and
+  how long an approval counts. Each of them looks the payment up once and releases what was
+  compared. **If you copied the example for a function or for an MCP tool, copy it again.**
+  The MCP example now also works with the MCP SDK, which passes on only the arguments that a
+  tool declares.
+
+### Fixed: a record that is more than data does not use up the approval
+
+- `run()` reserved the receipt and then threw (`DataCloneError`) when a field of
+  `observedAction` held a function or a promise. Nothing ran, but the receipt could not be
+  used again. Such an observation is now refused as `observed_action_invalid` before anything
+  is reserved.
+
+### Added
+
+- A refusal says which field is missing or different: in `detail` of the authorization, in
+  `rejected.detail` of the 428 body, in the error of `guard()` and of the adapters, and in
+  the answer of a wrapped MCP tool. `reason` stays the code that programs compare. For
+  `assurance_too_low` it says why the approval does not count, for example
+  `assurance_approval_expired`.
+- A tool that is wrapped with `gateMcpTool()` gets what was compared as its third argument.
+  Act on that object instead of looking the action up again.
+- `observedAction` and `receipt` of `gateMcpTool()` may be async functions.
+- `createEg1Harness({ audience })` makes test receipts for a gate that sets `audience`.
+
 ### Security: the reliance kernel names every approval that is used up
 
 - `createRelianceKernel().check()` returns `consumption_keys` with an allowed

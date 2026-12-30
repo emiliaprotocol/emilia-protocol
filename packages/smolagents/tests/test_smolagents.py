@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import pickle
+import re
 import threading
 import traceback
 import uuid
@@ -210,6 +211,8 @@ def test_receipt_cannot_move_to_changed_arguments_or_omitted_default_digest():
         "action_mismatch",
         receipt=mint(bind_call_action("refund.issue", raw.name, ARGS)),
     )
+    # An approval for the action alone, as the EMILIA hosted service gives for payments.
+    assert_refused(guarded, "action_mismatch", receipt=mint("refund.issue"))
     assert raw.calls == []
     with using_receipt(receipt):
         assert guarded(**ARGS) == {"recorded": True}
@@ -262,6 +265,74 @@ def test_invalid_authority_refuses_before_provider_entry(mutation):
         guarded(**ARGS)
     assert raw.calls == []
     assert raw.setup_calls == 0
+
+
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ({"authorization": {"status": "approved", "signoff_required": True}}, "ran"),
+        ({"authorization": {"status": "approved_pending_consume"}}, "ran"),
+        ({"signoff": {"context": {"decision": "approved"}}}, "ran"),
+        ({}, "approval_not_recorded"),
+        ({"authorization": {"signoff_required": True}}, "approval_not_recorded"),
+        ({"authorization": {"status": "pending_signoff"}}, "approval_not_granted"),
+        ({"authorization": {"status": "denied"}}, "approval_not_granted"),
+        ({"authorization": {"status": "consumed"}}, "approval_already_consumed"),
+        (
+            {
+                "authorization": {"status": "approved"},
+                "signoff": {"context": {"decision": "denied"}},
+            },
+            "assurance_decision_not_approved",
+        ),
+    ],
+)
+def test_allow_with_signoff_runs_the_tool_only_with_its_approval(members, expected):
+    check_approval(members, expected)
+
+
+def check_approval(members, expected, **settings):
+    """Run the tool, or name the refusal. Both texts have to name the same one."""
+    raw = RefundTool()
+    guarded = wrap(raw, **settings)
+    receipt = mint(guarded.bound_action_for(**ARGS), approval=None, **members)
+    if expected == "ran":
+        with using_receipt(receipt):
+            assert guarded(**ARGS) == {"recorded": True}
+    else:
+        assert_refused(guarded, expected, receipt=receipt)
+        assert raw.calls == []
+        for name in ("README.md", "CHANGELOG.md"):
+            text = (Path(__file__).parents[1] / name).read_text(encoding="utf-8")
+            _, breaking = re.split(r"^### Breaking.*`allow_with_signoff`.*$", text, flags=re.MULTILINE)
+            assert f"`{expected}`" in breaking.split("\n### ")[0], name
+
+
+@pytest.mark.parametrize("level", ["class_a", "quorum"])
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ({}, "ran"),
+        ({"authorization": {"signoff_required": True}}, "ran"),
+        ({"authorization": {"status": "denied"}}, "approval_not_granted"),
+        ({"authorization": {"status": "consumed"}}, "approval_already_consumed"),
+        ({"signoff": {"context": {"decision": "denied"}}}, "assurance_decision_not_approved"),
+    ],
+)
+def test_above_software_the_verifier_decides_and_a_recorded_refusal_still_counts(level, members, expected):
+    asked = []
+
+    def verify_assurance(receipt, required):
+        asked.append(required)
+        return {"ok": True, "tier": required}
+
+    check_approval(members, expected, assurance_class=level, verify_assurance=verify_assurance)
+    assert set(asked) <= {level} and (asked or expected != "ran")
+
+
+def test_no_option_takes_a_receipt_that_records_no_approval():
+    with pytest.raises(TypeError, match="allow_unrecorded_approval"):
+        wrap(allow_unrecorded_approval=True)
 
 
 def test_signed_expiry_still_applies_with_age_check_disabled():

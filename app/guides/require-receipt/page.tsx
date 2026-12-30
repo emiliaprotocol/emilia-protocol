@@ -80,7 +80,7 @@ const MANIFEST = `{
           "required": true,
           "source": "system_of_record",
           "required_fields": [
-            "action_type", "amount", "currency", "beneficiary_account_hash", "action_caid"
+            "action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"
           ],
           "caid_selector": { "field": "action_caid" }
         },
@@ -132,12 +132,13 @@ export async function guardedCallTool(name, args, extra = {}) {
 
   const receipt = args.__ep?.receipt || args.emilia_receipt || extra._meta?.emilia_receipt;
   const clean = stripEpControlArgs(args);
-  const observedAction = req ? readExactActionFromSystemOfRecord(req.action_type, clean) : null;
+  // Look the action up in your own records, once: the whole action that was approved.
+  const observedAction = req ? await readExactActionFromSystemOfRecord(req.action_type, clean) : null;
   const result = await gate.run({
     selector: { protocol: 'mcp', tool: name },
     receipt,
     observedAction,
-  }, () => handleTool(name, clean, extra));
+  }, () => handleTool(name, clean, { ...extra, observedAction })); // act on what was compared
   return result.ok ? result.result : result.body;
 }`;
 
@@ -146,23 +147,32 @@ const ACQUIRE = `import {
   pollReceiptApproval,
 } from '@emilia-protocol/require-receipt';
 
+// challenge: the body of the 428 answer
+// configuredApprovalEndpoint: from your own configuration, never from the answer
 const pending = await beginReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
-  challenge: challenge.required,
-  action: exactSystemOfRecordAction,
+  challenge: challenge.required, // as it came
+  action: exactSystemOfRecordAction, // the whole action, not only the required fields
   approver_id: 'approver@example.com',
   idempotency_key: crypto.randomUUID(),
   requesterAuthorization: () => \`Bearer \${process.env.EMILIA_API_KEY}\`,
 });
 
-const terminal = await pollReceiptApproval({
-  authorization: challenge.required.authorization,
-  trustedAuthorization: configuredApprovalEndpoint,
-  request_id: pending.request_id,
-  poll_token: pending.poll_token,
-});
+// The approver decides at this address. Send it to them, then ask until they have answered.
+await sendToApprover(pending.approval_url);
+let terminal;
+do {
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  terminal = await pollReceiptApproval({
+    authorization: challenge.required.authorization,
+    trustedAuthorization: configuredApprovalEndpoint,
+    request_id: pending.request_id,
+    poll_token: pending.poll_token,
+  });
+} while (terminal.status === 'pending');
 
+// 'denied', or 'expired' when nobody answered in time
 if (terminal.status !== 'approved') throw new Error(terminal.status);
 await retryOriginalCall({ receipt: terminal.receipt });`;
 
@@ -177,7 +187,7 @@ const guardedHandleTool = withMcpReceiptGuard(handleTool, {
   annotations: {
     release_payment: {
       irreversible: true,
-      actionType: 'payment.release',
+      actionType: 'large_payment_release',
       targetResourceId: (args) => args.payment_id,
       amount: (args) => args.amount,
       currency: (args) => args.currency,
@@ -213,7 +223,7 @@ app.post(
       authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
       flow: 'EP-APPROVAL-v1',
     },
-    requiredFields: ['action_type', 'amount', 'currency', 'beneficiary_account_hash', 'action_caid'],
+    requiredFields: ['action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash'],
     caidSelector: { field: 'action_caid' },
     maxAgeSec: 900,
   }),
@@ -301,12 +311,20 @@ export default function RequireReceiptGuide() {
           <div style={styles.eyebrow}>STEP 2 · REFUSE BEFORE MUTATION</div>
           <h2 style={{ ...styles.h2, maxWidth: 760 }}>Wrap the tool dispatcher.</h2>
           <p style={{ ...styles.body, maxWidth: 760 }}>
-            Install <span style={{ fontFamily: font.mono, color: color.t1 }}>@emilia-protocol/require-receipt</span>.
+            Install <span style={{ fontFamily: font.mono, color: color.t1 }}>@emilia-protocol/gate</span>, a
+            version after 0.30.3: up to 0.30.3 it ignores <span style={{ fontFamily: font.mono, color: color.t1 }}>audience</span>.
             Resolve the tool requirement from the manifest, verify the receipt offline, consume it
             before the write, then call the real tool handler.
           </p>
           <pre tabIndex={0} style={codeBox}>{MCP_GATE}</pre>
           <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 760, marginTop: 16, fontSize: 15 }} />
+          <p style={{ ...styles.body, maxWidth: 760, marginTop: 12, fontSize: 15 }}>
+            For approvers of the hosted EMILIA service, the{' '}
+            <a href="/approvers/enroll" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>enrollment page</a> shows
+            the entry for <span style={{ fontFamily: font.mono, color: color.t1 }}>EMILIA_APPROVER_KEYS_JSON</span>. They use their
+            passkey at <span style={{ fontFamily: font.mono, color: color.t1 }}>emiliaprotocol.ai</span>, the RP ID, and{' '}
+            <span style={{ fontFamily: font.mono, color: color.t1 }}>https://www.emiliaprotocol.ai</span>, the origin.
+          </p>
         </section>
 
         <section style={styles.sectionWide}>
@@ -316,6 +334,8 @@ export default function RequireReceiptGuide() {
             The agent sends the exact challenged action to an endpoint it already trusts, receives a
             human-review URL plus a separate poll capability, waits for a terminal Class-A decision,
             then retries. The manifest never supplies the requester credential and never becomes a trust root.
+            The hosted EMILIA service takes an action with exactly seven members:{' '}
+            <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/RECEIPT-REQUIRED.md#the-action-of-the-hosted-service" target="_blank" rel="noopener noreferrer" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>what they are and how to compute action_caid</a>.
           </p>
           <pre tabIndex={0} style={codeBox}>{ACQUIRE}</pre>
         </section>
@@ -336,7 +356,9 @@ export default function RequireReceiptGuide() {
           <p style={{ ...styles.body, maxWidth: 760 }}>
             For production, <span style={{ fontFamily: font.mono, color: color.t1 }}>withMcpReceiptGuard</span>
             drives the v1 flow: require receipt, request signoff if needed, consume before mutation,
-            run the tool, then emit execution evidence. If consume fails, your handler is never called.
+            then run the tool. If consume fails, your handler is never called. The execution is reported
+            only when you say what really happened, with <span style={{ fontFamily: font.mono, color: color.t1 }}>observedAction</span>
+            {' '}in the option <span style={{ fontFamily: font.mono, color: color.t1 }}>receiptParams</span>. This example does not.
           </p>
           <pre tabIndex={0} style={codeBox}>{LIVE_GUARD}</pre>
         </section>
@@ -350,6 +372,11 @@ export default function RequireReceiptGuide() {
             only when you deliberately need legacy 402/x402 compatibility.
           </p>
           <pre tabIndex={0} style={codeBox}>{HTTP}</pre>
+          <p style={{ ...styles.body, maxWidth: 760, marginTop: 16, fontSize: 15 }}>
+            This checks only that a payment was approved. It does not compare amount or payee with the
+            request, and it takes the same approval again. To run a payment, use{' '}
+            <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval" target="_blank" rel="noopener noreferrer" style={{ color: color.gold, textDecoration: 'underline', textUnderlineOffset: 3 }}>makeReceiptGate</a>.
+          </p>
         </section>
 
         <section style={styles.sectionWide}>

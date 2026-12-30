@@ -18,7 +18,7 @@ That set of four is the **RR-1** conformance level. `receipt-required.test.js` r
 
 ## 10-minute adoption
 
-1. `npm install @emilia-protocol/require-receipt`
+1. `npm install @emilia-protocol/require-receipt`. The kit does not start beside a release from before the `EMILIA_AUDIENCE` rule, which would ignore that setting (`does not provide an export named 'pinnedAudience'`).
 2. Copy `agent-actions.json` into your repo and point it at your dangerous tool (set `tool`, `action_type`, and the `execution_binding.required_fields` a human is actually approving). **List every tool the dispatcher can reach**, including the reversible ones, with `receipt_required: false` — see "Default closed" below.
 3. Route that tool through `dispatch()` in `example-dangerous-action.js` (or copy the ~15 lines of gate logic into your existing handler).
 4. `npm test` — confirms RR-1 (the four checks).
@@ -64,5 +64,9 @@ This kit will **not** accept a self-signed (inline-key) receipt for a destructiv
 - **`EMILIA_ALLOW_INLINE_KEY=1`** — accept inline (self-signed) receipt keys, and use the local demo approver in `demo-approver.js`. **Local demos only.** It is ignored outright when `NODE_ENV=production`, and `demo-approver.js` refuses to load there at all, so the demo escape cannot survive into a production image.
 - **`EMILIA_APPROVER_KEYS_JSON`** — relying-party-owned directory of enrolled approver keys. Each entry names its pinned `public_key`, `key_class`, and `approver_id`; receipt-supplied roles never establish human assurance.
 - **`EMILIA_RP_ID`** and **`EMILIA_ALLOWED_ORIGINS`** — the WebAuthn RP ID and comma-separated origin allowlist used to verify the human ceremony. A Class-A action fails closed when any of these three assurance inputs is absent or malformed.
+
+At Class A the receipt needs an `assurance_proof`, signed with a key from `EMILIA_APPROVER_KEYS_JSON` ([how one is made](../examples/mcp/_kit.mts)). An embedded `signoff` does not count here (`assurance_action_mismatch`): the bound action is the tool's arguments and has no member `action_type`.
+
+A payment approval of the EMILIA hosted service is for `payment.release` and not for this tool call with its arguments, so the kit refuses it as `action_mismatch`. To run a payment on such an approval, use [`makeReceiptGate`](../packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval) instead: without `target`, with the five fields of the approval as `requiredFields` and the whole action as `observedAction`.
 
 Production checklist: pin `EMILIA_TRUSTED_KEYS`; set `EMILIA_AUDIENCE` if your issuer names one; configure the approver directory, RP ID, and origins; leave `EMILIA_ALLOW_INLINE_KEY` unset; configure a durable replay `store` if you run more than one instance; serve the manifest and set `EMILIA_MANIFEST_URL`.

@@ -6100,11 +6100,83 @@ paths:
                 attestation: { type: object, description: WebAuthn RegistrationResponseJSON }
       responses:
         '201':
-          description: Credential enrolled (key class A, second-party attested)
+          description: |
+            Credential enrolled (key class A, second-party attested). A relying
+            party that checks approvals itself pins `public_key` under
+            `credential_id`: `approverKeys` of the packages.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  [enrolled, organization_id, approver_id, credential_id,
+                   key_class, public_key, attested_by, enrollment_basis]
+                properties:
+                  enrolled: { type: boolean, enum: [true] }
+                  organization_id: { type: string }
+                  approver_id:
+                    type: string
+                    description: The id that approvals name, in the form it is stored
+                  credential_id: { type: string }
+                  key_class: { type: string, enum: [A] }
+                  public_key:
+                    type: string
+                    description: The passkey's P-256 public key, SPKI DER as base64url
+                  attested_by: { type: string }
+                  enrollment_basis:
+                    type: string
+                    enum: [directory, operator_attested]
         '400':
           description: Attestation invalid or unsupported key type
         '409':
           description: Credential already enrolled
+  /api/v1/approvers/webauthn/credentials:
+    get:
+      tags: [Class A Signoff]
+      summary: Read the public keys of an approver's enrolled passkeys
+      description: |
+        The active passkeys of one approver of the caller's organization, for
+        somebody who enrolled before the answer to the enrollment had
+        `public_key`, or who did not keep it. Revoked and expired ones are left
+        out. Requires `approver.enroll` or `admin`, as the enrollment does.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: approver_id
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9:_.@-]{3,128}$' }
+      responses:
+        '200':
+          description: The active passkeys, an empty list when there is none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization_id, credentials]
+                properties:
+                  organization_id: { type: string }
+                  credentials:
+                    type: array
+                    items:
+                      type: object
+                      required: [approver_id, credential_id, key_class, public_key, enrolled_at]
+                      properties:
+                        approver_id: { type: string }
+                        credential_id: { type: string }
+                        key_class: { type: string, enum: [A] }
+                        public_key:
+                          type: string
+                          description: The passkey's P-256 public key, SPKI DER as base64url
+                        enrolled_at: { type: string, format: date-time }
+        '400':
+          description: approver_id is missing or outside its pattern
+        '401':
+          description: Missing or invalid EP API key
+        '403':
+          description: The key may not enroll approvers or belongs to no organization
+        '503':
+          description: The API key could not be looked up. Try again later
   /api/v1/signoffs/{signoffId}/webauthn-options:
     post:
       tags: [Class A Signoff]

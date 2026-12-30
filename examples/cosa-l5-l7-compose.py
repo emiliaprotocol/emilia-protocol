@@ -61,12 +61,41 @@ def issue_receipt(action_type: str, approver: str, signing_key: Ed25519PrivateKe
     }
 
 
+def approval_refusal(payload: dict):
+    """Why a receipt with a valid signature is still no permission here, or None.
+
+    The signature says who issued the receipt. It does not say for whom, and it does
+    not say that the approval was given. What cannot be read refuses."""
+    # This gate pins one approver's own key and sets no audience. A receipt that says for
+    # whom it is may be for somebody else.
+    if "audience" in payload:
+        return f"the receipt is for {payload['audience']!r}, and this gate sets no audience to compare it with"
+    claim = payload["claim"]
+    record = payload.get("authorization")
+    if record is not None and not isinstance(record, dict):
+        return "the record of the approval cannot be read"
+    state = (record or {}).get("status")
+    required = (record or {}).get("signoff_required")
+    asked = claim["outcome"] == "allow_with_signoff" or (required is not None and required is not False)
+    if state not in ("approved", "approved_pending_consume") and (state is not None or asked):
+        return f"the receipt records no usable approval (authorization.status: {state!r})"
+    # An embedded signoff states the person's own decision.
+    for signoff in (payload.get("signoff"), claim.get("signoff")):
+        context = signoff.get("context") if isinstance(signoff, dict) else None
+        decision = context.get("decision") if isinstance(context, dict) else None
+        if signoff is not None and decision != "approved":
+            return f"the embedded signoff does not say 'approved' (decision: {decision!r})"
+    return None
+
+
 def require_receipt(action_type: str, trusted_key_b64u: str):
     """COSA L7 gate. Fail-closed: the wrapped (irreversible) action runs only if
     a presented receipt (1) verifies offline against the PINNED approver key,
-    (2) is bound to THIS action_type (no confused deputy), and (3) carries an
-    approval outcome and records that the approval was given and not yet used. Pin the key out of band — never trust a key inside the
-    receipt."""
+    (2) is bound to THIS action_type (no confused deputy), (3) carries an
+    approval outcome and records that the approval was given and not yet used,
+    and (4) names no audience. Pin the key out of band — never trust a key inside
+    the receipt. If the key also signs for others, compare the audience instead,
+    as `ReceiptGate(audience=...)` of emilia-crewai does."""
     def wrap(fn):
         @functools.wraps(fn)
         def guarded(*args, receipt=None, **kwargs):
@@ -81,10 +110,9 @@ def require_receipt(action_type: str, trusted_key_b64u: str):
                     f"L7/EP: receipt authorizes '{claim.get('action_type')}', not '{action_type}' — refused")
             if claim.get("outcome") not in ("allow", "allow_with_signoff"):
                 raise PermissionError(f"L7/EP: outcome '{claim.get('outcome')}' is not an approval — refused")
-            record = receipt["payload"].get("authorization")          # the outcome alone does not say the human approved
-            state = record.get("status") if isinstance(record, dict) else None
-            if state not in ("approved", "approved_pending_consume") and (state or claim["outcome"] == "allow_with_signoff"):
-                raise PermissionError(f"L7/EP: the receipt records no usable approval (authorization.status: {state!r}) — refused")
+            refusal = approval_refusal(receipt["payload"])
+            if refusal:
+                raise PermissionError(f"L7/EP: {refusal} — refused")
             return fn(*args, **kwargs)   # verified: a named human authorized exactly this action, offline
         return guarded
     return wrap

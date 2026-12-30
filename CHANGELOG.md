@@ -292,6 +292,58 @@ Historical entries below retain the labels used when they were written.
 - What to change: treat a `503` as "not decided", never as "allow". The SDKs already raise
   an error for it.
 
+### The first examples work with an approval of the hosted service
+
+- `beginReceiptApproval` of `@emilia-protocol/require-receipt` takes `required` from the
+  answer 428 as it came, which is how its README shows it.
+- The READMEs, pages and settings that name the `EP-APPROVAL-v1` flow ask for the five fields
+  that a hosted approval covers: `action_type`, `amount_usd`, `currency`,
+  `payment_instruction_id` and `beneficiary_account_hash`. `action_caid` is named as the CAID
+  selector only. `docs/RECEIPT-REQUIRED.md` describes the whole action and how to compute its
+  `action_caid`.
+- The README of every tool guard says which receipts open it. A hosted payment approval is for
+  `payment.release` and not for one tool call, so it opens none of them. The README of
+  `require-receipt` shows the gate that takes it.
+- The live guard examples in the two guides name `large_payment_release`, an action type that
+  the hosted service knows. The texts say when an execution is reported: only when you give
+  `observedAction`.
+- The dispatcher in the MCP guide compares the whole payment with the approval, not only its ID,
+  and a hosted approval opens it. In both guides the tool gets the action that was compared and
+  acts on it, instead of looking it up once more.
+- The approval example in the guide on the site sends the approver the address to decide at and
+  asks until they have answered.
+- Beside `requireEmiliaReceipt` the pages and the MCP guide say what it does not do: it compares
+  no amount or payee, and it takes the same approval again.
+- `docs/RECEIPT-REQUIRED.md` names the limits of a hosted payment: a whole number below 1,000,000,
+  and a payee name without a space at either end. It also lists the files that compute
+  `action_caid` without a checkout.
+- What to change: if you copied one of these examples, take the new one.
+
+### The enrollment gives out the approver's public key
+
+- A gate that checks the approver's own signature pins the approver's public key. The answer of
+  `POST /api/v1/approvers/webauthn/register-verify` has it now as `public_key`, and
+  `/approvers/enroll` shows the finished entry for `approverKeys`.
+- For people who enrolled earlier, `GET /api/v1/approvers/webauthn/credentials?approver_id=...`
+  returns the active passkeys of an approver of your organization, with a key that may enroll
+  approvers. The page has a button for it.
+
+### Three example gates refuse more
+
+- `examples/executor_approval_gate.py` reads the signed outcome first and refuses anything but
+  `allow` and `allow_with_signoff` (`outcome_not_accepted`). It refuses a receipt whose
+  embedded signoff does not say `approved` (`assurance_decision_not_approved`).
+- The two COSA examples refuse a receipt that names an audience, one that asks for an approval
+  and does not record it as given, and one whose embedded signoff does not say `approved`.
+- What to change: if you copied one of the three, copy it again.
+
+### grpc-guard, gateway-authz and the PR kit need the audience rule
+
+- They do not start beside a `@emilia-protocol/require-receipt` from before the rule
+  (`does not provide an export named 'pinnedAudience'`).
+- What to change: if you use them from this repository, take `require-receipt` from it as well
+  until its next release.
+
 ### The official vectors notice a missing safety rule
 
 - `trust-receipt.exec.v1.json` grows from 16 to 49 vectors, `receipts.v1.json`

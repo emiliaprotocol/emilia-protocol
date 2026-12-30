@@ -478,7 +478,7 @@ test('REGRESSION: without a manifest, a call that names no action is not opened 
   const named = { action_type: 'payment.release', protocol: 'mcp', tool: 'wire' };
   assert.equal((await gate.run({ selector: named }, async () => 'paid')).authorization.reason, 'receipt_required');
   assert.equal((await gate.run({ selector: named, receipt: receipt() }, async () => 'paid')).result, 'paid');
-  const wrapped = gateMcpTool(gate, { tool: 'wire', action: 'payment.release' }, async () => ({ paid: true }));
+  const wrapped = gateMcpTool(gate, { tool: 'wire', action: 'payment.release', observedAction: () => WIRE }, async () => ({ paid: true }));
   assert.equal((await wrapped({ _emilia_receipt: receipt() }) as any).paid, true);
 });
 

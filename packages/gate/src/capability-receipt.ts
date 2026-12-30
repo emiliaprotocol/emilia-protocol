@@ -32,6 +32,7 @@ import {
   requiredProviderEntryControlDomain,
   type ProviderEntryGuard,
 } from './provider-entry.js';
+import { markScopeMatched } from './scope-match.js';
 import {
   signAgileSet,
   verifyAgileSignatureSet,
@@ -3496,6 +3497,7 @@ export async function executeWithCapability({
     return { ok: false, reason: 'capability_action_invalid' };
   }
   if (!scope.ok) return { ok: false, reason: scope.reason, scope };
+  markScopeMatched(immutableAction);
   const domain = capabilityBudgetGuarantee(store, executionDomain);
   if (!domain.ok) return { ok: false, reason: domain.reason };
   const budgetGuarantee = domain.guarantee;

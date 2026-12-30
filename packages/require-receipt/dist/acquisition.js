@@ -40,6 +40,18 @@ const CAID_PATTERN = /^canactid:1:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[1-9][0
 const FIELD_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const REQUESTER_BEARER = /^Bearer (?:ep|ept)_[A-Za-z0-9._~-]{8,512}$/;
+const REFUSAL_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+// The members of `required` in the answer 428 (or 402) of this package: from the
+// middleware, `makeReceiptGate` and the edge handler, and from the guards for Gate and
+// MCP that build on them. The first line says what has to be approved, and only those
+// members are sent on. The others tell the caller where to go and what to bring back.
+// `retry_with` is what @emilia-protocol/mcp-guard adds. Add a name here when an answer
+// gets a new member.
+const CHALLENGE_MEMBERS = new Set([
+    'action', 'action_hash', 'required_fields', 'caid_selector',
+    'manifest', 'status', 'challenge_header', 'proof_header', 'header', 'acceptable_issuers',
+    'assurance_class', 'quorum', 'max_age_sec', 'authorization', 'how', 'learn_more', 'retry_with',
+]);
 function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
         return false;
@@ -317,35 +329,52 @@ export function validateCaidSelector(input) {
     }
     return { ok: true, value: { field: input.field } };
 }
-function validateChallenge(input) {
+/**
+ * Take from a challenge what has to be approved. It is the `required` object of the
+ * answer 428, as it came, or its four binding members alone. An answer writes null for
+ * what the service did not set. A member under another name than those an answer has is
+ * refused: nobody can say what it would have asked for. So is an answer that names
+ * another endpoint than the pinned one, also when the caller did not follow it.
+ */
+function validateChallenge(input, trustedAuthorization) {
     if (!isPlainObject(input))
         throw new Error('challenge_invalid');
-    const allowed = new Set(['action', 'action_hash', 'required_fields', 'caid_selector']);
-    if (Object.keys(input).some((key) => !allowed.has(key)))
+    if (Reflect.ownKeys(input).some((key) => !CHALLENGE_MEMBERS.has(key)))
         throw new Error('challenge_not_closed');
-    if (typeof input.action !== 'string' || !input.action)
+    const { action, required_fields: requiredFields } = input;
+    const actionHash = input.action_hash ?? undefined;
+    const caidSelector = input.caid_selector ?? undefined;
+    const authorization = input.authorization ?? undefined;
+    if (authorization !== undefined)
+        requirePinnedAuthorization(authorization, trustedAuthorization);
+    if (typeof action !== 'string' || !action)
         throw new Error('challenge_action_invalid');
-    if (input.action_hash !== undefined && !SHA256_PATTERN.test(input.action_hash)) {
+    if (actionHash !== undefined && (typeof actionHash !== 'string' || !SHA256_PATTERN.test(actionHash))) {
         throw new Error('challenge_action_hash_invalid');
     }
-    const fields = validateRequiredFields(input.required_fields);
+    const fields = validateRequiredFields(requiredFields);
     if (!fields.ok)
         throw new Error('reason' in fields ? fields.reason : 'required_fields_invalid');
     let selector;
-    if (input.caid_selector !== undefined) {
-        const checked = validateCaidSelector(input.caid_selector);
+    if (caidSelector !== undefined) {
+        const checked = validateCaidSelector(caidSelector);
         if (!checked.ok)
             throw new Error('reason' in checked ? checked.reason : 'caid_selector_invalid');
         selector = checked.value;
     }
     return {
-        action: input.action,
-        ...(input.action_hash ? { action_hash: input.action_hash } : {}),
+        action,
+        ...(actionHash === undefined ? {} : { action_hash: actionHash }),
         required_fields: fields.value,
         ...(selector ? { caid_selector: selector } : {}),
     };
 }
-function validateBoundAction(action, challenge) {
+/**
+ * Bind the challenge to the exact action. The digest is always computed from the action,
+ * because an authorization service compares it with its own. A digest that the challenge
+ * names has to be the same one.
+ */
+function bindChallengedAction(action, challenge) {
     if (!isPlainObject(action))
         throw new Error('action_invalid');
     for (const field of challenge.required_fields) {
@@ -359,20 +388,21 @@ function validateBoundAction(action, challenge) {
         throw new Error('action_type_mismatch');
     }
     const actionHash = approvalActionHash(action);
-    if (challenge.action_hash && actionHash !== challenge.action_hash) {
+    if (challenge.action_hash !== undefined && actionHash !== challenge.action_hash) {
         throw new Error('action_hash_mismatch');
     }
     const caidField = challenge.caid_selector?.field;
     if (caidField && (!Object.hasOwn(action, caidField) || !CAID_PATTERN.test(action[caidField]))) {
         throw new Error(`caid_binding_invalid:${caidField}`);
     }
-    return JSON.parse(JSON.stringify(action));
+    return {
+        challenge: { ...challenge, action_hash: actionHash },
+        action: JSON.parse(JSON.stringify(action)),
+    };
 }
-async function readBoundedJson(response) {
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().includes('application/json')) {
+async function readBoundedJson(response, type = /application\/json/i) {
+    if (!type.test(response.headers.get('content-type') || ''))
         throw new Error('approval_response_not_json');
-    }
     const advertised = Number(response.headers.get('content-length'));
     if (Number.isFinite(advertised) && advertised > MAX_APPROVAL_RESPONSE_BYTES) {
         throw new Error('approval_response_too_large');
@@ -387,6 +417,22 @@ async function readBoundedJson(response) {
     if (!isPlainObject(parsed))
         throw new Error('approval_response_invalid');
     return parsed;
+}
+/**
+ * What went wrong, with the service's own word for it where it gives one:
+ * `approval_request_failed:403:approval_request_permission_required`. Only the `code` of a
+ * problem answer is taken, and only if it is a plain name. It explains a refusal and
+ * decides nothing.
+ */
+async function serviceRefusal(failure, response) {
+    let code = '';
+    try {
+        const problem = await readBoundedJson(response, /application\/(?:problem\+)?json/i);
+        if (typeof problem.code === 'string' && REFUSAL_CODE.test(problem.code))
+            code = `:${problem.code}`;
+    }
+    catch { /* The status says that it failed. */ }
+    return new Error(`${failure}:${response.status}${code}`);
 }
 function validateRequestId(value) {
     if (typeof value !== 'string' || !APPROVAL_REQUEST_ID_PATTERN.test(value)) {
@@ -419,10 +465,21 @@ function assertReceiptState(body) {
         throw new Error('approval_reconciliation_invalid');
     }
 }
+/**
+ * Ask the pinned authorization service for a human approval of exactly this action.
+ *
+ * `challenge` is the `required` object of the answer 428, as it came. `action`,
+ * `action_hash`, `required_fields` and `caid_selector` are taken from it. When it names no
+ * digest, the digest is computed from `action`. When it names one that does not fit
+ * `action`, nothing is sent (`action_hash_mismatch`). A member under a name that no answer
+ * has is refused (`challenge_not_closed`).
+ *
+ * When the service refuses, the error is `approval_request_failed:<status>:<code>`, with the
+ * service's own code, for example `approval_request_failed:422:second_approver_required`.
+ */
 export async function beginReceiptApproval({ authorization, trustedAuthorization, challenge, action, approver_id, idempotency_key, requesterAuthorization, fetchImpl = fetch, }) {
     const auth = requirePinnedAuthorization(authorization, trustedAuthorization);
-    const normalizedChallenge = validateChallenge(challenge);
-    const normalizedAction = validateBoundAction(action, normalizedChallenge);
+    const bound = bindChallengedAction(action, validateChallenge(challenge, trustedAuthorization));
     if (typeof approver_id !== 'string' || !/^[A-Za-z0-9:_.@-]{3,128}$/.test(approver_id)) {
         throw new Error('approver_id_invalid');
     }
@@ -440,14 +497,14 @@ export async function beginReceiptApproval({ authorization, trustedAuthorization
         },
         body: JSON.stringify({
             flow: EP_APPROVAL_FLOW,
-            challenge: normalizedChallenge,
-            action: normalizedAction,
+            challenge: bound.challenge,
+            action: bound.action,
             approver_id,
             idempotency_key,
         }),
     });
     if (response.status !== 201 && response.status !== 202) {
-        throw new Error(`approval_request_failed:${response.status}`);
+        throw await serviceRefusal('approval_request_failed', response);
     }
     const body = await readBoundedJson(response);
     validateRequestId(body.request_id);
@@ -496,7 +553,7 @@ export async function pollReceiptApproval({ authorization, trustedAuthorization,
         },
     });
     if (!response.ok)
-        throw new Error(`approval_poll_failed:${response.status}`);
+        throw await serviceRefusal('approval_poll_failed', response);
     const body = await readBoundedJson(response);
     validateRequestId(body.request_id);
     if (body.request_id !== request_id)

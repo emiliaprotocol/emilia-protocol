@@ -284,12 +284,28 @@ export function makeReceiptGate(opts = {}) {
         }
         if (typeof fn !== 'function')
             throw new Error('makeReceiptGate.run: fn is required');
+        // The caller keeps the observed action, and the store takes its time. A record that is
+        // edited in place meanwhile is not the action that was compared.
+        const observedDigest = () => {
+            const { observedAction } = (ctx || {});
+            try {
+                return observedAction === undefined ? undefined : approvalActionHash(observedAction);
+            }
+            catch {
+                return null;
+            }
+        };
+        const compared = observedDigest();
         const c = await check(receipt, ctx || {});
         if (!c.ok)
             return c;
         const receiptId = c.receiptId;
         if (typeof receiptId !== 'string')
             throw new Error('makeReceiptGate.run: receipt id is required');
+        if (observedDigest() !== compared) {
+            await release(receiptId); // nothing has run
+            return refuse(c.boundAction, 'observed_action_changed', compared ?? undefined);
+        }
         let attempted = false;
         let committed = false;
         try {

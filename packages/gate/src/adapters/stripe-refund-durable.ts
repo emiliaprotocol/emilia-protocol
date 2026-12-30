@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import { canonicalActuatorObject, hashCanonical, manifestFromPack } from './_kit.js';
 import { STRIPE_ACTION_PACK } from './stripe.js';
-import { verifyExecutionBinding } from '../execution-binding.js';
+import { verifyExecutionBinding } from '../observed-action.js';
 import {
   createProposalToEffectPostgresStore,
   type CreateProposalToEffectPostgresStoreOptions,

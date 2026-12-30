@@ -691,6 +691,48 @@ def test_the_decorator_and_the_crewai_tool_ask_the_same_question():
                     assert e.reason == expected
 
 
+# ── A payment approval at a guard that binds one call ────────────────────────
+# What the README says about approvals of the EMILIA hosted service. They have this shape;
+# tests/hosted-approval-examples.test.ts makes a real one with the service's own routes.
+
+def test_a_payment_approval_opens_no_guarded_call_only_the_gate_that_compares_the_name():
+    payment = {
+        "action_type": "payment.release", "amount_usd": 200, "currency": "USD",
+        "payment_instruction_id": "payment:bike:0001", "beneficiary_account_hash": "sha256:" + "a" * 64,
+    }
+
+    def release_payment(amount_usd, payment_instruction_id):
+        raise AssertionError("the tool ran")
+
+    class Tool:
+        name = "release_payment"
+
+        def __init__(self):
+            self.func = release_payment
+
+    def approval():
+        return mint("payment.release", members={
+            "authorization": _APPROVED, "audience": OURS,
+            "claim": {"action_type": "payment.release", "outcome": "allow_with_signoff", "canonical_action": payment},
+        })
+
+    options = {"trusted_keys": [TRUSTED_KEY], "audience": OURS}
+    for guarded in (
+        require_receipt("payment.release", **options)(release_payment),
+        guard_crewai_tool(Tool(), "payment.release", **options).func,
+    ):
+        with using_receipt(approval()):
+            try:
+                guarded(200, "payment:bike:0001")
+                assert False, "expected ReceiptRequired"
+            except ReceiptRequired as e:
+                assert e.reason == "action_mismatch"
+
+    # The gate alone takes it. It knows no payment to compare, so the README sends a
+    # reader who wants to pay on such an approval to the gate that does.
+    assert outcome(gate(audience=OURS), approval()) == "ran"
+
+
 def test_assurance_verifier_must_return_an_explicit_ok():
     # A bare string was previously read as "ok, and here is the tier", so any
     # verifier returning a label, an error code, or an unproven tier passed.

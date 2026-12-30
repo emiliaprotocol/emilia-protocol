@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+Needs the `emilia-crewai` release that carries the same two rules. Raise the dependency before
+you publish this one.
+
+### Breaking: `allow_with_signoff` needs its approval
+
+- `allow_with_signoff` says that a person has to sign off, not that they did. A receipt that
+  says so runs the tool only when its signed payload records that the approval was given:
+  `authorization.status` is `approved` or `approved_pending_consume`, or the decision of an
+  embedded signoff is `approved`. Otherwise it is refused as `approval_not_recorded`,
+  `approval_not_granted`, or `assurance_decision_not_approved` for an embedded signoff.
+- A receipt that records its approval as already used (`authorization.status` is `consumed`)
+  is refused as `approval_already_consumed` at every level.
+- **What to change: have your issuer record the approval once it was given.** The EMILIA
+  hosted issuer does. `GuardedTool` and `guard_smolagents_tool` have no option for receipts
+  that record none; `allow_unrecorded_approval` belongs to `emilia-crewai`.
+- Unchanged: a receipt that says `allow` and asks for no approval. At `class_a` and `quorum`
+  no record is needed, because `verify_assurance` decides. A recorded refusal counts there too.
+
+### Breaking: a receipt that names an audience counts only for that audience
+
 - `GuardedTool` and `guard_smolagents_tool` take `audience`: the value, or a list of the
   values, that name you in receipts. One issuer key can sign for many customers. A receipt
   that says for whom it is runs a tool only when `audience` has exactly that value
@@ -10,8 +30,6 @@
 - **What to change if you trust the key of the EMILIA hosted service: pass `audience` with
   your own value, `ep:org:<organization id>:<environment>`.** If your issuer names no
   audience, change nothing.
-- Needs the `emilia-crewai` release that carries the same rule. Raise the dependency before
-  you publish this one.
 
 ## 0.1.1 (2026-09-05)
 

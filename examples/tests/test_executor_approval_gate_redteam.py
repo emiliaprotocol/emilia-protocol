@@ -20,6 +20,8 @@ The vectors (red-team finding -> expected verdict after hardening):
   4. stale or not-yet-valid signed approval            -> expired / not_yet_valid
   5a. anchor stripped/partial when require_anchor=True  -> anchor_required
   5b. same receipt presented twice / consumed status    -> replay / already_consumed
+  5c. signed outcome that allows nothing                -> outcome_not_accepted
+      embedded signoff that does not say approved       -> assurance_decision_not_approved
   6. hostile evidence bodies (str/int/list/junk/raise)  -> verified=False, never raises
   7. key document marks a key compromised/revoked/retired -> key is not pinned
   8. genuine receipt of the same operator for somebody else -> audience_mismatch,
@@ -188,6 +190,7 @@ def test_control_two_person_receipt_proceeds_and_half_approved_does_not():
         "audience": GENUINE_AUDIENCE,
         "claim": {
             "action_type": "large_payment_release",
+            "outcome": "allow_with_signoff",
             "canonical_action": {"amount": 5000000, "currency": "USD", "target_resource_id": "wire:42"},
         },
         "authorization": {
@@ -587,6 +590,54 @@ def test_vector5b_consumed_status_blocked():
             assert store.seen(GENUINE_EXPECTED["receipt_id"]) is False, "a refused receipt must not be spent"
 
 
+# ── Vector 5c: a signed record of an action nobody allowed ───────────────────
+def test_vector5c_only_an_allowed_action_with_an_approving_person_proceeds():
+    """The operator also signs what it decided. A record that says `approved` does not
+    turn a denied or observed action into an allowed one, and it does not outweigh the
+    decision that the person signed."""
+    genuine, _pub = _load_fixture()
+    key, pub = _attacker_keypair()  # any key works: the test pins this one
+    absent = object()
+
+    def ask(outcome="allow_with_signoff", signoff=absent, place="payload", authorization=absent):
+        payload = copy.deepcopy(genuine["payload"])
+        del payload["claim"]["outcome"]
+        if outcome is not absent:
+            payload["claim"]["outcome"] = outcome
+        if signoff is not absent:
+            (payload if place == "payload" else payload["claim"])["signoff"] = signoff
+        if authorization is not absent:
+            payload["authorization"] = {**payload["authorization"], **authorization}
+        store = InMemoryReplayStore()
+        r = _verify_evidence_offline(
+            _evidence(_sign_doc(payload, key), pub),
+            expected=GENUINE_EXPECTED,
+            trusted_signer_keys=load_trusted_signer_keys([pub]),
+            replay_store=store,
+        )
+        assert r.verified is (r.status == "verified"), r
+        if not r.verified:
+            assert store.seen(GENUINE_EXPECTED["receipt_id"]) is False, "a refused receipt must not be spent"
+        return r.status
+
+    assert ask("allow") == ask("allow_with_signoff") == "verified"
+    for outcome in ("deny", "observe", "ALLOW", "allowed", "", None, True, ["allow"], {"value": "allow"}, absent):
+        assert ask(outcome) == "outcome_not_accepted", outcome
+    # The outcome is read before the record of the approval.
+    assert ask("deny", authorization={"status": "denied"}) == "outcome_not_accepted"
+
+    for place in ("payload", "claim"):
+        assert ask(signoff={"context": {"decision": "approved"}}, place=place) == "verified"
+        for signoff in (
+            {"context": {"decision": "denied"}}, {"context": {"decision": "Approved"}}, {"context": {"decision": None}},
+            {"context": {"decision": ["approved"]}}, {"context": {}}, {"context": "approved"}, {}, "approved", [], False,
+        ):
+            for outcome in ("allow", "allow_with_signoff"):
+                assert ask(outcome, signoff, place) == "assurance_decision_not_approved", (place, signoff)
+        # A signoff that approves does not stand in for the operator's record.
+        assert ask(signoff={"context": {"decision": "approved"}}, place=place, authorization={"status": "denied"}) == "approval_not_granted"
+
+
 # ── Vector 6: hostile evidence bodies never raise ────────────────────────────
 def test_vector6_hostile_bodies_fail_closed_never_raise():
     """Document as str/int/list, junk public_key, missing fields, and a verifier
@@ -848,6 +899,7 @@ def _run_all():
         ("Vector 5b: replay -> blocked", test_vector5b_replay_second_presentation_blocked),
         ("Vector 5b: concurrent test-and-set -> one winner", test_vector5b_in_memory_test_and_set_is_thread_safe),
         ("Vector 5b: consumed status partition", test_vector5b_consumed_status_blocked),
+        ("Vector 5c: not allowed or not approved -> refused", test_vector5c_only_an_allowed_action_with_an_approving_person_proceeds),
         ("Vector 6: hostile bodies fail closed", test_vector6_hostile_bodies_fail_closed_never_raise),
         ("Vector 6: verifier raise -> verifier_error", test_vector6_verifier_raise_is_verifier_error),
         ("Vector 7: withdrawn keys are not pinned", test_vector7_withdrawn_keys_are_not_pinned),

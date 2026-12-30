@@ -125,11 +125,16 @@ export declare const EG1_CHECKS: readonly {
 /**
  * Create an EG-1 harness: a throwaway issuer key + a receipt minter for the
  * scenarios. Configure the subject's gate to trust `publicKey` for the run.
+ *
+ * `audience` is what the test receipts name as the party they are for. A gate that was
+ * built with its own `audience` refuses a receipt that names nobody, so give the harness
+ * the same value, or one of them when the gate accepts several.
  */
-export declare function createEg1Harness({ now, action, idPrefix, }?: {
+export declare function createEg1Harness({ now, action, idPrefix, audience, }?: {
     now?: () => number;
     action?: Record<string, unknown>;
     idPrefix?: string;
+    audience?: string | null;
 }): {
     publicKey: string;
     approverKeys: {
@@ -174,6 +179,7 @@ export declare function createEg1Harness({ now, action, idPrefix, }?: {
             receipt_id: string;
             subject: string;
             issuer: string;
+            audience?: string;
             created_at: string;
             claim: Record<string, any>;
             quorum?: any;
@@ -188,6 +194,7 @@ export declare function createEg1Harness({ now, action, idPrefix, }?: {
     };
     action: Record<string, unknown>;
     actionHash: string;
+    audience: string | null;
     now: () => number;
     rpId: string;
     allowedOrigins: string[];

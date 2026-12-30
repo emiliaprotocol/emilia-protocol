@@ -103,7 +103,8 @@ export function createAdapter({ system, ops }) {
       () => spec.perform(client, actuator),
     );
     if (!out.ok) {
-      const e = new Error(`EMILIA Gate refused ${system}:${op} — ${out.authorization.reason}`) as Error & {
+      const { reason, detail } = out.authorization;
+      const e = new Error(`EMILIA Gate refused ${system}:${op} — ${reason}${detail ? `: ${detail}` : ''}`) as Error & {
         code?: string; status?: any; gate?: any; challenge?: any;
       };
       e.code = 'EMILIA_RECEIPT_REQUIRED';
