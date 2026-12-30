@@ -172,8 +172,9 @@ Historical entries below retain the labels used when they were written.
 - `.env.airgap` takes the address people open in their browser (`WEBAUTHN_ORIGIN`,
   `WEBAUTHN_RP_ID`, `EP_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL`). Until now the app asked
   for passkeys of `emiliaprotocol.ai`, which a browser refuses on any other domain.
-- `/.well-known/ep-keys.json` names `EP_PUBLIC_BASE_URL` as the place to check a receipt.
-  Unset, and on the hosted service, it names `https://www.emiliaprotocol.ai` as before.
+- `/.well-known/ep-keys.json` names `EP_PUBLIC_BASE_URL`, without a `/` at its end, as the
+  place to check a receipt. Unset, and on the hosted service, it names
+  `https://www.emiliaprotocol.ai` as before.
 - `EP_SECRET_KEY` and `CRON_SECRET` are part of the install. Without the first, nothing that
   has to be sealed could be stored; without the second, no scheduled job could run.
   `/api/pilot/sandbox/provision` stays closed there together with registration.

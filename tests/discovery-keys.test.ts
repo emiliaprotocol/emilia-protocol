@@ -150,6 +150,11 @@ describe('GET /api/discovery/keys — operator signing key', () => {
       expect(await (await GET()).json()).toEqual({
         ...hosted, verify_url_template: 'https://ep.enclave.example/api/verify/{receipt_id}',
       });
+      // A setting that ends in a slash does not put two into the address.
+      for (const slashes of ['/', '//']) {
+        vi.stubEnv('EP_PUBLIC_BASE_URL', `https://www.emiliaprotocol.ai${slashes}`);
+        expect(await (await GET()).json()).toEqual(hosted);
+      }
     } finally {
       vi.unstubAllEnvs();
     }

@@ -89,7 +89,7 @@ export async function GET(): Promise<NextResponse> {
     // Where a relying party confirms a receipt is well-formed, signed by a key
     // advertised here, and not revoked (PIP-006 §"Federation contract" item 3).
     // Another deployment names its own address here (EP_PUBLIC_BASE_URL).
-    verify_url_template: `${getPublicBaseUrl()}/api/verify/{receipt_id}`,
+    verify_url_template: `${getPublicBaseUrl().replace(/\/+$/, '')}/api/verify/{receipt_id}`,
     operator_signing_keys,
   };
 
