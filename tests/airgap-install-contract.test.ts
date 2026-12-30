@@ -3,7 +3,7 @@
 // The files of the air-gapped install have to agree with each other and with the
 // application. deploy/airgap/test-install.sh runs the install itself; this keeps
 // the parts from drifting apart on every pull request.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -122,6 +122,14 @@ describe('the air-gapped install', () => {
     expect(rest.PGRST_DB_ANON_ROLE).toBe('anon');
     expect(new URL(rest.PGRST_DB_URI).username).toBe('authenticator');
     expect(rest.PGRST_DB_URI).not.toContain(generated.POSTGRES_PASSWORD);
+  });
+
+  it('never offers its secrets or its bundle to git', () => {
+    const ignored = (path: string) => spawnSync('git', ['check-ignore', '--quiet', path], { cwd: root }).status === 0;
+    for (const path of ['.env.airgap', 'deploy/airgap/.env.airgap', 'dist/ep-airgap-1.0.0.tar.gz', 'dist/ep-airgap-1.0.0.tar.gz.sha256']) {
+      expect(ignored(path), path).toBe(true);
+    }
+    expect(ignored('deploy/airgap/.env.airgap.example')).toBe(false);
   });
 
   it('ships every image and file it uses', () => {
