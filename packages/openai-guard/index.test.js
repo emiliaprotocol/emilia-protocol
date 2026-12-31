@@ -331,7 +331,6 @@ test('an audience that names nobody cannot build a guarded tool', async () => {
     }
     assert.equal(ran, 0);
 });
-
 test('Chat Completions follow-up pairs each tool result with its original call ID', async () => {
     const assistant = {
         role: 'assistant',
