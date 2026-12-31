@@ -420,3 +420,35 @@ test('an audience that names nobody cannot build a guarded tool', async () => {
   }
   assert.equal(ran, 0);
 });
+
+test('Chat Completions follow-up pairs each tool result with its original call ID', async () => {
+  const assistant = {
+    role: 'assistant',
+    content: null,
+    tool_calls: [
+      { id: 'call_z', type: 'function', function: { name: 'lookup', arguments: '{"item":"pen"}' } },
+      { id: 'call_a', type: 'function', function: { name: 'lookup', arguments: '{"item":"pad"}' } },
+    ],
+  };
+  const originalAssistant = structuredClone(assistant);
+  const results = await runToolCalls(assistant.tool_calls, {
+    lookup: {
+      readOnly: true,
+      fn: async ({ item }: { item: string }) => ({ item, quantity: item === 'pen' ? 3 : 7 }),
+    },
+  });
+
+  const followUp = {
+    model: 'mock-chat',
+    messages: [
+      { role: 'user', content: 'How many pens and pads are in stock?' },
+      assistant,
+      ...results,
+    ],
+  };
+  assert.deepEqual(followUp.messages.slice(1), [
+    originalAssistant,
+    { role: 'tool', tool_call_id: 'call_z', name: 'lookup', content: '{"item":"pen","quantity":3}' },
+    { role: 'tool', tool_call_id: 'call_a', name: 'lookup', content: '{"item":"pad","quantity":7}' },
+  ]);
+});
