@@ -3,7 +3,7 @@
 // Both provenance verifiers index a scope instead of testing every child token
 // against every parent token. This checks them against the definition, written
 // out token by token, on generated scopes.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { verifyProvenanceOffline as hosted } from '../lib/provenance/chain.js';
 import { verifyProvenanceOffline as published } from '../packages/verify/provenance.js';
@@ -52,8 +52,8 @@ const token = fc.oneof(
 const scope = fc.array(token, { maxLength: 6 });
 
 describe.each([['hosted', hosted], ['published', published as typeof hosted]])('%s provenance scope containment', (_name, verify) => {
-  it('agrees with the definition', () => {
-    fc.assert(fc.property(scope, scope, (parent, child) => {
+  it('agrees with the definition', async () => {
+    await fc.assert(fc.property(scope, scope, (parent, child) => {
       expect(scopeIssues(verify, parent, child).length === 0).toBe(contained(parent, child));
     }), { numRuns: 2_000 });
   });

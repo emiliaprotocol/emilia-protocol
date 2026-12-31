@@ -25,8 +25,8 @@ links follow `main`, and the page says so.
 
 | Requirement | Version | Notes |
 |---|---|---|
-| Node.js | >= 18.x | Required for `crypto.randomUUID()` and native fetch |
-| npm | >= 9.x | Ships with Node 18+ |
+| Node.js | 24.x | The version this repository builds and tests on |
+| npm | >= 11.x | Ships with Node 24 |
 | Supabase project | N/A | Postgres database with Row Level Security support |
 | Vercel account | N/A | Production deployment target (or any Node.js hosting) |
 | Upstash Redis | N/A | Required for production rate limiting; optional in dev |

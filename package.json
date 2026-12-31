@@ -13,7 +13,7 @@
   },
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "next dev --webpack",
@@ -222,7 +222,7 @@
     "@simplewebauthn/server": "^14.2.1",
     "@supabase/supabase-js": "^2.120.1",
     "@xmldom/xmldom": "0.9.12",
-    "cbor": "10.0.12",
+    "cbor": "11.0.1",
     "cbor-x": "^1.6.9",
     "jose": "^6.3.1",
     "lucide-react": "^1.94.0",
@@ -230,7 +230,7 @@
     "mcp-handler": "^2.6.0",
     "motion": "15.0.3",
     "next": "^16.5.3",
-    "node-app-attest": "1.0.1",
+    "node-app-attest": "2.2.0",
     "pdf-parse": "^2.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -283,15 +283,15 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
-    "@stryker-mutator/core": "^9.6.1",
-    "@stryker-mutator/vitest-runner": "^9.6.1",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@vitest/coverage-v8": "^5.1.2",
     "brace-expansion": "5.1.6",
     "eslint": "9.39.5",
     "eslint-config-next": "^16.5.3",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.1",
     "google-auth-library": "^11.4.1",
     "husky": "^9.0.0",
     "lint-staged": "^17.7.0",

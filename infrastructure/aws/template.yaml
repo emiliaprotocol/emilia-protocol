@@ -203,7 +203,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${OperatorId}-core'
-      Runtime: nodejs20.x
+      Runtime: nodejs24.x
       Handler: index.handler
       MemorySize: 512
       Timeout: 30
@@ -221,7 +221,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: !Sub '${OperatorId}-cron'
-      Runtime: nodejs20.x
+      Runtime: nodejs24.x
       Handler: cron.handler
       MemorySize: 256
       Timeout: 300

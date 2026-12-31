@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import crypto from 'crypto';
 import {
   buildBindingMaterial,
@@ -64,8 +64,8 @@ const arbBindingMaterial = fc.record({
 
 describe('Property-Based Tests — Binding Invariants', () => {
 
-  it('canonicalization is stable under key insertion order', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('canonicalization is stable under key insertion order', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const material = buildBindingMaterial(params);
 
       // Create same material with keys in reverse order
@@ -77,8 +77,8 @@ describe('Property-Based Tests — Binding Invariants', () => {
     }), { numRuns: 200 });
   });
 
-  it('same input always produces same hash (deterministic)', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('same input always produces same hash (deterministic)', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const material = buildBindingMaterial(params);
       const hash1 = hashBinding(material);
       const hash2 = hashBinding(material);
@@ -86,16 +86,16 @@ describe('Property-Based Tests — Binding Invariants', () => {
     }), { numRuns: 200 });
   });
 
-  it('different action_type => different hash', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('different action_type => different hash', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const m1 = buildBindingMaterial({ ...params, action_type: 'connect' });
       const m2 = buildBindingMaterial({ ...params, action_type: 'transact' });
       expect(hashBinding(m1)).not.toBe(hashBinding(m2));
     }), { numRuns: 100 });
   });
 
-  it('different policy_hash => different binding', () => {
-    fc.assert(fc.property(arbBindingMaterial, arbHash, arbHash, (params, hash1, hash2) => {
+  it('different policy_hash => different binding', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, arbHash, arbHash, (params, hash1, hash2) => {
       fc.pre(hash1 !== hash2);
       const m1 = buildBindingMaterial({ ...params, policy_hash: hash1 });
       const m2 = buildBindingMaterial({ ...params, policy_hash: hash2 });
@@ -103,8 +103,8 @@ describe('Property-Based Tests — Binding Invariants', () => {
     }), { numRuns: 100 });
   });
 
-  it('different party_set_hash => different binding', () => {
-    fc.assert(fc.property(arbBindingMaterial, arbHash, arbHash, (params, psh1, psh2) => {
+  it('different party_set_hash => different binding', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, arbHash, arbHash, (params, psh1, psh2) => {
       fc.pre(psh1 !== psh2);
       const m1 = buildBindingMaterial({ ...params, party_set_hash: psh1 });
       const m2 = buildBindingMaterial({ ...params, party_set_hash: psh2 });
@@ -112,8 +112,8 @@ describe('Property-Based Tests — Binding Invariants', () => {
     }), { numRuns: 100 });
   });
 
-  it('different nonce => different binding', () => {
-    fc.assert(fc.property(arbBindingMaterial, arbNonce, arbNonce, (params, n1, n2) => {
+  it('different nonce => different binding', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, arbNonce, arbNonce, (params, n1, n2) => {
       fc.pre(n1 !== n2);
       const m1 = buildBindingMaterial({ ...params, nonce: n1 });
       const m2 = buildBindingMaterial({ ...params, nonce: n2 });
@@ -121,24 +121,24 @@ describe('Property-Based Tests — Binding Invariants', () => {
     }), { numRuns: 100 });
   });
 
-  it('different resource_ref => different binding', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('different resource_ref => different binding', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const m1 = buildBindingMaterial({ ...params, resource_ref: 'target-a' });
       const m2 = buildBindingMaterial({ ...params, resource_ref: 'target-b' });
       expect(hashBinding(m1)).not.toBe(hashBinding(m2));
     }), { numRuns: 100 });
   });
 
-  it('binding material always has exactly CANONICAL_BINDING_FIELDS keys', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('binding material always has exactly CANONICAL_BINDING_FIELDS keys', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const material = buildBindingMaterial(params);
       const keys = Object.keys(material).sort();
       expect(keys).toEqual([...CANONICAL_BINDING_FIELDS].sort());
     }), { numRuns: 200 });
   });
 
-  it('hash output is always 64-char hex string', () => {
-    fc.assert(fc.property(arbBindingMaterial, (params) => {
+  it('hash output is always 64-char hex string', async () => {
+    await fc.assert(fc.property(arbBindingMaterial, (params) => {
       const hash = hashBinding(buildBindingMaterial(params));
       expect(hash).toMatch(/^[0-9a-f]{64}$/);
     }), { numRuns: 200 });
@@ -177,8 +177,8 @@ describe('Property-Based Tests — Party Set Hash', () => {
     entity_ref: fc.string({ minLength: 1, maxLength: 50 }),
   });
 
-  it('party set hash is order-independent', () => {
-    fc.assert(fc.property(fc.array(arbParty, { minLength: 2, maxLength: 5 }), (parties) => {
+  it('party set hash is order-independent', async () => {
+    await fc.assert(fc.property(fc.array(arbParty, { minLength: 2, maxLength: 5 }), (parties) => {
       const hash1 = computePartySetHash(parties);
       const reversed = [...parties].reverse();
       const hash2 = computePartySetHash(reversed);
@@ -186,8 +186,8 @@ describe('Property-Based Tests — Party Set Hash', () => {
     }), { numRuns: 100 });
   });
 
-  it('different party sets => different hashes', () => {
-    fc.assert(fc.property(arbParty, arbParty, (p1, p2) => {
+  it('different party sets => different hashes', async () => {
+    await fc.assert(fc.property(arbParty, arbParty, (p1, p2) => {
       fc.pre(p1.entity_ref !== p2.entity_ref || p1.role !== p2.role);
       const hash1 = computePartySetHash([p1]);
       const hash2 = computePartySetHash([p2]);
@@ -221,8 +221,8 @@ describe('Property-Based Tests — State Machine', () => {
 });
 
 describe('Property-Based Tests — Consumption', () => {
-  it('consumption idempotency key is deterministic', () => {
-    fc.assert(fc.property(
+  it('consumption idempotency key is deterministic', async () => {
+    await fc.assert(fc.property(
       fc.string({ minLength: 1 }),
       fc.string({ minLength: 1 }),
       fc.string({ minLength: 1 }),

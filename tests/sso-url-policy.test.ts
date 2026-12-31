@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { validateOidcRedirectUri, validateSsoProviderUrl } from '../lib/sso/url-policy.js';
 
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
@@ -154,8 +154,8 @@ describe('OIDC redirect URI policy', () => {
     expect(result.valid).toBe(false);
   });
 
-  it('property: any accepted non-empty redirect normalizes to the exact callback', () => {
-    fc.assert(fc.property(fc.string({ maxLength: 300 }), (value) => {
+  it('property: any accepted non-empty redirect normalizes to the exact callback', async () => {
+    await fc.assert(fc.property(fc.string({ maxLength: 300 }), (value) => {
       const result = validateOidcRedirectUri(value, origin);
       if (!result.valid || result.url === null) return true;
       expect(result.url).toBe('https://www.emiliaprotocol.ai/api/sso/oidc/callback');

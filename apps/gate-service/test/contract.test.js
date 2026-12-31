@@ -64,7 +64,7 @@ test('deployment probes and the E2E harness use production service contracts', a
   assert.doesNotMatch(e2eConfig, /createAtomicEvidenceLog|createPostgresBackend/);
   assert.match(
     dockerfile,
-    /ARG NODE_IMAGE=node:22\.23\.1-alpine3\.24@sha256:[0-9a-f]{64}/,
+    /ARG NODE_IMAGE=node:24\.24\.0-alpine3\.24@sha256:[0-9a-f]{64}/,
     'runtime base must be versioned and digest-pinned',
   );
   for (const runtimeTool of [

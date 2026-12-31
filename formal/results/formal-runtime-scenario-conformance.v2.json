@@ -383,11 +383,11 @@
     },
     {
       "path": "lib/cbor-encode.js",
-      "sha256": "5bf8e71d42b1935bb67762cdc2315ca4ba10751acd85e235498a324581506c83"
+      "sha256": "3a0dff9a24cc5f5929e430acbb03ac5a9341ba2b6f34a2bc5dd63abf6f29fb39"
     },
     {
       "path": "lib/cbor-encode.ts",
-      "sha256": "9b0755fe10491927044258c7cc1eb99e1a516f0cb869cd12bdc786fcc88516b5"
+      "sha256": "7638501448a1bd7c3435ee383e3ebb78eeaf545ec7ebe3b3ec47a6bd1b64810f"
     },
     {
       "path": "lib/crypto.js",
@@ -515,11 +515,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "965aed265193148c3d016f7b31abc815e2bc697e7950d3653b9442be8a484b40"
+      "sha256": "c5501d44fb5c19d0aea9405a07e1d761326b5eaad0b2e5a305aab58eabbb614d"
     },
     {
       "path": "package.json",
-      "sha256": "b89fdde5475f224b01ccdeb8a473db348327c77e2a70a59f89eba44767ccb705"
+      "sha256": "8fbfd44a7e3a0d40da948afc6386e265e5230fbcb1274ffd0643b9cccee9d5f0"
     },
     {
       "path": "packages/gate/aec-execution.js",

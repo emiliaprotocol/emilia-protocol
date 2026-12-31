@@ -24,6 +24,12 @@ executable-function range in `stryker.model-to-matter.config.js`, is:
 | Total mutation score | 82.22% |
 | Covered mutation score | 85.31% |
 
+On 2026-12-31 the same config on Stryker 10.2.0 scored 80.92%: 793 killed, 153
+survived and 34 without coverage. That excludes `CallExpression`, a mutator
+Stryker 10 added, as well as string literals. With `CallExpression` the score
+was 75.27%, because 91 of its 144 mutants were not killed. Those calls still
+need tests before the mutator is turned on.
+
 An earlier truncated range reported 82.09%; a subsequent whole-module campaign
 exposed that omission by scoring 77.12%. The enforced range now includes every
 executable function, including CAID computation and the full effect verifier.
