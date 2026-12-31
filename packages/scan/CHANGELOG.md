@@ -1,15 +1,19 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-31)
 
 - The generated guard reads `EP_RECEIPT_AUDIENCE`, or the `audience` you pass to
   `guardDispatch`: the value that names you in receipts, `ep:org:<organization id>:<environment>`
   for the EMILIA hosted service. An issuer key can sign for many customers, so a receipt that
   names somebody else runs no tool. A receipt that names an audience runs nothing until the
-  setting is there. Needs the `@emilia-protocol/mcp-guard` release that carries the same rule.
+  setting is there. Needs `@emilia-protocol/mcp-guard` 0.8.0, which the generated starter now
+  asks you to install. Publish it first.
 - What to change: if you trust the key of the EMILIA hosted service, generate the guard again
   and set the variable. If your issuer names no audience, change nothing.
+- `scan diff --baseline` accepts the report that `scan source` writes as the baseline: a tool
+  that keeps its name and gains an effect is now reported as changed. With such a baseline
+  it was not.
 
 ## 0.6.1 (2026-12-23)
 

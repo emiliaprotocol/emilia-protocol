@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-31)
 
 - A tool whose name says that it changes where money goes or comes from is gated by
   default: a bank account, an IBAN, a routing number, a wallet, a payment card, a

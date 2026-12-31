@@ -125,6 +125,7 @@ and admits only P-256/ES256. Independently configured profile, source, mapping,
 role key and WebAuthn pins are required. A valid historical record never grants
 authority without the actual action, nonce, initiator and evaluation time.
 
-Existing v1 behavior is unchanged. This source addition is not yet a package
-release or automatic Gate integration. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
+Existing v1 behavior is unchanged. This source addition is not yet part of a
+package release or of automatic Gate integration: it is built only with
+`-tags bme04`. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
 for inputs, parser/time limits, tests, and required caller-side atomic consumption.

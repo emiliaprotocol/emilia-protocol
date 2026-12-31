@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-31)
 
 - `Party` takes `assurance_level` (`low`, `medium`, `substantial` or `high`), and
   `initiate_handshake` sends it. State the level that the handshake policy asks
@@ -20,9 +20,6 @@
 - Added `audience` to `TrustReceipt`: for whom the receipt is,
   `ep:org:<organization id>:<environment>`. Set the same value as `audience` in the
   verifier or gate that accepts your receipts.
-
-## 0.11.2
-
 - Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
   and `urllib` refuses a redirected `POST`, so every write failed with
   `EP API error: 308`. If you set `base_url` or `EP_BASE_URL` to

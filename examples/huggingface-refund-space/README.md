@@ -19,7 +19,7 @@ Gate.
 To install just the adapter in your own Python 3.10+ environment:
 
 ```sh
-python -m pip install emilia-smolagents==0.1.1
+python -m pip install emilia-smolagents==0.2.0
 ```
 
 ## Run it from this checkout
@@ -102,8 +102,8 @@ time, then serves on port 7860 without model credentials or runtime package
 installation. The local Python commands above remain supported on platforms
 where the pinned wheels are available.
 
-Use the included wheels: the adapter requires `emilia-crewai>=0.3.5` and
-`emilia-verify>=2.8.5`. These minimum versions include required security fixes;
+Use the included wheels: the adapter requires `emilia-crewai>=0.4.0` and
+`emilia-verify>=2.10.0`. These minimum versions include required security fixes;
 do not substitute older wheels.
 
 ## Use it in an agent

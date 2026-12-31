@@ -12,7 +12,7 @@ describe('CrewAI fixed-verifier release contract', () => {
   it('requires the repaired verifier and excludes an unreviewed major version', () => {
     const metadata = readFileSync('packages/crewai/pyproject.toml', 'utf8');
     const dependencies = metadata.match(/^dependencies = \[([\s\S]*?)\]/m)?.[1];
-    expect(dependencies).toContain('"emilia-verify>=2.8.5,<3"');
+    expect(dependencies).toContain('"emilia-verify>=2.10.0,<3"');
     // Hatch's default can advance beyond the pinned Twine metadata parser.
     // Keep both artifact formats compatible across this dependency chain.
     for (const packageName of ['python-verify', 'crewai', 'smolagents']) {

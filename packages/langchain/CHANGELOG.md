@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-31)
+
+Includes the change listed under 0.4.3, which was not published.
+
+- Depend on `@emilia-protocol/require-receipt` `^0.10.0`. Publish it first.
 
 ### Breaking: a receipt that names an audience counts only for that audience
 
-Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
-change.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
 
 - `requireReceiptForLangChainTool` and `makeLangChainReceiptGate` take the option `audience`: the value, or a list of the values, that name
   you in receipts. A receipt that says for whom it is, in its signed member `audience`,
@@ -22,8 +25,8 @@ change.
 
 ### Breaking: `allow_with_signoff` needs its approval
 
-This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
-then raise the dependency (`^0.9.1` does not reach it).
+This version needs `@emilia-protocol/require-receipt` 0.10.0, and depends on it
+(`^0.9.1` does not reach it).
 
 - `allow_with_signoff` says that a person has to sign off, not that they did. A
   receipt that says so runs the tool only when it records that the approval was given
@@ -60,7 +63,7 @@ then raise the dependency (`^0.9.1` does not reach it).
 - Spread caller gate options FIRST so the derived exact action and the
   consumption store are not caller-overridable.
 
-## 0.4.3
+## 0.4.3 (unpublished)
 
 - `guardAction` refuses every redirect from the hosted gate and denies with
   reason `redirect_refused`. Set `gateUrl` to the address that serves the API.

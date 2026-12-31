@@ -7,7 +7,7 @@ import { REPRESENTATIVE_CORPUS } from './corpus.js';
 
 test('package metadata pins the current verifier release line', () => {
   const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  assert.equal(packageJson.version, '0.5.2');
+  assert.equal(packageJson.version, '0.5.3');
   assert.equal(packageJson.dependencies['@emilia-protocol/verify'], '^3.21.0');
 });
 

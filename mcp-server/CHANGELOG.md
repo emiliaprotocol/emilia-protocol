@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-31)
+
+Includes the changes listed under 2.1.5, which was not published.
 
 - `ep_create_delegation` refuses a `max_value_usd` that is not a finite number, such as
   `1e999`, and sends nothing. JSON writes such a number as `null`, which is no limit.
@@ -49,7 +51,7 @@
 - Documentation: use `https://www.emiliaprotocol.ai` as `EP_BASE_URL`. The host
   without `www.` redirects, and the server does not follow redirects.
 
-## 2.1.5
+## 2.1.5 (unpublished)
 
 - Correct the `EP_BASE_URL` value in the README and SETUP examples. They set
   `https://emiliaprotocol.ai`, which redirects to

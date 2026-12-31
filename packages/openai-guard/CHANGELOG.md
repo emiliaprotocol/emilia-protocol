@@ -1,7 +1,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-31)
+
+Includes the change listed under 0.5.6, which was not published.
+
+- Pin `@emilia-protocol/require-receipt` 0.10.0. Publish it first.
+- The optional peer `@emilia-protocol/verify` may now be 9.x.
 
 - `/receipt`: `requestSignoff` sends `approver_id`, the person who has to decide. The
   service has required it since 2026-06-23, and the function dropped it.
@@ -13,8 +18,8 @@
 
 ### Breaking: a receipt that names an audience counts only for that audience
 
-Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
-change.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0, which this version
+pins.
 
 - `requireReceiptForOpenAITool` and `runToolCalls` take the option `audience`: the value, or a list of the values, that name
   you in receipts. A receipt that says for whom it is, in its signed member `audience`,
@@ -30,8 +35,7 @@ change.
 
 ### Breaking: `allow_with_signoff` needs its approval
 
-This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
-then raise the dependency.
+This version needs `@emilia-protocol/require-receipt` 0.10.0, which it pins.
 
 - `allow_with_signoff` says that a person has to sign off, not that they did. A
   receipt that says so runs the tool only when it records that the approval was given
@@ -60,7 +64,7 @@ then raise the dependency.
 - `runToolCalls` rejects before it runs any tool when its options name an unknown
   level.
 
-## 0.5.6
+## 0.5.6 (unpublished)
 
 - Refuse every redirect from the hosted gate and the `/receipt` endpoints.
   `guardAction` denies with reason `redirect_refused`, so `withGuard` does not run

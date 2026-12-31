@@ -2080,6 +2080,12 @@ jobs:
         env:
           PYTHONPATH: packages/python-verify
         run: python examples/tests/test_executor_approval_gate_redteam.py
+      # The released wheel leaves this experimental module out, so the
+      # installed-wheel lanes skip its test. Run it here from the source tree.
+      - name: Experimental BME-04 verifier from the source tree
+        env:
+          PYTHONPATH: packages/python-verify
+        run: python packages/python-verify/tests/test_resolution_bme04.py
       - name: Epic on FHIR sandbox client
         run: python examples/epic-fhir/test_epic_sandbox_client.py
 

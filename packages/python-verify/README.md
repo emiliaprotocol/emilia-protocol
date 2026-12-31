@@ -108,5 +108,6 @@ role key and WebAuthn pins are required. A valid historical record never grants
 authority without the actual action, nonce, initiator and evaluation time.
 
 Existing v1 behavior is unchanged. This source addition is not yet a package
-release or automatic Gate integration. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
+release, so the PyPI wheel and source distribution do not contain this module,
+and it is not an automatic Gate integration. See [the exact contract](../../docs/EP-RESOLUTION-BME04-CONTRACT.md)
 for inputs, parser/time limits, tests, and required caller-side atomic consumption.

@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
 
-Needs the `emilia-crewai` release that carries the same two rules. Raise the dependency before
-you publish this one.
+Requires `emilia-crewai` 0.4.x, which carries the same two rules, and
+`emilia-verify>=2.10.0`. Publish both first.
 
 ### Breaking: `allow_with_signoff` needs its approval
 

@@ -22,9 +22,9 @@ import { startRedirectingHost } from '../../tests/helpers/production-hosts.mjs';
 
 test('package metadata supports compatible verifier lines and verifies signed receipts', async () => {
   const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  assert.equal(packageJson.version, '0.5.6');
-  assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '0.9.2');
-  assert.equal(packageJson.peerDependencies['@emilia-protocol/verify'], '^3.21.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0');
+  assert.equal(packageJson.version, '0.6.0');
+  assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '0.10.0');
+  assert.equal(packageJson.peerDependencies['@emilia-protocol/verify'], '^3.21.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0 || ^9.0.0');
   const doc = receipt('payment.release');
   assert.equal((await offlineVerifyReceipt(doc, trustedKey)).valid, true);
   const untrustedKey = crypto.generateKeyPairSync('ed25519').publicKey
@@ -419,4 +419,36 @@ test('an audience that names nobody cannot build a guarded tool', async () => {
     ), /runToolCalls: audience_option_invalid/);
   }
   assert.equal(ran, 0);
+});
+
+test('Chat Completions follow-up pairs each tool result with its original call ID', async () => {
+  const assistant = {
+    role: 'assistant',
+    content: null,
+    tool_calls: [
+      { id: 'call_z', type: 'function', function: { name: 'lookup', arguments: '{"item":"pen"}' } },
+      { id: 'call_a', type: 'function', function: { name: 'lookup', arguments: '{"item":"pad"}' } },
+    ],
+  };
+  const originalAssistant = structuredClone(assistant);
+  const results = await runToolCalls(assistant.tool_calls, {
+    lookup: {
+      readOnly: true,
+      fn: async ({ item }: { item: string }) => ({ item, quantity: item === 'pen' ? 3 : 7 }),
+    },
+  });
+
+  const followUp = {
+    model: 'mock-chat',
+    messages: [
+      { role: 'user', content: 'How many pens and pads are in stock?' },
+      assistant,
+      ...results,
+    ],
+  };
+  assert.deepEqual(followUp.messages.slice(1), [
+    originalAssistant,
+    { role: 'tool', tool_call_id: 'call_z', name: 'lookup', content: '{"item":"pen","quantity":3}' },
+    { role: 'tool', tool_call_id: 'call_a', name: 'lookup', content: '{"item":"pad","quantity":7}' },
+  ]);
 });
