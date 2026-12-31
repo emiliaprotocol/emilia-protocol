@@ -59,15 +59,15 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: GATE_METADATA,
         directory: 'packages/gate',
-        version: '0.30.3',
+        version: '0.31.0',
         expectedPins: [
           {
-            spec: '@emilia-protocol/require-receipt@0.9.2',
-            sha256: 'c384ec940cabdd800069b90fca668df2fd6dd6d16f158f748389c89ff3da2c04',
+            spec: '@emilia-protocol/require-receipt@0.10.0',
+            sha256: '86d0a09f99f2d1f2b94ab61d59355182b7acece6fed19dd3bdef0bfeba06fa78',
           },
           {
-            spec: '@emilia-protocol/verify@8.0.1',
-            sha256: '8a945d8e3da30ccabbc1ab6eb77e96922c2388279c79f3d8f0d4bc4101876e8a',
+            spec: '@emilia-protocol/verify@9.0.0',
+            sha256: 'b86cc3e4d28ad7a956c576bf24f61dc722cc3729a034eb393795447073cdbe13',
           },
         ],
       },
@@ -107,25 +107,25 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: MOBILE_METADATA,
         directory: 'packages/mobile',
-        version: '0.4.1',
+        version: '0.4.2',
         expectedPins: [{
-          spec: '@emilia-protocol/verify@8.0.1',
-          sha256: '8a945d8e3da30ccabbc1ab6eb77e96922c2388279c79f3d8f0d4bc4101876e8a',
+          spec: '@emilia-protocol/verify@9.0.0',
+          sha256: 'b86cc3e4d28ad7a956c576bf24f61dc722cc3729a034eb393795447073cdbe13',
         }],
       },
       {
         metadata: OPENAI_GUARD_METADATA,
         directory: 'packages/openai-guard',
-        version: '0.5.6',
+        version: '0.6.0',
         expectedPins: [{
-          spec: '@emilia-protocol/require-receipt@0.9.2',
-          sha256: 'c384ec940cabdd800069b90fca668df2fd6dd6d16f158f748389c89ff3da2c04',
+          spec: '@emilia-protocol/require-receipt@0.10.0',
+          sha256: '86d0a09f99f2d1f2b94ab61d59355182b7acece6fed19dd3bdef0bfeba06fa78',
         }],
       },
       {
         metadata: SCAN_METADATA,
         directory: 'packages/scan',
-        version: '0.6.1',
+        version: '0.7.0',
         expectedPins: [{
           spec: '@emilia-protocol/verify@3.21.0',
           sha256: 'bd9adc23c7d859994ca6532e4104d2d3eb608348a53e81d6b8ebeba6aceb3af4',
@@ -219,11 +219,11 @@ describe('npm internal dependency registry guard', () => {
     expect(() => collectRegistryDependencyTarballPins(
       GATE_METADATA,
       'packages/gate',
-      withPins([{ spec: '@emilia-protocol/verify@8.0.1', sha256: 'not-a-sha256' }]),
+      withPins([{ spec: '@emilia-protocol/verify@9.0.0', sha256: 'not-a-sha256' }]),
     )).toThrow(/invalid sha256/);
 
     const validPin = {
-      spec: '@emilia-protocol/verify@8.0.1',
+      spec: '@emilia-protocol/verify@9.0.0',
       sha256: 'a'.repeat(64),
     };
     expect(() => collectRegistryDependencyTarballPins(
