@@ -5,7 +5,14 @@ from pathlib import Path
 
 import unittest
 from emilia_verify import canonicalize, verify_resolution_receipt
-from emilia_verify.resolution_bme04 import compute_bme04_digest, verify_bme04_resolution_receipt
+
+try:
+    from emilia_verify.resolution_bme04 import compute_bme04_digest, verify_bme04_resolution_receipt
+except ModuleNotFoundError as error:
+    if error.name != "emilia_verify.resolution_bme04":
+        raise
+    # The experimental module is in the source tree, not in the released package.
+    raise unittest.SkipTest("emilia_verify.resolution_bme04 is not in the installed package") from None
 
 ROOT = Path(__file__).resolve().parents[3]
 SUITE = json.loads((ROOT / "conformance/vectors/resolution.bme04.v1.json").read_text())

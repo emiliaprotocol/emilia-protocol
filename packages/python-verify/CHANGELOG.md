@@ -3,6 +3,12 @@
 
 ## Unreleased
 
+### Not in this package
+
+- The experimental `EP-RESOLUTION-BME04-v1` verifier is in the source tree but not
+  in the wheel or the source distribution. Releasing it means removing the two
+  `exclude` lines in `pyproject.toml`.
+
 ### Fixed
 
 - Timestamp proof: malformed signed attributes are refused as
