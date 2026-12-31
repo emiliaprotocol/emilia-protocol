@@ -59,7 +59,7 @@ import {
 type AnyRecord = Record<string, any>;
 
 /** Runtime/package identity used by generated consumers that pin this release. */
-export const MCP_GUARD_RUNTIME_VERSION = '0.7.1';
+export const MCP_GUARD_RUNTIME_VERSION = '0.8.0';
 
 // ---------------------------------------------------------------------------
 // Canonicalization (RFC 8785-style, key-sorted) — used ONLY for the additive

@@ -21,8 +21,8 @@ import { bindToolAction } from '../require-receipt/index.js';
 import { startRedirectingHost } from '../../tests/helpers/production-hosts.mjs';
 test('package metadata pins the current receipt gate release line', () => {
     const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-    assert.equal(packageJson.version, '0.4.3');
-    assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.9.1');
+    assert.equal(packageJson.version, '0.5.0');
+    assert.equal(packageJson.dependencies['@emilia-protocol/require-receipt'], '^0.10.0');
     assert.ok(packageJson.files.includes('CHANGELOG.md'));
 });
 function canonicalize(v) {
