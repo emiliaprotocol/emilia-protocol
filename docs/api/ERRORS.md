@@ -97,6 +97,8 @@ Retry-After: {seconds until window resets}
 | `rate_limit_unavailable` | Service temporarily unavailable -- rate limiting backend offline | The store that counts requests (Upstash Redis, or Postgres with `EP_RATE_LIMIT_BACKEND=postgres`) is unreachable, and this endpoint's rate limit category in `middleware.ts` is fail-closed (`FAIL_CLOSED_CATEGORIES` in `lib/rate-limit.ts`; this covers almost every write route). The response body is `{"error":"Service temporarily unavailable — rate limiting backend offline","retry_after":60}` and does not contain this code. If production has no such store, the response is `429` instead |
 | `trust_evaluation_unavailable` | Trust evaluation is temporarily unavailable. Try again later. | Database error while reading an entity, its receipts, disputes or history. Returned by the trust, commit issuance, needs claim and badge (JSON) endpoints instead of masquerading as "entity not found" |
 | `need_lookup_failed`, `need_claim_failed` | The request could not be completed due to a server-side error. | Database error while reading or claiming a need. Returned instead of masquerading as "need not found" or "already claimed" |
+| `receipt_lookup_failed`, `anchor_lookup_failed`, `issuer_lookup_failed`, `entity_lookup_failed`, `dispute_lookup_failed`, `commit_lookup_failed`, `rating_lookup_failed`, `handshake_party_lookup_failed`, `handshake_lookup_failed`, `signoff_dashboard_query_failed`, `delegation_lookup_failed`, `principal_lookup_failed`, `lineage_lookup_failed`, `keys_lookup_failed` | Says that the record could not be looked up, without database detail | Database error while reading the named record. Returned instead of masquerading as "not found", "not a party" or an empty result. The dispute, appeal and report endpoints answer `503` under their own code (`dispute_filing_failed`, `appeal_failed`, `report_failed`, `resolution_failed`, `appeal_resolution_failed`), and reading or listing handshakes answers `503` with `EP-9002`. Responding to, resolving and withdrawing a dispute and resolving an appeal also answer `503` when the database does not confirm the change. An id that the database refuses as malformed is answered as "not found" or `400`, never `503` |
+| `tenant_membership_unavailable` | Tenant membership could not be verified | Database error while reading the caller's role in a tenant. Returned instead of masquerading as "not an admin" |
 | `not_ready` | `{"status":"not_ready"}` | `/api/health` could not prove every production readiness dependency. The response intentionally omits dependency details. |
 
 ## Protocol Write Errors
@@ -125,7 +127,7 @@ These errors are thrown (not returned as HTTP responses) by `protocolWrite()` an
 | Code | Status | Cause |
 |---|---|---|
 | `TRUST_EVALUATION_FAILED` | 500 | Trust evaluation failed in a context where it must not be skipped (commit issuance, policy gating) |
-| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
+| `ENTITY_LOOKUP_FAILED`, `RECEIPTS_LOOKUP_FAILED`, `DISPUTES_LOOKUP_FAILED`, `ESTABLISHMENT_LOOKUP_FAILED`, `CONTINUITY_LOOKUP_FAILED`, `ADJUDICATION_LOOKUP_FAILED`, `PROOF_LOOKUP_FAILED` | 503 | A query the evaluation rests on failed. Routes answer `trust_evaluation_unavailable`; the log line carries the code and the reason |
 
 ## Write Discipline Violations
 
@@ -170,14 +172,16 @@ These errors occur during handshake operations when replay prevention or policy 
 
 ## Issuer Authority Errors
 
-These errors occur when the issuer authority for a handshake presentation is invalid at write time.
+The application checks the issuer authority of a handshake presentation, and the database checks it again as it writes the presentation. What the database does not confirm is stored with `verified=false` and one of these values in `issuer_status`. No trust is granted.
 
-| Error | Cause | Alert Level |
+| `issuer_status` | Cause | Alert Level |
 |---|---|---|
-| `authority_revoked_at_write` | The issuer authority was valid when the JS layer checked it but was revoked before the `present_handshake_writes` RPC committed. The RPC re-checks under `SELECT ... FOR UPDATE` and overrides `verified=false` | **S2** |
-| `authority_expired_at_write` | The issuer authority's `valid_to` timestamp passed between the JS check and the RPC write. Same TOCTOU window as above | **S2** |
+| `authority_not_active_at_write` | The authority was revoked, expired, not yet valid, not active or not Ed25519 | **S2** |
+| `authority_key_changed_at_write` | The authority's public key is not the one the application checked the proof with | **S2** |
+| `authority_identity_mismatch_at_write` | No authority with that ID and key ID existed | **S2** |
+| `issuer_proof_incomplete_at_write` | The application reported a verified issuer without a complete proof | **S2** |
 
-Both of these indicate a TOCTOU race was detected and neutralized. The presentation row is written with `verified=false` and the `issuer_status` field set to the appropriate error code. No trust is granted.
+The first three mean that the authority changed between the two checks, or that the two disagree about it. The last one is a defect in the application.
 
 ## EP-IX Continuity Errors
 

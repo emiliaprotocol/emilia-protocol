@@ -215,6 +215,11 @@ for (const [what, path, entity, body, status, named] of [
   const text = JSON.stringify(answer.body);
   check(`${what}: ${status}`, answer.status === status && text.includes(named), `${answer.status} ${text}`);
 }
-const missing = neverSeen(COVERED).filter((answer) => !answer.endsWith(' 429'));
+// These need a failing database, which tests/record-lookup-outage.test.ts covers.
+const NEEDS_A_FAILING_DATABASE = [
+  'get /api/handshake 503', 'get /api/handshake/{handshakeId} 503', 'post /api/handshake/{handshakeId}/revoke 503',
+];
+const missing = neverSeen(COVERED)
+  .filter((answer) => !answer.endsWith(' 429') && !NEEDS_A_FAILING_DATABASE.includes(answer));
 check('the reference describes no answer that never comes', missing.length === 0, missing.join(', '));
 finish();

@@ -68,12 +68,16 @@ export function requiredProviderEntryControlDomain(
 function cloneFreeze<T>(value: T): T {
   if (value === null || value === undefined) return value;
   const clone = structuredClone(value);
-  const freeze = (candidate: any): any => {
-    if (!candidate || typeof candidate !== 'object' || Object.isFrozen(candidate)) return candidate;
-    for (const child of Object.values(candidate)) freeze(child);
-    return Object.freeze(candidate);
-  };
-  return freeze(clone);
+  // A list, not recursion: a record can point back to itself or nest very deeply. A typed
+  // array with elements (a binary column) cannot be frozen and stays a plain copy.
+  const pending: unknown[] = [clone];
+  while (pending.length > 0) {
+    const candidate = pending.pop();
+    if (!candidate || typeof candidate !== 'object' || Object.isFrozen(candidate) || ArrayBuffer.isView(candidate)) continue;
+    Object.freeze(candidate);
+    for (const child of Object.values(candidate)) pending.push(child);
+  }
+  return clone;
 }
 
 function canonicalEvidence(value: unknown): Record<string, any> | null {

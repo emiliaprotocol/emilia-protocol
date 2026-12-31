@@ -81,7 +81,7 @@ export async function loadSignoffForSigning(supabase, signoffId) {
 }
 
 /** Load an approver's active (non-revoked, in-validity-window) credentials. */
-export async function loadApproverCredentials(supabase, approverId, organizationId = null) {
+export async function loadApproverCredentials(supabase, approverId, organizationId: string | null = null) {
   // A directory-anchored credential is stored under the NORMALIZED approver_id
   // (see lib/scim/directory-anchor.js); an operator-attested pilot id is stored
   // RAW and is case-sensitive. We must still find a directory credential when

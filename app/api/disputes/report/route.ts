@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, epProblem, lookupFailed, protocolWriteProblem } from '@/lib/errors';
 import { checkAbuse } from '@/lib/procedural-justice';
 import { getGuardedClient } from '@/lib/write-guard';
 import { getClientIP } from '@/lib/rate-limit';
@@ -54,11 +54,18 @@ export async function POST(request: NextRequest) {
       ? null
       : crypto.createHash('sha256').update(reporterIp).digest('hex').slice(0, 16);
     const supabase = getGuardedClient();
-    const abuseCheck = await checkAbuse(supabase, 'report', {
-      entity_id: entityId,
-      report_type: reportType,
-      reporter_ip_hash: reporterIpHash,
-    }, { failClosed: true });
+    let abuseCheck: Awaited<ReturnType<typeof checkAbuse>>;
+    try {
+      abuseCheck = await checkAbuse(supabase, 'report', {
+        entity_id: entityId,
+        report_type: reportType,
+        reporter_ip_hash: reporterIpHash,
+      }, { failClosed: true });
+    } catch (error) {
+      // The check reads earlier reports. Without them nothing is filed.
+      if (!lookupFailed(error)) throw error;
+      return epDbError(503, 'report_failed', error, 'disputes/report');
+    }
 
     if (!abuseCheck.allowed) {
       return epProblem(429, 'report_throttled', `Report throttled: ${abuseCheck.pattern}. Try again later.`, {

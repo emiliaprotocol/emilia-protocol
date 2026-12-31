@@ -531,7 +531,7 @@ Response (201):
 }
 ```
 
-Without `expires_at` in the request, a delegation ends after 24 hours.
+Without `expires_at` in the request, a delegation ends after 24 hours. A delegation can also set `max_value_usd`: every request under it then has to state a value, and no higher one.
 
 ### Step 2: Trust Gate with Delegation
 
@@ -634,7 +634,7 @@ When `alice-bot` later submits a receipt for this action with this `delegation_i
 
 ## Example 4: Cloud Control Plane Usage
 
-**Scenario**: An operations team uses the EMILIA Gate Cloud API to review pending signoffs, check event history for a handshake, and simulate a policy change before rolling it out.
+**Scenario**: An operations team uses the EMILIA Gate Cloud API to look for pending signoffs, then checks a new policy version against a test case and rolls it out.
 
 Runtime cloud requests require an EMILIA Gate Cloud API key:
 
@@ -645,7 +645,7 @@ Authorization: Bearer ept_live_...
 ### Step 0: Bootstrap the Operator Key and Rollout Authority
 
 An existing admin-capable EP entity key held by a tenant owner/admin issues the
-cloud key. The plaintext key appears only in this response:
+cloud key. The plaintext key appears only in this response, as `api_key.key`:
 
 ```
 POST /api/cloud/tenants/33333333-3333-4333-8333-333333333333/api-keys
@@ -677,14 +677,16 @@ Authorization: Bearer ept_live_...
 {
   "approver_id": "change-manager@example.com",
   "role": "policy_admin",
-  "valid_to": "2027-01-01T00:00:00.000Z",
+  "valid_to": "2027-12-01T00:00:00.000Z",
   "reason": "Production change-control duty"
 }
 ```
 
-Confirm readiness with `GET /api/cloud/authorities/policy-rollout`. This step
-does not invent the approver identity: the grant succeeds only for an already
-active Class-A enrollment in the same tenant.
+`valid_to` must be in the future and at most 366 days away. Confirm readiness with
+`GET /api/cloud/authorities/policy-rollout`, which answers `"ready": true` once an
+authority is active. This step does not invent the approver identity: the grant
+succeeds only for an already active Class-A enrollment in the same tenant, and
+otherwise answers `409 class_a_credential_required`.
 
 ### Step 1: List Pending Signoffs
 
@@ -696,70 +698,84 @@ Response (200):
 
 ```json
 {
-  "pending": [
-    {
-      "signoff_id": "so_a1b2c3",
-      "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
-      "entity_id": "vendor-corp",
-      "action_type": "transact",
-      "value_usd": 5000,
-      "requested_at": "2025-01-01T00:02:00.000Z"
-    }
-  ]
+  "challenges": [],
+  "total": 0,
+  "offset": 0,
+  "limit": 50,
+  "tenant_id": "33333333-3333-4333-8333-333333333333"
 }
 ```
 
-### Step 2: View Event Timeline for a Handshake
+`challenges` holds the tenant's open signoff challenges. The service does not issue
+signoff challenges at present (`POST /api/signoff/challenge` answers
+`503 verified_ceremony_unavailable`), so on a new installation the list is empty.
+
+### Step 2: Check a Policy Version Against a Scenario
+
+`{policyId}` in this step and the next is the `policy_id` of one of your tenant's
+policies, a UUID. A policy key such as `strict` is not accepted.
 
 ```
-GET /api/cloud/events/timeline/a8c668c5-e56f-4d3e-b4c7-8766cf28093d
-```
-
-Response (200):
-
-```json
-{
-  "handshake_id": "a8c668c5-e56f-4d3e-b4c7-8766cf28093d",
-  "events": [
-    { "event_type": "initiated", "timestamp": "2025-01-01T00:00:00.000Z" },
-    { "event_type": "presentation_added", "party_role": "initiator", "timestamp": "2025-01-01T00:00:30.000Z" },
-    { "event_type": "presentation_added", "party_role": "responder", "timestamp": "2025-01-01T00:01:00.000Z" },
-    { "event_type": "verified", "outcome": "accepted", "timestamp": "2025-01-01T00:01:30.000Z" }
-  ]
-}
-```
-
-### Step 3: Simulate a Policy Change
-
-```
-POST /api/cloud/policies/strict/simulate
+POST /api/cloud/policies/f61418e4-65d8-4f14-a773-8c783e219aa8/simulate
 ```
 
 ```json
 {
-  "override": { "min_score": 60, "max_dispute_rate": 0.03 },
-  "time_range": "last_30d"
-}
-```
-
-Response (200):
-
-```json
-{
-  "policy_id": "strict",
-  "simulation": {
-    "total_evaluated": 1240,
-    "would_allow": 1105,
-    "would_deny": 135,
-    "change_from_current": { "newly_allowed": 42, "newly_denied": 7 }
+  "scenario": {
+    "parties": [
+      { "role": "initiator", "assurance_level": "high", "claims": { "authorized_signer": true } },
+      { "role": "responder", "claims": {} }
+    ]
   }
 }
 ```
 
-### Step 4: Roll Out the Policy Change
+Response (200):
+
+```json
+{
+  "policy_id": "f61418e4-65d8-4f14-a773-8c783e219aa8",
+  "policy_key": "strict",
+  "policy_version": 2,
+  "scenario": {
+    "parties": [
+      { "role": "initiator", "assurance_level": "high", "claims": { "authorized_signer": true } },
+      { "role": "responder", "claims": {} }
+    ]
+  },
+  "result": {
+    "passed": false,
+    "roles": {
+      "initiator": {
+        "passed": true,
+        "claims": { "satisfied": true, "missing": [] },
+        "assurance": { "ok": true, "code": "ASSURANCE_BELOW_MINIMUM", "message": "ok" }
+      },
+      "responder": {
+        "passed": false,
+        "claims": { "satisfied": false, "missing": ["legal_name"] },
+        "assurance": null
+      }
+    },
+    "evaluated_at": "2026-07-19T19:20:00.000Z"
+  },
+  "tenant_id": "33333333-3333-4333-8333-333333333333"
+}
+```
+
+The route applies that one stored version to the scenario you send. It does not
+replay past requests. `assurance.ok` says whether the level is high enough; `code`
+names the check, also when it passes. `assurance` is `null` for a role without
+`minimum_assurance`.
+
+### Step 3: Roll Out the Policy Version
 
 Policy rollout is a Class-A action. First submit the desired rollout without an
 `authorization` field:
+
+```
+POST /api/cloud/policies/f61418e4-65d8-4f14-a773-8c783e219aa8/rollout
+```
 
 ```json
 {
@@ -770,6 +786,9 @@ Policy rollout is a Class-A action. First submit the desired rollout without an
   "metadata": { "change_ticket": "CAB-42" }
 }
 ```
+
+The path takes the `policy_id` of any version of the policy; `version` in the body
+chooses the version to roll out.
 
 The HTTP 428 response contains `authorization_request`. Submit that exact object
 to `POST /api/v1/trust-receipts`, request signoff, and approve it with a Class-A
@@ -787,7 +806,7 @@ Do not consume that receipt separately. Re-submit the unchanged rollout with its
 approved receipt ID:
 
 ```
-POST /api/cloud/policies/strict/rollout
+POST /api/cloud/policies/f61418e4-65d8-4f14-a773-8c783e219aa8/rollout
 ```
 
 ```json

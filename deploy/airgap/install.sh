@@ -26,14 +26,24 @@ command -v docker >/dev/null || { echo "✗ docker not found on this host"; exit
 docker compose version >/dev/null 2>&1 || { echo "✗ 'docker compose' v2 required"; exit 1; }
 [ -f images.tar ] || { echo "✗ images.tar missing — incomplete bundle"; exit 1; }
 [ -f .env.airgap ] || { echo "✗ create .env.airgap from .env.airgap.example first"; exit 1; }
+# Every secret of the install is in this file, also in one copied for an upgrade.
+chmod 600 .env.airgap
 if grep -q 'CHANGE_ME' .env.airgap; then
-  echo "✗ .env.airgap still contains CHANGE_ME placeholders — fill them in first."; exit 1;
+  echo "✗ .env.airgap still contains CHANGE_ME placeholders. See 'Install' in README.md."; exit 1;
 fi
+# A later line wins without a word, and a new EP_SECRET_KEY cannot read what the
+# first one has sealed.
+for name in POSTGRES_PASSWORD POSTGREST_DB_PASSWORD SUPABASE_JWT_SECRET SUPABASE_SERVICE_ROLE_KEY \
+  SUPABASE_ANON_KEY EP_COMMIT_SIGNING_KEY EP_SECRET_KEY EP_AGENT_RECORD_CREATION_CAPABILITY CRON_SECRET; do
+  [ "$(grep -cE "^[[:space:]]*(export[[:space:]]+)?$name=" .env.airgap)" -le 1 ] || {
+    echo "✗ $name is set twice in .env.airgap. Keep the line that the install was made with, the first as a rule, and delete the other."; exit 1;
+  }
+done
 # shellcheck disable=SC1091
 set -a; . ./.env.airgap; set +a
 require() {
   [[ "${!1:-}" =~ $2 ]] || {
-    echo "✗ $1 in .env.airgap is missing or malformed. See 'Generate keys' in README.md."; exit 1;
+    echo "✗ $1 in .env.airgap is missing or malformed. See '${3:-The secrets}' in README.md."; exit 1;
   }
 }
 require POSTGRES_USER '^[a-z_][a-z0-9_]*$'
@@ -44,7 +54,28 @@ require SUPABASE_JWT_SECRET '^.{32,}$'
 require SUPABASE_SERVICE_ROLE_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require SUPABASE_ANON_KEY '^[^.]+\.[^.]+\.[^.]+$'
 require EP_COMMIT_SIGNING_KEY '^[A-Za-z0-9+/]{43}=$'
+require EP_SECRET_KEY '^[0-9a-f]{64}$'
 require EP_AGENT_RECORD_CREATION_CAPABILITY '^earc1_[0-9a-f]{64}$'
+require CRON_SECRET '^[!-~]{16,}$'
+# The address for browsers: all four settings or none. A mistake here would show only
+# when somebody's browser refuses the passkey.
+if [ -n "${WEBAUTHN_ORIGIN:-}${WEBAUTHN_RP_ID:-}${EP_PUBLIC_BASE_URL:-}${NEXT_PUBLIC_APP_URL:-}" ]; then
+  for name in WEBAUTHN_ORIGIN EP_PUBLIC_BASE_URL NEXT_PUBLIC_APP_URL; do
+    require "$name" '^https://[a-z0-9.-]+(:[0-9]+)?$' 'Let a person approve'
+    # A browser leaves the default port out of the address it reports for a passkey.
+    [[ ! "${!name}" =~ :0*443$ ]] || {
+      echo "✗ $name in .env.airgap names port 443, which is the port of https anyway. Leave ':443' out."; exit 1;
+    }
+  done
+  [[ "$EP_PUBLIC_BASE_URL" == "$WEBAUTHN_ORIGIN" && "$NEXT_PUBLIC_APP_URL" == "$WEBAUTHN_ORIGIN" ]] || {
+    echo "✗ WEBAUTHN_ORIGIN, EP_PUBLIC_BASE_URL and NEXT_PUBLIC_APP_URL in .env.airgap have to be the same address."; exit 1;
+  }
+  require WEBAUTHN_RP_ID '^[a-z0-9.-]*[a-z][a-z0-9.-]*$' 'Let a person approve'
+  host="${WEBAUTHN_ORIGIN#*://}"
+  [[ ".${host%%:*}" == *".$WEBAUTHN_RP_ID" ]] || {
+    echo "✗ WEBAUTHN_RP_ID in .env.airgap has to be the host name in WEBAUTHN_ORIGIN, or a domain above it."; exit 1;
+  }
+fi
 
 echo "▸ Loading images (offline)…"
 docker load -i images.tar
@@ -81,9 +112,13 @@ for path in migrations/*.sql; do
 done
 echo "    $count applied"
 
-echo "▸ Setting up the rate limiter, the REST login and the creation capability…"
+echo "▸ Setting up the rate limiter, the passwords and the creation capability…"
 db < sql/rate-limit.sql
+# psql takes the superuser's password from the container's environment and quotes it.
+# Without this, a new password would not replace the one the database was made with.
 db >/dev/null <<SQL
+\getenv superuser_password POSTGRES_PASSWORD
+ALTER ROLE $POSTGRES_USER PASSWORD :'superuser_password';
 ALTER ROLE authenticator PASSWORD '$POSTGREST_DB_PASSWORD';
 SELECT public.configure_agent_record_creation_capability('$EP_AGENT_RECORD_CREATION_CAPABILITY');
 NOTIFY pgrst, 'reload schema';

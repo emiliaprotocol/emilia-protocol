@@ -228,7 +228,7 @@
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
     "mcp-handler": "^2.6.0",
-    "motion": "14.9.0",
+    "motion": "15.0.3",
     "next": "^16.5.3",
     "node-app-attest": "1.0.1",
     "pdf-parse": "^2.4.5",
@@ -248,7 +248,7 @@
     "fast-uri": "3.1.9",
     "hono": "4.13.26",
     "ip-address": "10.7.4",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "nanoid": "3.3.18",
     "rollup": "^4.22.5",
     "postcss": "8.5.25",
@@ -273,7 +273,7 @@
     "xml-encryption": {
       "@xmldom/xmldom": "0.8.15"
     },
-    "glob": "14.0.6",
+    "glob": "15.0.20",
     "minimatch@>=7 <12": "11.0.31",
     "semver@7": "7.8.6",
     "semver@6": "6.3.2",

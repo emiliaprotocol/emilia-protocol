@@ -357,7 +357,7 @@ jobs:
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
-      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.16.4
       - run: npm ci --ignore-scripts
@@ -1595,6 +1595,8 @@ jobs:
             cp -R "$GITHUB_WORKSPACE/app/api/v1/signoffs/request" "$STAGE/app/api/v1/signoffs/request"
             mkdir -p "$STAGE/app/api/v1"
             cp -R "$GITHUB_WORKSPACE/app/api/v1/trust-receipts" "$STAGE/app/api/v1/trust-receipts"
+          elif [[ "$DISTRIBUTION" == "langchain-emilia" ]]; then
+            cp "$GITHUB_WORKSPACE/integrations/langchain-emilia/README.md" "$STAGE/integrations/langchain-emilia/"
           fi
       - name: Prove import origin and run installed-wheel tests
         env:
@@ -2037,6 +2039,7 @@ jobs:
           STAGE="$RUNNER_TEMP/langchain-emilia-tests"
           mkdir -p "$STAGE/integrations/langchain-emilia"
           cp -R integrations/langchain-emilia/tests "$STAGE/integrations/langchain-emilia/tests"
+          cp integrations/langchain-emilia/README.md "$STAGE/integrations/langchain-emilia/"
           cd "$STAGE"
           MODULE_FILE=$("$RUNNER_TEMP/langchain-emilia-venv/bin/python" -c \
             'import langchain_emilia; print(langchain_emilia.__file__)')
@@ -2067,6 +2070,10 @@ jobs:
         run: python -m pip install --require-hashes -r .github/workflow-requirements/cryptography.txt
       - name: Compile executor approval examples
         run: python -m py_compile examples/executor_approval_gate.py examples/grok_guard.py examples/claude_guard.py
+      - name: Refusals of the COSA example gates
+        env:
+          PYTHONPATH: packages/python-verify
+        run: python examples/tests/test_cosa_gates.py
       - name: Red-team executor-bound approval gate
         env:
           PYTHONPATH: packages/python-verify
@@ -2352,6 +2359,7 @@ jobs:
           tests/agent-record-postgres.test.ts
           tests/agent-record-acl-repair-postgres.test.ts
           tests/airgap-rate-limit-postgres.test.ts
+          tests/airgap-authority-postgres.test.ts
           tests/hosted-schema-drift-postgres.test.ts
           tests/declared-schema-postgres.test.ts
           tests/release-lock-postgres.test.ts

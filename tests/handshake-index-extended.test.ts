@@ -111,7 +111,7 @@ describe('getHandshake — DB error on fetch (line 69)', () => {
 
     await expect(getHandshake('hs-1')).rejects.toMatchObject({
       code: 'DB_ERROR',
-      status: 500,
+      status: 503,
     });
   });
 });
@@ -188,7 +188,7 @@ describe('listHandshakes — query error throws (line 140)', () => {
 
     await expect(listHandshakes({}, 'actor-1')).rejects.toMatchObject({
       code: 'DB_ERROR',
-      status: 500,
+      status: 503,
     });
   });
 });

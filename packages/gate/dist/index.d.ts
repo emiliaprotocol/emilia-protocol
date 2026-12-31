@@ -22,6 +22,12 @@ interface GateCallOpts {
     selector?: any;
     action?: any;
     receipt?: any;
+    /**
+     * What is about to happen, from your own records, or a function that looks it up. It is
+     * compared with what the receipt signs: by the manifest's list of fields, and where no
+     * list applies, every field of it. A lookup that finds nothing is refused. Left out on
+     * a gate without a list, only the action type is compared.
+     */
     observedAction?: any;
     fieldOriginEvidence?: any;
     admissibilityProfile?: any;
@@ -42,7 +48,8 @@ export { createKeyRegistry, asKeyRegistry } from './key-registry.js';
 export { classifyRetention, buildRetentionExport, RETENTION_EXPORT_VERSION } from './retention.js';
 export { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest };
 export { ACTION_CONTROL_MANIFEST_VERSION, ACTION_CONTROL_SCHEMA_URL, ACTION_CONTROL_CONFORMANCE_LEVEL, ACTION_CONTROL_DEFAULTS, ACTION_CONTROL_EVIDENCE_PROFILES, ACTION_CONTROL_CONFORMANCE_CHECKS, toActionControl, createDefaultActionControlManifest, findActionControl, resolveActionControl, validateActionControlManifest, } from './action-control-manifest.js';
-export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical, materialFieldsFor, verifyExecutionBinding } from './execution-binding.js';
+export { EXECUTION_BINDING_VERSION, canonicalize, hashCanonical } from './execution-binding.js';
+export { materialFieldsFor, verifyExecutionBinding, type ExecutionBinding } from './observed-action.js';
 export { RELIANCE_PACKET_VERSION, ADMISSIBILITY_VERDICTS, buildReliancePacket } from './reliance-packet.js';
 export * from './claim-assurance-result.js';
 export { EXTERNAL_VERIFICATION_STATEMENT_VERSION, EXTERNAL_VERIFICATION_DOMAIN, externalVerificationDigest, signExternalVerificationStatement, verifyExternalVerificationStatement, } from './reports/external-verification.js';
@@ -393,7 +400,7 @@ interface CreateGateOptions {
     providerEntryGuard?: ProviderEntryGuard | null;
 }
 export declare function createGate({ manifest, unlistedActions, trustedKeys, audience, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
-    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
+    check: (input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -412,11 +419,18 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         action: any;
         requirement: any;
         evidence: any;
-        challenge?: ReturnType<typeof receiptChallenge>;
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
+    run: (input: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -437,10 +451,11 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
         reason?: any;
+        detail?: string;
         status?: number;
         event?: any;
         providerEntryEvidence?: any;
@@ -563,7 +578,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         ok: boolean;
         status: any;
         reason: any;
-        body: {
+        body: ({
             type: string;
             title: string;
             status: any;
@@ -591,7 +606,12 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
                 how: string;
                 learn_more: string;
             };
-        } | undefined;
+        } & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        }) | undefined;
         authorization: {
             allow: any;
             status: any;
@@ -599,7 +619,14 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
             action: any;
             requirement: any;
             evidence: any;
-            challenge?: ReturnType<typeof receiptChallenge>;
+            /** Which field of the action is missing or different, in words, or why the approval does not count. */
+            detail?: string;
+            challenge?: ReturnType<typeof receiptChallenge> & {
+                rejected?: {
+                    reason: string;
+                    detail: string;
+                };
+            };
             header?: string;
             _runtime_cycle_id?: any;
         };
@@ -728,7 +755,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
     };
 };
 export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
-    check: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, consumptionMode, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }?: {
+    check: (input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -747,11 +774,18 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         action: any;
         requirement: any;
         evidence: any;
-        challenge?: ReturnType<typeof receiptChallenge>;
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
         header?: string;
         _runtime_cycle_id?: any;
     }>;
-    run: ({ selector: givenSelector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireListed, requireReceipt }: {
+    run: (input: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -772,10 +806,11 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, status, event, providerEntryEvidence }?: {
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
         reason?: any;
+        detail?: string;
         status?: number;
         event?: any;
         providerEntryEvidence?: any;
@@ -898,7 +933,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         ok: boolean;
         status: any;
         reason: any;
-        body: {
+        body: ({
             type: string;
             title: string;
             status: any;
@@ -926,7 +961,12 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
                 how: string;
                 learn_more: string;
             };
-        } | undefined;
+        } & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        }) | undefined;
         authorization: {
             allow: any;
             status: any;
@@ -934,7 +974,14 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
             action: any;
             requirement: any;
             evidence: any;
-            challenge?: ReturnType<typeof receiptChallenge>;
+            /** Which field of the action is missing or different, in words, or why the approval does not count. */
+            detail?: string;
+            challenge?: ReturnType<typeof receiptChallenge> & {
+                rejected?: {
+                    reason: string;
+                    detail: string;
+                };
+            };
             header?: string;
             _runtime_cycle_id?: any;
         };

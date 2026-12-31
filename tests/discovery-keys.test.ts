@@ -127,6 +127,39 @@ describe('GET /api/discovery/keys — operator signing key', () => {
     });
   });
 
+  it('sends a verifier to its own address, and on the hosted service nothing changes', async () => {
+    delete process.env.EP_COMMIT_SIGNING_KEY;
+    _resetForTesting();
+    const hosted = {
+      version: '1.1',
+      operator_id: 'ep_operator_emilia_primary',
+      protocol_version: 'EP-CORE-v1.0',
+      cache_ttl_seconds: 60,
+      verify_url_template: 'https://www.emiliaprotocol.ai/api/verify/{receipt_id}',
+      operator_signing_keys: {},
+      keys: {},
+      historical_keys: {},
+    };
+    try {
+      // Unset, and as an air-gapped install without an address passes it.
+      for (const unset of [undefined, '']) {
+        vi.stubEnv('EP_PUBLIC_BASE_URL', unset);
+        expect(await (await GET()).json()).toEqual(hosted);
+      }
+      vi.stubEnv('EP_PUBLIC_BASE_URL', 'https://ep.enclave.example');
+      expect(await (await GET()).json()).toEqual({
+        ...hosted, verify_url_template: 'https://ep.enclave.example/api/verify/{receipt_id}',
+      });
+      // A setting that ends in a slash does not put two into the address.
+      for (const slashes of ['/', '//']) {
+        vi.stubEnv('EP_PUBLIC_BASE_URL', `https://www.emiliaprotocol.ai${slashes}`);
+        expect(await (await GET()).json()).toEqual(hosted);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('limits public key discovery cache to 60 seconds with revalidation', async () => {
     delete process.env.EP_COMMIT_SIGNING_KEY;
     _resetForTesting();

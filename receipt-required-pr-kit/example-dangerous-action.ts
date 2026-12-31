@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import {
   makeReceiptGate,
+  pinnedAudience,
   resolveActionRequirement,
   bindToolAction,
   snapshotToolArguments,
@@ -46,9 +47,11 @@ const MANIFEST = JSON.parse(readFileSync(resolve(HERE, 'agent-actions.json'), 'u
 // a hardcoded demo default — decides how receipts are trusted.
 const trustedKeys = () =>
   (process.env.EMILIA_TRUSTED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
+// `pinnedAudience` came with the audience rule. A require-receipt without the rule would
+// ignore the setting, so this file does not start beside one.
 const audience = () => {
   const values = (process.env.EMILIA_AUDIENCE || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return values.length ? values : undefined;
+  return pinnedAudience({ audience: values.length ? values : undefined }, 'EMILIA_AUDIENCE');
 };
 // A demo escape that survives into a production image is not a demo escape, it
 // is a bypass. NODE_ENV=production disables inline keys and the demo approver

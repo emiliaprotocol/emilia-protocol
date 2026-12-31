@@ -150,6 +150,37 @@ describe.skipIf(SKIP)('security boundaries', () => {
             .rejects.toThrow(/unpaired (?:high )?surrogate/i);
     });
 });
+describe.skipIf(SKIP)('a value of zero and the key of the trust gate', () => {
+    const sent = () => {
+        const [url, options] = fetchSpy.mock.calls[0];
+        return { url, headers: options.headers, body: JSON.parse(options.body) };
+    };
+    it.each([
+        ['ep_create_delegation', 'max_value_usd', { principal_id: 'p1', agent_entity_id: 'a1', scope: ['purchase'] }, { scope: ['purchase'] }],
+        ['ep_issue_commit', 'max_value_usd', { action_type: 'connect', entity_id: 'e1' }, { commit: {} }],
+        ['ep_trust_gate', 'value_usd', { entity_id: 'e1', action: 'purchase' }, { decision: 'allow', entity_id: 'e1' }],
+    ])('%s sends %s of 0 as 0, and null when it has none', async (tool, field, args, answer) => {
+        for (const [given, expected] of [[0, 0], [12.5, 12.5], [undefined, null]]) {
+            fetchSpy.mockClear();
+            mockOk(answer);
+            await handleTool(tool, { ...args, [field]: given });
+            expect(sent().body[field]).toBe(expected);
+        }
+    });
+    // JSON reads 1e999 as Infinity and writes Infinity as null, which is no limit.
+    it.each([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN])('ep_create_delegation refuses %s as a limit and sends nothing', async (max_value_usd) => {
+        fetchSpy.mockClear();
+        const answer = await handleTool('ep_create_delegation', { principal_id: 'p1', agent_entity_id: 'a1', scope: ['purchase'], max_value_usd });
+        expect(answer).toBe('Error: max_value_usd must be a number of 0 or more. No delegation was created.');
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+    it('ep_trust_gate sends the API key', async () => {
+        mockOk({ decision: 'allow', entity_id: 'e1' });
+        await handleTool('ep_trust_gate', { entity_id: 'e1', action: 'purchase' });
+        expect(sent().url).toContain('/api/trust/gate');
+        expect(sent().headers.Authorization).toBe('Bearer ep_test_integration_key');
+    });
+});
 // ---------------------------------------------------------------------------
 // ── 2. ep_trust_evaluate — POST, no auth ────────────────────────────────────
 // ---------------------------------------------------------------------------

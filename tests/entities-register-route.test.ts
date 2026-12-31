@@ -153,6 +153,20 @@ describe('POST /api/entities/register hardening', () => {
     expect(mockGenerateEmbedding).not.toHaveBeenCalled();
   });
 
+  // Lookups that take a row ID or an entity ID read this form as a row ID.
+  it.each(['23cf662e-ae1b-4d12-af29-50cb2ff98054', '23CF662E-AE1B-4D12-AF29-50CB2FF98054'])(
+    'rejects an entity id in the form of a UUID (%s)', async (entity_id) => {
+      mockGetGuardedClient.mockReturnValue(makeClient({}));
+
+      const res = await POST(request({ entity_id, display_name: 'Named Like A Row', entity_type: 'agent', description: 'x' }));
+      const body = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(body.type).toContain('invalid_entity_id');
+      expect(body.detail).toBe('entity_id must not have the form of a UUID');
+      expect(mockGenerateEmbedding).not.toHaveBeenCalled();
+    });
+
   it('rejects an entity id in the server-owned organization namespace', async () => {
     mockGetGuardedClient.mockReturnValue(makeClient({}));
 

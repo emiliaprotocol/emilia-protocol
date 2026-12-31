@@ -232,11 +232,79 @@ describe('authorizeCommitIssuance', () => {
     expect(result.reason).toContain('Custom delegation reason');
   });
 
-  it('self-issuance ignores any provided delegationId', async () => {
-    const auth = makeAuth('ent-A');
-    // Even if a delegation is passed, self-issuance short-circuits
-    const result = await authorizeCommitIssuance(auth, 'ent-A', 'ep_dlg_xyz', 'submit');
-    expect(result.authorized).toBe(true);
-    expect(mockVerifyDelegation).not.toHaveBeenCalled();
+});
+
+// The commit is signed with the delegation_id in it, so that has to be a
+// delegation under which this caller acts.
+describe('authorizeCommitIssuance — the delegation a commit names', () => {
+  const delegation = (changes = {}) => ({
+    valid: true, action_permitted: true, agent_entity_id: 'agent', principal_id: 'boss', ...changes,
+  });
+  const ask = (caller: string, target: string, principal?: unknown) =>
+    authorizeCommitIssuance(makeAuth(caller), target, 'ep_dlg_1', 'install', undefined, principal);
+
+  beforeEach(() => {
+    mockVerifyDelegation.mockReset();
+    mockVerifyDelegation.mockResolvedValue(delegation());
+  });
+
+  it.each([[undefined], [null], ['boss']])('lets the delegate commit for itself with principal_id %j', async (principal) => {
+    await expect(ask('agent', 'agent', principal)).resolves.toEqual({ authorized: true });
+  });
+
+  it.each(['outsider', 'boss'])('refuses %s, who is not the delegate, for a commit of its own', async (caller) => {
+    await expect(ask(caller, caller)).resolves.toEqual({
+      authorized: false, reason: 'Delegation does not authorize this caller',
+    });
+  });
+
+  it.each([
+    ['for itself', 'agent'],
+    ['for the principal', 'boss'],
+  ])('refuses the delegate %s with another principal_id', async (_, target) => {
+    for (const principal of ['someone-else', '', 7]) {
+      await expect(ask('agent', target, principal)).resolves.toEqual({
+        authorized: false, reason: 'Delegation principal does not match principal_id',
+      });
+    }
+  });
+
+  it('lets the delegate commit for the principal with that principal_id', async () => {
+    await expect(ask('agent', 'boss', 'boss')).resolves.toEqual({ authorized: true });
+  });
+
+  // For itself the caller needs no delegation. issueCommit refuses one that is
+  // invalid, out of scope or over its limit, each under its own error code.
+  it.each([
+    delegation({ valid: false, reason: 'Delegation has expired' }),
+    delegation({ action_permitted: false }),
+    delegation({ max_value_usd: 0 }),
+  ])('leaves validity, scope and limit of its own delegation to issueCommit', async (found) => {
+    mockVerifyDelegation.mockResolvedValue(found);
+    await expect(ask('agent', 'agent')).resolves.toEqual({ authorized: true });
+  });
+});
+
+describe('authorizeCommitIssuance — the value limit of a delegation', () => {
+  beforeEach(() => {
+    mockVerifyDelegation.mockReset();
+    mockVerifyDelegation.mockResolvedValue({
+      valid: true, action_permitted: true, agent_entity_id: 'agent', principal_id: 'boss', max_value_usd: 1000,
+    });
+  });
+  const ask = (value) => authorizeCommitIssuance(makeAuth('agent'), 'boss', 'ep_dlg_1', 'install', value);
+
+  it.each([0, 999, 1000])('authorizes a value of %d', async (value) => {
+    await expect(ask(value)).resolves.toEqual({ authorized: true });
+  });
+
+  it.each([
+    [1001, /exceeds the delegation limit of 1000 USD/],
+    [undefined, /states no value/],
+    ['5', /states no value/],
+  ])('refuses a value of %j', async (value, reason) => {
+    const result = await ask(value);
+    expect(result.authorized).toBe(false);
+    expect(result.reason).toMatch(reason);
   });
 });

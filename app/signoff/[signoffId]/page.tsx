@@ -13,6 +13,7 @@
 import { Fragment } from 'react';
 import type { Metadata } from 'next';
 import { getServiceClient } from '@/lib/supabase';
+import { logger } from '@/lib/logger.js';
 import { SIGNOFF_ID_PATTERN } from '@/lib/webauthn';
 import { approvalsRequiredBy } from '@/lib/guard-approvals.js';
 import { creatorBoundSignoffRequests, decisionMatchesRequest } from '@/lib/guard-signoff-binding.js';
@@ -65,6 +66,17 @@ function Row({ k, v, monoVal }: RowProps) {
   );
 }
 
+/** The request could not be read. That does not mean that it is missing. */
+function unavailable(error: unknown) {
+  logger.error('[signoff page] load failed:', error);
+  return (
+    <div style={wrap}><div style={card}>
+      <h1 style={{ fontSize: 20 }}>This signoff cannot be loaded right now</h1>
+      <p style={{ color: '#8A857C' }}>The link may well be valid. Please try again in a few minutes.</p>
+    </div></div>
+  );
+}
+
 type PageParams = { params: Promise<{ signoffId: string }> };
 
 export default async function SignoffPage({ params }: PageParams) {
@@ -80,12 +92,13 @@ export default async function SignoffPage({ params }: PageParams) {
   }
 
   const supabase = getServiceClient();
-  const { data: requests } = await supabase
+  const { data: requests, error: requestError } = await supabase
     .from('audit_events')
     .select('event_type, target_id, actor_id, after_state, created_at')
     .eq('event_type', 'guard.signoff.requested')
     .eq('after_state->>signoff_id', signoffId)
     .limit(1);
+  if (requestError) return unavailable(requestError);
   const requestEvent = (requests || [])[0] as AuditEvent | undefined;
 
   if (!requestEvent) {
@@ -98,12 +111,13 @@ export default async function SignoffPage({ params }: PageParams) {
   }
 
   const receiptId = requestEvent.target_id;
-  const { data: events } = await supabase
+  const { data: events, error: eventsError } = await supabase
     .from('audit_events')
     .select('event_type, actor_id, after_state')
     .eq('target_type', 'trust_receipt')
     .eq('target_id', receiptId)
     .in('event_type', ['guard.trust_receipt.created', 'guard.signoff.approved', 'guard.signoff.rejected']);
+  if (eventsError) return unavailable(eventsError);
   const typedEvents = (events || []) as AuditEvent[];
 
   const created = typedEvents.find((e) => e.event_type === 'guard.trust_receipt.created');

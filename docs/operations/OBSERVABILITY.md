@@ -177,31 +177,49 @@ details. `/api/live` reports process liveness only.
 
 ### 10. Binding Security Check Rates (New — 2026-04-04)
 
-**Why**: Migrations 069–071 added DB-authoritative security checks inside the `verify_handshake_writes` RPC. These checks produce structured log fields that reveal attack signals and operational anomalies that are invisible in higher-level verification outcome metrics.
+**Why**: Migrations 069–071 added DB-authoritative security checks inside the `verify_handshake_writes` RPC. What these checks refuse reveals attack signals and operational anomalies that the verification outcome alone does not show.
 
-**Metric**: Count of each error code, grouped by 5-minute window.
+**Metric**: Count of each code, grouped by 5-minute window. The codes down to `policy_version_pin_mismatch` are the `reason_codes` of a verification. The ones ending in `_at_write` are the `issuer_status` of a presentation that the database did not mark verified.
 
-**Error codes to track and their significance**:
+**Codes to track and their significance**:
 
 | Code | Source | Normal rate | Alert threshold | What it means |
 |---|---|---|---|---|
-| `nonce_required` | `lib/handshake/bind.js` | 0 | Any > 0 in 1h: **S3** | Caller sent a verify request without supplying the binding nonce. Could be: (a) client bug, (b) nonce-omission replay attempt |
-| `nonce_mismatch` | `lib/handshake/bind.js` | < 0.1% | > 1% of verifications: **S3** | Provided nonce doesn't match stored value — replay or mutation attempt |
-| `payload_hash_required` | `lib/handshake/bind.js` | 0 | Any > 0 in 1h: **S3** | Caller omitted payload hash when binding requires it — same bypass pattern as nonce_required |
-| `payload_hash_mismatch` | `lib/handshake/bind.js` | < 0.1% | > 1% of verifications: **S3** | Payload tampered between bind and verify |
+| `nonce_required` | `lib/handshake/bind.ts` | 0 | Any > 0 in 1h: **S3** | Caller sent a verify request without supplying the binding nonce. Could be: (a) client bug, (b) nonce-omission replay attempt |
+| `nonce_mismatch` | `lib/handshake/bind.ts` | < 0.1% | > 1% of verifications: **S3** | Provided nonce doesn't match stored value — replay or mutation attempt |
+| `payload_hash_required` | `lib/handshake/bind.ts` | 0 | Any > 0 in 1h: **S3** | Caller omitted payload hash when binding requires it — same bypass pattern as nonce_required |
+| `payload_hash_mismatch` | `lib/handshake/bind.ts` | < 0.1% | > 1% of verifications: **S3** | Payload tampered between bind and verify |
 | `binding_already_consumed` | `verify_handshake_writes` RPC | < 0.01% | Any > 0 in 1h: **S2** | Replay attempt or double-processing bug; RPC's FOR UPDATE lock neutralized the race |
 | `binding_expired` | `verify_handshake_writes` RPC | < 5% | > 20% in 5min: **S3** | Clients taking too long; may indicate a processing bottleneck or clock drift |
-| `policy_version_pin_mismatch` | `lib/handshake/verify.js` | 0 | Any > 0: **S3** | A handshake was created against policy version N but the live version changed before verification — indicates a rapid policy rollout during active handshakes |
-| `authority_revoked_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | Issuer authority was revoked between JS check and DB write; TOCTOU race detected and blocked |
-| `authority_expired_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | Issuer authority expired between JS check and DB write; same TOCTOU window |
+| `policy_version_pin_mismatch` | `lib/handshake/verify.ts` | 0 | Any > 0: **S3** | A handshake was created against policy version N but the live version changed before verification — indicates a rapid policy rollout during active handshakes |
+| `authority_not_active_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | The issuer authority was revoked, expired, not yet valid, not active or not Ed25519 when the database wrote the presentation, although the application had accepted it |
+| `authority_key_changed_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | The authority's public key is not the one the application checked the proof with |
+| `authority_identity_mismatch_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | No authority with that ID and key ID existed when the database wrote the presentation |
+| `issuer_proof_incomplete_at_write` | `present_handshake_writes` RPC | 0 | Any > 0: **S2** | The application reported a verified issuer without a complete proof, which is a defect in the application |
 
-**Source**: Application logs containing the `reason_codes` array from `checkBinding()` and `issuer_status` field from presentation rows.
+**Source**: the `protocol_events` table, not the application logs: the service writes none of these codes to a log. Every verification records its outcome and `reason_codes` there, and every presentation its `issuer_status`. The same answer to the same caller is recorded once an hour, so a count is of distinct answers, not of calls.
 
-**Log search pattern** (JSON log aggregation):
+**Queries**:
+
+```sql
+-- Verification reason codes, last hour
+SELECT code, count(*)
+  FROM protocol_events
+ CROSS JOIN LATERAL jsonb_array_elements_text(payload_json -> 'reason_codes') AS code
+ WHERE command_type = 'verify_handshake'
+   AND created_at > now() - interval '1 hour'
+ GROUP BY code;
+
+-- Presentations that the database did not mark verified, last 5 minutes
+SELECT payload_json ->> 'issuer_status' AS issuer_status, count(*)
+  FROM protocol_events
+ WHERE command_type = 'add_presentation'
+   AND payload_json ->> 'issuer_status' LIKE '%\_at\_write'
+   AND created_at > now() - interval '5 minutes'
+ GROUP BY 1;
 ```
-reason_codes: ["nonce_required" OR "nonce_mismatch" OR "payload_hash_required" OR ...]
-issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
-```
+
+For a threshold that is a share of verifications, divide by the number of `verify_handshake` events in the same window.
 
 ### 11. FOR UPDATE Lock Contention (New — 2026-04-04)
 
@@ -238,18 +256,18 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 | protocolWrite latency p95 | Telemetry logs | S2/S3 |
 | EVENT_PERSISTENCE_FAILED count | Error logs | S1 |
 | WRITE_DISCIPLINE_VIOLATION count | Error logs | S1 |
-| binding_already_consumed count | Application logs | S2 |
+| binding_already_consumed count | `protocol_events` | S2 |
 | Policy resolution failure rate | Application logs | S1/S2 |
 | HTTP 429 rate by category | Access logs | S2/S3 |
 | HTTP 503 rate (rate limiting backend offline) | Access logs | S2 |
 | Production readiness | `/api/health` | S1 |
 | Process liveness | `/api/live` | S1 |
 | Abuse pattern triggers | Application logs | S3/S4 |
-| nonce_required / nonce_mismatch count | Application logs | S3 |
-| payload_hash_required / mismatch count | Application logs | S3 |
-| authority_revoked_at_write count | Application logs | S2 |
-| authority_expired_at_write count | Application logs | S2 |
-| policy_version_pin_mismatch count | Application logs | S3 |
+| nonce_required / nonce_mismatch count | `protocol_events` | S3 |
+| payload_hash_required / mismatch count | `protocol_events` | S3 |
+| authority_not_active_at_write / authority_key_changed_at_write count | `protocol_events` | S2 |
+| authority_identity_mismatch_at_write / issuer_proof_incomplete_at_write count | `protocol_events` | S2 |
+| policy_version_pin_mismatch count | `protocol_events` | S3 |
 | verify_handshake p99 latency | Telemetry logs | S3 |
 | challenge_rate_limit rejections | Application logs | S3 |
 | self_contest_not_allowed count | Application logs | S3 |
@@ -278,7 +296,7 @@ issuer_status: ["authority_revoked_at_write" OR "authority_expired_at_write"]
 - Abuse pattern triggers by pattern type
 - API key authentication failures by error code (`key_not_found`, `key_revoked`, `entity_inactive`)
 - Binding security check rejections: nonce_required, payload_hash_required, nonce_mismatch (should all be zero in steady state)
-- Issuer authority TOCTOU rejections: authority_revoked_at_write, authority_expired_at_write
+- Issuer authority TOCTOU rejections: authority_not_active_at_write, authority_key_changed_at_write, authority_identity_mismatch_at_write
 - EP-IX guard rejections: challenge_rate_limit, self_contest_not_allowed
 
 ### Dashboard 4: Infrastructure

@@ -15,6 +15,7 @@
 
 import { getServiceClient } from '@/lib/supabase';
 import { SignoffError } from './errors.js';
+import { lookupFailed } from '@/lib/errors';
 
 interface ConsumeSignoffParams {
   signoffId: string;
@@ -214,10 +215,11 @@ export async function consumeSignoff({
  */
 export async function isSignoffConsumed(signoffId: string): Promise<boolean> {
   const supabase = getServiceClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('signoff_consumptions')
     .select('signoff_id')
     .eq('signoff_id', signoffId)
     .maybeSingle();
+  if (lookupFailed(error)) throw new SignoffError(`Failed to look up consumption: ${error?.message}`, 500, 'DB_ERROR');
   return !!data;
 }

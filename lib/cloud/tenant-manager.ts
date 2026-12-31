@@ -9,6 +9,7 @@
 
 import crypto from 'crypto';
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed } from '@/lib/errors';
 import { logger } from '../logger.js';
 
 // ── Tenant CRUD ──────────────────────────────────────────────────────────────
@@ -481,12 +482,16 @@ export async function resolveApiKey(keyHash) {
   }
 
   // Fetch tenant to check status
-  const { data: tenant } = await supabase
+  const { data: tenant, error: tenantError } = await supabase
     .from('tenants')
     .select('tenant_id, name, slug, status, plan')
     .eq('tenant_id', key.tenant_id)
     .maybeSingle();
 
+  if (tenantError) {
+    logger.error('[tenant-manager] resolveApiKey tenant error:', tenantError);
+    return { error: 'Key resolution failed', status: 500 };
+  }
   if (!tenant || tenant.status !== 'active') {
     return { error: 'Tenant is not active', status: 403 };
   }
@@ -544,7 +549,8 @@ export async function checkMemberRole(tenantId, userRef, requiredRole = 'member'
     .eq('user_ref', userRef)
     .maybeSingle();
 
-  if (error) {
+  // A tenant id that is no id has no members: that is "not a member", not a failure.
+  if (lookupFailed(error)) {
     logger.error('[tenant-manager] checkMemberRole error:', error);
     return { authorized: false, error: 'Failed to check membership' };
   }

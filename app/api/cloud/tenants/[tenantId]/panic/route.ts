@@ -27,6 +27,9 @@ export async function POST(
     const { tenantId } = await params;
     const membership = await checkMemberRole(tenantId, actorId, 'admin');
     if (!membership.authorized) {
+      if (membership.error === 'Failed to check membership') {
+        return epProblem(503, 'tenant_membership_unavailable', 'Tenant membership could not be verified');
+      }
       return epProblem(403, 'tenant_admin_required', 'Only a tenant owner or admin may trigger the panic control');
     }
     const parsed = await readEpJson(request, MAX_BODY_BYTES);

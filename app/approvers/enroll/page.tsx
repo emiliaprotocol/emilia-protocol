@@ -6,8 +6,11 @@
 // held in component state, never persisted). The admin's authenticated
 // entity is recorded as the second-party attestation on the enrollment
 // (draft §5.2). The approver completes the passkey ceremony on THEIR device.
+// Afterwards, and for somebody who enrolled earlier, the page shows the entry that a
+// relying party pins to check this approver's signatures itself.
 
 import { useState } from 'react';
+import { ApproverKeys, type EnrolledPasskey } from './ApproverKeys';
 
 const mono ={ fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
 const field = {
@@ -21,13 +24,35 @@ export default function EnrollApproverPage() {
   const [approverId, setApproverId] = useState('');
   const [approverName, setApproverName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{approver_id?: string, credential_id?: string, attested_by?: string} | null>(null);
+  const [result, setResult] = useState<(EnrolledPasskey & { attested_by?: string }) | null>(null);
+  const [enrolled, setEnrolled] = useState<EnrolledPasskey[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function showEnrolled() {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    setEnrolled(null);
+    try {
+      if (!apiKey.trim() || !approverId.trim()) throw new Error('EP API key and approver ID are required.');
+      const res = await fetch(`/api/v1/approvers/webauthn/credentials?approver_id=${encodeURIComponent(approverId.trim())}`, {
+        headers: { Authorization: `Bearer ${apiKey.trim()}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.title || 'Could not read the enrolled passkeys');
+      setEnrolled(data.credentials);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function enroll() {
     setBusy(true);
     setError(null);
     setResult(null);
+    setEnrolled(null);
     try {
       if (!apiKey.trim() || !approverId.trim()) throw new Error('EP API key and approver ID are required.');
       const headers = {
@@ -103,12 +128,29 @@ export default function EnrollApproverPage() {
         >
           {busy ? 'Waiting for authenticator…' : 'Create passkey (Face ID / Touch ID / key)'}
         </button>
+        <button
+          onClick={showEnrolled}
+          disabled={busy}
+          style={{
+            width: '100%', padding: '10px 16px', borderRadius: 8, border: '1px solid #33302A',
+            cursor: busy ? 'wait' : 'pointer', background: 'transparent', color: '#C9A554', fontSize: 13, marginTop: 10,
+          }}
+        >
+          Already enrolled? Show the public keys
+        </button>
 
         {result && (
           <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 8, background: '#16271A', color: '#A9D8B0', fontSize: 13, lineHeight: 1.7 }}>
             ✅ Enrolled <strong>{result.approver_id}</strong> (key class A)<br />
-            credential <span style={mono}>{(result.credential_id || '').slice(0, 20)}…</span><br />
             attested by <span style={mono}>{result.attested_by}</span>
+            <ApproverKeys passkeys={[result]} />
+          </div>
+        )}
+        {enrolled && (
+          <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 8, background: '#16271A', color: '#A9D8B0', fontSize: 13, lineHeight: 1.7 }}>
+            {enrolled.length === 0
+              ? 'No active passkey is enrolled for this approver.'
+              : <ApproverKeys passkeys={enrolled} />}
           </div>
         )}
         {error && (

@@ -7,7 +7,7 @@
 import { getServiceClient } from '@/lib/supabase';
 import { createReceipt, type CreateReceiptResult } from '@/lib/create-receipt';
 import { fetchDisputedReceiptIds } from '@/lib/disputed-receipts';
-import { ProtocolWriteError } from '@/lib/errors';
+import { lookupFailed, ProtocolWriteError } from '@/lib/errors';
 import { logger } from './logger.js';
 
 /** Actor shape accepted by the dispute/report write paths (auth-projection actor). */
@@ -62,16 +62,25 @@ async function recomputeAndPersistScores(supabase: any, entityId: string): Promi
   return newScore;
 }
 
-/** Update a receipt's dispute_status (and optionally graph_weight). */
+/**
+ * Update a receipt's dispute_status (and optionally graph_weight). The dispute is saved
+ * by now, so a failure here is logged for the operator and does not change the answer.
+ */
 async function updateReceiptDisputeStatus(
   supabase: any,
   receiptId: string,
+  disputeId: string,
   disputeStatus: string | null,
   graphWeight?: number,
 ): Promise<void> {
   const patch: { dispute_status: string | null; graph_weight?: number } = { dispute_status: disputeStatus };
   if (graphWeight !== undefined) patch.graph_weight = graphWeight;
-  await supabase.from('receipts').update(patch).eq('receipt_id', receiptId);
+  const { error } = await supabase.from('receipts').update(patch).eq('receipt_id', receiptId);
+  if (error) {
+    logger.error('[canonical-writer] receipt not updated after a dispute change', {
+      receipt_id: receiptId, dispute_id: disputeId, ...patch, error: error.message,
+    });
+  }
 }
 
 
@@ -369,6 +378,21 @@ export async function canonicalBilateralConfirm(
 
 // ── Disputes ─────────────────────────────────────────────────────────────────
 
+/** A lookup failed. Never report that as a missing record: nobody knows whether it is. */
+function unavailable(what: string, error: unknown): { error: string; status: number } {
+  logger.error(`[canonical-writer] ${what} lookup failed:`, error);
+  return { error: `Could not look up the ${what}. Try again later.`, status: 503 };
+}
+
+/**
+ * The database did not confirm a change to a dispute. Never report that as done.
+ * It may have been made all the same, if only the answer was lost.
+ */
+function unsaved(what: string, error: unknown): { error: string; status: number } {
+  logger.error(`[canonical-writer] ${what} could not be saved:`, error);
+  return { error: `Could not save the ${what}. Look up the dispute before you send it again.`, status: 503 };
+}
+
 export interface FileDisputeParams {
   receipt_id: string;
   reason: string;
@@ -393,21 +417,23 @@ export async function canonicalFileDispute(params: FileDisputeParams, filerEntit
   const supabase = getServiceClient();
   const { randomBytes } = await import('crypto');
 
-  const { data: receipt } = await supabase
+  const { data: receipt, error: receiptError } = await supabase
     .from('receipts')
     .select('receipt_id, entity_id, submitted_by')
     .eq('receipt_id', params.receipt_id)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(receiptError)) return unavailable('receipt', receiptError);
   if (!receipt) return { error: 'Receipt not found', status: 404 };
 
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from('disputes')
     .select('dispute_id, status')
     .eq('receipt_id', params.receipt_id)
     .in('status', ['open', 'under_review'])
     .limit(1);
 
+  if (existingError) return unavailable('dispute', existingError);
   if (existing && existing.length > 0) {
     return { error: 'This receipt already has an active dispute', existing_dispute: existing[0].dispute_id, status: 409 };
   }
@@ -435,7 +461,7 @@ export async function canonicalFileDispute(params: FileDisputeParams, filerEntit
 
   if (insertError) return { error: 'Failed to file dispute', status: 500, _raw: insertError };
 
-  await updateReceiptDisputeStatus(supabase, params.receipt_id, 'challenged');
+  await updateReceiptDisputeStatus(supabase, params.receipt_id, dispute.dispute_id, 'challenged');
   await refreshTrustProfile(receipt.entity_id);
 
   return {
@@ -464,12 +490,13 @@ export async function canonicalRespondDispute(
   const supabase = getServiceClient();
   const now = new Date().toISOString();
 
-  const { data: dispute } = await supabase
+  const { data: dispute, error: lookupError } = await supabase
     .from('disputes')
     .select('*, receipt:receipts!disputes_receipt_id_fkey(submitted_by)')
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(lookupError)) return unavailable('dispute', lookupError);
   if (!dispute) return { error: 'Dispute not found', status: 404 };
   if (dispute.receipt?.submitted_by !== responderId) {
     return { error: 'Only the entity that submitted the disputed receipt can respond', status: 403 };
@@ -481,12 +508,13 @@ export async function canonicalRespondDispute(
     return { error: 'Response deadline has passed (7 days from filing)', status: 410 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({ response, response_evidence: evidence || null, responded_at: now, status: 'under_review', updated_at: now })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('dispute response', updateError);
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'under_review');
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'under_review');
 
   return { dispute_id: disputeId, status: 'under_review' };
 }
@@ -509,12 +537,13 @@ export async function canonicalResolveDispute(
   const supabase = getServiceClient();
   const now = new Date().toISOString();
 
-  const { data: dispute } = await supabase
+  const { data: dispute, error: lookupError } = await supabase
     .from('disputes')
     .select('*')
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(lookupError)) return unavailable('dispute', lookupError);
   if (!dispute) return { error: 'Dispute not found', status: 404 };
   if (!['open', 'under_review'].includes(dispute.status)) {
     return { error: `Dispute is already ${dispute.status}`, status: 409 };
@@ -525,7 +554,7 @@ export async function canonicalResolveDispute(
     return { error: `resolution must be one of: ${validResolutions.join(', ')}`, status: 400 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({
       status: resolution,
@@ -536,13 +565,14 @@ export async function canonicalResolveDispute(
       updated_at: now,
     })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('resolution', updateError);
 
   if (resolution === 'reversed') {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'reversed', 0.0);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'reversed', 0.0);
     await recomputeAndPersistScores(supabase, dispute.entity_id);
     await materializeTrustProfile(dispute.entity_id);
   } else {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, resolution);
     await refreshTrustProfile(dispute.entity_id);
   }
 
@@ -563,12 +593,13 @@ export async function canonicalWithdrawDispute(disputeId: string, withdrawerEnti
   const supabase = getServiceClient();
   const now = new Date().toISOString();
 
-  const { data: dispute } = await supabase
+  const { data: dispute, error: lookupError } = await supabase
     .from('disputes')
     .select('*')
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(lookupError)) return unavailable('dispute', lookupError);
   if (!dispute) return { error: 'Dispute not found', status: 404 };
   if (dispute.status !== 'open') {
     return { error: `Cannot withdraw — dispute is "${dispute.status}", not "open".`, status: 409 };
@@ -577,12 +608,13 @@ export async function canonicalWithdrawDispute(disputeId: string, withdrawerEnti
     return { error: 'Only the filer can withdraw a dispute.', status: 403 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({ status: 'withdrawn', updated_at: now })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('withdrawal', updateError);
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, null);
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, null);
   await refreshTrustProfile(dispute.entity_id);
 
   return { dispute_id: disputeId, status: 'withdrawn', _message: 'Dispute withdrawn.' };
@@ -609,12 +641,13 @@ export async function canonicalAppealDispute(
   const supabase = getServiceClient();
   const now = new Date().toISOString();
 
-  const { data: dispute } = await supabase
+  const { data: dispute, error: lookupError } = await supabase
     .from('disputes')
     .select('*')
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(lookupError)) return unavailable('dispute', lookupError);
   if (!dispute) return { error: 'Dispute not found', status: 404 };
   if (!['upheld', 'reversed', 'dismissed'].includes(dispute.status)) {
     return { error: `Cannot appeal a dispute in state "${dispute.status}". Only upheld, reversed, or dismissed disputes may be appealed.`, status: 409 };
@@ -645,7 +678,7 @@ export async function canonicalAppealDispute(
     return { error: 'Failed to file appeal', status: 500 };
   }
 
-  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'appealed');
+  await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'appealed');
 
   return {
     dispute_id: disputeId,
@@ -674,12 +707,13 @@ export async function canonicalResolveAppeal(
   const supabase = getServiceClient();
   const now = new Date().toISOString();
 
-  const { data: dispute } = await supabase
+  const { data: dispute, error: lookupError } = await supabase
     .from('disputes')
     .select('*')
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(lookupError)) return unavailable('dispute', lookupError);
   if (!dispute) return { error: 'Dispute not found', status: 404 };
   if (dispute.status !== 'appealed') {
     return { error: `Cannot resolve appeal — dispute is in state "${dispute.status}", not "appealed".`, status: 409 };
@@ -690,7 +724,7 @@ export async function canonicalResolveAppeal(
     return { error: `resolution must be one of: ${validResolutions.join(', ')}`, status: 400 };
   }
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('disputes')
     .update({
       status: resolution,
@@ -701,15 +735,16 @@ export async function canonicalResolveAppeal(
       updated_at: now,
     })
     .eq('dispute_id', disputeId);
+  if (updateError) return unsaved('appeal resolution', updateError);
 
   if (resolution === 'appeal_reversed') {
     // Determine new graph_weight based on what the original resolution was
     const newWeight = dispute.resolution === 'upheld' ? 0.0 : 1.0;
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, 'appeal_reversed', newWeight);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, 'appeal_reversed', newWeight);
     await recomputeAndPersistScores(supabase, dispute.entity_id);
     await materializeTrustProfile(dispute.entity_id);
   } else {
-    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, resolution);
+    await updateReceiptDisputeStatus(supabase, dispute.receipt_id, disputeId, resolution);
   }
 
   return {
@@ -749,12 +784,13 @@ export async function canonicalFileReport(params: FileReportParams): Promise<Fil
   const supabase = getServiceClient();
   const { randomBytes } = await import('crypto');
 
-  const { data: entity } = await supabase
+  const { data: entity, error: entityError } = await supabase
     .from('entities')
     .select('id, entity_id, display_name')
     .eq('entity_id', params.entity_id)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(entityError)) return unavailable('entity', entityError);
   if (!entity) return { error: 'Entity not found', status: 404 };
 
   const reportId = `ep_rpt_${randomBytes(16).toString('hex')}`;

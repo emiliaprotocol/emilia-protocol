@@ -9,7 +9,7 @@
 
 import { getServiceClient } from '@/lib/supabase';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
-import { HandshakeError } from './errors.js';
+import { HandshakeError, unreadable } from './errors.js';
 
 /**
  * Revoke an accepted handshake.
@@ -52,7 +52,7 @@ export async function _handleRevokeHandshake(command) {
     .maybeSingle();
 
   if (hsError) {
-    throw new HandshakeError(`Failed to fetch handshake: ${hsError.message}`, 500, 'DB_ERROR');
+    throw unreadable('fetch handshake', hsError);
   }
   if (!handshake) {
     throw new HandshakeError('Handshake not found', 404, 'NOT_FOUND');
@@ -66,13 +66,16 @@ export async function _handleRevokeHandshake(command) {
     : command.actor;
 
   if (authenticatedEntity !== 'system') {
-    const { data: memberCheck } = await supabase
+    const { data: memberCheck, error: memberError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshake_id)
       .eq('entity_ref', authenticatedEntity)
       .limit(1);
 
+    if (memberError) {
+      throw unreadable('fetch handshake parties', memberError);
+    }
     if (!memberCheck || memberCheck.length === 0) {
       throw new HandshakeError(
         'Only handshake parties may revoke',

@@ -5,7 +5,7 @@ import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
 import { open as openSecret } from '@/lib/crypto/secret-box';
 import { canonicalize } from '@/lib/guard-evidence-receipt';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, epProblem } from '@/lib/errors';
 import { accountReceiptAudience } from '@/lib/receipt-audience.js';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '@/lib/logger.js';
@@ -76,9 +76,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .from('entities')
       .select('entity_id, private_key_encrypted, public_key')
       .eq('entity_id', issuer)
-      .single();
+      .maybeSingle();
 
-    if (issuerErr || !issuerEntity) {
+    if (issuerErr) return epDbError(503, 'issuer_lookup_failed', issuerErr, 'receipt');
+    if (!issuerEntity) {
       return epProblem(404, 'issuer_not_found', 'Issuer entity not found');
     }
 

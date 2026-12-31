@@ -107,14 +107,17 @@ these offline checks passes in-process (each fails closed):
    audience while you have set none (`audience_unpinned`).
 4. **Request binding** — the signed `receipt_id` / amount / currency / destination / approver
    equal what the agent actually requested. A genuinely-signed $1 receipt cannot approve an
-   $82k wire (`claim_mismatch`). The signed payload must also record that the approval was
-   given (`authorization.status`), or the receipt is refused (`approval_not_recorded` /
+   $82k wire (`claim_mismatch`).
+5. **Decision** — the signed outcome is `allow` or `allow_with_signoff`
+   (`outcome_not_accepted`), and a signoff embedded in the receipt says `approved`
+   (`assurance_decision_not_approved`). The signed payload must also record that the approval
+   was given (`authorization.status`), or the receipt is refused (`approval_not_recorded` /
    `approval_not_granted`, or `already_consumed` when the approval was used before).
-5. **Freshness** — signed `created_at` is evaluated against the relying party's local
+6. **Freshness** — signed `created_at` is evaluated against the relying party's local
    `max_receipt_age_s` window (`expired` / `not_yet_valid`).
-6. **Single-use** — a `receipt_id` is redeemable at most once via an injectable `replay_store`
+7. **Single-use** — a `receipt_id` is redeemable at most once via an injectable `replay_store`
    (`replay`); `receipt_status: consumed` is treated as already-spent (`already_consumed`).
-7. **Anchor** (opt-in, `require_anchor=True`) — the Merkle inclusion proof must be present and
+8. **Anchor** (opt-in, `require_anchor=True`) — the Merkle inclusion proof must be present and
    valid (`anchor_required`).
 
 It does **not** prove the approver is wise or the action good. The headline receipt establishes
@@ -131,7 +134,7 @@ reject some valid JS receipts, never the reverse), so it is a false-negative ris
 For a production-grade verifier that fails closed on a missing inclusion proof, see
 `@emilia-protocol/verify`'s `verifyTrustReceipt()` and the EP Internet-Draft §6.3.
 
-Twenty-three checks across eight adversarial classes plus genuine controls are re-run permanently by
+These refusals and the genuine controls are re-run permanently by
 [`tests/test_executor_approval_gate_redteam.py`](tests/test_executor_approval_gate_redteam.py):
 
 ```

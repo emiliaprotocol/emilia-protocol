@@ -12,6 +12,7 @@
  */
 
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed } from '@/lib/errors';
 import crypto from 'crypto';
 import { logger } from './logger.js';
 import { CONTINUITY_STATUS } from './constants.js';
@@ -30,6 +31,12 @@ interface EpIxErrorResult {
   status?: number;
   frozen?: boolean;
   active_disputes?: number | null;
+}
+
+/** A query failed. Never report that as a missing record: nobody knows whether it is. */
+function unavailable(what: string, error: unknown): { error: string; status: number } {
+  logger.error(`[ep-ix] ${what} query failed:`, error);
+  return { error: `Could not look up the ${what}. Try again later.`, status: 503 };
 }
 
 export interface RegisterPrincipalResult extends EpIxErrorResult {
@@ -76,10 +83,10 @@ export interface LineageEntry {
   decided_at?: string;
 }
 
-export interface GetLineageResult {
-  entity_id: string;
-  predecessors: LineageEntry[];
-  successors: LineageEntry[];
+export interface GetLineageResult extends EpIxErrorResult {
+  entity_id?: string;
+  predecessors?: LineageEntry[];
+  successors?: LineageEntry[];
 }
 
 export interface FreezeContinuityResult extends Omit<EpIxErrorResult, 'status'> {
@@ -164,12 +171,13 @@ export async function createBinding(params: CreateBindingParams): Promise<Create
   const bindingId = `ep_bind_${crypto.randomBytes(8).toString('hex')}`;
 
   // Verify principal exists
-  const { data: principal } = await supabase
+  const { data: principal, error: principalError } = await supabase
     .from('principals')
     .select('id')
     .eq('principal_id', params.principal_id)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(principalError)) return unavailable('principal', principalError);
   if (!principal) return { error: 'Principal not found', status: 404 };
 
   const { data, error } = await supabase
@@ -217,8 +225,9 @@ export async function verifyBinding(bindingId: string, verifierId: string | unde
     .eq('binding_id', bindingId)
     .eq('status', 'pending')
     .select()
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(error)) return unavailable('binding', error);
   if (!data) return { error: 'Binding not found or already verified', status: 404 };
 
   // Audit
@@ -422,30 +431,34 @@ export async function resolveContinuity(
 export async function getPrincipal(principalId: string): Promise<GetPrincipalResult> {
   const supabase = getServiceClient();
 
-  const { data: principal } = await supabase
+  const { data: principal, error: principalError } = await supabase
     .from('principals')
     .select('*')
     .eq('principal_id', principalId)
-    .single();
+    .maybeSingle();
 
+  if (lookupFailed(principalError)) return unavailable('principal', principalError);
   if (!principal) return { error: 'Principal not found', status: 404 };
 
-  const { data: bindings } = await supabase
+  const { data: bindings, error: bindingsError } = await supabase
     .from('identity_bindings')
     .select('binding_id, binding_type, binding_target, provenance, status, verified_at')
     .eq('principal_id', principal.id);
 
-  const { data: entities } = await supabase
+  const { data: entities, error: entitiesError } = await supabase
     .from('entities')
     .select('entity_id, display_name, entity_type, emilia_score, created_at')
     .eq('principal_id', principal.id);
 
-  const { data: claims } = await supabase
+  const { data: claims, error: claimsError } = await supabase
     .from('continuity_claims')
     .select('continuity_id, old_entity_id, new_entity_id, reason, status, continuity_mode, created_at')
     .eq('principal_id', principal.id)
     .order('created_at', { ascending: false })
     .limit(20);
+
+  const listError = bindingsError || entitiesError || claimsError;
+  if (listError) return unavailable('principal', listError);
 
   return {
     principal,
@@ -461,17 +474,33 @@ export async function getPrincipal(principalId: string): Promise<GetPrincipalRes
 export async function getLineage(entityId: string): Promise<GetLineageResult> {
   const supabase = getServiceClient();
 
-  const { data: asOld } = await supabase
+  const { data: asOld, error: oldError } = await supabase
     .from('continuity_claims')
-    .select('*, continuity_decisions(*)')
+    .select('*')
     .eq('old_entity_id', entityId)
     .order('created_at', { ascending: false });
 
-  const { data: asNew } = await supabase
+  const { data: asNew, error: newError } = await supabase
     .from('continuity_claims')
-    .select('*, continuity_decisions(*)')
+    .select('*')
     .eq('new_entity_id', entityId)
     .order('created_at', { ascending: false });
+
+  const claimsError = [oldError, newError].find(lookupFailed);
+  if (claimsError) return unavailable('lineage', claimsError);
+
+  // Decisions are read on their own, so that this does not depend on a foreign
+  // key between the two tables. A claim has at most one decision.
+  const claimIds = [...(asOld || []), ...(asNew || [])].map(c => c.continuity_id);
+  const decidedAt = new Map<string, string>();
+  if (claimIds.length > 0) {
+    const { data: decisions, error: decisionsError } = await supabase
+      .from('continuity_decisions')
+      .select('continuity_id, decided_at')
+      .in('continuity_id', claimIds);
+    if (decisionsError) return unavailable('lineage', decisionsError);
+    for (const d of decisions || []) decidedAt.set(d.continuity_id, d.decided_at);
+  }
 
   return {
     entity_id: entityId,
@@ -480,14 +509,14 @@ export async function getLineage(entityId: string): Promise<GetLineageResult> {
       reason: c.reason,
       status: c.status,
       transfer_policy: c.transfer_policy,
-      decided_at: c.continuity_decisions?.[0]?.decided_at,
+      decided_at: decidedAt.get(c.continuity_id),
     })),
     successors: (asOld || []).map(c => ({
       to: c.new_entity_id,
       reason: c.reason,
       status: c.status,
       transfer_policy: c.transfer_policy,
-      decided_at: c.continuity_decisions?.[0]?.decided_at,
+      decided_at: decidedAt.get(c.continuity_id),
     })),
   };
 }

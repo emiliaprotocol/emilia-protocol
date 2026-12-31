@@ -27,7 +27,7 @@ import { generateCommitmentProof, verifyCommitmentProof } from '@/lib/zk-proofs'
 import { authenticateRequest } from '@/lib/supabase';
 import { authEntityId } from '@/lib/auth-projections.js';
 import { getGuardedClient } from '@/lib/write-guard';
-import { EP_ERRORS } from '@/lib/errors';
+import { EP_ERRORS, TrustEvaluationError } from '@/lib/errors';
 import { siemEvent } from '@/lib/siem';
 import { readEpJson } from '@/lib/http/route-body';
 import { logger } from '../../../../lib/logger.js';
@@ -152,6 +152,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   } catch (err) {
     logger.error('[zk-proof POST] error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }
@@ -228,6 +229,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(response);
   } catch (err) {
     logger.error('[zk-proof GET] error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

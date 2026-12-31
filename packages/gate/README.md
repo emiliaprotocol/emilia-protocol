@@ -478,16 +478,20 @@ node custody-demo.mjs             # rotate, revoke a compromised issuer key live
 
 ### Use it
 
+> The option `audience` needs a version after 0.30.3. Versions up to 0.30.3 ignore it, and they
+> refuse a payment approval of the EMILIA hosted service.
+
 ```js
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 
-// Whom this gate trusts. The examples further down reuse this object.
+// Whom this gate trusts. The values in capitals are yours to fill in: see the table below.
+// The examples further down reuse this object.
 const trust = {
   trustedKeys: [ISSUER_PUBKEY_B64U],     // issuers whose receipts you accept
-  audience: MY_AUDIENCE,                 // the value that names you in receipts, see below
-  approverKeys: ENROLLED_APPROVER_KEYS,  // { keyName: { approver_id, key_class: 'A', public_key } }
-  rpId: 'approvals.example.com',         // where your approvers sign with their passkey
-  allowedOrigins: ['https://approvals.example.com'],
+  audience: MY_AUDIENCE,                 // the value that names you in receipts
+  approverKeys: ENROLLED_APPROVER_KEYS,  // the passkeys of the people who may approve
+  rpId: 'emiliaprotocol.ai',             // where they approve: here, on the hosted service
+  allowedOrigins: ['https://www.emiliaprotocol.ai'],
   store: sharedConsumptionStore,         // durable + ownership-fenced + permanent
   maxAgeSec: 900,
 };
@@ -499,7 +503,8 @@ const observedAction = {
   amount_usd: 40000,
   currency: 'USD',
   payment_instruction_id: 'pi_123',
-  beneficiary_account_hash: 'sha256:...',
+  beneficiary_account_hash: BENEFICIARY_ACCOUNT_HASH, // 'sha256:' and 64 hex digits
+  counterparty_name: 'Example Supplies', // the payee by name, as your records have it
 };
 
 const out = await gate.run({
@@ -512,9 +517,39 @@ const out = await gate.run({
   return releasePayment(observedAction);
 });
 
-if (!out.ok) throw out.body; // 428 Receipt Required
+if (!out.ok) throw out.body; // 428 Receipt Required; out.body.rejected.detail names the field
 console.log(out.packet.verdict); // "rely"
 ```
+
+**What to fill in.** With these values the example runs as it stands on a payment approval of
+the EMILIA hosted service (`EP-APPROVAL-v1`) that was given for exactly this payment:
+
+| Value | Where it comes from |
+|---|---|
+| `ISSUER_PUBKEY_B64U` | The service's signing key: the `public_key` of `ep-signing-key-1` at `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`. Copy it into your configuration once. |
+| `MY_AUDIENCE` | `ep:org:<organization id>:<environment>`. The paragraph on `audience` below says where you find it. |
+| `ENROLLED_APPROVER_KEYS` | One entry for each passkey: `{ '<credential_id>': { approver_id, key_class: 'A', public_key } }`. `https://www.emiliaprotocol.ai/approvers/enroll` shows the finished entry when somebody enrolls, and later under "Already enrolled?". The answer to the enrollment has the three values as well. Copy the entry into your configuration once. An approval names its passkey by the `credential_id`, so the entry needs exactly this name. |
+| `receipt` | The signed approval: `receipt` in the answer of `GET /api/v1/approvals/<request_id>` once its `status` is `approved`. [How to ask for one](../../docs/RECEIPT-REQUIRED.md#ep-approval-v1-acquisition). It counts until five minutes after the person began to approve, and never longer than 15 minutes after you asked for it (`maxAgeSec`). |
+| `sharedConsumptionStore` | Your durable store, see [Production custody](#production-custody). |
+| `BENEFICIARY_ACCOUNT_HASH` | The hash of the payee's account from your own records, the one you asked the approval for. |
+| `counterparty_name` | The payee's name from your own records. It is the only fact about the payee that the approver can read, so pass it. The default manifest does not demand it: leave it out, and nobody compares it. |
+
+With an issuer of your own, pin its key and name each entry as your receipts do in
+`approver_key_id`. `rpId` and `allowedOrigins` are then the site where your approvers use their
+passkey, such as `approvals.example.com` and `https://approvals.example.com`.
+
+The 428 answer of this example says that an approval is missing. It cannot be handed to
+`beginReceiptApproval` of `@emilia-protocol/require-receipt`: it names no address to ask at, and
+its digest is that of the facts above, while the hosted service approves an action of seven. When
+an agent has to get the approval itself, build the gate
+[with an action-control manifest](#with-an-action-control-manifest). Its answer can be handed on
+as it came.
+
+**How long an approval counts.** The person's passkey signature carries its own end: five minutes
+after the person began to approve. Until then the approval opens the gate, once. Afterwards the
+refusal is `assurance_too_low` with the detail `assurance_approval_expired`, and a higher
+`maxAgeSec` does not change that. `maxAgeSec` counts from the moment you asked for the approval,
+whenever the person answers. After it the refusal is `receipt_rejected:receipt_expired`.
 
 **`audience`: only receipts that are for you.** An issuer key says who issued a receipt,
 not for whom. The EMILIA hosted service signs for all its customers with one key, so every
@@ -1181,6 +1216,36 @@ Each pack also defines `execution_binding.required_fields`. The executor must pa
 fields from the real system of record. If the signed claim and observed mutation differ, the gate
 refuses with `execution_binding_failed` before consuming the receipt.
 
+A field that the list does not name is not required. But where the receipt states it and
+`observedAction` does too, both must say the same. So a payment to another `counterparty_name`
+than the approved one is refused, although the default list does not have that field. What only one
+of the two states is not compared: list every field that matters.
+
+What the claim says about the approval or its evaluation is left out of this, so that a record
+with a column of the same name still runs: `outcome`, `approver`, `approver_key_id`,
+`approver_public_key`, `signoff`, `quorum`, `observed_decision`, `enforcement_mode`, `policy_id`,
+`policy_hash`, `action_hash`, `before_state_hash` and `after_state_hash`. Such a member is compared
+when the list names it or `claim.canonical_action` signs it.
+
+With a [capability](#capability-receipts) whose signed scope matches the action, the scope decides.
+Only the listed fields are compared with the base receipt, so another `counterparty_name` can run. A
+record that is edited in place while the store answers does not run, and by then the spend is used up
+(`effect_indeterminate`).
+
+**Where the receipt must sign them.** Directly in the claim (`payload.claim.amount_usd`), or in
+the action that the issuer signs as one object, `payload.claim.canonical_action`. The EMILIA hosted
+service signs a payment only in the second way. Gate reads a field from `canonical_action` only when
+the claim itself does not have it, when `claim.action_hash` is the digest of exactly that object, and
+when both name the same `action_type`. A field that both have must have the same value in both. Only
+a direct member counts, never one further inside.
+
+**What a refusal says.** `out.body.rejected.detail` names the field and what is wrong with it, for
+example `not signed by the receipt: "currency"` or `different in observedAction and in the receipt:
+"amount_usd"`. It does not tell the values. When the approval itself does not count
+(`assurance_too_low`), it is the reason for that, for example `assurance_approval_expired`. The same
+text is in `out.authorization.detail`, in the error of `gate.guard()` and in the answer of a wrapped
+MCP tool.
+
 Execution-parameter binding is therefore a **Gate** comparison that holds **only when you supply a
 system-of-record `observedAction`**: Gate can refuse when those observed parameters do not match what
 was authorized, but it does not prove what a provider ultimately executed. If a required field is declared but no
@@ -1203,6 +1268,39 @@ import { createGate } from '@emilia-protocol/gate';
 
 const gate = createGate({ ...trust, manifest });
 ```
+
+### With an action-control manifest
+
+`createDefaultActionControlManifest()` and the manifest at
+`https://www.emiliaprotocol.ai/.well-known/agent-action-control.json` compare the whole action, not
+only the listed fields. `observedAction` must then be exactly the action that was approved: every
+field of it, and no other. For a payment approval of the EMILIA hosted service these are seven,
+with `counterparty_name` and `action_caid`:
+
+```js
+import { createDefaultActionControlManifest, createTrustedActionFirewall } from '@emilia-protocol/gate';
+
+const gate = createTrustedActionFirewall({ ...trust, manifest: createDefaultActionControlManifest() });
+
+const observedAction = {
+  action_type: 'payment.release',
+  amount_usd: 40000,
+  currency: 'USD',
+  payment_instruction_id: 'pi_123',
+  beneficiary_account_hash: BENEFICIARY_ACCOUNT_HASH,
+  counterparty_name: 'Example Supplies',
+  action_caid: ACTION_CAID, // 'canactid:1:payment.release.1:...', kept from your request for the approval
+};
+
+const out = await gate.run({
+  selector: { protocol: 'mcp', tool: 'release_payment' },
+  receipt,
+  observedAction,
+}, () => releasePayment(observedAction));
+```
+
+With one of them missing or different, or with one more, the call is refused as
+`receipt_rejected:action_hash_mismatch`, and `out.body.rejected.detail` names the field.
 
 ## Actions the manifest does not list
 
@@ -1265,9 +1363,43 @@ The reliance packet of a call that ran without a receipt, listed or not, says
 `do_not_rely` and names the reason (`not_guarded`). It never states that a
 receipt was present, was strong enough or was used up.
 
+### A gate without a manifest
+
 A gate built without any manifest asks a receipt for every call and compares it
 with the `action_type` of the selector. A selector without one is refused
 (`action_not_named`), because a receipt for any other action would fit it.
+
+Pass `observedAction` as well. Without a list of fields, Gate compares every field in
+it: the receipt must sign each one, with the same value. A field that the receipt does
+not sign, an empty `observedAction` and one that is `undefined` or `null`, such as a
+lookup that found nothing, are refused (`execution_binding_failed`). So is one with more
+than 256 members. At `class_a` and `quorum` the people must have signed each of these
+fields as well. Where only the issuer wrote one into the receipt, the refusal is
+`assurance_too_low`.
+
+```js
+import { createGate } from '@emilia-protocol/gate';
+
+const gate = createGate(trust);
+const payment = await paymentSystem.describe('pi_123'); // the facts, from your own records
+
+const out = await gate.run({
+  selector: { action_type: 'payment.release', assurance_class: 'class_a' },
+  receipt,
+  observedAction: payment,
+}, () => paymentSystem.release(payment));
+```
+
+**What is not compared.** Leave `observedAction` out, and only the action type is: an
+approval of $200 for one payee then also runs a payment of any other amount to anybody
+else. Leave a single field out of it, and nobody notices when the receipt signs another
+value there. A manifest with `required_fields` closes both gaps, because there a field
+that is missing is a refusal.
+
+With a [capability](#capability-receipts) whose signed scope matches the action, a gate without a
+manifest compares no field with the receipt: the scope that the issuer signed decides. A record that
+is edited in place while the store answers does not run, and the spend is used up
+(`effect_indeterminate`).
 
 ## Framework adapters
 
@@ -1314,19 +1446,34 @@ app.post(
   ),
 );
 
-// 2) Wrap any function
-const release = gate.guard(reallyRelease, {
-  selector: () => ({ tool: 'release_payment', protocol: 'mcp' }),
-  receipt: (_amount, r) => r,
-  observedAction: (amount) => ({
-    action_type: 'payment.release',
-    amount_usd: amount,
-    currency: 'USD',
-    payment_instruction_id: 'pi_123',
-    beneficiary_account_hash: 'sha256:...',
-  }),
-});
+// 2) Any other function. The caller only names the payment: look it up once, then compare
+// and release that one object.
+async function release(paymentId, receipt) {
+  const payment = await paymentSystem.describe(paymentId);
+  const out = await gate.run({
+    selector: { protocol: 'mcp', tool: 'release_payment' },
+    receipt,
+    observedAction: payment,
+  }, () => paymentSystem.release(payment));
+  if (!out.ok) throw new Error(`payment refused: ${out.authorization.detail ?? out.authorization.reason}`);
+  return out.result;
+}
+// await release('pi_123', receipt);
 ```
+
+`paymentSystem` is yours. `describe()` returns the facts under the names that the receipt signs:
+for a hosted approval at least the five in `required_fields`, and `counterparty_name` so that the
+payee is compared by name as well.
+
+**Look the action up once.** What Gate compared is what you act on. A function that gets only the
+ID and looks the payment up again can find another one, because somebody edited it in between. Gate
+compares the object a second time right before it calls your function. If a field that it compared
+was changed, removed or added in place meanwhile, the call is refused as `observed_action_changed`,
+and the approval stays good. Members that Gate does not compare are not looked at again. Give
+`recordExecution()` the same object, or the reliance packet says `do_not_rely`.
+
+`gate.guard(fn, options)` wraps a function that is given the action itself, with
+`observedAction: (payment) => payment`. It throws when Gate refuses.
 
 A caller sends the receipt in the `X-EMILIA-Receipt` header (base64 of its JSON)
 or as `emilia_receipt` in the JSON body. Without one the route answers 428 and
@@ -1345,19 +1492,37 @@ Agents live at the MCP tool-call boundary. One wrapper turns a dangerous tool in
 receipt-required one:
 
 ```js
+import { z } from 'zod';
 import { createTrustedActionFirewall } from '@emilia-protocol/gate';
 import { gateMcpTool } from '@emilia-protocol/gate/mcp';
 
 const gate = createTrustedActionFirewall(trust); // `trust` is defined under "Use it"
 
-server.tool('release_payment', gateMcpTool(
-  gate,
-  { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args) },
-  async (args) => paymentSystem.release(args),
-));
+server.tool(
+  'release_payment',
+  // The MCP SDK passes on only the arguments that are named here.
+  { payment_instruction_id: z.string(), _emilia_receipt: z.any().optional() },
+  gateMcpTool(
+    gate,
+    { tool: 'release_payment', observedAction: (args) => paymentSystem.describe(args.payment_instruction_id) },
+    (_args, _extra, payment) => paymentSystem.release(payment), // what was compared, not a second look
+  ),
+);
 // No valid receipt -> a structured MCP error ({ isError, _emilia.challenge }).
 // On success -> the tool result with { _emilia: { execution, reliance } } attached.
 ```
+
+The agent puts the receipt into the argument `_emilia_receipt`. `emilia_receipt` works as well, and
+`_emilia_receipt_b64` takes it as base64 text.
+
+`observedAction` may be async. The tool gets what was compared as its third argument, after the
+arguments and `extra`. Act on that object: a second lookup can find another payment, which nobody
+approved.
+
+Without `observedAction` the tool's arguments are compared, and those are what the agent says: look
+the action up in your own system where you can. If the receipt travels in an argument of another
+name and you read it with the option `receipt`, always give `observedAction` too. Otherwise the
+receipt is taken for a fact of the action, and the call is refused.
 
 `gateMcpTools(gate, { toolName: handler })` wraps several tools at once. Each needs
 a manifest entry; a harmless one says `receipt_required: false`.
@@ -1571,6 +1736,9 @@ const gate = createTrustedActionFirewall({
 const report = await gateConformance({ gate, harness });
 // report.passed === true; report.badge === 'EG-1 Enforced'
 ```
+
+If your gate sets `audience`, give the harness the same value, `createEg1Harness({ audience: MY_AUDIENCE })`:
+its test receipts name nobody otherwise, and such a gate refuses them (`receipt_rejected:audience_missing`).
 
 For a custom integration (an HTTP service, another language), provide your own `invoke` to
 `runEg1({ invoke, harness })` — it drives the same eight scenarios. `node eg1.mjs` self-certifies the
@@ -2078,7 +2246,9 @@ conditional delete operations are atomic:
 
 ```js
 import { createDurableConsumptionStore } from '@emilia-protocol/gate';
-const store = createDurableConsumptionStore(redisBackend); // addIfAbsent + compareAndSet + deleteIfValue + has
+// redisBackend: { durable: true, addIfAbsent, compareAndSet, deleteIfValue, has }. Set `durable`
+// only on a store that survives a restart. Without it the gate does not start.
+const store = createDurableConsumptionStore(redisBackend);
 const gate = createGate({ manifest, keyRegistry, store });
 // A receipt consumed on one pod cannot be replayed on another.
 ```

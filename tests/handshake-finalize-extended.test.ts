@@ -158,7 +158,7 @@ describe('_handleRevokeHandshake — DB_ERROR on handshake fetch (line 51)', () 
       input: { handshake_id: 'hs-test-1', reason: 'policy change' },
     })).rejects.toMatchObject({
       code: 'DB_ERROR',
-      status: 500,
+      status: 503,
     });
   });
 

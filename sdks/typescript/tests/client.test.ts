@@ -1028,6 +1028,23 @@ describe('Additional public methods', () => {
     expect(result.delegation_id).toBe('del1');
   });
 
+  // JSON writes a number that is not finite as null, and null is no limit.
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'createDelegation refuses %s as a limit and sends nothing', async (maxValueUsd) => {
+      const { client, mockFetch } = makeClient({});
+      await expect(client.createDelegation({ principalId: 'p1', agentEntityId: 'a1', scope: ['purchase'], maxValueUsd }))
+        .rejects.toMatchObject({ name: 'EPError', code: 'invalid_max_value_usd' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+  it('createDelegation sends a limit of 0 as 0, and null when there is none', async () => {
+    for (const [maxValueUsd, expected] of [[0, 0], [undefined, null]] as const) {
+      const { client, mockFetch } = makeClient({});
+      await client.createDelegation({ principalId: 'p1', agentEntityId: 'a1', scope: ['purchase'], maxValueUsd });
+      expect(JSON.parse((mockFetch.mock.calls[0] as [string, RequestInit])[1].body as string).max_value_usd).toBe(expected);
+    }
+  });
+
   it('disputeStatus — GET /api/disputes/:id', async () => {
     const disputeData = { dispute_id: 'dp1', receipt_id: 'r1', status: 'pending' as const, reason: 'other' as const };
     const { client, mockFetch } = makeClient(disputeData);

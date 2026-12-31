@@ -8,6 +8,33 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### Breaking: the value limit of a delegation applies
+
+- A delegation's `max_value_usd` was stored and not applied. The trust gate and
+  `POST /api/commit/issue` now refuse a request under a limited delegation that states a
+  higher value, or none.
+- **What to change if you act under a limited delegation:** send `value_usd` to the gate and
+  `max_value_usd` to commit issuance, `0` for an action of no value.
+- A limit of `0` was stored as no limit, and delegations made with one before this change
+  still have none: revoke them and create them again. `POST /api/delegations/create` now
+  refuses a limit that is not a number of 0 or more.
+
+### A commit names only a delegation that its asker acts under
+
+- `POST /api/commit/issue` with a `delegation_id` requires the caller to be the delegate of
+  that delegation, also when `entity_id` is the caller itself. A supplied `principal_id` has
+  to be the delegation's principal. Both are answered `403 not_authorized`.
+
+### An entity ID is not a UUID
+
+- `POST /api/entities/register` refuses an `entity_id` in the form of a UUID: some lookups
+  read that form as the row ID of another entity. A key whose entity ID is another entity's
+  row ID no longer authenticates.
+- The database refuses such an entity ID too (migration `20261230120000`).
+- A delegation whose `principal_id` has the form of a UUID is no longer valid, also one
+  stored before: its verification endpoint, the trust gate and commit issuance refuse it.
+  `POST /api/delegations/create` answers `400` for such a principal ID. An account with such an entity ID needs a new registration to delegate.
+
 ### Breaking: a check answers what is true now, and a handshake needs its levels
 
 - A commit and a handshake are checked against what is stored at that moment, every time.
@@ -162,6 +189,39 @@ Historical entries below retain the labels used when they were written.
 - A receipt that does not exist gets `404` instead of `503`.
 - What to change: nothing.
 
+### An air-gapped install in which a person can approve
+
+- `deploy/airgap/README.md` leads from the tarball to an action that a named person has
+  approved with a passkey and that was used once. `authority.sh` in the bundle writes what
+  that needs into the database: what an agent may ask for, what a person may approve, and an
+  administrator's key that can enroll passkeys and nothing else. CI takes the commands out of
+  that page and runs them.
+- `.env.airgap` takes the address people open in their browser (`WEBAUTHN_ORIGIN`,
+  `WEBAUTHN_RP_ID`, `EP_PUBLIC_BASE_URL`, `NEXT_PUBLIC_APP_URL`). Until now the app asked
+  for passkeys of `emiliaprotocol.ai`, which a browser refuses on any other domain.
+- `/.well-known/ep-keys.json` names `EP_PUBLIC_BASE_URL`, without a `/` at its end, as the
+  place to check a receipt. Unset, and on the hosted service, it names
+  `https://www.emiliaprotocol.ai` as before.
+- `EP_SECRET_KEY` and `CRON_SECRET` are part of the install. Without the first, nothing that
+  has to be sealed could be stored; without the second, no scheduled job could run.
+  `/api/pilot/sandbox/provision` stays closed there together with registration.
+- The secrets are made, and the tokens renewed, on the isolated host: `airgap-keys.mjs` is in
+  the bundle and needs only Node.js. `install.sh` makes `.env.airgap` readable by its owner
+  alone, and a new `POSTGRES_PASSWORD` takes effect.
+- `verify-offline.sh` works inside the bundle, and compares each result with the expected
+  one. `verify.sh` also asks Docker whether every network of the containers is internal: on a
+  host that is itself cut off, a failed connection alone proves nothing.
+- `install.sh` refuses a `.env.airgap` that sets a secret twice, an address for browsers
+  that does not start with `https://`, and three addresses that are not the same.
+- `authority.sh` refuses an option with an empty value, such as `--limit ""`, and a list of
+  actions with a space in it.
+- `authority.sh agent-key AGENT` ends the API keys of an agent and prints a new one.
+  `authority.sh end AGENT PERSON` ends what that person has with that agent, and now names
+  the other agents that still hold the person.
+- **What to change if you have an air-gapped install:** before you run the new `install.sh`,
+  add `EP_SECRET_KEY` and `CRON_SECRET` to `.env.airgap` with the command under **Upgrade**
+  in `deploy/airgap/README.md`. It adds only the secrets that your file does not have.
+
 ### No failed database request behind every receipt
 
 - After each receipt, dispute and report the service tried to store a second event with
@@ -267,6 +327,100 @@ Historical entries below retain the labels used when they were written.
 - The open disputes of a predecessor are counted. They were looked up by the wrong id.
 - What to change: treat a `503` as "not decided", never as "allow". The SDKs already raise
   an error for it.
+
+### The first examples work with an approval of the hosted service
+
+- `beginReceiptApproval` of `@emilia-protocol/require-receipt` takes `required` from the
+  answer 428 as it came, which is how its README shows it.
+- The READMEs, pages and settings that name the `EP-APPROVAL-v1` flow ask for the five fields
+  that a hosted approval covers: `action_type`, `amount_usd`, `currency`,
+  `payment_instruction_id` and `beneficiary_account_hash`. `action_caid` is named as the CAID
+  selector only. `docs/RECEIPT-REQUIRED.md` describes the whole action and how to compute its
+  `action_caid`.
+- The README of every tool guard says which receipts open it. A hosted payment approval is for
+  `payment.release` and not for one tool call, so it opens none of them. The README of
+  `require-receipt` shows the gate that takes it.
+- The live guard examples in the two guides name `large_payment_release`, an action type that
+  the hosted service knows. The texts say when an execution is reported: only when you give
+  `observedAction`.
+- The dispatcher in the MCP guide compares the whole payment with the approval, not only its ID,
+  and a hosted approval opens it. In both guides the tool gets the action that was compared and
+  acts on it, instead of looking it up once more.
+- The approval example in the guide on the site sends the approver the address to decide at and
+  asks until they have answered.
+- Beside `requireEmiliaReceipt` the pages and the MCP guide say what it does not do: it compares
+  no amount or payee, and it takes the same approval again.
+- `docs/RECEIPT-REQUIRED.md` names the limits of a hosted payment: a whole number below 1,000,000,
+  and a payee name without a space at either end. It also lists the files that compute
+  `action_caid` without a checkout.
+- What to change: if you copied one of these examples, take the new one.
+
+### The enrollment gives out the approver's public key
+
+- A gate that checks the approver's own signature pins the approver's public key. The answer of
+  `POST /api/v1/approvers/webauthn/register-verify` has it now as `public_key`, and
+  `/approvers/enroll` shows the finished entry for `approverKeys`.
+- For people who enrolled earlier, `GET /api/v1/approvers/webauthn/credentials?approver_id=...`
+  returns the active passkeys of an approver of your organization, with a key that may enroll
+  approvers. The page has a button for it.
+
+### Three example gates refuse more
+
+- `examples/executor_approval_gate.py` reads the signed outcome first and refuses anything but
+  `allow` and `allow_with_signoff` (`outcome_not_accepted`). It refuses a receipt whose
+  embedded signoff does not say `approved` (`assurance_decision_not_approved`).
+- The two COSA examples refuse a receipt that names an audience, one that asks for an approval
+  and does not record it as given, and one whose embedded signoff does not say `approved`.
+- What to change: if you copied one of the three, copy it again.
+
+### grpc-guard, gateway-authz and the PR kit need the audience rule
+
+- They do not start beside a `@emilia-protocol/require-receipt` from before the rule
+  (`does not provide an export named 'pinnedAudience'`).
+- What to change: if you use them from this repository, take `require-receipt` from it as well
+  until its next release.
+
+### A failed lookup is not a missing record
+
+- When the record cannot be read, these answer `503` and log the reason: the public receipt
+  check, the dispute, need, delegation and principal endpoints, reading, listing and revoking
+  a handshake, filing a report or a dispute about a commit, and checking a commitment proof.
+  The codes are in `docs/api/ERRORS.md`. Until now they answered `404` "not found", `403`,
+  `500`, or `200` with an empty or negative result. `GET /api/verify/{receiptId}`, which needs
+  no key, said "Receipt not found" about a genuine receipt. A record that is not there is
+  answered as before. Some other endpoints still answer `500` in this case, among them
+  handshake verification and `GET /api/commit/{commitId}`.
+- `GET /.well-known/ep-keys.json` answers `503` with `Cache-Control: no-store` when the keys
+  cannot be read. It answered `200` with no keys.
+- The pages `/r/{receiptId}` and `/signoff/{signoffId}` say that the record cannot be loaded
+  right now. They said that it does not exist.
+- Dispute adjudication stores no recommendation when the shared history cannot be read; it
+  stored "inconclusive".
+- Issuing a commitment proof, and verifying one that has expired or whose entity is active,
+  still answer `500` also with a healthy database, because the proof cannot be saved. This
+  has not changed.
+- `GET /api/trust/domain-score/{entityId}` returns data. It looked receipts up by the wrong
+  id and answered with an empty result.
+- `GET /api/identity/lineage/{entityId}` no longer needs the database to declare a reference
+  between claims and decisions. Where that was missing, it answered with empty lists.
+- The Cloud signoff dashboard counts the statuses that a challenge can have: issued and
+  viewed as `pending`, approved and consumed as `completed`. It counted two that no challenge
+  can have, so both stayed at zero. A challenge that the service issues today records no
+  tenant, so the dashboard does not count it. A count that cannot be read is answered with
+  `503`, not reported as zero.
+- What to change: treat a `503` as "ask again later", never as an answer about the record.
+  Keep a cached key directory when the fetch fails.
+
+### A dispute change that was not saved is not reported as done
+
+- `POST /api/disputes/respond`, `/resolve`, `/withdraw` and `/appeal/resolve` answer `503`
+  when the database does not confirm the change to the dispute. They answered success.
+- What to change: on a `503`, look up the dispute before you send the request again.
+
+### `POST /api/disputes/respond` accepts a response without evidence
+
+- A response without `evidence` was refused, although `evidence` is optional.
+- What to change: nothing.
 
 ### The official vectors notice a missing safety rule
 

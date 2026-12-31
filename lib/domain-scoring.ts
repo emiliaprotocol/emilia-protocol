@@ -18,7 +18,7 @@
  */
 
 import { getServiceClient } from '@/lib/supabase';
-import { logger } from './logger.js';
+import { TrustEvaluationError } from '@/lib/errors';
 
 export const KNOWN_DOMAINS = [
   'financial',
@@ -41,7 +41,7 @@ const BEHAVIOR_WEIGHTS = {
 /**
  * Compute domain-specific trust scores for an entity.
  *
- * @param {string} entityId
+ * @param {string} entityId - The entity's database id (entities.id), which is what receipts.entity_id holds
  * @param {string[]|null} domains - Specific domains to compute. If null, computes all.
  * @returns {Promise<Object>} { entity_id, domains: { [domain]: { confidence, evidence_count, completion_rate, dispute_rate } } }
  */
@@ -60,9 +60,9 @@ export async function getDomainScores(entityId, domains: string[] | null = null)
     .gte('created_at', ninetyDaysAgo)
     .not('agent_behavior', 'is', null);
 
+  // An empty list would say that this entity has no history in any domain.
   if (error) {
-    logger.error('[domain-scoring] fetch error:', error.message);
-    return { entity_id: entityId, domains: {} };
+    throw new TrustEvaluationError(`Receipt lookup failed: ${error.message}`, { status: 503, code: 'RECEIPTS_LOOKUP_FAILED', cause: error });
   }
 
   const allReceipts = receipts || [];

@@ -34,7 +34,16 @@
  */
 
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed, TrustEvaluationError } from '@/lib/errors';
 import { logger } from './logger.js';
+
+/**
+ * A lookup failed. Read as "no rows" it would turn into "nobody has an opinion"
+ * or a lopsided vote, and that recommendation is stored on the dispute.
+ */
+function unavailable(what: string, error: any): TrustEvaluationError {
+  return new TrustEvaluationError(`${what} lookup failed: ${error.message}`, { status: 503, code: 'ADJUDICATION_LOOKUP_FAILED', cause: error });
+}
 
 // =============================================================================
 // CONFIDENCE TIER → NUMERIC SCORE
@@ -143,7 +152,7 @@ type Voucher = {
 export async function findVouchers(disputedEntityId, supabase) {
   // --- Direction 1: voucher submitted receipts ABOUT the disputed entity ---
   // receipts.submitted_by = voucher, receipts.entity_id = disputed
-  const { data: submitterRows } = await supabase
+  const { data: submitterRows, error: submitterError } = await supabase
     .from('receipts')
     .select('submitted_by, entity_id')
     .eq('entity_id', disputedEntityId)
@@ -153,13 +162,15 @@ export async function findVouchers(disputedEntityId, supabase) {
 
   // --- Direction 2: disputed entity submitted receipts ABOUT the voucher ---
   // receipts.submitted_by = disputed, receipts.entity_id = voucher
-  const { data: receiverRows } = await supabase
+  const { data: receiverRows, error: receiverError } = await supabase
     .from('receipts')
     .select('submitted_by, entity_id')
     .eq('submitted_by', disputedEntityId)
     .neq('entity_id', disputedEntityId)
     .order('created_at', { ascending: false })
     .limit(200);
+
+  if (submitterError || receiverError) throw unavailable('Shared receipt', submitterError || receiverError);
 
   // Tally counterparty UUIDs and their direction
   // Map: entity_uuid → { as_submitter: count, as_subject: count }
@@ -180,12 +191,13 @@ export async function findVouchers(disputedEntityId, supabase) {
 
   // Fetch entity records with trust snapshots for all candidate counterparties
   const candidateIds = Array.from(counterpartyTally.keys());
-  const { data: entityRows } = await supabase
+  const { data: entityRows, error: entityError } = await supabase
     .from('entities')
     .select('id, entity_id, display_name, trust_snapshot, emilia_score, status')
     .in('id', candidateIds)
     .eq('status', 'active');
 
+  if (entityError) throw unavailable('Voucher', entityError);
   if (!entityRows || entityRows.length === 0) return [];
 
   // Filter to admitted confidence tiers and build voucher list
@@ -252,7 +264,7 @@ export async function findVouchers(disputedEntityId, supabase) {
  */
 async function fetchVoucherSentiment(voucherEntityId, disputedEntityId, supabase) {
   // Receipts where voucher submitted about disputed entity
-  const { data: submittedAbout } = await supabase
+  const { data: submittedAbout, error: submittedError } = await supabase
     .from('receipts')
     .select('agent_behavior, composite_score')
     .eq('entity_id', disputedEntityId)
@@ -264,13 +276,15 @@ async function fetchVoucherSentiment(voucherEntityId, disputedEntityId, supabase
   // These also carry signal — if the disputed entity was consistently
   // marking others as 'completed', they behaved professionally.
   // But we weight these lower since they're the disputed party's own submissions.
-  const { data: receivedFrom } = await supabase
+  const { data: receivedFrom, error: receivedError } = await supabase
     .from('receipts')
     .select('agent_behavior, composite_score')
     .eq('entity_id', voucherEntityId)
     .eq('submitted_by', disputedEntityId)
     .order('created_at', { ascending: false })
     .limit(25);
+
+  if (submittedError || receivedError) throw unavailable('Voucher receipt', submittedError || receivedError);
 
   const behaviorCounts = {};
   // Integer accumulators — eliminates IEEE 754 repeating-decimal accumulation errors.
@@ -487,9 +501,10 @@ export async function adjudicateDispute(disputeId, supabaseOverride?) {
       response_deadline
     `)
     .eq('dispute_id', disputeId)
-    .single();
+    .maybeSingle();
 
-  if (disputeError || !dispute) {
+  if (lookupFailed(disputeError)) throw unavailable('Dispute', disputeError);
+  if (!dispute) {
     return { error: 'Dispute not found', status: 404 };
   }
 

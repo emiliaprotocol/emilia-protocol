@@ -3,9 +3,9 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDomainScores, KNOWN_DOMAINS } from '@/lib/domain-scoring';
-import { EP_ERRORS, epProblem } from '@/lib/errors';
+import { EP_ERRORS, epProblem, TrustEvaluationError } from '@/lib/errors';
 import { authenticateRequest } from '@/lib/supabase';
-import { authEntityId } from '@/lib/auth-projections.js';
+import { authEntityDbId, authEntityId } from '@/lib/auth-projections.js';
 import { logger } from '../../../../../lib/logger.js';
 
 export async function GET(
@@ -33,10 +33,12 @@ export async function GET(
       return epProblem(400, 'invalid_domain', `domains must be a subset of: ${KNOWN_DOMAINS.join(', ')}`);
     }
 
-    const result = await getDomainScores(entityId, domains);
-    return NextResponse.json(result);
+    // Receipts name their entity by its database id; the answer names it as the caller did.
+    const result = await getDomainScores(authEntityDbId(auth), domains);
+    return NextResponse.json({ ...result, entity_id: entityId });
   } catch (err) {
     logger.error('[trust/domain-score] error:', err);
+    if (err instanceof TrustEvaluationError) return EP_ERRORS.TRUST_UNAVAILABLE();
     return EP_ERRORS.INTERNAL();
   }
 }

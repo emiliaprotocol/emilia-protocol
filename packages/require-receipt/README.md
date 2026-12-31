@@ -25,6 +25,8 @@ liability* — and the thing that makes agents adopt EMILIA on their own.
 npm install @emilia-protocol/require-receipt
 ```
 
+> The option `audience` needs version 0.10.0 or later. Versions up to 0.9.2 ignore it.
+
 ## Require a receipt (Express / Connect / Next route handler)
 
 ```js
@@ -42,7 +44,11 @@ app.post(
       authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
       flow: 'EP-APPROVAL-v1',
     },
-    requiredFields: ['action_type', 'amount', 'currency', 'beneficiary_account_hash'],
+    // What an approval of the EMILIA hosted service covers. Its route takes exactly this list.
+    requiredFields: [
+      'action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash',
+    ],
+    caidSelector: { field: 'action_caid' },
     maxAgeSec: 900,
   }),
   (req, res) => {
@@ -54,6 +60,19 @@ app.post(
   },
 );
 ```
+
+### With the EMILIA hosted service
+
+What to put into the examples when the EMILIA hosted service gives the approvals:
+
+| In the examples | Value |
+|---|---|
+| `EMILIA_ISSUER_PUBKEY` | The service's signing key: the `public_key` of `ep-signing-key-1` at `https://www.emiliaprotocol.ai/.well-known/ep-keys.json`. Copy it into your configuration once. |
+| `EMILIA_AUDIENCE` | `ep:org:<organization id>:<environment>`. [Where yours is](#only-receipts-that-are-for-you). |
+| `authorization_endpoint` | `https://www.emiliaprotocol.ai/api/v1/approvals`, both where you ask for receipts and in the agent's own configuration. |
+| `EMILIA_API_KEY` | The agent's Cloud key, `ept_live_...`, [issued](https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/api/ROUTES.md#post-apicloudtenantstenantidapi-keys) with the permission `approval_request`. An `ep_live_...` key is answered with 401, a Cloud key without the permission with 403. |
+| `approver_id` | Somebody who has enrolled a passkey at `https://www.emiliaprotocol.ai/approvers/enroll`. The service takes the request for anybody, but only an enrolled person can approve it. |
+| `approverKeys`, `rpId`, `allowedOrigins` for [`class_a`](#how-strong-must-the-approval-be) | The entry that the enrollment page shows, named by its `credential_id`; `'emiliaprotocol.ai'`; `['https://www.emiliaprotocol.ai']`. |
 
 ### Only receipts that are for you
 
@@ -112,6 +131,9 @@ requireEmiliaReceipt({
 });
 ```
 
+These values fit an issuer of your own, whose approvers use their passkey at `pay.example.com`.
+[Those of the hosted service](#with-the-emilia-hosted-service) are in the table above.
+
 Write the level exactly as in the table. Any other spelling (`Class-A`,
 `Quorum`, an empty string, `null`) stops the program when the guard is built,
 with the reason `assurance_class_unknown`. `evaluateReceiptAssurance` answers
@@ -134,8 +156,9 @@ therefore accept it only together with the approval, in one of two forms:
   needs both `approver_id` and `approved_at`.
 - **Verified.** The receipt carries evidence of the approval, and it verifies
   against the `approverKeys` you pinned. Two formats count here: an
-  `assurance_proof` (`EP-ASSURANCE-PROOF-v1`, for one person or a quorum) and an
-  embedded Class-A `signoff`. This package does not read a quorum document
+  `assurance_proof` (`EP-ASSURANCE-PROOF-v1`, for one person or a quorum;
+  [how one is made](https://github.com/emiliaprotocol/emilia-protocol/blob/main/examples/mcp/_kit.mts))
+  and an embedded Class-A `signoff`. This package does not read a quorum document
   (`EP-QUORUM-v1`); `@emilia-protocol/gate` does.
 
 ```js
@@ -224,11 +247,18 @@ profile and terminal evidence path for that action.
 ```js
 import { beginReceiptApproval, pollReceiptApproval } from '@emilia-protocol/require-receipt';
 
+// From your own configuration, never from the answer.
+const configuredApprovalEndpoint = {
+  authorization_endpoint: 'https://approve.example.com/api/v1/approvals',
+  flow: 'EP-APPROVAL-v1',
+};
+
+// `challenge` is the body of the 428 answer.
 const pending = await beginReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
-  challenge: challenge.required,
-  action: exactSystemOfRecordAction,
+  challenge: challenge.required, // as it came
+  action: exactSystemOfRecordAction, // the whole action, see below
   approver_id: 'approver@example.com',
   idempotency_key: crypto.randomUUID(),
   // Injected from the requester's own secret store. It is never accepted from
@@ -236,19 +266,80 @@ const pending = await beginReceiptApproval({
   requesterAuthorization: () => `Bearer ${process.env.EMILIA_API_KEY}`,
 });
 
+// The approver decides at pending.approval_url. Ask again while the status is 'pending'.
 const result = await pollReceiptApproval({
   authorization: challenge.required.authorization,
   trustedAuthorization: configuredApprovalEndpoint,
   request_id: pending.request_id,
   poll_token: pending.poll_token,
 });
+// 'approved' comes with result.receipt. Send it with the retry.
 ```
+
+`beginReceiptApproval` takes `action`, `action_hash`, `required_fields` and
+`caid_selector` from `required` and sends nothing else from it. It computes the digest of
+your action. If the answer names a digest that does not fit your action, nothing is sent
+(`action_hash_mismatch`). A member under a name that no answer has is refused
+(`challenge_not_closed`). When the service refuses, the error has its status and its own code,
+for example `approval_request_failed:403:approval_request_permission_required`.
+
+The EMILIA hosted service takes an action with exactly these seven members, and the
+approver's signature covers all of them:
+
+```js
+const exactSystemOfRecordAction = {
+  action_type: 'payment.release',
+  amount_usd: 200, // a whole number below 1000000
+  currency: 'USD',
+  payment_instruction_id: 'payment:bike:0001',
+  beneficiary_account_hash: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  counterparty_name: 'Bicycle Shop',
+  action_caid: 'canactid:1:payment.release.1:jcs-sha256:J7BwetU_RhuPKTeH4lScDFOwF7i0gkQ9LxC1mvcE6e8',
+};
+```
+
+`action_caid` is one identifier for the same payment.
+[How to compute it](https://github.com/emiliaprotocol/emilia-protocol/blob/main/docs/RECEIPT-REQUIRED.md#the-action-of-the-hosted-service).
+
+### Run a payment on a hosted approval
+
+The middleware above asks for the approved fields. It does not compare them with the payment
+you make. `makeReceiptGate` does, and it runs each approval once:
+
+```js
+import { makeReceiptGate } from '@emilia-protocol/require-receipt';
+
+const gate = makeReceiptGate({
+  action: 'payment.release',
+  trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
+  audience: process.env.EMILIA_AUDIENCE, // your own value
+  requiredFields: [
+    'action_type', 'amount_usd', 'currency', 'payment_instruction_id', 'beneficiary_account_hash',
+  ],
+  store: durableReceiptStore, // { reserve, commit, release }, one for all your instances
+});
+
+// observedAction is the payment you are about to make, from your own system of record:
+// the whole action, with all seven members.
+const run = await gate.run(receipt, { observedAction }, () => releasePayment(observedAction));
+if (!run.ok) throw new Error(`payment refused: ${run.body.detail}`);
+```
+
+Give no `target`. It becomes part of the action name, and a hosted approval is for
+`payment.release` alone (`action_mismatch`). Another amount or payee is refused as
+`action_hash_mismatch`, and a second payment on the same approval as `replay_refused`. To
+demand the approver's own signature as well, add
+[`assuranceClass: 'class_a'`](#how-strong-must-the-approval-be) with
+[the three values for it](#with-the-emilia-hosted-service). An approval then counts until five
+minutes after the person began to approve (`assurance_approval_expired`).
 
 ## Action Control Manifest v0.2
 
 Services publish the current machine-readable contract at
 `/.well-known/agent-action-control.json`. The legacy Action Risk v0.1 manifest
 remains readable for compatibility but does not carry acquisition metadata.
+
+An excerpt, with the parts that say what has to be approved and where to ask for it:
 
 ```json
 {
@@ -265,7 +356,7 @@ remains readable for compatibility but does not carry acquisition metadata.
         "execution_binding": {
           "required": true,
           "source": "system_of_record",
-          "required_fields": ["action_type", "amount", "currency", "beneficiary_account_hash", "action_caid"],
+          "required_fields": ["action_type", "amount_usd", "currency", "payment_instruction_id", "beneficiary_account_hash"],
           "caid_selector": { "field": "action_caid" }
         },
         "authorization": {
@@ -278,7 +369,10 @@ remains readable for compatibility but does not carry acquisition metadata.
 }
 ```
 
-Validate and resolve Action Control entries with `@emilia-protocol/gate`. The
+`@emilia-protocol/gate` takes only a complete manifest, such as the one in the
+[guide](https://www.emiliaprotocol.ai/guides/require-receipt) or
+`https://www.emiliaprotocol.ai/.well-known/agent-action-control.json`. Validate and
+resolve Action Control entries with that package. The
 older `validateActionRiskManifest` and `findActionRequirement` helpers remain
 available for v0.1 consumers.
 

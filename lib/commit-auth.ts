@@ -14,6 +14,7 @@
  */
 
 import { verifyDelegation } from '@/lib/delegation';
+import { delegationLimitRefusal } from '@/lib/delegation-limit';
 import { authEntityId } from '@/lib/auth-projections.js';
 
 /** Result of an authorization check — see authorizeCommitAccess / authorizeCommitIssuance. */
@@ -58,6 +59,10 @@ export function authorizeCommitAccess(auth: unknown, commit: CommitAccessRecord,
  *   2. They hold a verified, active delegation from the target entity
  *      that permits the requested action type.
  *
+ * The delegation_id is signed into the commit. So, also for the target entity
+ * itself, a delegation named has to be one whose delegate is the caller and, if
+ * a principal_id is supplied, whose principal is that one.
+ *
  * Delegation verification uses lib/delegation.js — the same canonical logic
  * used by lib/commit.js issueCommit() and all other delegation-aware surfaces.
  *
@@ -65,16 +70,21 @@ export function authorizeCommitAccess(auth: unknown, commit: CommitAccessRecord,
  * @param targetEntityId - The entity_id the commit is being issued for
  * @param delegationId - Optional delegation_id supplied in the request
  * @param actionType - The action_type for scope checking
+ * @param valueUsd - The value of the action, against the delegation's limit
+ * @param principalId - The principal_id supplied in the request, if any
  */
 export async function authorizeCommitIssuance(
   auth: unknown,
   targetEntityId: string,
   delegationId: string | null,
   actionType: string | null,
+  valueUsd?: unknown,
+  principalId?: unknown,
 ): Promise<CommitAuthResult> {
-  // Self-issuance is always allowed
+  // For itself the caller needs no delegation
   const callerEntityId = authEntityId(auth);
-  if (targetEntityId === callerEntityId) {
+  const isSelf = targetEntityId === callerEntityId;
+  if (isSelf && !delegationId) {
     return { authorized: true };
   }
 
@@ -90,6 +100,8 @@ export async function authorizeCommitIssuance(
   const result = await verifyDelegation(delegationId, actionType);
 
   if (!result.valid) {
+    // For itself, issueCommit refuses it under its own error code.
+    if (isSelf) return { authorized: true };
     return {
       authorized: false,
       reason: result.reason || 'Delegation verification failed',
@@ -104,12 +116,22 @@ export async function authorizeCommitIssuance(
     };
   }
 
-  if (result.principal_id !== targetEntityId) {
+  if (!isSelf && result.principal_id !== targetEntityId) {
     return {
       authorized: false,
       reason: 'Delegation principal does not match target entity',
     };
   }
+
+  if (principalId != null && principalId !== result.principal_id) {
+    return {
+      authorized: false,
+      reason: 'Delegation principal does not match principal_id',
+    };
+  }
+
+  // Scope and limit of its own delegation: issueCommit, under its own codes.
+  if (isSelf) return { authorized: true };
 
   // If action type was checked and not permitted
   if (actionType && result.action_permitted === false) {
@@ -117,6 +139,11 @@ export async function authorizeCommitIssuance(
       authorized: false,
       reason: result.reason || `Action "${actionType}" not permitted by delegation`,
     };
+  }
+
+  const overLimit = delegationLimitRefusal(result, valueUsd);
+  if (overLimit) {
+    return { authorized: false, reason: overLimit };
   }
 
   return { authorized: true };

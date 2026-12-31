@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A commit is fulfilled only by a receipt that exists and is about its entity, or
-// about the agent that acted for that entity. The unit tests mock the database;
-// this asks the real one. See service.mjs for how to run it.
+// about the agent that acted for that entity, and it names only a delegation that
+// its asker acts under. The unit tests mock the database; this asks the real one.
+// See service.mjs for how to run it.
 import { check, finish, giveEvidence, register, request, sql } from './service.mjs';
 
 const [owner, helper, customer, bystander] = [
@@ -66,4 +67,21 @@ await fulfilled('is taken when it is about that agent', first, await receiptAbou
 await fulfilled('is taken when it is about the entity itself', await permission(helper, delegated), await receiptAbout(owner));
 const other = await permission();
 await refused('a receipt about the agent, for a commit that the agent did not ask for', other, await receiptAbout(helper), 409, 'receipt_entity_mismatch');
+
+console.log('\nThe delegation a commit names');
+sql('DELETE FROM rate_limit_private.buckets');
+const issue = (asker, changes) => request('/api/commit/issue', asker.key,
+  { entity_id: asker.id, action_type: 'install', ...delegated, ...changes });
+for (const [what, asker, changes] of [
+  ['somebody else\'s, for a commit of one\'s own', bystander, {}],
+  ['one the asker granted and does not act under', owner, {}],
+  ['one of another principal than principal_id', helper, { principal_id: bystander.id }],
+]) {
+  const answer = await issue(asker, changes);
+  check(`no commit names ${what}`, answer.status === 403 && !answer.body.commit, `${answer.status} ${JSON.stringify(answer.body)}`);
+}
+for (const [what, changes] of [['for itself', { principal_id: owner.id }], ['for the principal', { entity_id: owner.id }]]) {
+  const answer = await issue(helper, changes);
+  check(`the delegate gets a commit ${what}`, answer.status === 201, `${answer.status} ${JSON.stringify(answer.body)}`);
+}
 finish();

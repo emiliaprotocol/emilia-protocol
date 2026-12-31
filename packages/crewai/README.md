@@ -106,6 +106,17 @@ that names nobody is refused as `audience_missing`. If your issuer signs only fo
 names no audience, leave the setting out. An empty value raises `ValueError` when the gate
 is built.
 
+### Which receipts open a guarded tool
+
+Only one that your issuer signed for this tool call: its action ends in a digest of the tool
+name and the arguments. A payment approval of the EMILIA hosted service is for
+`payment.release` and not for this tool call with its arguments, so it is refused as
+`action_mismatch`. `ReceiptGate("payment.release")` without a `target` accepts it, but
+compares only that name, not the amount or the payee. To run a payment on such an approval,
+use `makeReceiptGate` of the npm package `@emilia-protocol/require-receipt` instead: without
+`target`, with the five fields of the approval as `requiredFields` and the whole action as
+`observedAction` ([example](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval)).
+
 ### What the guard covers
 
 `guard_crewai_tool` works with a tool made with `@tool`, a `BaseTool` subclass and a

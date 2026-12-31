@@ -1,7 +1,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { protocolWrite, COMMAND_TYPES } from '@/lib/protocol-write';
 import { recordOperatorAction, hasPermission } from '@/lib/procedural-justice';
-import { EP_ERRORS, epProblem, protocolWriteProblem } from '@/lib/errors';
+import { EP_ERRORS, epDbError, lookupFailed, epProblem, protocolWriteProblem } from '@/lib/errors';
 import { getGuardedClient } from '@/lib/write-guard';
 import { authenticateOperator } from '@/lib/operator-auth';
 import { readEpJson } from '@/lib/http/route-body';
@@ -45,12 +45,13 @@ export async function POST(request: NextRequest) {
     const supabase = getGuardedClient();
 
     // Fetch current state for audit
-    const { data: dispute } = await supabase
+    const { data: dispute, error: disputeError } = await supabase
       .from('disputes')
       .select('status')
       .eq('dispute_id', body.dispute_id)
-      .single();
+      .maybeSingle();
 
+    if (lookupFailed(disputeError)) return epDbError(503, 'dispute_lookup_failed', disputeError, 'disputes/appeal/resolve');
     if (!dispute) return EP_ERRORS.NOT_FOUND('Dispute');
 
     const result = await protocolWrite({

@@ -39,6 +39,32 @@ test('EG-1: a gate that does not trust the issuer cannot earn it', async () => {
   assert.equal(byId.reliance_packet_rely, false);
 });
 
+test('EG-1: a gate that asks for whom a receipt is earns it with receipts for it, and only with those', async () => {
+  const OURS = 'ep:org:acme:production';
+  for (const [harnessAudience, gateAudience, passes, refusal] of [
+    [OURS, OURS, true, null],
+    [OURS, [OURS, 'ep:org:acme:staging'], true, null],
+    [undefined, OURS, false, 'receipt_rejected:audience_missing'],
+    ['ep:org:mallory:production', OURS, false, 'receipt_rejected:audience_mismatch'],
+    [OURS, undefined, false, 'receipt_rejected:audience_unpinned'],
+  ]) {
+    const harness = createEg1Harness({ audience: harnessAudience as string });
+    assert.equal(harness.mint().payload.audience, harnessAudience);
+    const gate = createTrustedActionFirewall({
+      trustedKeys: [harness.publicKey], approverKeys: harness.approverKeys, rpId: harness.rpId,
+      allowedOrigins: harness.allowedOrigins, allowEphemeralStore: true, audience: gateAudience as string,
+    });
+    const report = await gateConformance({ gate, harness });
+    assert.equal(report.passed, passes, `${harnessAudience} at ${gateAudience}`);
+    assert.equal(report.badge, passes ? 'EG-1 Enforced' : 'EG-1 not earned');
+    const valid: any = report.checks.find((check) => check.id === 'valid_classA_runs');
+    assert.equal(valid.observed.reason, refusal ?? 'allow');
+  }
+  for (const audience of ['', ' ', [OURS], 7, {}]) {
+    assert.throws(() => createEg1Harness({ audience: audience as string }), { code: 'audience_option_invalid' });
+  }
+});
+
 test('EG-1: a sham "always allow" integration fails the refusal checks', async () => {
   // The classic false claim: an integration that says it is protected but never
   // actually refuses. EG-1 must catch it — the refusal checks must fail.

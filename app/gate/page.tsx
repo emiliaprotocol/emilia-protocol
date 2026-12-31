@@ -116,12 +116,13 @@ const CODE = `import { createTrustedActionFirewall } from '@emilia-protocol/gate
 const gate = createTrustedActionFirewall({
   trustedKeys: [process.env.EMILIA_ISSUER_PUBKEY],
   audience: process.env.EMILIA_AUDIENCE, // ep:org:<organization id>:<environment>
-  approverKeys: enrolledApproverKeys, // the people who may approve
-  rpId: 'approvals.example.com',
-  allowedOrigins: ['https://approvals.example.com'],
+  approverKeys: enrolledApproverKeys, // the people who may approve, by credential_id
+  rpId: 'emiliaprotocol.ai', // where they approve: here, on the hosted service
+  allowedOrigins: ['https://www.emiliaprotocol.ai'],
   store: sharedConsumptionStore,
 });
 
+// The facts from your own records. Each has to be the one that was approved.
 const observedAction = await paymentSystem.describeRelease('pi_123');
 
 const out = await gate.run({
@@ -408,6 +409,17 @@ export default function GatePage() {
               block, not a guarantee that an external effect can be reversed.
             </p>
             <pre tabIndex={0} style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', fontFamily: font.mono, fontSize: 12.5, lineHeight: 1.75, color: '#D6D3D1', background: '#04110d', border: `1px solid ${color.border}`, borderRadius: 8, padding: 22, margin: '28px 0 0', overflowX: 'auto', whiteSpace: 'pre' }}>{CODE}</pre>
+            <p style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }}>
+              The example takes a payment approval of the hosted EMILIA service. Your payment system has to describe
+              the release with at least <code>action_type</code>, <code>amount_usd</code>, <code>currency</code>,{' '}
+              <code>payment_instruction_id</code> and <code>beneficiary_account_hash</code>. Give{' '}
+              <code>counterparty_name</code> as well: it is the payee as the approver reads it. A refusal names the
+              field that is missing or different. The{' '}
+              <a href="/approvers/enroll" style={{ color: color.gold }}>enrollment page</a> shows the entry for{' '}
+              <code>approverKeys</code>. The{' '}
+              <a href="https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/gate/README.md#use-it" target="_blank" rel="noopener noreferrer" style={{ color: color.gold }}>README</a>{' '}
+              says where the other values come from, also for an issuer of your own.
+            </p>
             <ReceiptAudienceNote style={{ ...styles.body, maxWidth: 720, marginTop: 16, fontSize: 15 }} />
             <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
               {[

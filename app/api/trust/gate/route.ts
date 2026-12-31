@@ -5,6 +5,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { verifyDelegation } from '@/lib/delegation';
+import { delegationLimitRefusal } from '@/lib/delegation-limit';
 import { canonicalEvaluate } from '@/lib/canonical-evaluator';
 import { EP_ERRORS, TrustEvaluationError } from '@/lib/errors';
 import { buildTrustDecision } from '@/lib/trust-decision';
@@ -158,13 +159,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // unrelated entity by presenting any in-scope delegation id.
         const delegationBindingMatches = dlg.agent_entity_id === callerEntityId
           && dlg.principal_id === entity_id;
+        const overLimit = delegationLimitRefusal(dlg, value_usd);
         delegationVerified = dlg.valid
           && (dlg.action_permitted !== false)
-          && delegationBindingMatches;
+          && delegationBindingMatches
+          && !overLimit;
         if (!delegationVerified) {
           reasons.push(!delegationBindingMatches
             ? 'Delegation principal/agent does not match the authenticated request'
-            : (dlg.reason || 'Delegation is invalid or action not in scope'));
+            : (dlg.reason || overLimit || 'Delegation is invalid or action not in scope'));
         }
       } catch {
         delegationVerified = false;
@@ -285,6 +288,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             entity_id,
             action_type: action,
             ...(delegation_id ? { delegation_id } : {}),
+            // Issuance checks the value against the delegation's limit again.
+            ...(delegation_id && value_usd != null ? { max_value_usd: value_usd } : {}),
             scope: {
               policy,
               gate_binding_version: GATE_COMMIT_BINDING_VERSION,

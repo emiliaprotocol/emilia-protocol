@@ -47,7 +47,7 @@ export { consumeHandshake, isHandshakeConsumed } from './consume.js';
 // ── getHandshake + listHandshakes (read-only queries) ───────────────────────
 import { getServiceClient } from '@/lib/supabase';
 import { resolveActorRef } from '@/lib/actor';
-import { HandshakeError } from './errors.js';
+import { HandshakeError, unreadable } from './errors.js';
 
 // Declared locally (rather than imported as a type from '@/lib/actor') because
 // tsconfig.core.json's scoped handshake type-check treats '@/lib/*' as an
@@ -81,7 +81,7 @@ export async function getHandshake(handshakeId: string, actor: ActorRef = null):
     .maybeSingle();
 
   if (hsError) {
-    throw new HandshakeError(`Failed to fetch handshake: ${hsError.message}`, 500, 'DB_ERROR');
+    throw unreadable('fetch handshake', hsError);
   }
   if (!handshake) return null;
   const handshakeRow: Record<string, any> = handshake;
@@ -89,12 +89,15 @@ export async function getHandshake(handshakeId: string, actor: ActorRef = null):
   // Scope read access to party members (Finding 11)
   if (actor && actor !== 'system') {
     const actorId = resolveActorRef(actor);
-    const { data: memberCheck } = await supabase
+    const { data: memberCheck, error: memberError } = await supabase
       .from('handshake_parties')
       .select('id')
       .eq('handshake_id', handshakeId)
       .eq('entity_ref', actorId)
       .limit(1);
+    if (memberError) {
+      throw unreadable('fetch handshake parties', memberError);
+    }
     if (!memberCheck || memberCheck.length === 0) {
       throw new HandshakeError('Not authorized to view this handshake', 403, 'UNAUTHORIZED_HANDSHAKE_ACCESS');
     }
@@ -106,6 +109,10 @@ export async function getHandshake(handshakeId: string, actor: ActorRef = null):
     supabase.from('handshake_bindings').select('*').eq('handshake_id', handshakeId).maybeSingle(),
     supabase.from('handshake_results').select('*').eq('handshake_id', handshakeId).maybeSingle(),
   ]);
+  const partError = partiesRes.error || presentationsRes.error || bindingRes.error || resultRes.error;
+  if (partError) {
+    throw unreadable('fetch handshake details', partError);
+  }
 
   return {
     ...handshakeRow,
@@ -146,10 +153,13 @@ export async function listHandshakes(filters: HandshakeFilter = {}, actor: Actor
 
   if (filters.entity_ref) {
     // Filter by party entity_ref — requires a subquery via handshake_parties
-    const { data: partyRows } = await supabase
+    const { data: partyRows, error: partyError } = await supabase
       .from('handshake_parties')
       .select('handshake_id')
       .eq('entity_ref', filters.entity_ref);
+    if (partyError) {
+      throw unreadable('list handshakes', partyError);
+    }
     const ids = (partyRows || []).map((r: { handshake_id: string }) => r.handshake_id);
     if (ids.length === 0) return { handshakes: [] };
     query = query.in('handshake_id', ids);
@@ -164,7 +174,7 @@ export async function listHandshakes(filters: HandshakeFilter = {}, actor: Actor
   const { data, error } = await query;
 
   if (error) {
-    throw new HandshakeError(`Failed to list handshakes: ${error.message}`, 500, 'DB_ERROR');
+    throw unreadable('list handshakes', error);
   }
 
   return { handshakes: data || [] };

@@ -36,7 +36,7 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     rpc: (...args) => mockRpc(...args),
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
+      select: () => ({ eq: (...args) => ({ maybeSingle: () => Promise.resolve(mockRowLookup(...args)) }) }),
       insert: () => Promise.resolve({ data: null, error: null }),
       update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
     }),
@@ -46,6 +46,9 @@ vi.mock('@supabase/supabase-js', () => ({
 // ============================================================================
 // Import after mocks
 // ============================================================================
+
+/** What a lookup of an entity by its row ID answers. */
+const mockRowLookup = vi.fn(() => ({ data: null, error: null }));
 
 const { authenticateRequest } = await import('../lib/supabase.js');
 
@@ -278,5 +281,52 @@ describe('Auth RPC — authenticateRequest', () => {
       // Should not crash — null permissions are valid (no scopes)
       expect(result.permissions).toBeNull();
     });
+  });
+});
+
+describe('Auth RPC — an entity ID in the form of a row ID', () => {
+  const ROW = '23cf662e-ae1b-4d12-af29-50cb2ff98054';
+  const actor = (entity_id) => {
+    mockRpc.mockResolvedValue({
+      data: { entity: { id: 'own-row', entity_id, status: 'active' }, permissions: [] }, error: null,
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRowLookup.mockReturnValue({ data: null, error: null });
+  });
+
+  it('does not authenticate when it names the row of another entity', async () => {
+    actor(ROW);
+    mockRowLookup.mockReturnValue({ data: { id: ROW }, error: null });
+
+    const result = await authenticateRequest(makeRequest());
+
+    expect(result).toMatchObject({ status: 401, code: 'auth_failed' });
+    expect(result.entity).toBeUndefined();
+    expect(mockRowLookup).toHaveBeenCalledWith('id', ROW);
+  });
+
+  it('authenticates when no entity has that row', async () => {
+    actor(ROW);
+    const result = await authenticateRequest(makeRequest());
+    expect(result.error).toBeUndefined();
+    expect(result.entity.entity_id).toBe(ROW);
+  });
+
+  it('answers 503 while the rows cannot be read', async () => {
+    actor(ROW);
+    mockRowLookup.mockReturnValue({ data: null, error: { message: 'connection reset' } });
+    const result = await authenticateRequest(makeRequest());
+    expect(result).toMatchObject({ status: 503, code: 'auth_service_unavailable' });
+    expect(result.entity).toBeUndefined();
+  });
+
+  it('asks nothing for an ordinary entity ID', async () => {
+    actor('acme-agent');
+    const result = await authenticateRequest(makeRequest());
+    expect(result.error).toBeUndefined();
+    expect(mockRowLookup).not.toHaveBeenCalled();
   });
 });

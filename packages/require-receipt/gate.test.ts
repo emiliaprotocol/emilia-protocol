@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { makeReceiptGate, receiptAssuranceTier } from './gate.js';
-import { evaluateReceiptAssurance } from './index.js';
+import { approvalActionHash, evaluateReceiptAssurance } from './index.js';
 
 const canon = (v) => (v === null || v === undefined ? JSON.stringify(v)
   : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
@@ -20,8 +20,8 @@ const ASSURANCE_SCOPE = {
   allowedOrigins: ['https://www.emiliaprotocol.ai'],
 };
 
-// Mint a valid EP-RECEIPT-v1 bound to exactly `actionType`.
-function mint(actionType, { outcome = 'allow_with_signoff', quorum = null, omitId = false, receiptId = null } = {}) {
+// Mint a valid EP-RECEIPT-v1 bound to exactly `actionType`, or to a whole `action` of that type.
+function mint(actionType, { outcome = 'allow_with_signoff', quorum = null, omitId = false, receiptId = null, action = null } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const payload = {
@@ -33,6 +33,7 @@ function mint(actionType, { outcome = 'allow_with_signoff', quorum = null, omitI
       outcome,
       approver: 'jane@yourco.example',
       ...(quorum ? { quorum } : {}),
+      ...(action ? { canonical_action: action, action_hash: approvalActionHash(action) } : {}),
     },
     ...(outcome === 'allow_with_signoff'
       ? { authorization: { status: 'approved', signoff_required: true, approver_id: 'jane@yourco.example' } } : {}),
@@ -191,6 +192,33 @@ test('in-flight replay -> the same receipt cannot drive two concurrent actions',
   release('done');
   const first = await gate1;
   assert.equal(first.ok, true);
+});
+
+test('REGRESSION: an action that is edited in place while the store answers does not run, and the receipt stays good', async () => {
+  const wire = { action_type: 'payment.release', amount_usd: 200, payee: { name: 'Bicycle Shop' } };
+  for (const [edit, said] of [
+    [(live) => { live.amount_usd = 999_999; }, 'observed_action_changed'],
+    [(live) => { live.payee.name = 'Mallory Ltd'; }, 'observed_action_changed'],
+    [(live) => { live.release = () => 'not data any more'; }, 'observed_action_changed'],
+    [(live) => { live.amount_usd = 200; }, 'ran'],
+  ]) {
+    const live = structuredClone(wire);
+    const held = new Set();
+    let onReserve = () => edit(live);
+    const store = {
+      async reserve(id) { await null; onReserve(); return !held.has(id) && Boolean(held.add(id)); },
+      async commit() { return true; },
+      async release(id) { return held.delete(id); },
+    };
+    const g = makeReceiptGate({ action: 'payment.release', allowInlineKey: true, store });
+    const receipt = mint('payment.release', { action: wire });
+    const out = await g.run(receipt, { observedAction: live }, async () => 'ran');
+    assert.equal(out.ok ? out.result : out.body.rejected.reason, said);
+    if (out.ok) continue;
+    assert.equal(out.status, 428);
+    onReserve = () => {};
+    assert.equal((await g.run(receipt, { observedAction: wire }, async () => 'ran')).result, 'ran', 'nothing was used up');
+  }
 });
 
 test('two gate instances sharing an atomic store admit exactly one effect', async () => {

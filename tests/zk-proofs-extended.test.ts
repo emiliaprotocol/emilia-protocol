@@ -89,6 +89,7 @@ function makeGenerateSupabase({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: entityData, error: entityError }),
         };
       }
       if (table === 'receipts') {
@@ -101,6 +102,7 @@ function makeGenerateSupabase({
           order: vi.fn().mockReturnThis(),
           limit: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: anchorData, error: null }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: anchorData, error: null }),
         };
       }
       if (table === 'zk_proofs') {
@@ -127,6 +129,7 @@ function makeVerifySupabase({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: proofData, error: proofError }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: proofData, error: proofError }),
           update: vi.fn().mockReturnThis(),
         };
       }
@@ -135,6 +138,7 @@ function makeVerifySupabase({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: entityData, error: null }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: entityData, error: null }),
         };
       }
       if (table === 'receipts') {
@@ -351,7 +355,7 @@ describe('generateZKProof — anchor_block inclusion', () => {
 // =============================================================================
 
 describe('verifyZKProof — evaluationError path (lines 434-435)', () => {
-  it('returns valid=false with evaluation_error reason when re-evaluation throws', async () => {
+  it('gives no verdict when the receipts cannot be read', async () => {
     const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
     const proofData = {
       proof_id: 'ep_zkp_eval_err',
@@ -377,6 +381,7 @@ describe('verifyZKProof — evaluationError path (lines 434-435)', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: proofData, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: proofData, error: null }),
             update: vi.fn().mockReturnThis(),
           };
         }
@@ -385,6 +390,7 @@ describe('verifyZKProof — evaluationError path (lines 434-435)', () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({ data: entityData, error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: entityData, error: null }),
           };
         }
         if (table === 'receipts') {
@@ -404,9 +410,38 @@ describe('verifyZKProof — evaluationError path (lines 434-435)', () => {
       }),
     };
 
+    // An unreadable ledger says nothing about the proof, and must not mark it invalid.
+    await expect(verifyZKProof('ep_zkp_eval_err', mockSupabase)).rejects.toMatchObject({
+      name: 'TrustEvaluationError', status: 503, code: 'PROOF_LOOKUP_FAILED',
+    });
+  });
+
+  it('returns valid=false with evaluation_error reason when the stored claim cannot be evaluated', async () => {
+    const proofData = {
+      proof_id: 'ep_zkp_eval_err',
+      entity_id: 'eval-entity',
+      claim_type: 'a_claim_type_nobody_knows',
+      claim_threshold: 0.5,
+      claim_domain: null,
+      expires_at: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    const lookup = (data) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+      update: vi.fn().mockReturnThis(),
+    });
+    const mockSupabase = {
+      from: vi.fn((table) => {
+        if (table === 'zk_proofs') return lookup(proofData);
+        if (table === 'entities') return lookup({ id: 'uuid-1', entity_id: 'eval-entity', status: 'active' });
+        return makeChain({ data: [], error: null });
+      }),
+    };
+
     const result = await verifyZKProof('ep_zkp_eval_err', mockSupabase);
     expect(result.valid).toBe(false);
-    expect(result.reason).toMatch(/evaluation_error/);
+    expect(result.reason).toMatch(/evaluation_error: Unknown claim type/);
   });
 });
 

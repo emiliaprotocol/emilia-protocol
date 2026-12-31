@@ -64,6 +64,22 @@ function buildQueryChain(resolveValue) {
   return chain;
 }
 
+describe('createDelegation, principal in the form of a row ID', () => {
+  it('refuses it with a 400 before it reads or writes anything', async () => {
+    mockSupabase.from.mockClear();
+    await expect(createDelegation({
+      principalId: '3F2504E0-4f89-11d3-9a0c-0305e82c3301',
+      agentEntityId: 'agent-ent-1',
+      scope: ['submit'],
+    })).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('has the form of a UUID'),
+    });
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // EPError
 // ---------------------------------------------------------------------------
@@ -195,6 +211,35 @@ describe('createDelegation', () => {
     expect(result).toEqual(record);
   });
 
+  // 0 is a limit of nothing. It was stored as no limit.
+  it.each([0, 250.5])('stores a limit of %d as given', async (maxValueUsd) => {
+    let payload;
+    const insertFn = vi.fn((row) => {
+      payload = row;
+      return { select: () => ({ single: vi.fn().mockResolvedValue({ data: makeDelegationRecord(), error: null }) }) };
+    });
+    let calls = 0;
+    mockSupabase.from = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) return buildQueryChain({ data: { id: 1, entity_id: 'agent-ent-1' }, error: null });
+      if (calls === 2) return { select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) }) };
+      return { insert: insertFn };
+    });
+
+    await createDelegation({ principalId: 'p-1', agentEntityId: 'agent-ent-1', scope: ['read'], maxValueUsd });
+
+    expect(payload.max_value_usd).toBe(maxValueUsd);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, '100', 'all of it', true])(
+    'refuses %j as a limit before it reads or writes anything', async (maxValueUsd) => {
+      mockSupabase.from = vi.fn();
+
+      await expect(createDelegation({ principalId: 'p-1', agentEntityId: 'agent-ent-1', scope: ['read'], maxValueUsd }))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+      expect(mockSupabase.from).not.toHaveBeenCalled();
+    });
+
   it('defaults expiry to roughly 24 hours when expiresAt is null', async () => {
     const record = makeDelegationRecord();
     const agentChain = buildQueryChain({ data: { id: 1, entity_id: 'agent-ent-1', display_name: 'Agent' }, error: null });
@@ -273,6 +318,24 @@ describe('verifyDelegation', () => {
     const result = await verifyDelegation('ep_dlg_missing');
     expect(result.valid).toBe(false);
     expect(result.status).toBe('not_found');
+  });
+
+  it('a delegation whose principal ID has the form of a UUID is not valid', async () => {
+    for (const principal_id of ['3f2b8c1e-9a4d-4e7b-a1c6-5d0f2e8b7a94', '3F2B8C1E-9A4D-4E7B-A1C6-5D0F2E8B7A94']) {
+      const record = makeDelegationRecord({ principal_id });
+      mockSupabase.from = vi.fn(() => buildQueryChain({ data: record, error: null }));
+
+      const result = await verifyDelegation('ep_dlg_abc123', 'submit');
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/UUID/);
+    }
+  });
+
+  it('a principal ID that only contains a UUID is not affected', async () => {
+    const record = makeDelegationRecord({ principal_id: 'org-3f2b8c1e-9a4d-4e7b-a1c6-5d0f2e8b7a94' });
+    mockSupabase.from = vi.fn(() => buildQueryChain({ data: record, error: null }));
+
+    expect((await verifyDelegation('ep_dlg_abc123', 'submit')).valid).toBe(true);
   });
 
   it('returns not_found when delegation does not exist', async () => {

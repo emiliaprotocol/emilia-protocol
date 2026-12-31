@@ -101,6 +101,31 @@ one key and names the customer in every receipt. A receipt for somebody else is 
 refused as `audience_unpinned`. [Where to find your value](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#only-receipts-that-are-for-you).
 If your issuer signs only for you and names no audience, leave the setting out.
 
+A receipt runs the tool only if your issuer signed it for this tool call: its action ends in a
+digest of the tool name and the arguments. A payment approval of the EMILIA hosted service is
+for `payment.release` and not for this tool call with its arguments, so it is refused as
+`action_mismatch`. To run a payment on such an approval, use `makeReceiptGate` of the npm
+package `@emilia-protocol/require-receipt` instead: without `target`, with the five fields of
+the approval as `requiredFields` and the whole action as `observedAction`
+([example](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval)).
+
+### Breaking after 0.1.1: `allow_with_signoff` needs its approval
+
+`allow_with_signoff` says that a person has to sign off, not that they did. The tool runs on
+such a receipt only when the signed payload records that the approval was given:
+`authorization.status` is `approved` or `approved_pending_consume`, or the decision of an
+embedded signoff is `approved`. A receipt that asks for an approval and records none is
+refused as `approval_not_recorded`, one that records an open or refused approval as
+`approval_not_granted` (or `assurance_decision_not_approved` for an embedded signoff), and
+one that records its approval as already used (`consumed`) as `approval_already_consumed`.
+
+What to change: have your issuer record the approval once it was given, as the EMILIA hosted
+issuer does. This adapter has no option for receipts that record none. The record is the
+issuer's statement. To require the approval itself, set `assurance_class="class_a"` and pass
+your own `verify_assurance`. It then decides, and only a recorded refusal still counts.
+
+### Where the receipt comes from
+
 For a local script, `using_receipt(receipt)` supplies the receipt through a context
 variable. smolagents 1.26.0 copies that context into its parallel tool workers;
 plain host-created threads and other execution boundaries may not. A host-owned,

@@ -197,6 +197,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       approver_id: storedApproverId,
       credential_id: registration?.credential_id || credential.id,
       key_class: 'A',
+      // What a relying party pins under credential_id (`approverKeys` of the packages) to
+      // check this person's signature in an approval without asking us.
+      public_key: spki.toString('base64url'),
       attested_by: authEntityId(auth as any),
       enrollment_basis: registration?.enrollment_basis || basisResolution.basis,
     }, { status: 201 });

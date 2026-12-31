@@ -15,7 +15,10 @@
  */
 
 import crypto from 'crypto';
+import { ROW_ID_FORM } from '@/lib/entity-id';
 import { getServiceClient } from '@/lib/supabase';
+import { lookupFailed } from '@/lib/errors';
+import { logger } from './logger.js';
 
 // Delegation ID prefix
 const PREFIX = 'ep_dlg_';
@@ -138,15 +141,32 @@ export async function createDelegation({
     throw new EPError('principal_id, agent_entity_id, and scope are required', 400, 'VALIDATION_ERROR');
   }
 
+  // verifyDelegation refuses such a principal, so creating one would only seem to work.
+  if (ROW_ID_FORM.test(principalId)) {
+    throw new EPError(
+      'principal_id has the form of a UUID. An account with such an entity ID needs a new registration to delegate',
+      400, 'VALIDATION_ERROR',
+    );
+  }
+
+  // 0 is a limit of nothing, not the lack of a limit.
+  if (maxValueUsd !== null && !(typeof maxValueUsd === 'number' && Number.isFinite(maxValueUsd) && maxValueUsd >= 0)) {
+    throw new EPError('max_value_usd must be a number of 0 or more', 400, 'VALIDATION_ERROR');
+  }
+
   const supabase = getServiceClient();
 
   // Verify agent entity exists
-  const { data: agent } = await supabase
+  const { data: agent, error: agentErr } = await supabase
     .from('entities')
     .select('id, entity_id, display_name')
     .eq('entity_id', agentEntityId)
     .maybeSingle();
 
+  if (lookupFailed(agentErr)) {
+    logger.error('[delegation] agent lookup failed:', agentErr);
+    throw new EPError('Could not look up the agent entity', 503, 'ENTITY_LOOKUP_FAILED');
+  }
   if (!agent) {
     throw new EPError(`Agent entity not found: ${agentEntityId}`, 404, 'ENTITY_NOT_FOUND');
   }
@@ -243,6 +263,11 @@ export async function verifyDelegation(
   if (error?.code === '42P01') {
     return { delegation_id: delegationId, valid: false, status: 'not_found', reason: 'delegations table not yet created' };
   }
+  if (lookupFailed(error)) {
+    // Nobody knows whether this delegation exists or was revoked.
+    logger.error('[delegation] lookup failed:', error);
+    throw new EPError('Could not look up the delegation', 503, 'DELEGATION_LOOKUP_FAILED');
+  }
 
   if (!data) {
     return { delegation_id: delegationId, valid: false, status: 'not_found', reason: 'Delegation not found' };
@@ -259,6 +284,12 @@ export async function verifyDelegation(
     // Auto-expire
     await supabase.from('delegations').update({ status: 'expired' }).eq('delegation_id', delegationId);
     return { ...data, status: 'expired', valid: false, reason: 'Delegation has expired' };
+  }
+
+  // Some lookups read a UUID as a row ID, so no principal ID may have that form.
+  // Registration refuses it; a delegation stored before that rule is refused here.
+  if (ROW_ID_FORM.test(data.principal_id)) {
+    return { ...data, valid: false, reason: 'The principal ID of the delegation has the form of a UUID' };
   }
 
   const result = { ...data, valid: true };
