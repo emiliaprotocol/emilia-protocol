@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-31T00:32:22.086Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "0e7e5114ae5e545bbc1ecd78520b1f2241d4e02e375c49bd29177e82b540cc11",
+    "input_digest_sha256": "ee36d77568d4df9e0fd853de28c5c7abbdd32637c1be9386e7094fe7def23674",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -22,7 +22,7 @@
       },
       {
         "path": "lib/proof-stats.json",
-        "sha256": "d2ffc3b56ba02bcf1729a816fcc25e640eb4bc44c2ce345c0d1ebf6ee17617d2",
+        "sha256": "eef42a4058a3c749d9ef20092f4363cff7ae3bae38aa50f0fec4f671ff18e9c5",
         "bytes": 4299
       },
       {
@@ -42,7 +42,7 @@
       },
       {
         "path": "security/security-case.json",
-        "sha256": "a3c0cbabbe9174d0ab45925bdc56310e2e670c450ab7fc6dedd57d8fbc35bace",
+        "sha256": "0e8749b41bb4e563b735ff04a4d99cf359c48ce6fbc721f49c2c4a95f036f06b",
         "bytes": 391520
       },
       {
@@ -471,7 +471,7 @@
       "status": "passed",
       "claims": 35,
       "evidence_files": 264,
-      "evidence_bundle_sha256": "a0204d495330fc2da83b63a1095540cd2531db2bad1bca47dff63125b56100b7"
+      "evidence_bundle_sha256": "9abcb1f36fd10d1cac4455c942569047430e5c19f26aa443d6b35f847a463311"
     },
     "caid": {
       "core_vectors": 616,
