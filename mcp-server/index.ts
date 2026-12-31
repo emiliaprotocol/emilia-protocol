@@ -1825,7 +1825,7 @@ function formatEvaluation(data) {
 // Server
 // =============================================================================
 
-export const MCP_SERVER_VERSION = '2.1.5';
+export const MCP_SERVER_VERSION = '2.2.0';
 
 const server = new Server(
   { name: 'emilia-protocol', version: MCP_SERVER_VERSION },
