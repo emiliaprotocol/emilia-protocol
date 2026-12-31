@@ -16,8 +16,8 @@ describe('public runtime release pins', () => {
       ...source.matchAll(/@emilia-protocol\/fire-drill@(\d+\.\d+\.\d+)/g),
     ].map((match) => match[1]);
 
-    expect(versions(action)).toEqual(['0.5.2']);
-    expect(versions(documentation)).toEqual(['0.5.2']);
+    expect(versions(action)).toEqual(['0.5.3']);
+    expect(versions(documentation)).toEqual(['0.5.3']);
   });
 
   it('runs the demo receipt through current repository-local verifier source', () => {
