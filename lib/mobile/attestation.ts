@@ -6,6 +6,7 @@ import { importPKCS8, SignJWT } from 'jose';
 import { verifyAssertion, verifyAttestation } from 'node-app-attest';
 import { verifyRegistrationResponse } from '@simplewebauthn/server';
 import { canonicalize } from '@/packages/verify/index.js';
+import { encodeCborSync } from '@/lib/cbor-encode.js';
 import { coseToSpkiP256 } from '@/lib/webauthn.js';
 import { assertSameOriginWebAuthnResponse } from '@/lib/webauthn-client-data.js';
 import {
@@ -21,6 +22,17 @@ const APPLE_BUNDLE_VERSION = 'apple_bundle_version_01';
 function cborRecord(value: any): any {
   if (value instanceof Map) return Object.fromEntries(value);
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+// node-app-attest decodes with cbor2 and this module with cbor, and the two can
+// read different fields out of the same bytes: a tagged key is a second key to
+// cbor and, to cbor2, the same key again, which wins. So an App Attest object
+// must be a map with text keys only, and the library is given a new encoding of
+// exactly the values checked here.
+function textKeyedMap(value: any): any {
+  return value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
+    ? value
+    : null;
 }
 
 function decodeOne(bytes: Buffer): any {
@@ -84,8 +96,9 @@ export function inspectAppleAppAttestation(attestation: any, {
   clock = Date.now,
   certificateFactory = (raw: any) => new X509Certificate(raw),
 }: any = {}): any {
-  const decoded = cborRecord(decodeOne(attestation).value);
-  const certificates = decoded?.attStmt?.x5c;
+  const decoded = textKeyedMap(decodeOne(attestation).value);
+  const statement = textKeyedMap(decoded?.attStmt);
+  const certificates = statement?.x5c;
   if (decoded?.fmt !== 'apple-appattest' || !Buffer.isBuffer(decoded.authData)
       || !Array.isArray(certificates) || certificates.length !== 2
       || certificates.some((certificate) => !Buffer.isBuffer(certificate))) {
@@ -104,15 +117,31 @@ export function inspectAppleAppAttestation(attestation: any, {
       || !['prime256v1', 'P-256'].includes((leaf.publicKey?.asymmetricKeyDetails?.namedCurve as string) || '')) {
     throw new Error('App Attest certificate profile is invalid');
   }
-  return { authenticatorData: decoded.authData };
+  return {
+    authenticatorData: decoded.authData,
+    verifiableAttestation: encodeCborSync({
+      fmt: decoded.fmt,
+      attStmt: {
+        x5c: certificates,
+        receipt: Buffer.isBuffer(statement.receipt) ? statement.receipt : null,
+      },
+      authData: decoded.authData,
+    }),
+  };
 }
 
 export function inspectAppleAppAssertion(assertion: any): any {
-  const decoded = cborRecord(decodeOne(assertion).value);
+  const decoded = textKeyedMap(decodeOne(assertion).value);
   if (!Buffer.isBuffer(decoded?.signature) || !Buffer.isBuffer(decoded?.authenticatorData)) {
     throw new Error('App Attest assertion is malformed');
   }
-  return { authenticatorData: decoded.authenticatorData };
+  return {
+    authenticatorData: decoded.authenticatorData,
+    verifiableAssertion: encodeCborSync({
+      signature: decoded.signature,
+      authenticatorData: decoded.authenticatorData,
+    }),
+  };
 }
 
 function serviceAccountFromEnvironment(value: any): any {
@@ -279,7 +308,7 @@ export function createPlatformEnrollmentVerifier({
       const signals = verifyAppleRuntimeSignals(inspected.authenticatorData, config);
       if (!signals.valid) return { valid: false };
       const result = verifyAttestation({
-        attestation: attestationBytes,
+        attestation: inspected.verifiableAttestation,
         challenge: Buffer.from(canonicalize(input.expected_binding), 'utf8'),
         keyId: input.expected_attestation_key_id,
         bundleIdentifier: config.iosBundleId,
@@ -374,15 +403,15 @@ export function createProductionAttestationVerifier({
       environment: config.appleEnvironment,
       counterStore,
       verifyAssertion: (async ({ assertionObject, expectedBinding, clientDataHash, keyId, environment }: any): Promise<any> => {
+        const inspected = inspectAppleAssertion(assertionObject);
         const result = verifyAssertion({
-          assertion: assertionObject,
+          assertion: inspected.verifiableAssertion,
           payload: Buffer.from(canonicalize(expectedBinding), 'utf8'),
           publicKey: enrolled.platform_public_key,
           bundleIdentifier: config.iosBundleId,
           teamIdentifier: config.appleTeamId,
           signCount: 0,
         });
-        const inspected = inspectAppleAssertion(assertionObject);
         const signals = verifyAppleRuntimeSignals(inspected.authenticatorData, config);
         if (!signals.valid) throw new Error('App Attest runtime signals do not satisfy the mobile profile');
         return {

@@ -230,7 +230,7 @@
     "mcp-handler": "^2.6.0",
     "motion": "15.0.3",
     "next": "^16.5.3",
-    "node-app-attest": "1.0.1",
+    "node-app-attest": "2.2.0",
     "pdf-parse": "^2.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -197,7 +197,10 @@ describe('mobile production attestation adapters', () => {
     const verify = createPlatformEnrollmentVerifier({
       config,
       playDecoder: async () => ({}),
-      inspectAppleAttestation: () => ({ authenticatorData: appleAuthenticatorData() }),
+      inspectAppleAttestation: () => ({
+        authenticatorData: appleAuthenticatorData(),
+        verifiableAttestation: Buffer.from('re-encoded-attestation'),
+      }),
     });
     const expectedBinding = { '@version': 'EP-MOBILE-ENROLLMENT-CHALLENGE-v1', challenge: 'abc' };
     const result = await verify({
@@ -212,6 +215,7 @@ describe('mobile production attestation adapters', () => {
     expect(result.valid).toBe(true);
     expect(result.platform_public_key).toContain('BEGIN PUBLIC KEY');
     expect(mocks.verifyAttestation).toHaveBeenCalledWith(expect.objectContaining({
+      attestation: Buffer.from('re-encoded-attestation'),
       keyId: 'apple+/=',
       bundleIdentifier: config.iosBundleId,
       teamIdentifier: config.appleTeamId,
@@ -252,7 +256,10 @@ describe('mobile production attestation adapters', () => {
       directory,
       counterStore,
       playDecoder: async () => ({}),
-      inspectAppleAssertion: () => ({ authenticatorData: appleAuthenticatorData() }),
+      inspectAppleAssertion: () => ({
+        authenticatorData: appleAuthenticatorData(),
+        verifiableAssertion: Buffer.from('re-encoded-assertion'),
+      }),
     });
     const result = await verifier({
       platform: 'ios',
@@ -267,6 +274,7 @@ describe('mobile production attestation adapters', () => {
     expect(result.assertion_counter).toBe(7);
     expect(counterStore.advance).toHaveBeenCalledWith('apple-key', 7);
     expect(mocks.verifyAssertion).toHaveBeenCalledWith(expect.objectContaining({
+      assertion: Buffer.from('re-encoded-assertion'),
       bundleIdentifier: config.iosBundleId,
       teamIdentifier: config.appleTeamId,
       signCount: 0,
