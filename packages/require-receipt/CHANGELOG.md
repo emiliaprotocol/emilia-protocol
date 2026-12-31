@@ -3,11 +3,11 @@
 
 All notable changes to `@emilia-protocol/require-receipt` are documented here.
 
-## Unreleased
+## 0.10.0 (2026-12-31)
 
 ### Breaking: `allow_with_signoff` needs its approval
 
-This changes a default, so the next release is 0.10.0. Packages that depend on
+This changes a default, so this release is 0.10.0. Packages that depend on
 `^0.9.1` do not move to it on their own.
 
 - `verifyEmiliaReceipt`, `requireEmiliaReceipt` and `makeReceiptGate` accepted a
@@ -42,8 +42,8 @@ This changes a default, so the next release is 0.10.0. Packages that depend on
   carries something other than the base64 receipt, return the signed payload you
   verified as `payload`; without one the answer is `malformed_receipt`.
 - The single-file gate (`dist/emilia-gate.mjs`) carries the same rule. Projects that
-  copy the file from `main` get it with their next download, before a new version is
-  published; the header of the file says so.
+  copied the file from `main` got it before this version was published; the header of
+  the file says so.
 - Adds `recordedApprovalRefusal`, the shared check, for custom verifiers. It is
   also exported from `./edge`.
 
