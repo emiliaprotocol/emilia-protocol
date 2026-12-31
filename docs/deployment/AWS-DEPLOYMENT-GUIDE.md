@@ -58,7 +58,7 @@ This guide describes how EP Core would run on AWS services as a second federatio
 
 - AWS account with CloudFormation access
 - AWS CLI v2 configured (`aws configure`)
-- Node.js >= 20
+- Node.js >= 24
 - EP source code (`git clone https://github.com/emiliaprotocol/emilia-protocol`)
 
 ---

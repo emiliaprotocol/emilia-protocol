@@ -66,7 +66,7 @@ external synthetics for connector reachability.
 
 ## Build the image
 
-The Dockerfile uses a versioned, digest-pinned multi-platform Node 22 base,
+The Dockerfile uses a versioned, digest-pinned multi-platform Node 24 base,
 runs as UID/GID `10001`, and writes only to `/tmp` when the runtime supplies
 that mount. The final serving image removes npm, npx, Corepack, and Yarn; it
 includes only the runtime `pg` dependency needed by the built-in Postgres

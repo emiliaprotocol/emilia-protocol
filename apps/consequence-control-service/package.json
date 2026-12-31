@@ -5,7 +5,7 @@
   "description": "Authenticated HTTP custody for Proposal-to-Effect execution and reconciliation.",
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "exports": {
     ".": "./src/runtime.js",

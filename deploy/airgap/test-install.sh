@@ -12,7 +12,7 @@
 # new passwords into force, and that verify.sh notices a way out. CI runs this in the
 # docker-build job.
 #
-# Needs Docker, Node.js (22.18 or newer, for a .ts file), `npm ci` and jq. Uses its
+# Needs Docker, Node.js 24 or newer, `npm ci` and jq. Uses its
 # own project, network and volume, and removes them at the end.
 #
 # Usage:  deploy/airgap/test-install.sh [bundle.tar.gz]     (default: build one)

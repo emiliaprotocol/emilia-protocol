@@ -49,7 +49,7 @@ images). Verify the checksum, then transfer the tarball to the isolated host.
 
 ## Install (isolated host)
 
-Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js 20 or newer.
+Needs Linux, Docker Engine with Compose v2, `curl`, and Node.js 24 or newer.
 
 These commands are for a new install. To install a newer bundle over one that runs,
 see **Upgrade** under [Later](#later).

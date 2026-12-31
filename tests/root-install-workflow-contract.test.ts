@@ -87,23 +87,25 @@ describe('root installation workflow toolchain', () => {
     }
   });
 
-  it('keeps mobile portable checks and Expo execution on their supported Node 20.19.5 runtime', () => {
+  it('keeps the published mobile package on Node 20.19.5 and runs Expo on the repository Node', () => {
     const workflow = readWorkflow('mobile-apps.yml');
+    const repositoryNode = readFileSync('.nvmrc', 'utf8').trim();
     const runtimeChecks = [
-      ['protocol-and-server', 'Run server-side mobile conformance'],
-      ['secure-app', 'Validate Expo dependency compatibility'],
-      ['secure-app', 'Export deterministic iOS and Android bundles'],
-      ['secure-app-ios-native', 'Generate disposable iOS native project'],
-      ['secure-app-android-native', 'Generate disposable Android native project'],
+      ['protocol-and-server', 'Run server-side mobile conformance', '20.19.5'],
+      ['protocol-and-server', 'Run mobile package hostility suite', '20.19.5'],
+      ['secure-app', 'Validate Expo dependency compatibility', repositoryNode],
+      ['secure-app', 'Export deterministic iOS and Android bundles', repositoryNode],
+      ['secure-app-ios-native', 'Generate disposable iOS native project', repositoryNode],
+      ['secure-app-android-native', 'Generate disposable Android native project', repositoryNode],
     ];
-    for (const [jobName, stepName] of runtimeChecks) {
+    for (const [jobName, stepName, expectedNode] of runtimeChecks) {
       let nodeVersion: unknown;
       let found = false;
       for (const step of workflow.jobs[jobName].steps ?? []) {
         if (step.uses?.startsWith('actions/setup-node@')) nodeVersion = step.with?.['node-version'];
         if (step.name !== stepName) continue;
         found = true;
-        expect(String(nodeVersion), stepName).toBe('20.19.5');
+        expect(String(nodeVersion), stepName).toBe(expectedNode);
       }
       expect(found, stepName).toBe(true);
     }
