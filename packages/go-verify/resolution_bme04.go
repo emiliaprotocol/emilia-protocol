@@ -1,3 +1,5 @@
+//go:build bme04
+
 // SPDX-License-Identifier: Apache-2.0
 // Experimental, explicitly admitted BME-04 resolution evidence. v1 is unchanged.
 package emiliaverify
