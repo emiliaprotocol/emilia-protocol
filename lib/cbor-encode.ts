@@ -4,10 +4,10 @@ import cbor from 'cbor';
 /**
  * Encode a complete CBOR item synchronously by draining the Encoder stream.
  *
- * cbor@10's static encode helpers can read the piped stream before every chunk
- * has arrived on Node 26, returning only the initial type byte. The Encoder
- * itself still emits every chunk synchronously for finite in-memory values, so
- * collecting its data events preserves the existing synchronous verifier API.
+ * cbor 10's static encode helpers could read the piped stream before every
+ * chunk had arrived on Node 26, returning only the initial type byte. cbor 11
+ * reads all of them. The Encoder emits every chunk synchronously for finite
+ * in-memory values, and collecting its data events does not depend on either.
  */
 export function encodeCborSync(
   value: any,

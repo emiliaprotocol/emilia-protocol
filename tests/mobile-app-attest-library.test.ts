@@ -136,6 +136,20 @@ describe('App Attest assertions through node-app-attest', () => {
     expect(advance).not.toHaveBeenCalled();
   });
 
+  // RFC 8746 typed-array tags around a byte string. cbor 11 handles them on a
+  // copy; cbor 10 byte-swapped a bad-length one inside the caller's buffer.
+  it.each([
+    ['a byte array tag', Buffer.from([0xd8, 0x40])],
+    ['a 16-bit array tag of odd length', Buffer.from([0xd8, 0x41])],
+  ])('refuses %s where bytes are required, leaving the input as it was', (_label, tag) => {
+    const data = authenticatorData();
+    const bytes = mapOf(['signature', sign(data)], ['authenticatorData', Buffer.alloc(0)]);
+    const tagged = Buffer.concat([bytes.subarray(0, -1), tag, encodeCborSync(data)]);
+    const given = Buffer.from(tagged);
+    expect(() => inspectAppleAppAssertion(given)).toThrow('malformed');
+    expect(given.equals(tagged)).toBe(true);
+  });
+
   it('refuses unsigned runtime signals beside the signed authenticator data', async () => {
     const bytes = mapOf(
       ['signature', sign(signed)],

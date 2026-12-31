@@ -222,7 +222,7 @@
     "@simplewebauthn/server": "^14.2.1",
     "@supabase/supabase-js": "^2.120.1",
     "@xmldom/xmldom": "0.9.12",
-    "cbor": "10.0.12",
+    "cbor": "11.0.1",
     "cbor-x": "^1.6.9",
     "jose": "^6.3.1",
     "lucide-react": "^1.94.0",
