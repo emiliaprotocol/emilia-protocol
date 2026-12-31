@@ -5732,7 +5732,7 @@
           "contains": [
             "EP-GO-MODULE-RELEASE-v1",
             "github.com/emiliaprotocol/emilia-protocol/packages/go-verify/v2",
-            "packages/go-verify/v2.5.0"
+            "packages/go-verify/v2.5.1"
           ]
         },
         {

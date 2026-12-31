@@ -3,7 +3,7 @@
   "evidence_snapshot_at": "2026-12-31T00:32:22.086Z",
   "provenance": {
     "generator": "scripts/generate-llm-context.mts",
-    "input_digest_sha256": "f752cfe25e9eac414a8f214bb9c31a72f2927d913ddd53198f6572ee1a6496e0",
+    "input_digest_sha256": "d77f7c3f4298f740c8e448ad9c86ae9f6639b40768eed21d96ccab8a68324543",
     "generated_from": [
       {
         "path": "public/ietf-references.json",
@@ -37,12 +37,12 @@
       },
       {
         "path": "security/claims.v1.json",
-        "sha256": "dda01066c16bba3bb81a8722ed15ed6032f54201ee15dea3aa694aff60eea074",
+        "sha256": "da4f6d8713bdd4bc63cae82765370df5bb0039b1d38149735b6c4ef576f02a10",
         "bytes": 254274
       },
       {
         "path": "security/security-case.json",
-        "sha256": "e87b281e1f34e28927445ffa68e95f890819678e3bb2b02d6bd037dec7b23639",
+        "sha256": "3c2a86c92272420078f6653da094662aaa2e60577cb15da27f89a2e5cb2be276",
         "bytes": 391520
       },
       {
