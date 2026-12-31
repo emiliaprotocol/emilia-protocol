@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-31)
 
 - `createDelegation()` refuses a `maxValueUsd` that is `NaN` or infinite, with an `EPError`
   of code `invalid_max_value_usd`, and sends nothing. JSON writes such a number as
@@ -21,9 +21,6 @@
 - Type `audience` in the answer that creates a receipt and in its evidence: for
   whom the receipt is, `ep:org:<organization id>:<environment>`. Set the same value
   as `audience` in the verifier or gate that accepts your receipts.
-
-## 0.11.2
-
 - Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
   and `fetch` drops the `Authorization` header when a redirect changes host, so
   authenticated calls arrived without the API key. If you set `baseUrl` or

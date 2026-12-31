@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## 0.2.9
+## 0.2.9 (2026-12-31)
 
 - Default to `https://www.emiliaprotocol.ai`. The bare domain redirects there,
   and the CLI refuses redirects, so hosted commands failed with "API request
