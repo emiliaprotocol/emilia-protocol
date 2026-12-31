@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-31)
+
+### Dependencies
+
+- Require `emilia-verify>=2.10.0`, which refuses documents that earlier releases
+  accepted. Publish it first.
 
 ### Breaking: `allow_with_signoff` needs its approval
 
-This changes a default, so the next release is 0.4.0. `emilia-smolagents` depends
+This changes a default, so this release is 0.4.0. `emilia-smolagents` 0.1.1 depends
 on `<0.4` and does not move to it on its own.
 
 - The gate accepted a receipt that says `allow_with_signoff` on the issuer's word,

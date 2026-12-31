@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 2.10.0 (2026-12-31)
 
 ### Not in this package
 

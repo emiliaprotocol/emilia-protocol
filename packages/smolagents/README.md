@@ -49,7 +49,7 @@ Use an isolated Python 3.10+ environment:
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install emilia-smolagents==0.1.1
+python -m pip install emilia-smolagents==0.2.0
 ```
 
 ### Install from this checkout
@@ -109,7 +109,7 @@ package `@emilia-protocol/require-receipt` instead: without `target`, with the f
 the approval as `requiredFields` and the whole action as `observedAction`
 ([example](https://github.com/emiliaprotocol/emilia-protocol/blob/main/packages/require-receipt/README.md#run-a-payment-on-a-hosted-approval)).
 
-### Breaking after 0.1.1: `allow_with_signoff` needs its approval
+### Breaking in 0.2.0: `allow_with_signoff` needs its approval
 
 `allow_with_signoff` says that a person has to sign off, not that they did. The tool runs on
 such a receipt only when the signed payload records that the approval was given:
