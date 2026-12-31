@@ -1,6 +1,6 @@
 // Cross-check of EP-RECEIPT-v1 vectors with AMEP's independently written checker.
-// The checker (checkReceipt from AMEP's EP profile) is fetched by the workflow at a pinned commit and
-// SHA-256, and passed here by path. It was written from the vectors and EP's verifier README, not EP's code.
+// The checker (checkReceipt from AMEP's EP profile) is vendored as ep.mjs beside this file, pinned by
+// commit and SHA-256 (SOURCE.md), and passed here by path. It was written from the vectors and EP's verifier README, not EP's code.
 // Usage: node conformance/amep-crosscheck/run.mjs <path-to-ep.mjs>
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
