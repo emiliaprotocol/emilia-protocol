@@ -5,7 +5,7 @@
 // requires relying-party-owned policy and bounded, unambiguous inputs.
 import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { canonicalize } from '../packages/verify/index.js';
 import { verifyAuthorizationChain } from '../packages/verify/evidence-chain.js';
@@ -192,8 +192,8 @@ describe('EP-AEC safety-critical acceptance contract', () => {
     expect(unpaired.allow).toBe(false);
   });
 
-  it('never throws for arbitrary parsed-JSON-shaped input', () => {
-    fc.assert(fc.property(fc.jsonValue(), (value) => {
+  it('never throws for arbitrary parsed-JSON-shaped input', async () => {
+    await fc.assert(fc.property(fc.jsonValue(), (value) => {
       expect(() => verifyAuthorizationChain(value, {
         requirement: 'policy_decision', expectedActionDigest: digest,
       })).not.toThrow();

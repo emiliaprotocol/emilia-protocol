@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { canonicalAmount, canonicalize, canonicalizeFinite, isCanonicalizable, withDecimalStrings } from '@/lib/canonical-json';
 import {
@@ -98,7 +98,7 @@ describe('canonicalAmount', () => {
     expect(canonicalAmount(JSON.parse('82000.00'))).toBe(82000);
   });
 
-  it('gives any other amount of up to 15 digits and 6 decimals exactly as it was written', () => {
+  it('gives any other amount of up to 15 digits and 6 decimals exactly as it was written', async () => {
     const written = fc.integer({ min: 1, max: 6 }).chain((decimals) => fc.record({
       sign: fc.constantFrom('', '-'),
       whole: fc.integer({ min: 0, max: 10 ** (15 - decimals) - 1 }),
@@ -106,7 +106,7 @@ describe('canonicalAmount', () => {
       rest: fc.integer({ min: 0, max: 10 ** (decimals - 1) - 1 }).map((n) => String(n).padStart(decimals, '0').slice(1)),
       last: fc.integer({ min: 1, max: 9 }),
     }));
-    fc.assert(fc.property(written, ({ sign, whole, rest, last }) => {
+    await fc.assert(fc.property(written, ({ sign, whole, rest, last }) => {
       const amount = `${sign}${whole}.${rest}${last}`;
       expect(canonicalAmount(JSON.parse(amount))).toBe(amount);
     }), { numRuns: 5_000 });
@@ -129,8 +129,8 @@ describe('withDecimalStrings', () => {
     expect([129.99, 'text', null, false, 7].map(withDecimalStrings)).toEqual(['129.99', 'text', null, false, 7]);
   });
 
-  it('gives back the same bytes for any JSON without decimals', () => {
-    fc.assert(fc.property(fc.jsonValue({ depthSize: 'small' }), (value) => {
+  it('gives back the same bytes for any JSON without decimals', async () => {
+    await fc.assert(fc.property(fc.jsonValue({ depthSize: 'small' }), (value) => {
       const whole = JSON.parse(JSON.stringify(value), (_name, member) => (typeof member === 'number' ? Math.trunc(member % 1e15) : member));
       expect(canonicalize(withDecimalStrings(whole))).toBe(canonicalize(whole));
     }), { numRuns: 1_000 });
