@@ -1,7 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 2.10.0 (2026-12-31)
+
+### Not in this package
+
+- The experimental `EP-RESOLUTION-BME04-v1` verifier is in the source tree but not
+  in the wheel or the source distribution. Releasing it means removing the two
+  `exclude` lines in `pyproject.toml`.
 
 ### Fixed
 

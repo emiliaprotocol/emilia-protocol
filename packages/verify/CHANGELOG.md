@@ -3,7 +3,7 @@
 All notable changes to `@emilia-protocol/verify` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 9.0.0 (2026-12-31)
 
 - The experimental `EP-RESOLUTION-BME04-v1` verifier is in the source tree but
   not in the package. Releasing it means adding its `./resolution-bme04` export

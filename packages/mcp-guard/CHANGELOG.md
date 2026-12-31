@@ -3,7 +3,10 @@
 
 All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
-## Unreleased
+## 0.8.0 (2026-12-31)
+
+- The peer dependency `@emilia-protocol/require-receipt` is now `^0.10.0`. Publish
+  it first, and install it when you update.
 
 ### A tool that failed is not reported as done
 
@@ -14,8 +17,8 @@ All notable changes to `@emilia-protocol/mcp-guard` are documented here.
 
 ### Breaking: `allow_with_signoff` needs its approval below Class A
 
-This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first, then
-raise the peer dependency (`^0.9.1` does not reach it).
+This version needs `@emilia-protocol/require-receipt` 0.10.0, and its peer dependency
+says so (`^0.9.1` does not reach it).
 
 - `demandReceipt`, and a tool that sets its tier to `software`, refuse a receipt
   that says `allow_with_signoff` and records no approval
@@ -28,8 +31,7 @@ raise the peer dependency (`^0.9.1` does not reach it).
 
 ### Breaking: a receipt that names an audience counts only for that audience
 
-Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
-change.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
 
 - `verifyOpts` of `withMcpGuard` and `demandReceipt` takes the option `audience`: the value, or a list of the values, that name
   you in receipts. A receipt that says for whom it is, in its signed member `audience`,

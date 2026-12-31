@@ -4,12 +4,18 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.31.0 (2026-12-31)
+
+### Dependencies
+
+- Pin `@emilia-protocol/require-receipt` 0.10.0 and `@emilia-protocol/verify` 9.0.0.
+  Publish both first. Each refuses documents and options that the version pinned
+  before accepted: read "What to change" in their changelogs too.
 
 ### Breaking: `allow_with_signoff` needs its approval at the software tier
 
-Takes effect with `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
-then move this package's pin to it.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0, which this version
+pins.
 
 - A software-tier action accepted a receipt that says `allow_with_signoff` on the
   issuer's word. The receipt must now record that the approval was given, or
@@ -32,8 +38,8 @@ then move this package's pin to it.
 
 ### Breaking: a receipt that names an audience runs an action only for that audience
 
-Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
-change. Publish that first, then move this package's pin to it.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0, which this version
+pins.
 
 - `createGate` and `createTrustedActionFirewall` take the option `audience`: the value, or
   a list of the values, that name you in receipts. A receipt that says for whom it is, in
@@ -149,8 +155,8 @@ change. Publish that first, then move this package's pin to it.
   asked about each of them, so one approval in a second receipt is refused.
 - What to change: `isConsumed` looks up the whole key it is given, and the caller
   reserves all `consumption_keys` in one atomic step before the action; see
-  `docs/EP-RELIANCE-KERNEL-SPEC.md`. This needs the `@emilia-protocol/verify`
-  release that carries the same change.
+  `docs/EP-RELIANCE-KERNEL-SPEC.md`. This needs `@emilia-protocol/verify` 9.0.0,
+  which this version pins.
 
 ### Security: every member of a quorum must be an approval
 

@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
+
+- Depend on `@emilia-protocol/require-receipt` `^0.10.0`. Publish it first.
 
 ### Breaking: a receipt that names an audience counts only for that audience
 
-Takes effect with the `@emilia-protocol/require-receipt` release that carries the same
-change.
+Takes effect with `@emilia-protocol/require-receipt` 0.10.0.
 
 - `createLangGraphApprovalAdapter` takes the option `audience`: the value, or a list of the values, that name
   you in receipts. A receipt that says for whom it is, in its signed member `audience`,
@@ -22,8 +23,8 @@ change.
 
 ### Breaking: `allow_with_signoff` needs its approval
 
-This version needs `@emilia-protocol/require-receipt` 0.10.0. Publish that first,
-then raise the dependency (`^0.9.1` does not reach it).
+This version needs `@emilia-protocol/require-receipt` 0.10.0, and depends on it
+(`^0.9.1` does not reach it).
 
 - `allow_with_signoff` says that a person has to sign off, not that they did. A
   receipt that says so resumes the action only when it records that the approval was given

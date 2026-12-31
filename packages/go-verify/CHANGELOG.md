@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.5.1 (2026-12-31)
+
+The experimental BME-04 resolution verifier is built only with `-tags bme04`;
+it is not part of this release's API.
 
 ### Fixed
 

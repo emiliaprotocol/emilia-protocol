@@ -3,6 +3,12 @@
 
 All notable changes to `@emilia-protocol/mobile` are documented here.
 
+## 0.4.2 (2026-12-31)
+
+- Pin `@emilia-protocol/verify` 9.0.0. Publish it first. It refuses documents that
+  8.0.1 accepted: read "What to change" in its changelog. The code of this package
+  is unchanged.
+
 ## 0.4.1 (2026-12-30)
 
 ### Security

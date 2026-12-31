@@ -25,7 +25,7 @@ from .guard import (
     wrap_tool,
 )
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 __all__ = [
     "ACTION_TYPES",
