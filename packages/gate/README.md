@@ -20,8 +20,8 @@ Gate is not an identity provider, a replacement PDP, or proof of a provider's
 physical effect. Its prevention claim covers only configured paths the
 deployment completely mediates.
 
-Gate 0.30.3 pins `@emilia-protocol/verify@8.0.1` and
-`@emilia-protocol/require-receipt@0.9.2`. Its current action paths issue and
+Gate 0.31.0 pins `@emilia-protocol/verify@9.0.0` and
+`@emilia-protocol/require-receipt@0.10.0`. Its current action paths issue and
 accept the IANA-provisionally-registered `canactid:` scheme from CAID-05 and
 refuse the obsolete `caid:` spelling. Preserve immutable historical evidence
 with its original verifier; Gate does not translate or relabel it.
@@ -574,7 +574,7 @@ Build and download a plan at `https://www.emiliaprotocol.ai/protect`, then sign
 that exact plan locally with a customer-owned Ed25519 key:
 
 ```bash
-npx --package @emilia-protocol/gate@0.30.3 ep-protect activate plan.json \
+npx --package @emilia-protocol/gate@0.31.0 ep-protect activate plan.json \
   --private-key owner.pem \
   --tenant my-tenant \
   --gateway my-mcp-gateway \
@@ -945,15 +945,15 @@ compliance, external effect truth, program safety, or complete mediation. See
 
 ### Install the Gate Qualification v2 SQL artifact
 
-Pin the package artifact to `@emilia-protocol/gate@0.30.3` and verify the exact
+Pin the package artifact to `@emilia-protocol/gate@0.31.0` and verify the exact
 shipped migration before applying it. The SHA-256 below identifies this source
 artifact; it is not a statement that the migration is already deployed:
 
 ```bash
 GATE_SQL_PATH=node_modules/@emilia-protocol/gate/sql/gate-qualification-v2.sql
-test "$(node -p "require('./node_modules/@emilia-protocol/gate/package.json').version")" = "0.30.3"
+test "$(node -p "require('./node_modules/@emilia-protocol/gate/package.json').version")" = "0.31.0"
 printf '%s  %s\n' \
-  'e9b55e29c90cf7061bd62a8afd7c97402927e1eeb87649d4a38952a4b08df6b3' \
+  '39e6c932a9a2b02b58401c03a9c2c96cf55d39362e0f2d5753eab15fca2544fe' \
   "$GATE_SQL_PATH" | shasum -a 256 -c -
 ```
 
