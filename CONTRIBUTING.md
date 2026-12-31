@@ -41,8 +41,9 @@ npm run check:repository-boundary
 
 Use Node.js 24 for root development and tests; `.nvmrc` selects it, and the
 application, its services and their container images run on it. Published
-packages keep the Node range each of them declares, which is older for most;
-CI exercises those minimums separately. Use the
+packages keep the Node range each of them declares, which is older for most.
+CI also runs the TypeScript SDK on Node 18, and the offline verifier, the Gate
+examples, the MCP server bundle and the mobile package on Node 20. Use the
 committed npm lockfile rather than refreshing dependencies incidentally.
 
 ```bash
