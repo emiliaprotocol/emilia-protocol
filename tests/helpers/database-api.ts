@@ -16,6 +16,9 @@ const NOT_FILTERS = new Set(['select', 'order', 'limit', 'columns', 'on_conflict
  */
 export function databaseApi(client: Pick<pg.Client, 'query'>, onRefusal?: (refusal: string) => void): typeof fetch {
   const id = pg.escapeIdentifier;
+  /** A column of the table. `after_state->>signoff_id` reads a member of a JSON column. */
+  const column = (name: string): string => name.split(/(->>?)/)
+    .reduce((sql, part, i) => sql + (i === 0 ? `t.${id(part)}` : i % 2 ? part : pg.escapeLiteral(part)), '');
   const rowsOf = async (sql: string, values: unknown[] = []): Promise<any[]> => (await client.query(sql, values)).rows;
 
   /** `a,b,alias:table!foreign_key(c)`: columns, and columns of a referenced row. */
@@ -35,12 +38,12 @@ export function databaseApi(client: Pick<pg.Client, 'query'>, onRefusal?: (refus
   }
 
   function where(query: URLSearchParams, values: unknown[]): string {
-    const conditions = [...query].filter(([name]) => !NOT_FILTERS.has(name)).map(([column, filter]) => {
+    const conditions = [...query].filter(([name]) => !NOT_FILTERS.has(name)).map(([name, filter]) => {
       const [, operator, value] = /^(\w+)\.(.*)$/s.exec(filter) ?? [];
-      if (COMPARISONS[operator]) return `t.${id(column)} ${COMPARISONS[operator]} $${values.push(value)}`;
-      if (operator === 'in') return `t.${id(column)} = ANY($${values.push(value.slice(1, -1).split(','))})`;
-      if (operator === 'is' && value === 'null') return `t.${id(column)} IS NULL`;
-      throw new Error(`filter not supported here: ${column}=${filter}`);
+      if (COMPARISONS[operator]) return `${column(name)} ${COMPARISONS[operator]} $${values.push(value)}`;
+      if (operator === 'in') return `${column(name)} = ANY($${values.push(value.slice(1, -1).split(','))})`;
+      if (operator === 'is' && value === 'null') return `${column(name)} IS NULL`;
+      throw new Error(`filter not supported here: ${name}=${filter}`);
     });
     return conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   }
@@ -54,22 +57,31 @@ export function databaseApi(client: Pick<pg.Client, 'query'>, onRefusal?: (refus
     return set ? rows.map((row) => row.json) : rows[0].json;
   }
 
+  const primaryKey = async (name: string): Promise<string[]> => (await rowsOf(`
+    SELECT attname FROM pg_catalog.pg_index JOIN pg_catalog.pg_attribute ON attrelid = indrelid AND attnum = ANY(indkey)
+     WHERE indrelid = $1::regclass AND indisprimary`, [`public.${name}`])).map((row) => row.attname);
+
   async function table(method: string, name: string, query: URLSearchParams, body: any, wants: string): Promise<any[]> {
     const from = `public.${id(name)}`;
     const values: unknown[] = [];
     let source = '';
     if (method === 'GET' || method === 'HEAD') {
       const order = query.get('order')?.split(',').map((term) => term.split('.'))
-        .map(([column, direction]) => `t.${id(column)} ${direction === 'desc' ? 'DESC' : 'ASC'}`).join(', ');
+        .map(([name, direction]) => `${column(name)} ${direction === 'desc' ? 'DESC' : 'ASC'}`).join(', ');
       source = `SELECT * FROM ${from} t${where(query, values)}${order ? ` ORDER BY ${order}` : ''}`
         + (query.has('limit') ? ` LIMIT ${Number(query.get('limit'))}` : '');
     } else {
-      values.push(JSON.stringify(body));
-      const names = Object.keys(body).map(id);
+      // One row, or several in one statement: one that is refused stores none of them.
+      const sent = [body].flat();
+      values.push(JSON.stringify(method === 'POST' ? sent : body));
+      const names = Object.keys(sent[0]).map(id);
       if (method === 'POST') {
-        const unlessStored = wants.includes('resolution=ignore-duplicates') ? ` ON CONFLICT (${id(query.get('on_conflict')!)}) DO NOTHING` : '';
+        // An upsert names what makes two rows the same row, or means the primary key.
+        const resolution = /resolution=(merge|ignore)-duplicates/.exec(wants)?.[1];
+        const same = resolution && (query.get('on_conflict')?.split(',') ?? await primaryKey(name)).map((part) => id(part)).join(', ');
+        const then = resolution === 'merge' ? `DO UPDATE SET ${names.map((part) => `${part} = EXCLUDED.${part}`).join(', ')}` : 'DO NOTHING';
         source = `INSERT INTO ${from} (${names.join(', ')}) SELECT ${names.join(', ')}
-          FROM json_populate_record(NULL::${from}, $1::json)${unlessStored} RETURNING *`;
+          FROM json_populate_recordset(NULL::${from}, $1::json)${same ? ` ON CONFLICT (${same}) ${then}` : ''} RETURNING *`;
       } else if (method === 'PATCH') {
         source = `UPDATE ${from} t SET ${names.map((column) => `${column} = new.${column}`).join(', ')}
           FROM json_populate_record(NULL::${from}, $1::json) new${where(query, values)} RETURNING t.*`;

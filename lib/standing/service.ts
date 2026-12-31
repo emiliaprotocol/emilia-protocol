@@ -84,6 +84,19 @@ export async function call<T = any>(name: string, args: Record<string, unknown>)
   if (error.code === 'P0001' && Object.hasOwn(REFUSALS, error.message)) throw new Refusal(error.message);
   throw error;
 }
+/**
+ * Calls a function that a pending migration adds. Until that migration is
+ * applied the Data API does not know the function (PGRST202), and `otherwise`
+ * does the work as before. So the service runs before the migration and after it.
+ */
+export async function callIfThere<T = any>(name: string, args: Record<string, unknown>, otherwise: () => Promise<T>): Promise<T> {
+  try {
+    return await call<T>(name, args);
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code !== 'PGRST202') throw error;
+    return otherwise();
+  }
+}
 export async function read<T = any>(query: PromiseLike<{ data: any; error: any }>): Promise<T> {
   const { data, error } = await query;
   if (error) throw error;

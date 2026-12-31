@@ -80,7 +80,7 @@ export async function loadSignoffForSigning(supabase, signoffId) {
   };
 }
 
-/** Load an approver's active (non-revoked, in-validity-window) credentials. */
+/** Load an approver's active (Class A, non-revoked, in-validity-window) credentials. */
 export async function loadApproverCredentials(supabase, approverId, organizationId: string | null = null) {
   // A directory-anchored credential is stored under the NORMALIZED approver_id
   // (see lib/scim/directory-anchor.js); an operator-attested pilot id is stored
@@ -95,8 +95,9 @@ export async function loadApproverCredentials(supabase, approverId, organization
   const candidateIds = [...new Set([approverId, normalized])];
   let query = supabase
     .from('approver_credentials')
-    .select('credential_id, public_key_cose, public_key_spki, sign_count, transports, approver_id, approver_name, enrollment_basis, valid_from, valid_to, organization_id')
+    .select('credential_id, public_key_cose, public_key_spki, sign_count, transports, approver_id, approver_name, enrollment_basis, valid_from, valid_to, organization_id, attested_by, created_at')
     .in('approver_id', candidateIds)
+    .eq('key_class', 'A')
     .is('revoked_at', null);
   if (organizationId) query = query.eq('organization_id', organizationId);
   const { data, error } = await query;
@@ -105,16 +106,18 @@ export async function loadApproverCredentials(supabase, approverId, organization
     return { error: epProblem(500, 'internal_error', 'Failed to load approver credentials') };
   }
   const now = new Date();
-  const active = (data || []).filter((c) => {
+  const current = (data || []).filter((c) => {
     // Exact match is always valid. The normalized alias is honored ONLY for a
     // directory credential (stored normalized by design); an operator-attested
     // credential whose raw id merely case-folds to the target is rejected.
     const idMatches = c.approver_id === approverId
       || (c.enrollment_basis === 'directory' && c.approver_id === normalized);
-    if (!idMatches) return false;
-    const starts = c.valid_from ? new Date(c.valid_from) : null;
-    const ends = c.valid_to ? new Date(c.valid_to) : null;
-    return (!starts || starts <= now) && (!ends || ends > now);
+    return idMatches && (!c.valid_to || new Date(c.valid_to) > now);
   });
-  return { credentials: active };
+  const active = current.filter((c) => !c.valid_from || new Date(c.valid_from) <= now);
+  // One that nobody confirmed waits (lib/approver-passkeys.ts). The approver is shown every one of them.
+  const waiting = current.filter((c) => !active.includes(c))
+    .map((c) => ({ credential_id: c.credential_id as string, enrolled_at: (c.created_at ?? null) as string | null, counts_from: new Date(c.valid_from).toISOString(), attested_by: (c.attested_by ?? null) as string | null }))
+    .sort((a, b) => a.counts_from.localeCompare(b.counts_from));
+  return { credentials: active, waiting, countsFrom: active.length === 0 ? waiting[0]?.counts_from ?? null : null };
 }

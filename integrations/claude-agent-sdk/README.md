@@ -58,8 +58,12 @@ claude-agent-sdk 0.2.205).
 enrolled under, such as `ep:approver:jchen-controller`: 3-128 letters, digits or
 `: _ . @ -`. Someone whose API key may enroll approvers does that at
 [/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the approver's
-own device. Nobody else can decide, and the identity behind `EP_API_KEY` cannot be
-its own approver.
+own device. The identity behind `EP_API_KEY` cannot be its own approver.
+Once your organization has an approver, the page says "One more step" for every further
+passkey: a passkey confirms the new one there, the approver's own, or another
+approver's for somebody who never had one. Without that it counts after 72 hours. Until
+then every signing page of that approver shows it, and any approver can take it away
+with their passkey.
 
 The approver decides at `https://www.emiliaprotocol.ai/signoff/<signoff_id>`. EMILIA
 does not send them this link, so pass it on while the guard waits. The guard logs it as

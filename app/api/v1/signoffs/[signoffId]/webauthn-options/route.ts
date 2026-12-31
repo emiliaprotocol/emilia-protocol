@@ -90,6 +90,9 @@ export async function POST(
 
     const credLoad = await loadApproverCredentials(supabase, body.approver_id, loaded.organizationId);
     if (credLoad.error) return credLoad.error;
+    if (credLoad.countsFrom) {
+      return epProblem(409, 'passkey_counts_later', `A passkey was enrolled for this approver without a confirmation, so it counts from ${credLoad.countsFrom}.`, { counts_from: credLoad.countsFrom, waiting: credLoad.waiting });
+    }
     if (credLoad.credentials.length === 0) {
       return epProblem(404, 'approver_not_enrolled', 'No active passkey enrolled for this approver — enroll at /approvers/enroll');
     }
@@ -229,6 +232,9 @@ export async function POST(
 
     return NextResponse.json({
       options,
+      // Passkeys of this approver that nobody confirmed and that do not count yet.
+      // The approver should know of each. POST …/remove-passkey takes one away.
+      waiting: credLoad.waiting,
       // Returned so the signing page can display exactly what is being
       // signed — same canonical object whose hash is the challenge.
       context,

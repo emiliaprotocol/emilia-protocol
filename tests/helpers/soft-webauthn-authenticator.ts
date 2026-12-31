@@ -125,7 +125,8 @@ function counterBytes(counter: number): Buffer {
   return b;
 }
 
-export function createSoftAuthenticator() {
+/** `credentialId`: under the name of another passkey, which no honest device does. */
+export function createSoftAuthenticator({ credentialId: name }: { credentialId?: string } = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' }) as { x: string; y: string };
   const coseKey: CborMap = new Map<number | string, CborValue>([
@@ -136,7 +137,7 @@ export function createSoftAuthenticator() {
     [-3, Buffer.from(jwk.y, 'base64url')],
   ]);
   const cosePublicKey = cborEncode(coseKey);
-  const credentialId = crypto.randomBytes(32);
+  const credentialId = name ? Buffer.from(name, 'base64url') : crypto.randomBytes(32);
 
   function sign(data: Buffer): Buffer {
     // ES256 WebAuthn signatures are ASN.1 DER, which is node's default.

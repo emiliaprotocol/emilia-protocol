@@ -16,7 +16,7 @@ import { getRpConfig } from '../webauthn.js';
 import { epProblem } from '../errors.js';
 import { getGuardedClient } from '../write-guard.js';
 import { domainShows, passkeyRecord, proofRecordValue } from '../standing/domain.js';
-import { call, hostedDirectory, read, Refusal } from '../standing/service.js';
+import { call, callIfThere, hostedDirectory, read, Refusal } from '../standing/service.js';
 import { EXCHANGE_ACTIONS, type Fields, type VouchedBy } from './instruction.js';
 
 export const random = () => crypto.randomBytes(32).toString('base64url');
@@ -69,8 +69,10 @@ const IDS_PER_QUERY = 10;
 /**
  * These passkeys, with what was written down about them. Our role can store a
  * passkey and nothing else, so ending one is written down as well. Everything
- * that reads a passkey therefore comes through here. Whether one stands is known
- * only when `query` finds all passkeys of its address.
+ * that reads a passkey therefore comes through here, and
+ * tests/company-passkeys-one-reader.test.ts holds that. When what was written
+ * down cannot be read, this throws: then no passkey counts for anything. Whether
+ * one stands is known only when `query` finds all passkeys of its address.
  */
 async function noted(company: string, query: PromiseLike<{ data: any; error: any }>): Promise<Passkey[]> {
   const rows = await read<any[]>(query);
@@ -112,10 +114,11 @@ export async function endPasskey(company: string, id: unknown): Promise<{ ended:
   const [passkey] = typeof id === 'string' ? await noted(company, stored(company).eq('credential_id', id)) : [];
   if (!passkey) throw new Refusal('passkey_not_found');
   if (!passkey.ended_at) {
-    await read(db().from('audit_events').insert({
+    // The database ends it and writes that down. Before migration 20261230130000 the note is all there is.
+    await callIfThere('end_company_passkey', { p_organization_id: company, p_credential_id: passkey.credential_id }, () => read(db().from('audit_events').insert({
       event_type: ENDED, actor_id: company, actor_type: 'principal', target_type: 'passkey', target_id: passkey.credential_id, action: 'ended', before_state: null,
       after_state: { organization_id: company, subject_ref: passkey.subject_ref },
-    }));
+    })));
   }
   return { ended: true };
 }
@@ -165,7 +168,7 @@ async function toConfirm({ organization_id: company, subject_ref: address, direc
   if (own.length > 0) return needs('own_passkey', working(own));
   const others = await noted(company, stored(company).is('ended_at', null).range(0, MOST_LISTED));
   if (others.length > MOST_LISTED) return { by: 'colleague', ids: [] };
-  if (others.length === 0 && Date.now() - Date.parse(opened) < FIRST_DAY_MS && (await read<unknown[]>(stored(company).range(0, 0))).length === 0) return null;
+  if (others.length === 0 && Date.now() - Date.parse(opened) < FIRST_DAY_MS && (await noted(company, stored(company).range(0, 0))).length === 0) return null;
   return needs('colleague', working(others.filter((passkey) => passkey.subject_ref !== address)));
 }
 
@@ -212,7 +215,10 @@ async function vouched(invite: Invite, made: { id: string; publicKey: Uint8Array
   }
   const cannot = 'passkey_cannot_confirm';
   const [passkey] = needs.by !== 'domain' && typeof confirmation.id === 'string' ? await noted(company, stored(company).eq('credential_id', confirmation.id)) : [];
-  if (!passkey || passkey.ended_at || (needs.by === 'own_passkey' && !needs.ids.includes(passkey.credential_id))) throw new Refusal(cannot);
+  // Asked of this very passkey before anything else is: is it one of those that may confirm? With
+  // too many colleagues to list, that is every one that works and is at another address.
+  const named = passkey && (needs.ids.length > 0 ? needs.ids.includes(passkey.credential_id) : needs.by === 'colleague' && passkey.subject_ref !== address);
+  if (!passkey || passkey.ended_at || !named) throw new Refusal(cannot);
   await verified(confirmation, () => verifyAuthenticationResponse({
     response: confirmation, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
     credential: { id: passkey.credential_id, publicKey: new Uint8Array(Buffer.from(passkey.public_key, 'base64url')), counter: Number(passkey.counter) },
@@ -250,7 +256,9 @@ export async function register(token: unknown, response: any, confirmation?: unk
     event_type: VOUCHED, actor_id: invite.organization_id, actor_type: 'principal', target_type: 'passkey', target_id: id, action: 'vouched', before_state: null,
     after_state: { organization_id: invite.organization_id, subject_ref: invite.subject_ref, token_hash: invite.token_hash, ...behind },
   }));
-  await call('register_company_passkey', { p_token_hash: invite.token_hash, p_credential_id: id, p_public_key: Buffer.from(publicKey).toString('base64url'), p_counter: counter });
+  // The database holds the rule as well, under a name of its own, once migration 20261230130000 is applied.
+  const stored = { p_token_hash: invite.token_hash, p_credential_id: id, p_public_key: Buffer.from(publicKey).toString('base64url'), p_counter: counter };
+  await callIfThere('register_company_passkey_confirmed', stored, () => call('register_company_passkey', stored));
   return { registered: true };
 }
 

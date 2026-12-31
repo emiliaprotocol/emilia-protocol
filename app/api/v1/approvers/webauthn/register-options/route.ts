@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger.js';
 import { getRpConfig, APPROVER_ID_PATTERN, CHALLENGE_TTL_MS } from '@/lib/webauthn';
 import { readLimitedJson } from '@/lib/http/body-limit';
 import { hasApproverEnrollmentPermission } from '@/lib/approver-enrollment-auth.js';
+import { describeConfirming, whoConfirms } from '@/lib/approver-passkeys.js';
 import { resolveEnrollmentBasis } from '@/lib/scim/directory-anchor.js';
 
 const MAX_WEBAUTHN_REGISTER_OPTIONS_BYTES = 32 * 1024;
@@ -78,11 +79,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return epProblem(basisResolution.error.status, basisResolution.error.code, basisResolution.error.detail);
     }
 
+    // Said before the passkey is made, so that whoever has to confirm it is there.
+    const now = new Date();
+    const found = await whoConfirms(supabase, { organizationId, approverId: basisResolution.storedApproverId as string, now });
+    if ('refusal' in found) return epProblem(found.refusal.status, found.refusal.code, found.refusal.detail);
+
     const { rpName, rpID } = getRpConfig();
     const options = await generateRegistrationOptions({
       rpName,
       rpID,
-      userID: Buffer.from(body.approver_id, 'utf8'),
+      // No userID, so every passkey gets a random one. A device lets a new passkey take
+      // the place of an older one with the same userID, and the older one may be what
+      // has to confirm the new one.
       userName: body.approver_email || body.approver_id,
       userDisplayName: body.approver_name || body.approver_id,
       attestationType: 'direct',
@@ -111,7 +119,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return epProblem(500, 'internal_error', 'Failed to persist registration challenge');
     }
 
-    return NextResponse.json({ options });
+    return NextResponse.json({
+      options,
+      // Null when nobody has to confirm this one: the first of the organization.
+      confirm: found.confirming && describeConfirming(found.confirming, now),
+    });
   } catch (err) {
     logger.error('[webauthn] POST register-options error:', err);
     return epProblem(500, 'internal_error', 'Registration options failed');

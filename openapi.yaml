@@ -6142,7 +6142,11 @@ paths:
       description: |
         Start enrolling a named approver's device-bound signing key (key class
         A). Requires an authenticated EP API key; the authenticated entity is
-        recorded as the second-party attestation on the enrollment.
+        recorded as the second-party attestation on the enrollment. `confirm` in
+        the answer says which passkey can confirm the new one, so that it is at
+        hand: `own_passkey` or `colleague`, whether `nobody` can, and from when
+        the new one counts without that (`or_counts_from`). It is null for the
+        first passkey of an organization.
       security:
         - BearerAuth: []
       requestBody:
@@ -6168,7 +6172,14 @@ paths:
       description: |
         Verify the WebAuthn attestation against the pending challenge and
         store the credential (COSE + P-256 SPKI for offline verification).
-        ES256/P-256 only.
+        ES256/P-256 only. After the first passkey of an organization a new one
+        counts at once only when a passkey confirms it: the approver's own, or,
+        for somebody who never had one, another approver's. The answer without
+        that is 409 `passkey_needs_confirmation`, and `confirm` holds the
+        `challenge` to sign and the `credential_ids` that may sign it. Send the
+        same request again with the signed answer as `confirmation`, or with
+        `wait: true`. With `wait` the passkey is enrolled and counts from 72
+        hours later (`counts_from`). Nobody is refused a passkey.
       security:
         - BearerAuth: []
       requestBody:
@@ -6182,19 +6193,23 @@ paths:
                 approver_id: { type: string }
                 approver_name: { type: string }
                 attestation: { type: object, description: WebAuthn RegistrationResponseJSON }
+                confirmation: { type: object, description: 'WebAuthn AuthenticationResponseJSON of the confirming passkey, over `confirm.challenge`' }
+                wait: { type: boolean, description: 'Enroll without a confirmation. The passkey counts from 72 hours later.' }
       responses:
         '201':
           description: |
-            Credential enrolled (key class A, second-party attested). A relying
-            party that checks approvals itself pins `public_key` under
-            `credential_id`: `approverKeys` of the packages.
+            Credential enrolled (key class A, second-party attested). `vouched_by`
+            says what stood behind it (own_passkey, colleague, before_directory or
+            enrollment_key), and `counts_from` from when it counts (null: now). A
+            relying party that checks approvals itself pins `public_key` under
+            `credential_id`, once it counts: `approverKeys` of the packages.
           content:
             application/json:
               schema:
                 type: object
                 required:
                   [enrolled, organization_id, approver_id, credential_id,
-                   key_class, public_key, attested_by, enrollment_basis]
+                   key_class, public_key, attested_by, enrollment_basis, vouched_by, counts_from]
                 properties:
                   enrolled: { type: boolean, enum: [true] }
                   organization_id: { type: string }
@@ -6210,10 +6225,21 @@ paths:
                   enrollment_basis:
                     type: string
                     enum: [directory, operator_attested]
+                  vouched_by:
+                    type: string
+                    enum: [own_passkey, colleague, before_directory, enrollment_key]
+                  counts_from:
+                    type: string
+                    format: date-time
+                    nullable: true
+                    description: From when the passkey counts. Null when it counts now
         '400':
           description: Attestation invalid or unsupported key type
         '409':
-          description: Credential already enrolled
+          description: |
+            Credential already enrolled, or the new passkey still needs a
+            confirmation or `wait: true` (`passkey_needs_confirmation`), or the
+            passkey that signed cannot confirm it (`passkey_cannot_confirm`).
   /api/v1/approvers/webauthn/credentials:
     get:
       tags: [Class A Signoff]
@@ -6271,6 +6297,9 @@ paths:
         SHA-256(JCS(context)) — action-bound and single-use by construction.
         Capability-URL auth: possession of the unguessable signoff_id permits
         viewing; authorizing additionally requires the device assertion.
+        `waiting` lists passkeys that were enrolled for this approver without a
+        confirmation and do not count yet, each with `counts_from`. Show them
+        to the approver.
       parameters:
         - name: signoffId
           in: path
@@ -6293,9 +6322,47 @@ paths:
         '404':
           description: Signoff not found or approver not enrolled
         '409':
-          description: Signoff already decided
+          description: |
+            Signoff already decided, or the approver's only passkey does not
+            count yet (`passkey_counts_later`, with `counts_from` and `waiting`).
         '410':
           description: Signoff window expired
+  /api/v1/signoffs/{signoffId}/remove-passkey:
+    post:
+      tags: [Class A Signoff]
+      summary: Take away a passkey that was enrolled without a confirmation and does not count yet
+      description: |
+        For the approver of this signoff. Needs no API key: a passkey of the
+        same organization that works signs
+        base64url(SHA-256("emilia-remove-approver-passkey-v1\n" + organization_id + "\n" + credential_id))
+        with user verification. A passkey that ended when the organization
+        connected its directory can sign too. A passkey that counts already is
+        never taken away here. The signoff may be decided or over.
+      parameters:
+        - name: signoffId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^sig_[a-f0-9]{32}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approver_id, credential_id, assertion]
+              properties:
+                approver_id: { type: string }
+                credential_id: { type: string, description: 'From `waiting` of webauthn-options' }
+                assertion: { type: object, description: WebAuthn AuthenticationResponseJSON }
+      responses:
+        '200':
+          description: Taken away. It will never count.
+        '403':
+          description: The approver does not match the signoff, or that passkey cannot take this one away (`passkey_cannot_remove`)
+        '404':
+          description: Signoff not found
+        '409':
+          description: This approver has no such passkey that is waiting (`passkey_not_waiting`)
   /api/v1/signoffs/{signoffId}/approve-webauthn:
     post:
       tags: [Class A Signoff]

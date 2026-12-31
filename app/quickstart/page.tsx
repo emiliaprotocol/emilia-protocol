@@ -103,6 +103,11 @@ export default async function QuickstartPage(): Promise<React.ReactElement> {
             denied, or signed off by a named human.
           </p>
           <Pre>{PATTERN}</Pre>
+          <p style={{ fontSize: 15.5, color: color.t2, lineHeight: 1.7, margin: '14px 0 0' }}>
+            An approver can sign off with a passkey on their own device. Someone whose API key may enroll approvers sets it up
+            with them at <Link href="/approvers/enroll" style={{ color: color.t1 }}>/approvers/enroll</Link>. From your second approver on,
+            that page says &ldquo;One more step&rdquo;: an approver who has a passkey confirms the new one there, with theirs.
+          </p>
         </C>
       </section>
 

@@ -24,6 +24,9 @@ const preloaded = !socket && process.env.EP_SCHEMA_PRELOADED === '1';
 export const suite = socket || process.env.INTEGRATION_POSTGRES === '1' ? describe : describe.skip;
 
 let client: pg.Client;
+let opened: string;
+/** Another connection to the same database, for two requests at the same moment. */
+export async function beside(): Promise<pg.Client> { const other = new pg.Client({ ...connection, database: opened }); await other.connect(); return other; }
 let queue: Promise<unknown> = Promise.resolve();
 const plain = (value: unknown): unknown => (value instanceof Date ? value.toISOString() : value);
 export function sql(text: string, params: unknown[] = [], role: 'service_role' | null = null): Promise<any[]> {
@@ -84,7 +87,11 @@ vi.mock('@supabase/supabase-js', () => ({
     async rpc(name: string, args: Record<string, unknown>) {
       const params: unknown[] = [];
       const list = Object.entries(args).map(([k, v]) => `${k} => $${params.push(v !== null && typeof v === 'object' ? JSON.stringify(v) : v)}`);
-      try { return { data: (await sql(`SELECT public.${name}(${list.join(', ')}) AS r`, params, 'service_role'))[0].r, error: null }; } catch (error) { return { data: null, error }; }
+      try { return { data: (await sql(`SELECT public.${name}(${list.join(', ')}) AS r`, params, 'service_role'))[0].r, error: null }; } catch (error) {
+        // The Data API looks a function up before it calls it, and answers PGRST202 for one it does not know.
+        const unknown = (error as any).code === '42883' && String((error as Error).message).startsWith(`function public.${name}(`);
+        return { data: null, error: unknown ? { code: 'PGRST202', message: `Could not find the function public.${name}` } : error };
+      }
     },
   }),
 }));
@@ -171,9 +178,21 @@ export async function askAs(buyer: Company, accepted: any, change: Record<string
 
 const migration = (file: string) => readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8');
 
-/** Each test file gets a database of its own name, so files can run side by side. */
+/**
+ * Pending: the database's half of what stands behind a new passkey. The service
+ * works without it too. Only the exchange's part is applied here: the rest is
+ * about tables that these suites do not have.
+ */
+export const PASSKEY_MIGRATION = '20261230130000_passkey_confirmation.sql';
+export const migratePasskeys = () => sql(migration(PASSKEY_MIGRATION).split('-- The policy engine:')[0]);
+
+/**
+ * Each test file gets a database of its own name, so files can run side by side.
+ * EP_PENDING_MIGRATIONS=1 applies the pending migration as well, to run a whole
+ * suite on the database of afterwards.
+ */
 export async function openDatabase(name: string): Promise<void> {
-  const DATABASE = preloaded ? controlDatabase : name;
+  const DATABASE = opened = preloaded ? controlDatabase : name;
   if (!preloaded) {
     const admin = new pg.Client({ ...connection, database: controlDatabase });
     await admin.connect();
@@ -221,6 +240,7 @@ export async function openDatabase(name: string): Promise<void> {
   await sql(migration('20261223100000_exchange_commitments.sql'));
   await sql(migration('20261225100000_clearing_entries.sql'));
   await sql(migration('20261225101000_clearing_entries_fortress_db_security_invariants.sql'));
+  if (process.env.EP_PENDING_MIGRATIONS === '1') await migratePasskeys();
 }
 export async function closeDatabase(): Promise<void> { await queue; await client?.end(); }
 

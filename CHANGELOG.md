@@ -134,6 +134,46 @@ Historical entries below retain the labels used when they were written.
   entry for the entity id of that key to the authority registry
   (`docs/EP-AUTHORITY-REGISTRY-SPEC.md`), for the action types and amounts it starts.
 
+### Breaking: a new passkey of an approver is confirmed by a passkey, or waits
+
+- The first passkey of an organization counts at once. After that an approver
+  confirms a further passkey with one they have, and somebody who never had one is
+  confirmed by another approver who holds an authority, whatever its limit.
+  `POST /api/v1/approvers/webauthn/register-verify` answers
+  `409 passkey_needs_confirmation` with what has to be signed, and takes it as
+  `confirmation`. The page `/approvers/enroll` does all of this: it says "One more
+  step", and the passkey that confirms signs there. One that is on a phone can sign
+  through a code the browser shows.
+- Nobody is refused a passkey. With `wait: true` it is enrolled without a
+  confirmation, and approves nothing, confirms nobody and pairs no phone until 72
+  hours have passed (`counts_from`). A passkey that was taken away still counts as
+  one the approver had.
+- Until it counts, the approver sees such a passkey on every signing page, with the
+  day from which it counts, and can take it away with a passkey:
+  `POST /api/v1/signoffs/{signoffId}/remove-passkey`. `webauthn-options` lists them
+  in `waiting`, and answers `409 passkey_counts_later` when the only passkey waits.
+- Connecting a directory still ends the passkeys from before it. One that counted
+  until then can confirm its owner's next one, and the first one after the change,
+  while its owner still holds a grant that they held then.
+- What stood behind a passkey is recorded before it is stored
+  (`approver.passkey.vouched`), and so is who took one away
+  (`approver.passkey.removed`).
+- A device keeps its older passkey when it makes a new one, so the older one is there
+  to confirm it. Only a passkey of Class A can sign an approval.
+- The migration `20261230130000_passkey_confirmation` holds these rules in the
+  database as well, for approvers and for the exchange. The service holds them
+  without the migration too.
+- **What to change if you enroll approvers:** have a passkey at hand that can confirm
+  the new one. For a further passkey of somebody who has one, that is their own. For
+  a new approver in an organization that has approvers, another approver confirms it
+  on the new approver's page. Without one, enroll it anyway: it counts after 72 hours.
+- If your own program calls `register-verify`, handle `409 passkey_needs_confirmation`:
+  have one of `confirm.credential_ids` sign `confirm.challenge` and send the result as
+  `confirmation`, or send `wait: true`. A test that enrolls several approvers of one
+  organization lets the first one's passkey confirm the others, as
+  `e2e/multi-party-quorum.spec.ts` does.
+- Nothing changes for agents, for keys, or for the first approver of an organization.
+
 ### An approval asked for through `POST /api/v1/approvals` reaches its approver
 
 - The route that asks the approver compared the tenant of the request with the id of the

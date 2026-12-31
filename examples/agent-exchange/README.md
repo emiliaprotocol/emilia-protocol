@@ -129,8 +129,14 @@ website that looks like EMILIA, so suppliers should type the address themselves.
   directory. It cannot approve in anybody's name: a person's new passkey is
   confirmed with the one they have, or by a colleague if they never had one, or by
   a record in the company's web domain. Only the very first passkey of a company
-  needs none of that, and only on the day it opened its account.
+  needs none of that, and only on the day it opened its account. A key that is
+  stolen on that day can still set up that first passkey, so set up yours at once.
 - That protects a company against a stolen key, not against its own administrator.
   Somebody with the key and a passkey of their own can name a colleague and
   confirm a passkey for them. So every clearing, every record and the company's own
   page say who confirmed a passkey, and when. Ask when you do not expect it.
+- A person is known by the id the company's directory has for them. When that id
+  changes, as it does for everybody with a second directory, their passkey stops
+  working. A colleague whose id is the same as before, or the web domain, confirms
+  the new one. So a change of directory can lock people out for a while, and lets
+  nobody in.

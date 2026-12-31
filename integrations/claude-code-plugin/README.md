@@ -46,9 +46,14 @@ export EP_APPROVER_ID="ep:approver:jchen-controller"   # who has to approve
 `EP_APPROVER_ID` is the ID the approver's passkey is enrolled under: 3-128 letters,
 digits or `: _ . @ -`. Someone whose API key may enroll approvers does that at
 [/approvers/enroll](https://www.emiliaprotocol.ai/approvers/enroll), on the
-approver's own device. Nobody else can decide, and the identity behind
-`EP_API_KEY` cannot be its own approver. Without the setting, these calls are held
-for a local prompt and EMILIA is not contacted.
+approver's own device. The identity behind `EP_API_KEY` cannot be its own approver.
+Once your organization has an approver, the page says "One more step" for every further
+passkey: a passkey confirms the new one there, the approver's own, or another
+approver's for somebody who never had one. Without that it counts after 72 hours. Until
+then every signing page of that approver shows it, and any approver can take it away
+with their passkey.
+Without the setting, these calls are held for a local prompt and EMILIA is not
+contacted.
 
 Money/external MCP calls go to the policy engine; purely local risk (destructive
 shell, secret files, a commitment, a change of rights, limits or keys) stays a
