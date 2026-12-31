@@ -232,9 +232,11 @@ GRANT EXECUTE ON FUNCTION public.register_company_passkey_confirmed(TEXT, TEXT, 
 --     passkey confirmed it, one that works, of somebody who holds an authority;
 --     or one from before the directory, while no passkey of the organization works.
 --
--- A passkey from before the directory is one that ended when the organization's
--- first provisioning token was made. Enrollments of one organization happen one
--- after the other, so two of them cannot both pass as its first.
+-- A passkey from before the directory confirms only if it counted when the
+-- organization's first provisioning token ended it, and its owner still holds a
+-- grant of Class A that they held then. So nobody confirms whom the organization
+-- has shut off or taken the grant from since. Enrollments of one organization
+-- happen one after the other, so two of them cannot both pass as its first.
 --
 -- Everything else in this function is what it was. Name, arguments and grants
 -- stay, and `valid_from` is new in the answer.
@@ -360,9 +362,17 @@ BEGIN
        AND (confirming.valid_to IS NULL OR confirming.valid_to > v_completed_at);
     IF FOUND THEN
       v_before := COALESCE(v_by.revoked_at IS NOT NULL AND v_by.enrollment_basis = 'operator_attested'
+        AND v_by.valid_from <= v_by.revoked_at
         AND v_by.revoked_at >= (
           SELECT pg_catalog.min(token.created_at) FROM public.scim_provisioning_tokens AS token
-           WHERE token.organization_id = p_organization_id), FALSE);
+           WHERE token.organization_id = p_organization_id)
+        AND EXISTS (
+          SELECT 1 FROM public.authorities AS held
+           WHERE held.organization_id = p_organization_id AND held.subject_type = 'human_approver'
+             AND held.subject_ref = v_by.approver_id AND held.assurance_class = 'A'
+             AND held.created_at <= v_by.revoked_at AND held.valid_from <= v_by.revoked_at
+             AND held.status = 'active' AND held.revoked_at IS NULL
+             AND (held.valid_to IS NULL OR held.valid_to > v_completed_at)), FALSE);
       IF EXISTS (
         SELECT 1 FROM public.approver_credentials AS theirs
          WHERE theirs.organization_id = p_organization_id AND theirs.approver_id = p_approver_id
@@ -381,6 +391,7 @@ BEGIN
         SELECT 1 FROM public.authorities AS held
          WHERE held.organization_id = p_organization_id AND held.subject_type = 'human_approver'
            AND held.subject_ref = v_by.approver_id AND held.status = 'active' AND held.revoked_at IS NULL
+           AND held.assurance_class = 'A'
            AND held.valid_from <= v_completed_at AND (held.valid_to IS NULL OR held.valid_to > v_completed_at)
       ) THEN
         v_valid_from := NULL;

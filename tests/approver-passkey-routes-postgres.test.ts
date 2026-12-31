@@ -290,5 +290,28 @@ suite('an approver\'s new passkey, through the routes and a migrated database', 
         expect((await asked.consume()).status).toBe(200);
       }
     }, 60_000);
+
+    it('lets a passkey from before a directory confirm, but not one whose owner was shut off since', async () => {
+      const org = await organization('controller', 'director');
+      const [controller, director] = org.approvers;
+      const own = await enrollment(org, controller);
+      expect((await own.send()).status).toBe(201);
+      const theirs = await enrollment(org, director);
+      expect((await theirs.send({ confirmation: await theirs.confirmedBy(own.passkey) })).status).toBe(201);
+
+      const newcomer = `ep:approver:newcomer-${org.run}`;
+      const [{ entity_id: tenant }] = await sql(`SELECT entity_id FROM public.entities WHERE organization_id = $1 AND status = 'active' LIMIT 1`, [org.organizationId]);
+      await sql(`INSERT INTO public.scim_provisioning_tokens (tenant_id, organization_id, token_hash, token_prefix) VALUES ($1, $2, $3, 'p')`,
+        [tenant, org.organizationId, randomBytes(32).toString('hex')]);
+      for (const approver of [controller, director, newcomer]) await sql('INSERT INTO public.scim_users (tenant_id, user_name, active) VALUES ($1, $2, true)', [tenant, approver]);
+      await sql('UPDATE public.scim_users SET active = false WHERE tenant_id = $1 AND user_name = $2', [tenant, director]);
+
+      const next = await enrollment(org, newcomer);
+      expect(next.confirm).toMatchObject({ by: 'colleague', before_directory: true, nobody: false });
+      expect((await next.send()).body.confirm.credential_ids).toEqual([own.passkey.credentialId]);
+      expect(await next.send({ confirmation: await next.confirmedBy(theirs.passkey) })).toMatchObject({ status: 409, code: 'passkey_cannot_confirm' });
+      expect(await next.send({ confirmation: await next.confirmedBy(own.passkey) })).toMatchObject({ status: 201, body: { vouched_by: 'before_directory', counts_from: null } });
+      expect(await stored(next)).toMatchObject({ key_class: 'A', counts: true });
+    }, 60_000);
   });
 });

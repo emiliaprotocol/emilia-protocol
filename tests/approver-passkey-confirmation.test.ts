@@ -531,6 +531,61 @@ describe('an organization that connects its directory', () => {
     expect(await ceos.send({ wait: true })).toMatchObject({ status: 201, counts_from: expect.any(String) });
   });
 
+  it('takes none from before it that could approve nothing when it ended', async () => {
+    const own = await first();
+    const [unknown, late] = [await waiting(COO), await waiting(CEO)];
+    hoursLater(unknown); // It counted before the change, for somebody without an authority.
+    db.insert('scim_provisioning_tokens', { tenant_id: 'tenant_1', organization_id: ORG });
+    const change = new Date();
+    for (const each of [own, unknown, late]) credential(each)!.revoked_at = change.toISOString();
+    hoursLater(late); // The CEO holds an authority, but this one still waited at the change.
+    credential(late)!.revoked_at = new Date(Date.parse(credential(late)!.valid_from) - 1).toISOString();
+    db.table('scim_provisioning_tokens')[0].created_at = new Date(change.getTime() - 60_000).toISOString();
+    for (const user_name of [CFO, CEO, NEW, COO]) db.insert('scim_users', { id: `user:${user_name}`, tenant_id: 'tenant_1', user_name, active: true });
+    // The authority of the COO was written after the change, whatever date it carries.
+    authority(COO, { created_at: new Date(Date.now() + 60_000).toISOString() });
+    const theirs = await enrollment(NEW);
+    expect((await theirs.send()).confirm).toMatchObject({ before_directory: true, credential_ids: expect.not.arrayContaining([late.passkey.credentialId]) });
+    for (const { passkey } of [unknown, late]) await refused(theirs, { confirmation: await theirs.confirmedBy(passkey) });
+    const coos = await enrollment(COO);
+    await refused(coos, { confirmation: await coos.confirmedBy(unknown.passkey) }); // Not even their own next one.
+    expect(await theirs.send({ confirmation: await theirs.confirmedBy(own.passkey) })).toMatchObject({ status: 201, vouched_by: 'before_directory', counts_from: null });
+  });
+
+  it('takes none whose owner has lost the grant since, also not after it was granted again', async () => {
+    const { own } = await connected();
+    const theirs = await enrollment(NEW);
+    expect((await theirs.send()).confirm).toMatchObject({ before_directory: true, credential_ids: [own.passkey.credentialId] });
+    Object.assign(db.table('authorities').find((row) => row.subject_ref === CFO)!, { status: 'revoked', revoked_at: new Date().toISOString() });
+    await refused(theirs, { confirmation: await theirs.confirmedBy(own.passkey) });
+    authority(CFO, { authority_id: 'authority:again', created_at: new Date(Date.now() + 60_000).toISOString() });
+    await refused(theirs, { confirmation: await theirs.confirmedBy(own.passkey) });
+    // Not their own next one either, and the page offers no passkey that could not do it.
+    const mine = await enrollment(CFO);
+    expect(mine.opened.confirm).toEqual({ by: 'own_passkey', nobody: true, or_counts_from: expect.any(String) });
+    await refused(mine, { confirmation: await mine.confirmedBy(own.passkey) });
+    expect(await mine.send({ wait: true })).toMatchObject({ status: 201, counts_from: expect.any(String) });
+  });
+
+  it('takes none whose grant has run out since', async () => {
+    const { own } = await connected();
+    Object.assign(db.table('authorities').find((row) => row.subject_ref === CFO)!, { valid_to: new Date(Date.now() - 1).toISOString() });
+    const theirs = await enrollment(NEW);
+    expect(theirs.opened.confirm).toEqual({ by: 'colleague', nobody: true, or_counts_from: expect.any(String) });
+    await refused(theirs, { confirmation: await theirs.confirmedBy(own.passkey) });
+  });
+
+  it('is not put off by many passkeys that still wait', async () => {
+    const { own } = await connected();
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    for (let i = 0; i < 60; i += 1) {
+      db.insert('approver_credentials', { organization_id: ORG, approver_id: NEW, credential_id: `waiting-${i}`, key_class: 'A', enrollment_basis: 'directory', valid_from: later, valid_to: null, revoked_at: null });
+    }
+    const theirs = await enrollment(COO);
+    expect(theirs.opened.confirm).toEqual({ by: 'colleague', before_directory: true, nobody: false, or_counts_from: expect.any(String) });
+    expect(await theirs.send({ confirmation: await theirs.confirmedBy(own.passkey) })).toMatchObject({ status: 201, vouched_by: 'before_directory' });
+  });
+
   it('lets a passkey from before it take a waiting one away, while nothing else can', async () => {
     const { own, stolen } = await connected();
     const rogue = await waiting(CFO);

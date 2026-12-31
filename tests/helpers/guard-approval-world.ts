@@ -73,6 +73,8 @@ export function createMemoryDatabase() {
       eq: (path: string, value: unknown) => where((row) => read(row, path) === value),
       is: (path: string, value: unknown) => where((row) => (read(row, path) ?? null) === value),
       gt: (path: string, value: string) => where((row) => String(read(row, path)) > value),
+      gte: (path: string, value: string) => where((row) => read(row, path) != null && String(read(row, path)) >= value),
+      lte: (path: string, value: string) => where((row) => read(row, path) != null && String(read(row, path)) <= value),
       in: (path: string, values: unknown[]) => where((row) => values.includes(read(row, path))),
       like: (path: string, pattern: string) => where((row) => String(read(row, path)).startsWith(pattern.replace(/%$/, ''))),
       contains: (path: string, part: Row) => where((row) => (

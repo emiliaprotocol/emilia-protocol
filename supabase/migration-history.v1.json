@@ -511,6 +511,6 @@
     "20261230100000_protocol_event_types_of_every_command.sql": "8b2e1aed40b782313cb4d5bfd3a5befd25702ef1204caaeaf06e686fc3ea8096",
     "20261230113000_policy_rollout_decimal_rules.sql": "97588dd45f4c540d404ca78a6b0b89e26dbdd1747c12ae737b7056d41cc2212b",
     "20261230120000_entity_id_not_a_row_id.sql": "437e12f6147cad3cb87093d9da76e425b5b5fadb1b8adb961db86a404d897382",
-    "20261230130000_passkey_confirmation.sql": "5e760961a6e07dddcad39f5ddb3e6a62a201552d6ef5b5b06c44602e9428a16b"
+    "20261230130000_passkey_confirmation.sql": "230c5333ed03f671cbe80bf86b80044e50bcc3ae03ac8498cfc39b690f8da466"
   }
 }

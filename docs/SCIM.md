@@ -100,7 +100,11 @@ enrollment flow uses.
 - **When you connect a directory,** every passkey from before it ends, and approvers
   enroll again under their `userName`. Whoever keeps the ID they had confirms the
   new passkey with the old one. While nobody has a new passkey yet, any of the old
-  ones can confirm the first. So nobody has to wait because of the change.
+  ones can confirm the first. An old one confirms only if it counted until the
+  change and its owner still holds a grant that they held then. So nobody who can
+  still approve on that grant has to wait because of the change, and somebody who
+  was shut off or lost the grant since confirms nothing. When somebody leaves, end
+  their grant: a passkey from before is otherwise still theirs to confirm with.
 - **Deprovision (`active=false` or `DELETE`):** every live approver credential
   for that `userName` is revoked **in the same write**. Offboarding in your IdP
   removes signing authority in the same sync. Re-activation makes the human

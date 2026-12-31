@@ -152,8 +152,9 @@ Historical entries below retain the labels used when they were written.
   day from which it counts, and can take it away with a passkey:
   `POST /api/v1/signoffs/{signoffId}/remove-passkey`. `webauthn-options` lists them
   in `waiting`, and answers `409 passkey_counts_later` when the only passkey waits.
-- Connecting a directory still ends the passkeys from before it. Each can confirm
-  its owner's next one, and any of them the first one after the change.
+- Connecting a directory still ends the passkeys from before it. One that counted
+  until then can confirm its owner's next one, and the first one after the change,
+  while its owner still holds a grant that they held then.
 - What stood behind a passkey is recorded before it is stored
   (`approver.passkey.vouched`), and so is who took one away
   (`approver.passkey.removed`).

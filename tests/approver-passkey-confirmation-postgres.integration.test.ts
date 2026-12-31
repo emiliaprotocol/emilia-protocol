@@ -160,6 +160,7 @@ suite('an approver\'s new passkey, in the database', () => {
     await sql(`UPDATE approver_credentials SET revoked_at = now() - interval '1 day' WHERE credential_id = $1`, [taken]);
     const mine = (await enrolled(mail('cfo'), null)).credential;
     await sql('UPDATE approver_credentials SET valid_from = now() WHERE credential_id = $1', [mine]); // 72 hours later.
+    await authority(mail('cfo'));
     await sql(`INSERT INTO scim_provisioning_tokens (tenant_id, organization_id, token_hash, token_prefix) VALUES ('t', $1, $2, 'p')`, [organization, id()]);
     expect((await sql('SELECT revoked_at IS NOT NULL AS ended FROM approver_credentials WHERE credential_id = $1', [mine]))[0].ended).toBe(true);
     const inDirectory = async (name: string) => ({ enrollment_basis: 'directory', directory_user_id: (await sql(`INSERT INTO scim_users (tenant_id, user_name) VALUES ('t', $1) ON CONFLICT (tenant_id, user_name) DO UPDATE SET active = true RETURNING id`, [mail(name)]))[0].id });
@@ -184,6 +185,59 @@ suite('an approver\'s new passkey, in the database', () => {
     // With one that works, the old one is done.
     expect((await next('cfo', own(mine))).hours).toBe(72);
     expect((await next('cfo', own(second.credential))).hours).toBe(0);
+  });
+
+  it('takes none from before the directory that could approve nothing when it ended', async () => {
+    const mail = (name: string) => `${name}@${organization}.example`;
+    const passkey = async (name: string, counts: string) => {
+      const { credential } = await enrolled(mail(name), null);
+      await sql(`UPDATE approver_credentials SET valid_from = ${counts} WHERE credential_id = $1`, [credential]);
+      return credential;
+    };
+    const [gone, nobody, late, lost] = [await passkey('gone', 'now()'), await passkey('nobody', 'now()'), await passkey('late', `now() + interval '1 hour'`), await passkey('lost', 'now()')];
+    for (const name of ['gone', 'late', 'lost']) await authority(mail(name));
+    await sql(`UPDATE authorities SET status = 'revoked', revoked_at = now() WHERE organization_id = $1 AND subject_ref = $2`, [organization, mail('gone')]);
+    await sql(`INSERT INTO scim_provisioning_tokens (tenant_id, organization_id, token_hash, token_prefix) VALUES ('t', $1, $2, 'p')`, [organization, id()]);
+    // Later: the waiting one would count by now, "nobody" got an authority that is dated back, and "lost" has none any more.
+    await sql(`UPDATE approver_credentials SET valid_from = now(), revoked_at = now() - interval '1 microsecond' WHERE credential_id = $1`, [late]);
+    await sql(`UPDATE scim_provisioning_tokens SET created_at = now() - interval '1 minute' WHERE organization_id = $1`, [organization]);
+    await sql(`UPDATE authorities SET valid_from = now() - interval '1 year' WHERE authority_id = $1`, [(await authority(mail('nobody')))[0].authority_id]);
+    await sql(`UPDATE authorities SET status = 'revoked', revoked_at = now() WHERE organization_id = $1 AND subject_ref = $2`, [organization, mail('lost')]);
+    const next = async (name: string, said: object) => (await enrolled(mail(name), said, { more: { enrollment_basis: 'directory',
+      directory_user_id: (await sql(`INSERT INTO scim_users (tenant_id, user_name) VALUES ('t', $1) ON CONFLICT (tenant_id, user_name) DO UPDATE SET active = true RETURNING id`, [mail(name)]))[0].id } })).hours;
+    const before = (credential: string) => ({ by: 'before_directory', confirming_credential_id: credential });
+    for (const [name, credential] of [['a', gone], ['b', nobody], ['c', late], ['d', lost]]) expect([name, await next(name, before(credential))]).toEqual([name, 72]);
+    expect(await next('nobody', own(nobody))).toBe(72); // Not even their own next one.
+    await authority(mail('lost')); // Granted again, after the change: the one they held then has ended.
+    expect(await next('e', before(lost))).toBe(72);
+    expect(await next('lost', own(lost))).toBe(72);
+  });
+
+  it('asks for a grant of Class A that was held at the change and is still in force', async () => {
+    const mail = (name: string) => `${name}@${organization}.example`;
+    const held = (name: string) => [`UPDATE authorities SET %s WHERE organization_id = $1 AND subject_ref = $2`, [organization, mail(name)]] as const;
+    const set = (name: string, change: string) => sql(held(name)[0].replace('%s', change), [...held(name)[1]]);
+    const counted = async (name: string) => {
+      const { credential } = await enrolled(mail(name), null);
+      await sql('UPDATE approver_credentials SET valid_from = now() WHERE credential_id = $1', [credential]);
+      await authority(mail(name));
+      return credential;
+    };
+    const credentials: Record<string, string> = {};
+    for (const name of ['class-c', 'agent', 'elsewhere', 'retired', 'expired', 'not-yet', 'ends-later']) credentials[name] = await counted(name);
+    await set('class-c', `assurance_class = 'C'`);
+    await set('agent', `subject_type = 'agent'`);
+    await set('elsewhere', `organization_id = organization_id || '-other'`);
+    await sql(`INSERT INTO scim_provisioning_tokens (tenant_id, organization_id, token_hash, token_prefix) VALUES ('t', $1, $2, 'p')`, [organization, id()]);
+    await set('retired', `status = 'retired'`);
+    await set('expired', 'valid_to = now()');
+    await set('not-yet', `valid_from = now() + interval '1 second'`);
+    await set('ends-later', `valid_to = now() + interval '1 hour'`);
+    const next = async (name: string, said: object) => (await enrolled(mail(name), said, { more: { enrollment_basis: 'directory',
+      directory_user_id: (await sql(`INSERT INTO scim_users (tenant_id, user_name) VALUES ('t', $1) ON CONFLICT (tenant_id, user_name) DO UPDATE SET active = true RETURNING id`, [mail(name)]))[0].id } })).hours;
+    const before = (name: string) => ({ by: 'before_directory', confirming_credential_id: credentials[name] });
+    for (const name of ['class-c', 'agent', 'elsewhere', 'retired', 'expired', 'not-yet']) expect([name, await next(`new-${name}`, before(name))]).toEqual([name, 72]);
+    expect(await next('new', before('ends-later'))).toBe(0);
   });
 
   it('enrolls one after the other, so two cannot both pass as the first', async () => {

@@ -16,10 +16,12 @@
  * A passkey that was taken away still counts as one they had. So taking one away
  * never makes the next one easier.
  *
- * Connecting a directory ends every passkey from before it. One of those can
- * still confirm its owner's next one, and the first one of the organization after
- * the change. So the change leaves nobody waiting. That the directory knows
- * somebody confirms nothing: it says who they are, not whose device this is.
+ * Connecting a directory ends every passkey from before it. One that counted until
+ * then can still confirm its owner's next one, and the first one of the organization
+ * after the change, while its owner still holds a grant that they held then. So the
+ * change leaves nobody waiting who can still approve on that grant, and somebody
+ * whom the organization has shut off since confirms nothing. That the directory
+ * knows somebody confirms nothing: it says who they are, not whose device this is.
  *
  * What the confirming passkey signs is this enrollment, and the id and the key of
  * the new passkey. It needs no storage, and stands behind nothing else.
@@ -38,6 +40,8 @@ import { assertSameOriginWebAuthnResponse } from './webauthn-client-data.js';
 export const UNCONFIRMED_WAIT_MS = 72 * 60 * 60 * 1000;
 /** As many as a browser is given to choose from. With more, it offers whatever it finds. */
 const MOST_LISTED = 50;
+/** As many rows as one read asks for where all of them have to be looked at. */
+const MOST_READ = 1000;
 
 const COLUMNS = 'credential_id, approver_id, public_key_cose, sign_count, transports, key_class, enrollment_basis, valid_from, valid_to, revoked_at';
 interface Passkey {
@@ -76,21 +80,38 @@ const enrolled = (supabase: any, organizationId: string) => supabase.from('appro
 const sha256 = (...parts: string[]) => crypto.createHash('sha256').update(parts.join('\n'), 'utf8').digest('base64url');
 
 /**
- * Passkeys that ended only because the organization connected its directory: a
- * trigger ends all of them with the first provisioning token. One that ended
- * before that was taken away for another reason. Null when it cannot be read.
+ * Passkeys from before the organization connected its directory that can still
+ * confirm. A trigger ends every passkey with the first provisioning token. Such a
+ * one confirms only if it counted when it ended, and its owner still holds a grant
+ * of Class A that they held then. One that ended before the change was taken away
+ * for another reason. Null when it cannot be read.
  */
-async function endedByDirectory(supabase: any, organizationId: string, at: number): Promise<Passkey[] | null> {
-  const [tokens, old] = await Promise.all([
-    supabase.from('scim_provisioning_tokens').select('created_at').eq('organization_id', organizationId).order('created_at', { ascending: true }).limit(1),
-    enrolled(supabase, organizationId).eq('enrollment_basis', 'operator_attested').order('revoked_at', { ascending: false, nullsFirst: false }).limit(MOST_LISTED),
-  ]);
-  if (tokens.error || old.error) {
-    logger.error('[approver-passkeys] load of passkeys from before the directory failed:', tokens.error || old.error);
+async function endedByDirectory(supabase: any, organizationId: string, now: Date): Promise<Passkey[] | null> {
+  const failed = (error: unknown) => {
+    logger.error('[approver-passkeys] load of passkeys from before the directory failed:', error);
     return null;
-  }
-  const connected = Date.parse(tokens.data[0]?.created_at ?? '');
-  return (old.data as Passkey[]).filter((passkey) => passkey.revoked_at && Date.parse(passkey.revoked_at) >= connected && inDates(passkey, at));
+  };
+  const tokens = await supabase.from('scim_provisioning_tokens').select('created_at').eq('organization_id', organizationId).order('created_at', { ascending: true }).limit(1);
+  if (tokens.error) return failed(tokens.error);
+  const connected: string | undefined = tokens.data[0]?.created_at;
+  if (!connected) return [];
+  const old = await enrolled(supabase, organizationId).eq('enrollment_basis', 'operator_attested')
+    .gte('revoked_at', connected).order('revoked_at', { ascending: false }).limit(MOST_READ);
+  if (old.error) return failed(old.error);
+  const counted = (old.data as Passkey[]).filter((passkey) => passkey.revoked_at
+    && inDates(passkey, Date.parse(passkey.revoked_at)) && inDates(passkey, now.getTime()));
+  if (counted.length === 0) return [];
+  // The grants that are still in force and can have been held then: the newest passkey ended last.
+  const grants = await supabase.from('authorities').select(`${AUTHORITY_COLUMNS}, created_at`)
+    .eq('organization_id', organizationId).eq('subject_type', 'human_approver').eq('status', 'active').eq('assurance_class', 'A')
+    .is('revoked_at', null).lte('created_at', counted[0].revoked_at).limit(MOST_READ);
+  if (grants.error) return failed(grants.error);
+  return counted.filter((passkey) => {
+    const ended = Date.parse(passkey.revoked_at!);
+    const held = (grants.data as Record<string, any>[]).filter((grant) => grant.subject_ref === passkey.approver_id
+      && Date.parse(grant.created_at) <= ended && Date.parse(grant.valid_from) <= ended);
+    return grantsClassA(held, organizationId, passkey.approver_id, now);
+  });
 }
 
 export interface Confirming {
@@ -112,7 +133,7 @@ export async function whoConfirms(
   const at = now.getTime();
   const [mine, others, ever] = await Promise.all([
     enrolled(supabase, organizationId).eq('approver_id', approverId),
-    enrolled(supabase, organizationId).is('revoked_at', null).limit(MOST_LISTED + 1),
+    enrolled(supabase, organizationId).is('revoked_at', null).order('valid_from', { ascending: true }).limit(MOST_READ), // those that wait come last
     enrolled(supabase, organizationId).limit(1),
   ]);
   const failed = mine.error || others.error || ever.error;
@@ -123,10 +144,10 @@ export async function whoConfirms(
   if (ever.data.length === 0) return { confirming: null };
   const working = (others.data as Passkey[]).filter((passkey) => works(passkey, at));
   const before = async (by: Confirming['by'], theirs: (passkey: Passkey) => boolean): Promise<{ confirming: Confirming } | { refusal: PasskeyRefusal }> => {
-    const ended = await endedByDirectory(supabase, organizationId, at);
+    const ended = await endedByDirectory(supabase, organizationId, now);
     if (!ended) return { refusal: UNAVAILABLE };
     const passkeys = ended.filter(theirs);
-    return { confirming: { by, passkeys, many: false, beforeDirectory: passkeys.length > 0 } };
+    return { confirming: { by, passkeys, many: passkeys.length > MOST_LISTED, beforeDirectory: passkeys.length > 0 } };
   };
   const had = mine.data as Passkey[];
   if (had.length > 0) {
@@ -134,7 +155,7 @@ export async function whoConfirms(
     if (own.length > 0) return { confirming: { by: 'own_passkey', passkeys: own, many: false, beforeDirectory: false } };
     return before('own_passkey', (passkey) => passkey.approver_id === approverId);
   }
-  const many = others.data.length > MOST_LISTED;
+  const many = working.length > MOST_LISTED; // one that waits confirms nobody, so it does not count here
   if (many || working.length > 0) return { confirming: { by: 'colleague', passkeys: many ? [] : working, many, beforeDirectory: false } };
   // Nobody has one that works. Names were other names before the directory, so any of those may be theirs.
   return before('colleague', () => true);
@@ -180,17 +201,22 @@ async function signedBy(supabase: any, organizationId: string, passkey: Passkey,
 }
 
 /**
- * Whether the registry lets this approver approve anything at all: a grant of Class A
- * that is in force. Which actions it is for and up to which amount are questions about
- * an approval, and here nothing is approved. Null when the registry cannot be read.
+ * Whether these grants let this approver approve anything at all: one of Class A that
+ * is in force. Which actions it is for and up to which amount are questions about an
+ * approval, and here nothing is approved.
  */
+function grantsClassA(rows: Record<string, any>[], organizationId: string, approverId: string, now: Date): boolean {
+  const grants = rows.map((grant) => ({ ...grant, max_amount_usd: null }));
+  return decideGuardAuthority(grants, { organizationId, approverId, requiredAssurance: 'A', at: now.toISOString() }).authorized;
+}
+
+/** The same, asked of the registry. Null when it cannot be read. */
 async function holdsAuthority(supabase: any, organizationId: string, approverId: string, now: Date): Promise<boolean | null> {
   const { data, error } = await supabase.from('authorities').select(AUTHORITY_COLUMNS)
     .eq('subject_type', 'human_approver').eq('subject_ref', approverId).eq('organization_id', organizationId)
     .order('valid_from', { ascending: false }).limit(100);
   if (error) return null;
-  const grants = (data ?? []).map((grant: Record<string, unknown>) => ({ ...grant, max_amount_usd: null }));
-  return decideGuardAuthority(grants, { organizationId, approverId, requiredAssurance: 'A', at: now.toISOString() }).authorized;
+  return grantsClassA(data ?? [], organizationId, approverId, now);
 }
 
 /** Decides what stands behind this new passkey, or what is still missing. Stores nothing. */
@@ -221,18 +247,19 @@ export async function vouchForPasskey(
       status: 409,
       code: 'passkey_needs_confirmation',
       detail: `${who} Without that, send wait: true and it counts from ${said.or_counts_from}.`,
-      confirm: { ...said, challenge, rpId: getRpConfig().rpID, credential_ids: confirming.passkeys.map((passkey) => passkey.credential_id) },
+      confirm: { ...said, challenge, rpId: getRpConfig().rpID, credential_ids: confirming.many ? [] : confirming.passkeys.map((passkey) => passkey.credential_id) },
     } };
   }
 
   let passkey = confirming.passkeys.find((candidate) => candidate.credential_id === confirmation.id) || null;
-  if (!passkey && confirming.many && typeof confirmation.id === 'string') {
+  if (!passkey && confirming.many && !confirming.beforeDirectory && typeof confirmation.id === 'string') {
     const { data, error } = await enrolled(supabase, organizationId).eq('credential_id', confirmation.id).is('revoked_at', null).limit(1);
     if (error) return { refusal: UNAVAILABLE };
     // Asked of this very passkey: a colleague's is somebody else's. One of their own, made a moment ago, is not.
     passkey = (data as Passkey[]).find((candidate) => candidate.approver_id !== approverId && works(candidate, now.getTime())) || null;
   }
   if (!passkey || !await signedBy(supabase, organizationId, passkey, challenge, confirmation)) return { refusal: CANNOT_CONFIRM };
+  // Those from before the directory were asked about their grant when they were listed.
   if (confirming.by === 'colleague' && !confirming.beforeDirectory) {
     // A passkey proves who somebody is, the registry that they may approve anything at all.
     const holds = await holdsAuthority(supabase, organizationId, passkey.approver_id, now);
@@ -288,7 +315,7 @@ export async function removeWaitingPasskey(supabase: any, { organizationId, appr
   const [passkey] = signer.data as Passkey[];
   if (!passkey) return { refusal: cannot };
   if (!works(passkey, at)) {
-    const ended = await endedByDirectory(supabase, organizationId, at);
+    const ended = await endedByDirectory(supabase, organizationId, now);
     if (!ended) return { refusal: UNAVAILABLE };
     if (!ended.some((candidate) => candidate.credential_id === passkey.credential_id)) return { refusal: cannot };
   }
