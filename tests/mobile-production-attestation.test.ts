@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import crypto from 'node:crypto';
 import { Encoder } from 'cbor-x';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { encodeCborSync } from '../lib/cbor-encode.js';
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +30,12 @@ const {
 } = await import('@/lib/mobile/attestation.js');
 
 const PLAY_CERTIFICATE = Buffer.alloc(32, 5).toString('base64url');
+
+function useEnrolledKeyClock() {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-15T00:00:00.000Z'));
+  onTestFinished(() => { clock.mockRestore(); });
+  return clock;
+}
 
 function appleAuthenticatorData({ category = 4, bundleVersion = '1', includeSignals = true } = {}) {
   const header = Buffer.alloc(37);
@@ -227,6 +233,7 @@ describe('mobile production attestation adapters', () => {
   });
 
   it('loads the enrolled App Attest key, verifies the assertion, and advances its counter', async () => {
+    const clock = useEnrolledKeyClock();
     mocks.verifyAssertion.mockReturnValue({ signCount: 7 });
     const directory = {
       platformKey: vi.fn(async () => ({
@@ -261,7 +268,7 @@ describe('mobile production attestation adapters', () => {
         verifiableAssertion: Buffer.from('re-encoded-assertion'),
       }),
     });
-    const result = await verifier({
+    const input = {
       platform: 'ios',
       format: 'apple-app-attest',
       token: Buffer.from('opaque-assertion').toString('base64url'),
@@ -269,7 +276,8 @@ describe('mobile production attestation adapters', () => {
       expected_binding: { challenge_id: 'challenge-1' },
       expected_app_id: config.iosBundleId,
       expected_attestation_key_id: 'apple-key',
-    });
+    };
+    const result = await verifier(input);
     expect(result.valid).toBe(true);
     expect(result.assertion_counter).toBe(7);
     expect(counterStore.advance).toHaveBeenCalledWith('apple-key', 7);
@@ -279,6 +287,11 @@ describe('mobile production attestation adapters', () => {
       teamIdentifier: config.appleTeamId,
       signCount: 0,
     }));
+
+    clock.mockReturnValue(Date.parse('2027-01-01T00:00:00.001Z'));
+    await expect(verifier(input)).resolves.toEqual({ valid: false });
+    expect(mocks.verifyAssertion).toHaveBeenCalledTimes(1);
+    expect(counterStore.advance).toHaveBeenCalledTimes(1);
   });
 
   it('requires the enrolled Android Keystore key signature on every Play-backed ceremony', async () => {
@@ -625,6 +638,7 @@ describe('mobile production attestation adapters', () => {
   });
 
   it('refuses every stale or mismatched enrolled App Attest key', async () => {
+    useEnrolledKeyClock();
     expect(() => createProductionAttestationVerifier()).toThrow('required');
     const base = {
       androidCertificateDigests: [],
@@ -648,6 +662,9 @@ describe('mobile production attestation adapters', () => {
     };
     const input = {
       platform: 'ios',
+      format: 'apple-app-attest',
+      expected_request_hash: Buffer.alloc(32, 1).toString('base64url'),
+      expected_app_id: base.iosBundleId,
       expected_attestation_key_id: 'apple-key',
       expected_binding: { challenge_id: 'one' },
       token: Buffer.from('assertion').toString('base64url'),
@@ -672,6 +689,7 @@ describe('mobile production attestation adapters', () => {
       await expect(make(enrollment)(input)).resolves.toEqual({ valid: false });
     }
 
+    expect(mocks.verifyAssertion).not.toHaveBeenCalled();
     mocks.verifyAssertion.mockReturnValueOnce({ signCount: 1 });
     const invalidSignals = createProductionAttestationVerifier({
       config: base,
@@ -681,5 +699,6 @@ describe('mobile production attestation adapters', () => {
       inspectAppleAssertion: () => ({ authenticatorData: appleAuthenticatorData({ includeSignals: false }) }),
     });
     await expect(invalidSignals(input)).resolves.toMatchObject({ valid: false });
+    expect(mocks.verifyAssertion).toHaveBeenCalledTimes(1);
   });
 });
