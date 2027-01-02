@@ -1,0 +1,39 @@
+name: AMEP cross-check (receipts.v1)
+
+# Runs AMEP's independently written EP-RECEIPT-v1 checker over receipts.v1.json, only when the receipt
+# vectors (or this check) change. The checker is vendored in conformance/amep-crosscheck/ep.mjs (see
+# SOURCE.md) and pinned by commit and SHA-256, so nothing is downloaded and the check runs offline.
+# Any case whose result differs is printed by id, and the job fails.
+on:
+  pull_request:
+    paths:
+      - conformance/vectors/receipts.v1.json
+      - conformance/amep-crosscheck/**
+      - .github/workflows/amep-ep-crosscheck.yml
+  push:
+    branches: [main]
+    paths:
+      - conformance/vectors/receipts.v1.json
+      - conformance/amep-crosscheck/**
+      - .github/workflows/amep-ep-crosscheck.yml
+
+permissions:
+  contents: read
+
+env:
+  # To bump: copy ep.mjs from the new AMEP commit, then set the commit and its SHA-256 here and in SOURCE.md.
+  AMEP_COMMIT: 4c22ae4c17b512e44d30cb3ace6ef4f3f7ac4afb
+  AMEP_EP_SHA256: 87b874fc1f8c0006fc1c6238783b97ed48eb672e6db1b75790b426aca20abf7a
+
+jobs:
+  crosscheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the vendored checker against its pinned SHA-256
+        run: echo "${AMEP_EP_SHA256}  conformance/amep-crosscheck/ep.mjs" | sha256sum -c -
+      - name: Run it over receipts.v1.json
+        run: node conformance/amep-crosscheck/run.mjs conformance/amep-crosscheck/ep.mjs
