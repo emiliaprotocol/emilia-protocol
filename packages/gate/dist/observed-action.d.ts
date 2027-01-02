@@ -11,8 +11,11 @@ export interface ExecutionBinding {
     /** The digest of what the observation says in those fields; null when one is no plain data. */
     beside_list_hash?: string | null;
     '@version'?: string;
-    /** Present when no manifest listed the fields: then every field of the observation was compared. */
-    field_source?: 'observed_action';
+    /**
+     * Present when every field of the observation was compared: `observed_action` where no manifest
+     * listed any, `list_and_observed_action` where the listed ones were compared as well.
+     */
+    field_source?: 'observed_action' | 'list_and_observed_action';
     missing_signed_fields?: PropertyKey[];
     missing_observed_fields?: PropertyKey[];
     invalid_signed_fields?: PropertyKey[];
@@ -50,12 +53,19 @@ export declare function wholeActionDifference(receipt: any, observedAction: unkn
  * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,
  * so a lookup that finds nothing does not switch the comparison off.
  *
+ * A list names the facts that matter in a record of your own. It cannot vouch for a field that
+ * somebody else added. `requireSignedFields` compares every field of `observedAction` beside the
+ * list too, so one that the receipt does not sign is refused. It is for an observation that is
+ * itself handed to the action, such as the arguments of a tool: there every member counts.
+ * Whoever asks for it and gives no observation is refused, with a list or without one.
+ *
  * `detail` says in words which field is missing or different.
  */
 export declare function verifyExecutionBinding(input?: {
     requirement?: any;
     receipt?: any;
     observedAction?: any;
+    requireSignedFields?: boolean;
 }): ExecutionBinding;
 declare const _default: {
     EXECUTION_BINDING_VERSION: string;

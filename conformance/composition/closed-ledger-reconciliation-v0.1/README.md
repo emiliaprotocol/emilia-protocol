@@ -93,6 +93,9 @@ runner rather than freezing it.
   construction; a real rail must prove its own finality rule before the
   strong reading transfers. Swapping the adapter changes where the
   declaration comes from, not what the harness asserts.
+- A leftover receipt with a reason, such as a second receipt for one
+  settlement, names a settlement that the ledger does list. It gets
+  `listed_by_the_source` and no reading about an absence.
 - The reconciliation runner proves what the supplied signed populations
   contain; it never self-proves source completeness, and this harness does
   not change that. The completeness declaration is the harness's own claim,

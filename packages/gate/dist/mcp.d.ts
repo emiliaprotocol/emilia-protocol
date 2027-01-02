@@ -8,8 +8,9 @@
  *   const gate = createTrustedActionFirewall({ trustedKeys: [ISSUER], store: sharedConsumptionStore });
  *
  *   // The MCP SDK passes on only the arguments that the schema names, so name _emilia_receipt too.
- *   server.tool('release_payment', schema,
- *     gateMcpTool(gate, { tool: 'release_payment' }, async (args) => actuallyPay(args)));
+ *   server.tool('release_payment', schema, gateMcpTool(gate, {
+ *     tool: 'release_payment', observedAction: (args) => payments.describe(args.payment_instruction_id),
+ *   }, async (_args, _extra, payment) => payments.release(payment)));
  *
  * A guarded call with no valid, sufficiently-assured, non-replayed receipt
  * returns a structured MCP error (isError) carrying the Receipt-Required
@@ -26,7 +27,13 @@
  *
  * The gate compares `observedAction` with what the receipt signs. Give a function
  * that looks the action up in your own system. Without one, the tool's arguments
- * are compared, and those are what the agent says.
+ * are compared, and those are what the agent says: each of them has to be signed, also
+ * one that the manifest's list does not name. An argument that the approval never
+ * mentions is refused (`execution_binding_failed`) and not handed to the tool.
+ *
+ * A function that builds its answer from the arguments passes on what the agent added.
+ * Set `requireSignedFields: true` there, and leave out the receipt:
+ * `({ _emilia_receipt, emilia_receipt, _emilia_receipt_b64, ...facts }) => ({ action_type: 'payment.release', ...facts })`.
  *
  * The tool gets what was compared as its third argument, after `args` and `extra`.
  * Act on that object. A tool that looks the action up once more can find another
@@ -38,6 +45,7 @@ type GateMcpToolOptions = {
     protocol?: string;
     action?: string;
     observedAction?: Obj | ((args: Obj, extra: any) => any);
+    requireSignedFields?: boolean;
     receipt?: Obj | ((args: Obj) => any);
 };
 /**
@@ -49,12 +57,15 @@ type GateMcpToolOptions = {
  * @param {string} [o.action] explicit action_type (else resolved by the manifest from {protocol,tool})
  * @param {object|function} [o.observedAction] the system-of-record facts to bind, or a function,
  *   also an async one, that looks them up. Left out, the tool args without the receipt are
- *   compared. An option that is there but empty is refused, like a lookup that finds nothing
+ *   compared, and each of them has to be signed. An option that is there but empty is refused,
+ *   like a lookup that finds nothing
+ * @param {boolean} [o.requireSignedFields] also refuse a field of `observedAction` that the receipt
+ *   does not sign and the manifest does not list. Set it when the facts come from the args
  * @param {object|function} [o.receipt] override receipt resolution. The args are then compared
  *   with everything in them, so give `observedAction` as well when the receipt travels in an
- *   argument of your own name
+ *   argument of your own name, or when the tool needs an argument that you parsed
  * @param {function} handler the real tool implementation (args, extra, observedAction) => result;
- *   the third argument is the object that was compared
+ *   the third argument is the object that was compared, or a copy of it when the args were
  * @returns {function} a gated MCP tool handler
  */
 export declare function gateMcpTool(gate: any, o: GateMcpToolOptions | undefined, handler: any): (args: {} | undefined, extra: any) => Promise<any>;

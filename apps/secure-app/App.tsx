@@ -229,6 +229,9 @@ export default function App(): React.JSX.Element {
             {actions.length === 0 ? <Text style={styles.empty}>Nothing awaiting review.</Text> : null}
             {actions.map((item, index) => (
               <View style={styles.card} key={item.action_reference || String(index)}>
+                <Text style={styles.note}>
+                  EMILIA has not checked the title, summary, risk or consequence.
+                </Text>
                 <Text style={styles.cardTitle}>{item.presentation?.title || item.action_reference || 'Action'}</Text>
                 <Text style={styles.copy}>{item.presentation?.summary || 'No summary supplied.'}</Text>
                 <Text style={styles.meta}>Risk: {item.presentation?.risk || 'unspecified'}</Text>
@@ -288,6 +291,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#f4f5f6', fontSize: 17, fontWeight: '600', marginBottom: 6 },
   copy: { color: '#aeb3b9', fontSize: 14, lineHeight: 20 },
   meta: { color: '#8fd19e', fontSize: 13, marginTop: 5 },
+  note: { color: '#d49a75', fontSize: 12, lineHeight: 17, marginTop: 8, marginBottom: 4 },
   field: { color: '#d4d7da', fontSize: 13, marginTop: 4 },
   input: { color: '#f4f5f6', borderColor: '#3a3d42', borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 11, marginVertical: 12, letterSpacing: 1.5 },
   btn: { backgroundColor: '#f5c451', borderRadius: 10, paddingVertical: 13, alignItems: 'center' },

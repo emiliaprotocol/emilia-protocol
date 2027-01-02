@@ -3364,7 +3364,9 @@ export function createPostgresCapabilityStore({
 }
 
 function verifySecret(capability, secret) {
-  const normalized = digestSecret(secret);
+  let normalized;
+  // What is no secret at all is a wrong one: a refusal, not an exception for the caller to cause.
+  try { normalized = digestSecret(secret); } catch { return false; }
   return equalHash(capability.secret_hash, normalized.hash);
 }
 
@@ -3487,7 +3489,9 @@ export async function executeWithCapability({
   }
   let immutableAction;
   let scope;
+  let scopeProfile;
   try {
+    scopeProfile = verified.capability.scope.profile;
     immutableAction = deepFreeze(structuredClone(observedAction ?? action));
     scope = verifyCapabilityScope(verified.capability, immutableAction, operationId as string, {
       resolveCaid,
@@ -3497,7 +3501,7 @@ export async function executeWithCapability({
     return { ok: false, reason: 'capability_action_invalid' };
   }
   if (!scope.ok) return { ok: false, reason: scope.reason, scope };
-  markScopeMatched(immutableAction);
+  markScopeMatched(immutableAction, scopeProfile);
   const domain = capabilityBudgetGuarantee(store, executionDomain);
   if (!domain.ok) return { ok: false, reason: domain.reason };
   const budgetGuarantee = domain.guarantee;

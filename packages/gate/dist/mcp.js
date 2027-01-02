@@ -10,8 +10,9 @@
  *   const gate = createTrustedActionFirewall({ trustedKeys: [ISSUER], store: sharedConsumptionStore });
  *
  *   // The MCP SDK passes on only the arguments that the schema names, so name _emilia_receipt too.
- *   server.tool('release_payment', schema,
- *     gateMcpTool(gate, { tool: 'release_payment' }, async (args) => actuallyPay(args)));
+ *   server.tool('release_payment', schema, gateMcpTool(gate, {
+ *     tool: 'release_payment', observedAction: (args) => payments.describe(args.payment_instruction_id),
+ *   }, async (_args, _extra, payment) => payments.release(payment)));
  *
  * A guarded call with no valid, sufficiently-assured, non-replayed receipt
  * returns a structured MCP error (isError) carrying the Receipt-Required
@@ -28,38 +29,74 @@
  *
  * The gate compares `observedAction` with what the receipt signs. Give a function
  * that looks the action up in your own system. Without one, the tool's arguments
- * are compared, and those are what the agent says.
+ * are compared, and those are what the agent says: each of them has to be signed, also
+ * one that the manifest's list does not name. An argument that the approval never
+ * mentions is refused (`execution_binding_failed`) and not handed to the tool.
+ *
+ * A function that builds its answer from the arguments passes on what the agent added.
+ * Set `requireSignedFields: true` there, and leave out the receipt:
+ * `({ _emilia_receipt, emilia_receipt, _emilia_receipt_b64, ...facts }) => ({ action_type: 'payment.release', ...facts })`.
  *
  * The tool gets what was compared as its third argument, after `args` and `extra`.
  * Act on that object. A tool that looks the action up once more can find another
  * one, which nobody approved.
  */
 import { parseReceiptCarrier } from '@emilia-protocol/require-receipt';
-/** The members of the arguments that carry a receipt. They are proof, not facts of the action. */
+import { assertCanonicalJson, isPlainObject } from './execution-binding.js';
+/** The members of the arguments that can carry a receipt, in the order in which they are read. */
 const RECEIPT_CARRIERS = ['_emilia_receipt', 'emilia_receipt', '_emilia_receipt_b64'];
-function argumentsAsFacts(args) {
-    if (!args || typeof args !== 'object' || !RECEIPT_CARRIERS.some((name) => Object.hasOwn(args, name)))
+/** The arguments without these members. What a member holds stays the same object. */
+function without(args, names) {
+    if (!args || typeof args !== 'object' || !names.some((name) => Object.hasOwn(args, name)))
         return args;
     const members = Object.getOwnPropertyDescriptors(args);
-    for (const name of RECEIPT_CARRIERS)
+    for (const name of names)
         delete members[name];
     return Object.create(Object.getPrototypeOf(args), members);
 }
-function resolveReceipt(args, opts) {
-    if (typeof opts.receipt === 'function')
-        return opts.receipt(args);
-    if (opts.receipt)
-        return opts.receipt;
-    if (args && typeof args === 'object') {
-        if (args._emilia_receipt)
-            return args._emilia_receipt;
-        if (args.emilia_receipt)
-            return args.emilia_receipt;
-        if (typeof args._emilia_receipt_b64 === 'string') {
-            return parseReceiptCarrier(args._emilia_receipt_b64);
+/**
+ * What Gate compares: a copy that nobody else holds. A member that is more than plain data, such
+ * as an object of a class, has no value in it, because its copy would be another thing. Gate
+ * refuses that member by its name, before the approval is used.
+ */
+function comparable(facts) {
+    if (!isPlainObject(facts))
+        return 'not a plain object';
+    const copy = {};
+    for (const name of Reflect.ownKeys(facts)) {
+        const member = Object.getOwnPropertyDescriptor(facts, name);
+        let value;
+        try {
+            assertCanonicalJson(member?.enumerable ? member.value : undefined);
+            value = structuredClone(member?.value);
         }
+        catch { /* more than plain data */ }
+        Object.defineProperty(copy, name, { value, enumerable: true, configurable: true, writable: true });
     }
-    return null;
+    return copy;
+}
+/** The receipt of a call, and the argument that carries it, as it was read, if one does. */
+async function readReceipt(args, opts) {
+    const asRead = (member) => { try {
+        return structuredClone(member);
+    }
+    catch {
+        return member;
+    } };
+    if (opts.receipt) {
+        const receipt = await (typeof opts.receipt === 'function' ? opts.receipt(args) : opts.receipt);
+        return { receipt, member: asRead(receipt), carrier: receipt && RECEIPT_CARRIERS.find((name) => args?.[name] === receipt) };
+    }
+    for (const carrier of RECEIPT_CARRIERS) {
+        const member = args?.[carrier];
+        if (!member)
+            continue;
+        if (carrier === '_emilia_receipt_b64')
+            return { receipt: typeof member === 'string' ? parseReceiptCarrier(member) : null, member, carrier };
+        const receipt = await member;
+        return { receipt, member: asRead(receipt), carrier };
+    }
+    return { receipt: null };
 }
 /**
  * Wrap a single MCP tool handler so it runs only behind a passing gate check.
@@ -70,12 +107,15 @@ function resolveReceipt(args, opts) {
  * @param {string} [o.action] explicit action_type (else resolved by the manifest from {protocol,tool})
  * @param {object|function} [o.observedAction] the system-of-record facts to bind, or a function,
  *   also an async one, that looks them up. Left out, the tool args without the receipt are
- *   compared. An option that is there but empty is refused, like a lookup that finds nothing
+ *   compared, and each of them has to be signed. An option that is there but empty is refused,
+ *   like a lookup that finds nothing
+ * @param {boolean} [o.requireSignedFields] also refuse a field of `observedAction` that the receipt
+ *   does not sign and the manifest does not list. Set it when the facts come from the args
  * @param {object|function} [o.receipt] override receipt resolution. The args are then compared
  *   with everything in them, so give `observedAction` as well when the receipt travels in an
- *   argument of your own name
+ *   argument of your own name, or when the tool needs an argument that you parsed
  * @param {function} handler the real tool implementation (args, extra, observedAction) => result;
- *   the third argument is the object that was compared
+ *   the third argument is the object that was compared, or a copy of it when the args were
  * @returns {function} a gated MCP tool handler
  */
 export function gateMcpTool(gate, o = {}, handler) {
@@ -105,19 +145,54 @@ export function gateMcpTool(gate, o = {}, handler) {
     });
     return async function gatedTool(args = {}, extra) {
         const selector = { protocol, tool, ...(action ? { action_type: action } : {}) };
-        let receipt;
+        // Without observedAction the arguments are the action. Gate compares a copy that nobody can
+        // change meanwhile. A receipt is proof, and no fact of the action.
+        const argumentsDecide = !('observedAction' in o);
+        const facts = argumentsDecide ? without(args, RECEIPT_CARRIERS) : undefined;
+        const compared = argumentsDecide ? comparable(facts) : undefined;
+        let proof;
         let observedAction;
         try {
             // Both may be looked up. A promise is neither a receipt nor an action, so wait for each.
-            receipt = await resolveReceipt(args, o);
-            observedAction = await (typeof o.observedAction === 'function'
-                ? o.observedAction(args, extra)
-                : ('observedAction' in o ? o.observedAction : argumentsAsFacts(args)));
+            proof = await readReceipt(args, o);
+            observedAction = argumentsDecide ? compared
+                : await (typeof o.observedAction === 'function' ? o.observedAction(args, extra) : o.observedAction);
         }
         catch {
+            // Gate never sees this call, so it is recorded here. The agent may have chosen what was looked
+            // up. The refusal stands without its record.
+            for (let tries = 0; tries < 2; tries += 1) {
+                try {
+                    await gate.evidence?.record?.({
+                        kind: 'decision', at: new Date().toISOString(), action: action ?? null, allow: false,
+                        status: 428, reason: 'receipt_boundary_failed', selector, receipt_id: null, subject: null,
+                    });
+                    break;
+                }
+                catch { /* once more, as Gate does */ }
+            }
             return refused('receipt_boundary_failed');
         }
-        const out = await gate.run({ selector, receipt, observedAction }, () => handler(args, extra, observedAction));
+        const out = await gate.run({
+            selector,
+            receipt: proof.receipt,
+            observedAction,
+            // The agent wrote these arguments and the handler acts on all of them. A manifest's list
+            // says which facts must be there. It does not vouch for one that the agent added.
+            requireSignedFields: argumentsDecide || Boolean(o.requireSignedFields),
+        }, (authorization) => {
+            if (!argumentsDecide)
+                return handler(args, extra, observedAction);
+            // No receipt was needed, so nothing was compared, and the tool gets what the caller sent.
+            if (authorization.reason === 'not_guarded')
+                return handler(args, extra, facts);
+            // The tool may write to what it gets, so it gets copies. Beside what was compared it finds
+            // the receipt that was read, and nothing else.
+            const handed = structuredClone(compared);
+            if (proof.carrier)
+                handed[proof.carrier] = proof.member;
+            return handler(handed, extra, structuredClone(compared));
+        });
         if (!out.ok) {
             return refused(out.authorization.reason, out.body, out.status, out.authorization.detail);
         }

@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { approvalActionHash, verifyEmiliaReceipt } from '@emilia-protocol/require-receipt';
-import { canonicalize, capabilityActionDigest, CAPABILITY_SCOPE_PROFILE, createEg1Harness, createGate, createMemoryCapabilityStore, createRuntimeMonitor, hashCanonical, MemoryConsumptionStore, mintCapabilityReceipt, verifyExecutionBinding, } from './index.js';
+import { canonicalize, capabilityActionDigest, CAPABILITY_CAID_SCOPE_PROFILE, CAPABILITY_SCOPE_PROFILE, createAtomicEvidenceLog, createEg1Harness, createEvidenceLog, createGate, createMemoryAtomicEvidenceBackend, createMemoryCapabilityStore, createProtectedActionRegistry, createRuntimeMonitor, hashCanonical, MemoryConsumptionStore, mintCapabilityReceipt, verifyExecutionBinding, } from './index.js';
 import { gateMcpTool } from './mcp.js';
 const issuer = crypto.generateKeyPairSync('ed25519');
 const ISSUER = issuer.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
@@ -360,6 +360,103 @@ test('an observation that an input has from its class is compared like any other
         assert.equal(verifyExecutionBinding(input({ receipt: approved })).detail ?? 'paid', said, 'verifyExecutionBinding');
     }
 });
+test('requireSignedFields: everything the observation says has to be signed, in every wrapper, also beside a list', async () => {
+    const approved = receipt(signedAs(WIRE));
+    const added = { ...WIRE, also_pay: 'acct_bob' };
+    const said = 'not signed by the receipt: "also_pay"';
+    for (const fields of [LISTED, ['action_type', 'amount'], null]) {
+        const ask = { selector: selectorOf(fields), receipt: approved, requireSignedFields: true };
+        assert.equal(await wire(fields, { ...ask, observedAction: added }), said, 'run');
+        assert.equal(await wire(fields, { ...ask, observedAction: WIRE }), 'paid', 'run');
+        const checked = await gateFor(fields).check({ ...ask, observedAction: added });
+        assert.deepEqual([checked.allow, checked.detail], [false, said], 'check');
+        const guarded = gateFor(fields).guard(async () => 'paid', {
+            selector: selectorOf(fields), receipt: () => approved, observedAction: (payment) => payment, requireSignedFields: true,
+        });
+        assert.equal(await guarded(added).catch((error) => error.gate.detail), said, 'guard');
+        assert.equal(await guarded(WIRE), 'paid', 'guard');
+        const answers = [];
+        const routed = gateFor(fields).route(async () => { answers.push('paid'); }, {
+            selector: selectorOf(fields), receipt: () => approved, observedAction: (req) => req.body, requireSignedFields: true,
+        });
+        const res = { setHeader() { }, status() { return res; }, json(body) { answers.push(body.rejected.detail); } };
+        await routed({ headers: {}, body: added }, res);
+        await routed({ headers: {}, body: WIRE }, res);
+        assert.deepEqual(answers, [said, 'paid'], 'route');
+    }
+});
+test('requireSignedFields: the list still has to be there, a listed null is still missing, and another value is still named', async () => {
+    const approved = receipt(signedAs({ ...WIRE, memo: null }));
+    const ask = { receipt: approved, requireSignedFields: true };
+    assert.equal(await wire(LISTED, { ...ask, observedAction: { ...WIRE, memo: null } }), 'paid', 'null is a value outside the list');
+    assert.equal(await wire(LISTED, { ...ask, observedAction: WITHOUT_DESTINATION }), 'not given by observedAction: "destination"');
+    assert.equal(await wire(LISTED, { ...ask, observedAction: { ...WIRE, destination: null } }), 'not given by observedAction: "destination"');
+    assert.equal(await wire(LISTED, { ...ask, observedAction: { ...WIRE, memo: 'x' } }), 'different in observedAction and in the receipt: "memo"');
+    for (const nothing of [undefined, null]) {
+        assert.match(await wire(LISTED, { ...ask, observedAction: nothing }), /^observedAction has no value, so nothing can be compared; /);
+    }
+    // Whoever names the members of a call does not decide how long the comparison takes.
+    const many = { ...WIRE, ...Object.fromEntries(Array.from({ length: 300 }, (_, n) => [`k${n}`, n])) };
+    assert.match(await wire(LISTED, { ...ask, observedAction: many }), /^observedAction has more than 256 members, so nothing can be compared/);
+});
+test('REGRESSION: requireSignedFields without an observation is refused, in every wrapper, also without a manifest', async () => {
+    const nothing = 'observedAction has no value, so nothing can be compared';
+    const approved = receipt(signedAs(WIRE));
+    const ask = { selector: selectorOf(null), receipt: approved, requireSignedFields: true };
+    assert.equal(await wire(null, ask), nothing, 'run');
+    const checked = await gateFor(null).check(ask);
+    assert.deepEqual([checked.allow, checked.detail], [false, nothing], 'check');
+    const refused = await gateFor(null).guard(async () => 'paid', { ...ask, receipt: () => approved })(WIRE).catch((error) => error.gate?.detail);
+    assert.equal(refused, nothing, 'guard');
+    const answers = [];
+    const res = { setHeader() { }, status() { return res; }, json(body) { answers.push(body.rejected?.detail); } };
+    await gateFor(null).route(async () => { answers.push('paid'); }, { ...ask, receipt: () => approved })({ headers: {}, body: WIRE }, res);
+    assert.deepEqual(answers, [nothing], 'route');
+    assert.equal(await wire(null, { selector: selectorOf(null), receipt: approved }), 'paid', 'nothing was asked for, so nothing is compared');
+    for (const on of [1, 'true'])
+        assert.equal(verifyExecutionBinding({ receipt: approved, requireSignedFields: on }).ok, false, String(on));
+});
+test('requireSignedFields: a member added while Gate waits is not run, and the execution record has to name them all', async () => {
+    const approved = receipt(signedAs({ ...WIRE, payee: 'Bicycle Shop' }));
+    const full = { ...WIRE, payee: 'Bicycle Shop' };
+    const live = { ...full };
+    const gate = gateFor(['action_type', 'amount'], { store: new SlowStore(() => { live.also_pay = 'acct_bob'; }) });
+    const late = await gate.run({ selector: TOOL, receipt: approved, observedAction: live, requireSignedFields: true }, async () => 'paid');
+    assert.equal(late.authorization.reason, 'observed_action_changed');
+    const calm = gateFor(['action_type', 'amount']);
+    const out = await calm.run({ selector: TOOL, receipt: approved, observedAction: full, requireSignedFields: true }, async () => 'paid', { recordExecution: false });
+    assert.equal(out.result, 'paid');
+    const binding = out.authorization.evidence.execution_binding;
+    assert.equal(binding.field_source, 'list_and_observed_action');
+    assert.deepEqual([...binding.required_fields].sort(), Object.keys(full).sort());
+    const { payee: _payee, ...without } = full;
+    for (const [observedAction, holds] of [[full, true], [without, false], [{ ...full, payee: 'Mallory' }, false], [{ ...full, also_pay: 'acct_bob' }, false]]) {
+        const execution = await calm.recordExecution({ authorization: out.authorization, observedAction });
+        assert.equal(execution.execution_binding.execution_binding_match, holds, JSON.stringify(observedAction));
+    }
+    const lacking = await calm.recordExecution({ authorization: out.authorization, observedAction: without });
+    assert.deepEqual(lacking.execution_binding.execution_missing_observed_fields, ['payee']);
+});
+test('requireSignedFields: at Class A the people signed it, not only the issuer', async () => {
+    const action = { ...WIRE, note: 'urgent' };
+    const harness = createEg1Harness({ action, idPrefix: 'signed-fields' });
+    const gate = createGate({
+        manifest: {
+            '@version': 'EP-ACTION-RISK-MANIFEST-v0.1',
+            actions: [{ id: 'wire', ...TYPE, match: TOOL, receipt_required: true, risk: 'high', assurance_class: 'class_a', execution_binding: { required_fields: LISTED } }],
+        },
+        trustedKeys: [harness.publicKey], approverKeys: harness.approverKeys, rpId: harness.rpId, allowedOrigins: harness.allowedOrigins,
+        quorumPolicy: harness.quorumPolicy, allowEphemeralStore: true,
+    });
+    const out = await gate.run({
+        selector: TOOL, receipt: harness.mint({ outcome: 'allow_with_signoff' }), observedAction: action, requireSignedFields: true,
+    }, async () => 'paid');
+    assert.equal(out.result, 'paid');
+    const added = await gate.run({
+        selector: TOOL, receipt: harness.mint({ outcome: 'allow_with_signoff' }), observedAction: { ...action, also_pay: 'acct_bob' }, requireSignedFields: true,
+    }, async () => 'paid');
+    assert.equal(added.authorization.detail, 'not signed by the receipt: "also_pay"');
+});
 test('an MCP tool without observedAction compares its arguments, without the receipt that travels in them', async () => {
     const approved = receipt(signedAs(WIRE));
     const call = async (args, options = {}) => {
@@ -540,17 +637,17 @@ test('safe mode compares what a harmless action observes, too', async () => {
     assert.equal(other.detail, 'different in observedAction and in the receipt: "account"');
 });
 /** A budget of 100 USD for exactly this spend, at a gate with these listed fields or without a manifest. */
-function budget(spend, claim = {}, fields = null, prepare = () => { }) {
+function budget(spend, claim = {}, fields = null, prepare = () => { }, scope = { profile: CAPABILITY_SCOPE_PROFILE, action_digests: [capabilityActionDigest(spend)] }, options = {}) {
     const base = receipt({ capability_only: true, ...claim });
     const minted = mintCapabilityReceipt(base, {
         issuerPrivateKey: issuer.privateKey, budget: { amount: 100, currency: 'USD' }, expiry: Date.now() + 60_000, revocationMode: 'direct',
         secret: Buffer.alloc(32, 7), capabilityId: 'cap_1',
-        scope: { profile: CAPABILITY_SCOPE_PROFILE, operation_id_field: 'payment_instruction_id', action_digests: [capabilityActionDigest(spend)] },
+        scope: { operation_id_field: 'payment_instruction_id', ...scope },
     });
     const capabilityStore = createMemoryCapabilityStore();
     assert.equal(capabilityStore.registerCapability(minted.capabilityReceipt), true);
     prepare(capabilityStore);
-    const gate = gateFor(fields, { capabilityStore, capabilityTrustedIssuerKeys: [ISSUER] });
+    const gate = gateFor(fields, { capabilityStore, capabilityTrustedIssuerKeys: [ISSUER], ...options });
     const capability = { capabilityReceipt: minted.capabilityReceipt, secret: minted.secret, action: { amount: 40, currency: 'USD' }, operationId: 'spend_1' };
     return { base, gate, capability };
 }
@@ -575,6 +672,29 @@ test('REGRESSION: with a capability, too, a lookup that finds nothing is refused
         assert.equal(paid, 0);
         assert.equal((await gate.run({ selector, observedAction: SPEND, capability }, pay)).ok, true, 'and no budget was spent');
     }
+});
+test('REGRESSION: a capability does not stand in for an observation that is missing', async () => {
+    const nothing = 'observedAction has no value, so nothing can be compared';
+    // The agent writes the action in a capability. Where the manifest lists fields, or the caller asks
+    // for signed ones, only the executor can say what is about to happen.
+    for (const [fields, option] of [[['action_type', 'currency'], {}], [['action_type', 'currency'], { requireSignedFields: true }], [null, { requireSignedFields: true }]]) {
+        const { gate, capability } = budget(SPEND, SPEND, fields);
+        const presented = { ...capability, action: SPEND };
+        const selector = selectorOf(fields);
+        let paid = 0;
+        const pay = async () => { paid += 1; return 'paid'; };
+        const out = await gate.run({ selector, capability: presented, ...option }, pay);
+        assert.deepEqual([out.ok, out.refusal?.reason, out.refusal?.detail], [false, 'execution_binding_failed', nothing], 'run');
+        await assert.rejects(gate.guard(pay, { selector, capability: () => presented, ...option })({ destination: 'acct_bob' }), { code: 'EMILIA_RECEIPT_REQUIRED' }, 'guard');
+        const res = { setHeader() { }, status: (code) => { res.code = code; return res; }, json: (body) => { res.body = body; return res; } };
+        await gate.route(pay, { selector, ...option })({ headers: {}, body: { destination: 'acct_bob', emilia_capability: presented } }, res);
+        assert.deepEqual([res.code, res.body?.rejected?.detail], [428, nothing], 'route');
+        assert.equal(paid, 0);
+        assert.equal((await gate.run({ selector, observedAction: SPEND, capability, ...option }, pay)).ok, true, 'and no budget was spent');
+    }
+    // Without a list and without the option there is nothing to compare with, as for a receipt.
+    const { gate, capability } = budget(SPEND);
+    assert.equal((await gate.run({ selector: TYPE, capability: { ...capability, action: SPEND } }, async () => 'paid')).result, 'paid');
 });
 test('REGRESSION: with a capability, too, a record that is edited in place while the store answers is not run', async () => {
     for (const [change, runs] of [[{ amount: 999_999 }, false], [{ later: () => 'not data any more' }, false], [{ amount: 40 }, true]]) {
@@ -612,6 +732,44 @@ test('the receipt behind a capability says what the budget is for, and need not 
     const refused = await listed.gate.run({ selector: TOOL, observedAction: SPEND, capability: listed.capability }, async () => 'paid');
     assert.equal(refused.authorization.detail, 'different in observedAction and in the receipt: "amount"');
 });
+test('REGRESSION: requireSignedFields also counts with a capability whose scope does not cover the whole action', async () => {
+    // A resolver for a typed action names the members it knows, and so it overlooks any other.
+    const caidOf = ({ amount, destination }) => `canactid:1:payment.release.1:jcs-sha256:${crypto.createHash('sha256').update(canonicalize({ amount, destination })).digest('base64url')}`;
+    const byCaid = (claim) => budget(SPEND, claim, LISTED, undefined, { profile: CAPABILITY_CAID_SCOPE_PROFILE, caids: [caidOf(SPEND)] }, { capabilityCaidResolver: caidOf });
+    const added = { ...SPEND, also_pay: 'acct_bob' };
+    const registry = createProtectedActionRegistry();
+    registry.register(TYPE.action_type, () => true, async () => 'paid');
+    registry.seal();
+    for (const how of ['run', 'runRegistered']) {
+        const spend = async (claim, input) => {
+            const { gate, capability } = byCaid(claim);
+            const out = how === 'run' ? await gate.run({ selector: TOOL, capability, ...input }, async () => 'paid')
+                : await gate.runRegistered({ selector: TOOL, capability, ...input }, registry);
+            return out.ok ? out.result : out.authorization.detail;
+        };
+        assert.equal(await spend(SPEND, { observedAction: added, requireSignedFields: true }), 'not signed by the receipt: "also_pay"', how);
+        assert.equal(await spend(SPEND, { observedAction: SPEND, requireSignedFields: true }), 'paid', how);
+        // Without the option the signed scope decides, and the receipt need not name the single spend.
+        assert.equal(await spend(WIRE, { observedAction: SPEND }), 'paid', how);
+    }
+    // What kind of scope matched is settled when it matches. The object that holds it is still the caller's.
+    for (let ticks = 0; ticks < 8; ticks += 1) {
+        const { gate, capability } = byCaid(SPEND);
+        const live = { ...capability, capabilityReceipt: structuredClone(capability.capabilityReceipt) };
+        const running = gate.run({ selector: TOOL, capability: live, observedAction: added, requireSignedFields: true }, async () => 'paid');
+        for (let n = 0; n < ticks; n += 1)
+            await Promise.resolve();
+        const { scope } = live.capabilityReceipt.capability;
+        const { profile } = scope;
+        scope.profile = CAPABILITY_SCOPE_PROFILE;
+        await Promise.resolve();
+        scope.profile = profile;
+        assert.equal((await running).ok, false, `after ${ticks} ticks`);
+    }
+    // An exact digest covers every member, so the receipt need not sign them one by one.
+    const { gate, capability } = budget(SPEND, { currency: 'USD' }, ['action_type', 'currency']);
+    assert.equal((await gate.run({ selector: TOOL, observedAction: SPEND, capability, requireSignedFields: true }, async () => 'paid')).result, 'paid');
+});
 test('a capability is compared with the scope its issuer signed, and a mere mention of one changes nothing', async () => {
     const spend = SPEND;
     const { base, gate, capability } = budget(spend);
@@ -624,4 +782,98 @@ test('a capability is compared with the scope its issuer signed, and a mere ment
     // check() alone has not matched any scope. The receipt must then sign the facts itself.
     const checked = await gate.check({ selector: TYPE, receipt: base, observedAction: spend, capability });
     assert.equal(checked.detail, 'not signed by the receipt: "amount", "currency", "destination", "payment_instruction_id"');
+});
+test('REGRESSION: a refused attempt is in the log, whatever the caller wrote', async () => {
+    const nested = (levels) => { let value = 1; for (let i = 0; i < levels; i += 1)
+        value = [value]; return value; };
+    // Nothing in this list can stand in a record as it is, and JSON can carry all of it.
+    const awkward = {
+        'half a character': JSON.parse('"\\ud800"'),
+        'an endless number': JSON.parse('1e400'),
+        'a fraction': 1.5,
+        'minus zero': -0,
+        'a megabyte': 'a'.repeat(1_100_000),
+        'a deep nesting': nested(70),
+        'a very deep nesting': nested(20_000),
+        'a long list': Array(60_000).fill(0),
+        'many names': Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [`name ${i}`, i])),
+        'the name of a prototype': JSON.parse('{"__proto__":{"a":1e400},"b":1.5}'),
+    };
+    const logs = {
+        plain: () => createEvidenceLog(),
+        'strict sink': () => createEvidenceLog({ sink: async () => { }, strict: true }),
+        atomic: () => createAtomicEvidenceLog(createMemoryAtomicEvidenceBackend(), { streamId: 'log' }),
+    };
+    const forged = (change) => {
+        const made = receipt(WIRE);
+        change(made.payload);
+        return made;
+    };
+    const spend = (change) => ({ ...budget(SPEND, SPEND, LISTED).capability, action: SPEND, ...change });
+    const places = {
+        'the id of a receipt': (value) => ({ receipt: forged((payload) => { payload.receipt_id = value; }), observedAction: WIRE }),
+        'the subject of a receipt': (value) => ({ receipt: forged((payload) => { payload.subject = value; }), observedAction: WIRE }),
+        'the name of a tool': (value) => ({ selector: { protocol: 'mcp', tool: value }, receipt: receipt(WIRE), observedAction: WIRE }),
+        'another name in the selector': (value) => ({ selector: { ...TOOL, note: value }, observedAction: WIRE }),
+        'a fact of the action': (value) => ({ receipt: receipt(WIRE), observedAction: { ...WIRE, destination: value } }),
+        'the operation of a capability': (value) => ({ capability: spend({ operationId: value }), observedAction: SPEND }),
+        'the secret of a capability': (value) => ({ capability: spend({ secret: value }), observedAction: SPEND }),
+        'the whole capability': (value) => ({ capability: spend({ capabilityReceipt: value }), observedAction: SPEND }),
+        'the parameters of a registered handler': (value) => ({ registered: true, receipt: receipt(WIRE), observedAction: value }),
+        'the selector of a registered handler': (value) => ({ registered: true, selector: value, receipt: receipt(WIRE), observedAction: WIRE }),
+    };
+    for (const [place, build] of Object.entries(places)) {
+        for (const [name, value] of Object.entries(awkward)) {
+            for (const [kind, log] of Object.entries(logs)) {
+                const { registered, ...input } = build(value);
+                const gate = gateFor(LISTED, { log: log(), capabilityStore: createMemoryCapabilityStore(), capabilityTrustedIssuerKeys: [ISSUER] });
+                const registry = createProtectedActionRegistry();
+                let ran = 0;
+                registry.register(WIRE.action_type, (parameters) => typeof parameters?.destination === 'string', async () => { ran += 1; });
+                registry.seal();
+                const out = registered
+                    ? await gate.runRegistered({ selector: TOOL, ...input }, registry)
+                    : await gate.run({ selector: TOOL, ...input }, async () => { ran += 1; });
+                const where = `${place}, ${name}, ${kind} log`;
+                assert.deepEqual([out.ok, ran], [false, 0], where);
+                const entries = await (gate.evidence.all?.() ?? gate.evidence.readAll());
+                assert.equal(entries.length, 1, where);
+                assert.deepEqual([entries[0].kind, entries[0].allow], ['decision', false], where);
+                assert.ok(JSON.stringify(entries[0]).length < 30_000, `${where}: the record stays short`);
+            }
+        }
+    }
+});
+test('REGRESSION: an agent that goes beyond its budget is in the log', async () => {
+    const { gate, capability } = budget(SPEND, SPEND, LISTED);
+    const out = await gate.run({ selector: TOOL, observedAction: { ...SPEND, destination: 'acct_bob' }, capability }, async () => 'paid');
+    assert.deepEqual([out.ok, out.capability.reason], [false, 'capability_action_out_of_scope']);
+    const { at, seq, prev_hash, hash, ...entry } = gate.evidence.all()[0];
+    assert.deepEqual(entry, {
+        kind: 'decision', action: WIRE.action_type, allow: false, status: 428, reason: 'capability_action_out_of_scope', selector: TOOL,
+        receipt_id: capability.capabilityReceipt.receipt.payload.receipt_id, subject: 'agent:finance',
+        capability: { capability_id: 'cap_1', operation_id: 'spend_1', amount: 40, currency: 'USD' },
+    });
+    assert.equal(out.evidence.hash, hash, 'and the refusal carries its record');
+    assert.equal((await gate.run({ selector: TOOL, observedAction: SPEND, capability }, async () => 'paid')).result, 'paid', 'no budget was spent');
+});
+test('REGRESSION: a record that had to be cut says what it was and why the attempt was refused', async () => {
+    const gate = gateFor(LISTED);
+    const made = receipt(WIRE);
+    made.payload.subject = JSON.parse('1e400');
+    made.payload.receipt_id = 'x'.repeat(600);
+    const out = await gate.run({ selector: TOOL, receipt: made, observedAction: WIRE }, async () => 'paid');
+    assert.equal(out.authorization.reason, 'evidence_log_failed');
+    const [entry] = gate.evidence.all();
+    assert.deepEqual([entry.allow, entry.reason, entry.subject, entry.receipt_id], [false, 'evidence_log_failed', 'Infinity', `${'x'.repeat(500)}[cut, 600 characters]`]);
+    assert.match(entry.reason_before_log, /^receipt_rejected:/);
+    // A name that is an object cannot even be compared. The attempt is in the log all the same.
+    for (const selector of [{ ...TOOL, tool: 'unknown', action_type: { toString: 1 } }, { action: { toString: 1 } }]) {
+        const odd = gateFor(LISTED);
+        await assert.rejects(odd.run({ selector, observedAction: WIRE }, async () => 'paid'), TypeError);
+        assert.deepEqual(odd.evidence.all().map((e) => [e.allow, e.reason]), [[false, 'check_failed']]);
+    }
+    // A log that is simply down leaves no record, and the refusal stands.
+    const down = gateFor(LISTED, { log: { record: async () => { throw new Error('down'); } } });
+    assert.equal((await down.run({ selector: TOOL, observedAction: SPEND, capability: 'none' }, async () => 'paid')).ok, false);
 });

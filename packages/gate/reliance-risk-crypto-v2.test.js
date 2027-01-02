@@ -229,6 +229,20 @@ test('TAMPERED AFTER SIGNING: editing a body field breaks the binding', async ()
     assert.equal(res.valid, false);
     assert.equal(res.reason, 'digest_mismatch');
 });
+test('REGRESSION: what was checked is what comes back, also when the artifact is edited meanwhile', async () => {
+    const signed = mutable(await buildV2({ period: { start: 'a', end: 'b' }, amount: 42 }));
+    const whole = await verifyRiskBodyV2(signed, V2, PINS);
+    for (let turns = 0; turns < 12; turns += 1) {
+        const live = mutable(signed);
+        const running = verifyRiskBodyV2(live, V2, PINS);
+        for (let n = 0; n < turns; n += 1)
+            await Promise.resolve();
+        live.period.end = 'c';
+        live.issuer.id = 'somebody:else';
+        live.amount = 43;
+        assert.deepEqual(await running, whole, `after ${turns} turns`);
+    }
+});
 // --- fail-closed backend ------------------------------------------------------
 test('NO ML-DSA BACKEND is a refusal, never a pass on the classical leg', async () => {
     const res = await verifyRiskBodyV2(await buildV2(), V2, PINS, { mldsaBackendLoader: async () => null });

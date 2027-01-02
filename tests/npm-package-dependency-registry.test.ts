@@ -59,7 +59,7 @@ describe('npm internal dependency registry guard', () => {
       {
         metadata: GATE_METADATA,
         directory: 'packages/gate',
-        version: '0.31.0',
+        version: '0.32.0',
         expectedPins: [
           {
             spec: '@emilia-protocol/require-receipt@0.10.0',

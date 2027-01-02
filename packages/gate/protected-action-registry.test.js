@@ -279,3 +279,27 @@ test('handler exception keeps authority spent and reports an indeterminate effec
     });
     assert.deepEqual([...states.values()], ['committed']);
 });
+test('REGRESSION: a registered handler is never handed a parameter that nobody signed', async () => {
+    const keys = signer();
+    const handed = [];
+    const registry = createProtectedActionRegistry();
+    // A validator that looks at the fields it knows and overlooks the rest, as the README once showed.
+    registry.register('finance.change_payee', (value) => typeof value?.vendor_id === 'string', async (parameters) => {
+        handed.push(parameters);
+        return 'changed';
+    });
+    registry.seal();
+    const gate = createGate({ manifest: MANIFEST, trustedKeys: [keys.publicKey], allowEphemeralStore: true });
+    const call = (extra) => gate.runRegistered({
+        selector: { protocol: 'mcp', tool: 'change_payee' },
+        receipt: receipt(keys.privateKey, 'finance.change_payee', 'registry-extra'),
+        observedAction: { ...PAYEE_MATERIAL, ...extra },
+    }, registry);
+    const refused = await call({ second_account: 'sha256:bob' });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.authorization.reason, 'execution_binding_failed');
+    assert.equal(refused.authorization.detail, 'not signed by the receipt: "second_account"');
+    assert.deepEqual(handed, []);
+    assert.equal((await call({})).ok, true, 'the approval was not used up');
+    assert.deepEqual(handed, [PAYEE_MATERIAL]);
+});

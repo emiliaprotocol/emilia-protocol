@@ -141,6 +141,72 @@ test('a full hybrid reconciliation run signs a -v3 attestation and binds to the 
         pq_private_key: Buffer.from(material.relyingPartyPq.secretKey).toString('base64url'),
     }), /receipt inventory refused/);
 });
+test('a hybrid run reports a repeated effect and a late approval, as the classical one does', async () => {
+    const signer = (issuer_id, key_id) => {
+        const classical = generateKeyPairSync('ed25519');
+        const pq = ml_dsa65.keygen(randomBytes(32));
+        return {
+            signer: { issuer_id, key_id, private_key: classical.privateKey, pq_private_key: Buffer.from(pq.secretKey).toString('base64url') },
+            pin: {
+                issuer_id,
+                public_key: classical.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+                pq_public_key: Buffer.from(pq.publicKey).toString('base64url'),
+            },
+        };
+    };
+    const bank = signer('operator:bank', 'key:bank');
+    const gate = signer('operator:emilia-gate', 'key:gate');
+    const payer = signer('payer:example', 'key:payer');
+    const row = (record_id, action, classification, time) => ({
+        record_id, caid: C(action.toUpperCase()), action_digest: D(action), classification, ...time,
+    });
+    const effects = [
+        row('bank:1', 'a', 'effect', { occurred_at: '2026-07-15T10:05:00Z' }),
+        row('bank:2', 'a', 'effect', { occurred_at: '2026-07-15T10:06:00Z' }),
+        row('bank:3', 'b', 'effect', { occurred_at: '2026-07-15T10:01:00Z' }),
+    ];
+    const approvals = [
+        row('gate:1', 'a', 'receipt', { approved_at: '2026-07-15T10:04:00Z' }),
+        row('gate:2', 'b', 'receipt', { approved_at: '2026-07-15T10:05:00Z' }),
+    ];
+    const inventory = (kind, by, mapping, records) => signCoverageSourceInventoryV3({
+        inventory_id: `inventory:${kind}`, inventory_kind: kind, source_system_id: `source:${kind}`, source_operator_id: by.signer.issuer_id,
+        period: PERIOD, mapping_profile_digest: D(mapping), issued_at: '2026-08-01T00:05:00Z', expires_at: '2026-08-08T00:05:00Z',
+    }, records, by.signer);
+    const input = {
+        run_id: 'coverage-run:hybrid', attestation_id: 'coverage-attestation:hybrid', relying_party_id: 'payer:example', program: PROGRAM, period: PERIOD,
+        census_digest: D('5'),
+        system_of_record: { artifact: await inventory('system_of_record', bank, '3', effects), records: effects },
+        receipt_population: { artifact: await inventory('receipt_population', gate, '4', approvals), records: approvals },
+        generated_at: '2026-08-01T01:00:00Z', expires_at: '2026-08-08T01:00:00Z', timestamp_anchor: null,
+    };
+    const options = {
+        trusted_keys: { 'key:bank': bank.pin, 'key:gate': gate.pin, 'key:payer': payer.pin }, now: NOW, max_clock_skew_ms: 0,
+        system_of_record_pin: { source_system_id: 'source:system_of_record', mapping_profile_digest: D('3') },
+        receipt_population_pin: { source_system_id: 'source:receipt_population', mapping_profile_digest: D('4') },
+    };
+    const { report, report_hash, attestation } = await runCoverageReconciliationV3(input, options, payer.signer);
+    assert.equal(report['@version'], COVERAGE_RECONCILIATION_REPORT_VERSION);
+    assert.equal(report.joins.matched, 1);
+    assert.deepEqual(report.findings.effect_without_receipt.map((entry) => [entry.record_id, entry.reason, entry.related_record_id]), [['bank:2', 'repeated_effect', 'bank:1'], ['bank:3', 'approved_after_effect', 'gate:2']]);
+    assert.deepEqual(report.approval_order, { max_clock_skew_ms: 0, before_effect: 1, within_clock_skew: 0, not_established: 0 });
+    assert.equal(attestation['@version'], COVERAGE_RECONCILIATION_ATTESTATION_V3_VERSION);
+    assert.equal(verifyCoverageReconciliationReportBindingV3(report, attestation).accepted, true);
+    // The lists still belong to the caller while a signature is checked. What was checked is joined.
+    for (let turns = 0; turns < 40; turns += 1) {
+        const live = { effects: structuredClone(effects), approvals: structuredClone(approvals) };
+        const running = runCoverageReconciliationV3({
+            ...input,
+            system_of_record: { ...input.system_of_record, records: live.effects },
+            receipt_population: { ...input.receipt_population, records: live.approvals },
+        }, options, payer.signer);
+        for (let n = 0; n < turns; n += 1)
+            await Promise.resolve();
+        live.effects[2].occurred_at = '2026-07-15T12:00:00Z';
+        live.approvals[1].approved_at = '2026-07-15T10:00:00Z';
+        assert.equal((await running).report_hash, report_hash, `after ${turns} turns`);
+    }
+});
 // --- old-verifier-refuses-new -----------------------------------------------
 test('the v2 (classical) source-inventory verifier refuses a v3 hybrid inventory on the version marker', async () => {
     const material = keys();

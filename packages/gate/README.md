@@ -20,7 +20,7 @@ Gate is not an identity provider, a replacement PDP, or proof of a provider's
 physical effect. Its prevention claim covers only configured paths the
 deployment completely mediates.
 
-Gate 0.31.0 pins `@emilia-protocol/verify@9.0.0` and
+Gate 0.32.0 pins `@emilia-protocol/verify@9.0.0` and
 `@emilia-protocol/require-receipt@0.10.0`. Its current action paths issue and
 accept the IANA-provisionally-registered `canactid:` scheme from CAID-05 and
 refuse the obsolete `caid:` spelling. Preserve immutable historical evidence
@@ -574,7 +574,7 @@ Build and download a plan at `https://www.emiliaprotocol.ai/protect`, then sign
 that exact plan locally with a customer-owned Ed25519 key:
 
 ```bash
-npx --package @emilia-protocol/gate@0.31.0 ep-protect activate plan.json \
+npx --package @emilia-protocol/gate@0.32.0 ep-protect activate plan.json \
   --private-key owner.pem \
   --tenant my-tenant \
   --gateway my-mcp-gateway \
@@ -616,6 +616,12 @@ const out = await gate.runRegistered({
   observedAction,
 }, actions);
 ```
+
+The handler gets every parameter, so the receipt has to sign every one. A parameter that it does
+not sign is refused as `execution_binding_failed`, also when the validator overlooks it and the
+manifest does not list it. With a [capability](#capability-receipts) the signed scope decides
+instead, and a scope covers what its resolver or its limits look at. Let the validator refuse
+parameters that it does not know, or pass `requireSignedFields: true` as well.
 
 The registry is not a second policy engine. It does not select actions from
 agent-provided names, transform parameters, or consume authority itself.
@@ -945,13 +951,13 @@ compliance, external effect truth, program safety, or complete mediation. See
 
 ### Install the Gate Qualification v2 SQL artifact
 
-Pin the package artifact to `@emilia-protocol/gate@0.31.0` and verify the exact
+Pin the package artifact to `@emilia-protocol/gate@0.32.0` and verify the exact
 shipped migration before applying it. The SHA-256 below identifies this source
 artifact; it is not a statement that the migration is already deployed:
 
 ```bash
 GATE_SQL_PATH=node_modules/@emilia-protocol/gate/sql/gate-qualification-v2.sql
-test "$(node -p "require('./node_modules/@emilia-protocol/gate/package.json').version")" = "0.31.0"
+test "$(node -p "require('./node_modules/@emilia-protocol/gate/package.json').version")" = "0.32.0"
 printf '%s  %s\n' \
   '39e6c932a9a2b02b58401c03a9c2c96cf55d39362e0f2d5753eab15fca2544fe' \
   "$GATE_SQL_PATH" | shasum -a 256 -c -
@@ -1228,7 +1234,10 @@ with a column of the same name still runs: `outcome`, `approver`, `approver_key_
 when the list names it or `claim.canonical_action` signs it.
 
 With a [capability](#capability-receipts) whose signed scope matches the action, the scope decides.
-Only the listed fields are compared with the base receipt, so another `counterparty_name` can run. A
+Only the listed fields are compared with the base receipt, so another `counterparty_name` can run.
+With `requireSignedFields: true` every field is compared, unless the scope names exact digests: those
+cover the whole action. What the people behind a Class A or quorum approval vouch for is then the
+listed fields, and the issuer vouches for the rest. A
 record that is edited in place while the store answers does not run, and by then the spend is used up
 (`effect_indeterminate`).
 
@@ -1250,7 +1259,7 @@ Execution-parameter binding is therefore a **Gate** comparison that holds **only
 system-of-record `observedAction`**: Gate can refuse when those observed parameters do not match what
 was authorized, but it does not prove what a provider ultimately executed. If a required field is declared but no
 `observedAction` is provided, the check fails closed (`execution_binding_failed`), never silently
-passes. A bare `@emilia-protocol/require-receipt` gate binds the action type/target only; reach for
+passes, also with a [capability](#capability-receipts). A bare `@emilia-protocol/require-receipt` gate binds the action type/target only; reach for
 this package when parameter drift (amount, beneficiary, commit, role, …) must be caught.
 
 Prefer `gate.run(...)` for mutations: it reserves the receipt, runs the side effect, commits
@@ -1396,8 +1405,16 @@ else. Leave a single field out of it, and nobody notices when the receipt signs 
 value there. A manifest with `required_fields` closes both gaps, because there a field
 that is missing is a refusal.
 
+A list compares the fields it names and those that the receipt states as well. That is right for
+a row of your own database, which has columns that nobody signs. Where the caller wrote the object
+and your function acts on all of it, set `requireSignedFields: true` in `run()`, `check()`,
+`guard()` or `route()`. Every field has to be signed then, and a missing `observedAction` is
+refused. An MCP tool without `observedAction` is always held to that, and so is a handler called
+by `runRegistered()` without a capability.
+
 With a [capability](#capability-receipts) whose signed scope matches the action, a gate without a
-manifest compares no field with the receipt: the scope that the issuer signed decides. A record that
+manifest compares no field with the receipt: the scope that the issuer signed decides, unless you set
+`requireSignedFields` and the scope does not name exact digests. A record that
 is edited in place while the store answers does not run, and the spend is used up
 (`effect_indeterminate`).
 
@@ -1473,10 +1490,16 @@ and the approval stays good. Members that Gate does not compare are not looked a
 `recordExecution()` the same object, or the reliance packet says `do_not_rely`.
 
 `gate.guard(fn, options)` wraps a function that is given the action itself, with
-`observedAction: (payment) => payment`. It throws when Gate refuses.
+`observedAction: (payment) => payment`. Add `requireSignedFields: true` unless the action comes
+from your own records, because the function gets everything the caller put into it. It throws
+when Gate refuses. With that option every field counts, so a function that writes a status into the
+object it was given makes the reliance packet say `do_not_rely`: let it write to a copy. The argument
+has to be plain data, as parsed from JSON.
 
 A caller sends the receipt in the `X-EMILIA-Receipt` header (base64 of its JSON)
-or as `emilia_receipt` in the JSON body. Without one the route answers 428 and
+or as `emilia_receipt` in the JSON body. With `requireSignedFields: true` and an
+`observedAction` that returns the body, use the header, because the body is then
+compared with everything in it. Without a receipt the route answers 428 and
 says what to bring. Test every wrapped route once without a receipt: 428 means
 the gate guards it, 403 with `action_not_in_manifest` means the manifest does not
 list it yet.
@@ -1520,9 +1543,26 @@ arguments and `extra`. Act on that object: a second lookup can find another paym
 approved.
 
 Without `observedAction` the tool's arguments are compared, and those are what the agent says: look
-the action up in your own system where you can. If the receipt travels in an argument of another
+the action up in your own system where you can. Each argument has to be signed then, also one that
+the manifest does not list. The tool then gets copies of what was compared, and the receipt that
+was read. An argument that is more than plain data, such as an object of a class that a schema
+built, is refused by its name. Gate cannot tell where the facts of a function come from. If yours copies the arguments,
+set `requireSignedFields: true` and leave out the receipt, which is no fact of the action:
+
+```js
+observedAction: ({ _emilia_receipt, emilia_receipt, _emilia_receipt_b64, ...facts }) => (
+  { action_type: 'payment.release', ...facts }),
+requireSignedFields: true,
+```
+
+A signed value that the agent leaves out is noticed only when the manifest's `required_fields`
+names it. List every condition that somebody may approve, such as `dry_run` or a date to wait for,
+or have the tool ask for it.
+
+If the receipt travels in an argument of another
 name and you read it with the option `receipt`, always give `observedAction` too. Otherwise the
-receipt is taken for a fact of the action, and the call is refused.
+receipt is taken for a fact of the action, and the call is refused. Give it as well when the tool
+itself needs an argument that your `receipt` function parses: the tool does not get that one.
 
 `gateMcpTools(gate, { toolName: handler })` wraps several tools at once. Each needs
 a manifest entry; a harmless one says `receipt_required: false`.
@@ -1769,6 +1809,8 @@ challenge. The Gate composes that and adds the lifecycle controls a firewall nee
   complete process history. It is not a fleet ledger: a sink cannot prevent restart-from-genesis or
   cross-replica forks. Safety-critical deployments use `createAtomicEvidenceLog()` over a durable
   backend whose compare-and-append transaction advances one shared head across replicas.
+  Where a refused caller wrote something that no log can hold, such as a megabyte of text, the
+  record holds a short copy.
 - **Execution-field binding** — for high-risk packs, the signed claim must match the executor's
   observed mutation fields (`amount_usd`, `commit_sha`, `principal_id`, `record_id`, etc.). This
   closes "approved harmless X, executed dangerous Y."
@@ -1816,6 +1858,8 @@ object.
 
 ```js
 import {
+  CAPABILITY_SCOPE_PROFILE,
+  capabilityActionDigest,
   createMemoryCapabilityStore,
   executeWithCapability,
   mintCapabilityReceipt,
@@ -1824,7 +1868,7 @@ import {
 const minted = mintCapabilityReceipt(baseReceipt, {
   issuerPrivateKey,
   budget: { amount: 1_000_000, currency: 'USD' },
-  expiry: '2026-12-31T00:00:00.000Z',
+  expiry: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   revocationMode: 'cascade',
   scope: {
     profile: CAPABILITY_SCOPE_PROFILE,
@@ -1841,6 +1885,7 @@ await executeWithCapability({
   observedAction: actionFromTheSystemOfRecord,
   store,
   gate,
+  selector: { protocol: 'mcp', tool: 'release_payment' }, // as your manifest names the action
   trustedIssuerKeys: [capabilityIssuerPublicKey],
   operationId: 'provider-idempotency-key',
   executeAction: sendPayment,

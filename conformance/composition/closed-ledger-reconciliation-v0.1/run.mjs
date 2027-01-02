@@ -256,22 +256,39 @@ export const READINGS = Object.freeze({
   INDETERMINATE_SKEW: 'indeterminate_within_clock_skew',
   WEAK_OFF_LEDGER: 'weak_off_ledger_no_observation',
   WEAK_COMPLETENESS: 'weak_completeness_not_protocol_defined',
+  LISTED: 'listed_by_the_source',
 });
 
 /**
- * Classify one receipted-without-observation record. Order matters: the
- * off-ledger and completeness gates come first (they cap the reading at
+ * Classify one receipted-without-observation record. A finding with a reason
+ * names a settlement that the ledger does list, for example because another
+ * receipt matched it, so it gets no reading about an absence. Beyond that, order
+ * matters: the off-ledger and completeness gates come first (they cap the reading at
  * weak), then the skew band (boundary cases land indeterminate on BOTH sides
  * of the horizon), then in-flight, and only what survives all of that gets
  * the strong reading.
+ *
+ * @param {any} meta
+ * @param {{ completeness: any, finalityBoundaryMs: any, skewBoundMs: any,
+ *   finding?: { reason?: string, related_record_id?: string } }} context
  */
-export function classifyUnobservedReceipt(meta, { completeness, finalityBoundaryMs, skewBoundMs }) {
+export function classifyUnobservedReceipt(meta, { completeness, finalityBoundaryMs, skewBoundMs, finding = {} }) {
   const base = {
     record_id: meta.record_id,
     settlement_id: meta.settlement.settlement_id,
     settlement_target: meta.settlement_target,
     expected_settled_at: meta.expected_settled_at,
   };
+  if (finding.reason) {
+    return {
+      ...base,
+      outcome: READINGS.LISTED,
+      asserted: 'the ledger lists this settlement; the receipt is left over for the reason given',
+      reason: finding.reason,
+      related_record_id: finding.related_record_id,
+      strong_reading_conditions: null,
+    };
+  }
   if (meta.settlement_target !== 'on_ledger') {
     return {
       ...base,
@@ -455,17 +472,15 @@ export function runClosedPopulationReconciliation({
     adapter.clock.skew_bound_seconds,
     RECEIPT_SIDE_CLOCK.skew_bound_seconds,
   ) * 1000;
-  const metaByJoin = new Map(receipts.map((meta) => {
-    const identity = settlementIdentity(meta.settlement);
-    return [`${identity.caid} ${identity.action_digest}`, meta];
-  }));
-  const readings = unobservedFindings.map((record) => {
-    const meta = metaByJoin.get(`${record.caid} ${record.action_digest}`);
-    if (!meta) throw new Error(`no harness metadata for unobserved record ${record.record_id}`);
+  const metaById = new Map(receipts.map((meta) => [meta.record_id, meta]));
+  const readings = unobservedFindings.map((finding) => {
+    const meta = metaById.get(finding.record_id);
+    if (!meta) throw new Error(`no harness metadata for unobserved record ${finding.record_id}`);
     return classifyUnobservedReceipt(meta, {
       completeness: adapter.completeness,
       finalityBoundaryMs,
       skewBoundMs,
+      finding,
     });
   });
 

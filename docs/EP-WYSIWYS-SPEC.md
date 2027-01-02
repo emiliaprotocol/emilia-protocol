@@ -136,6 +136,13 @@ The renderer reads a **fixed, closed set** of action fields, in fixed order:
   `display_hash` contains, covers their values. Moving them into the profile
   would change `display_hash` for every payment already requested, so that takes
   a new profile version.
+- `risk_flags` holds what the request sent. Whoever asks for the approval writes
+  it, and that is often the agent. The label `Risk signals` is part of this
+  profile and reads like a finding of the service, so a surface that shows the
+  line MUST say, before its words, that they came with the request and were not
+  checked. It MUST NOT let an empty line pass for the absence of risk. The same
+  holds for a `policy_id` that the request named. The hosted approval page does
+  this outside the signed rendering (`lib/wysiwys/request-words.ts`).
 - The hosted service refuses a request whose labelled fields, payment fields
   included, hold bidirectional controls, zero-width characters, or control
   characters (`hostile_display_codepoints`). Any other member of the action is

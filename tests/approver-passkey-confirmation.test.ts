@@ -54,6 +54,8 @@ const authority = (approverId: string, over: object = {}) => db.insert('authorit
 
 /** Opens an enrollment and makes a passkey for it. `send` stores it, with whatever else is sent. */
 async function enrollment(approverId: string, { key = 'ep_live_enroller', passkey = createSoftAuthenticator() } = {}) {
+  // The service looks for the newest challenge by its time, so two must not share a millisecond.
+  await new Promise((resolve) => { setTimeout(resolve, 2); });
   const opened = await answer(await registerOptions(request('/api/v1/approvers/webauthn/register-options', key, { approver_id: approverId })));
   expect(opened.status, JSON.stringify(opened)).toBe(200);
   const attestation = passkey.register({ challenge: opened.options.challenge, ...RP });

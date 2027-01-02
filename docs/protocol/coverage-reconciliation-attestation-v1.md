@@ -12,11 +12,87 @@ system population?" It is not a claim that either inventory is complete.
 
 The attestation format is intentionally separate from population derivation.
 `EP-COVERAGE-SOURCE-INVENTORY-v2` signs each supplied minimized population
-under its source operator, and `EP-COVERAGE-RECONCILIATION-REPORT-v2`
+under its source operator, and `EP-COVERAGE-RECONCILIATION-REPORT-v3`
 deterministically joins the two verified populations by the exact pair
 `(caid, action_digest)`. Deployments SHOULD use independently controlled source
 and receipt operators. The reference runner requires that separation by
 default.
+
+## Repeats and late approvals
+
+Version 3 of the report answers two questions that version 2 could not.
+
+**Was it done more than once?** An exact action matches at most once. When the
+system of record lists it again, the other record is an `effect_without_receipt`
+with the reason `repeated_effect`. Where an effect matched, another receipt for
+the same action is `receipted_without_observation` with the reason
+`repeated_receipt`. Two actions that are meant to happen twice need two
+identities, such as an operation identifier in the action.
+
+**Did the approval come first?** A record may say when it happened, in RFC 3339
+and UTC, written with `Z`. Times are compared to the millisecond:
+
+| Member | Side | Meaning |
+| --- | --- | --- |
+| `occurred_at` | system of record | when, by that source, the effect took place |
+| `approved_at` | receipt population | when the last approval that the receipt needed was given |
+
+An effect that is dated more than `max_clock_skew_ms` before its earliest
+approval does not match it. It is left over with the reason
+`approved_after_effect`, and so is the receipt unless another effect of the
+action takes it: by the signed times, the approval came late.
+
+A record that did not match says why, and names the other record in
+`related_record_id`. The ordinary case, where the other side lists nothing for
+the action, has no `reason`. The member `reasons` counts all of them:
+
+| Side | Reason | Meaning |
+| --- | --- | --- |
+| effect | none, counted as `no_receipt` | no record classified as `receipt` names this action |
+| effect | `repeated_effect` | another record of this action matched |
+| effect | `approved_after_effect` | the earliest dated approval came later |
+| receipt | none, counted as `no_observation` | the source does not list this action |
+| receipt | `repeated_receipt` | another receipt for this action matched |
+| receipt | `approved_after_effect` | no effect is dated after the earliest approval |
+| receipt | `not_classified_as_effect` | the source lists this action, but not as an `effect` |
+
+Times are optional, and a report never passes a missing one off as a good one.
+`approval_order` counts every match under one of three names:
+
+- `before_effect`: by the signed times, the approval did not come later. Equal
+  times count here, to the millisecond.
+- `within_clock_skew`: the effect is dated first, by no more than the allowance.
+- `not_established`: a time is missing, or `occurred_at` lies outside the period
+  that the source signed. Such a match shows that both records exist, and
+  nothing about which came first. It carries no `approval_order` of its own.
+
+A receipt without a time counts only when no receipt for the action has one. It
+does not stand in for an approval that is known to be late. A record classified
+as `indeterminate` takes no part in matching or in this rule. The times are what
+the two operators signed. They are not proof of the true time: an operator who
+leaves them out, or signs plausible wrong ones, is not caught by this report.
+
+The clocks of two systems differ. `max_clock_skew_ms` allows from 0 to 300000
+milliseconds. The default is 1000, which covers a source that keeps whole
+seconds. The report states the value.
+
+An `excluded` or `exception` record does not stand when the source lists the
+same exact action under another classification too. It becomes
+`system_indeterminate` with the `reclassification_reason`
+`classification_conflict`.
+
+A population without repeats and times has the same root as before, under
+`EP-COVERAGE-POPULATION-v2`, so inventories signed earlier still verify. One
+with a repeat or a time has its root under `EP-COVERAGE-POPULATION-v3`, which
+earlier verifiers refuse. The root names the rules it was made by, so the
+inventory format keeps its version. The attestation format is unchanged: it
+carries the counts, and the report carries the reasons. Read both.
+
+One report holds a few thousand records. With short identifiers and times that
+is about 4,000 on each side when all of them match, and about 1,700 when every
+approval is late, because a record that did not match takes more room. A larger
+population is refused with an error and leaves no report, so reconcile shorter
+periods.
 
 ## Changes from v1
 
@@ -52,8 +128,10 @@ Each minimized record contains exactly:
 
 System-of-record classifications are `effect`, `excluded`, or `exception`.
 Receipt-population classifications are `receipt` or `indeterminate`. Duplicate
-record identifiers, duplicate action joins, a CAID mapped to multiple action
-digests, or an action digest mapped to multiple CAIDs fail closed.
+record identifiers, a CAID mapped to multiple action digests, or an action
+digest mapped to multiple CAIDs fail closed. A record may also carry the time
+of its side, `occurred_at` or `approved_at`. A time that is not a real instant,
+or is on the other side, fails closed.
 
 `excluded` and `exception` records additionally carry a
 `classification_rule_id`: the id of the rule, under the pinned mapping
@@ -116,10 +194,12 @@ Verification establishes only that a trusted relying-party key signed the
 exact supplied roots and conserving counts, within the artifact validity
 window. It does not establish population completeness, legal compliance,
 control effectiveness, insurance coverage, causation, liability, solvency,
-payment, or the truth of the underlying source systems. In particular,
+payment, or the truth of the underlying source systems. An effect that the
+source leaves out stays unseen, however many others are listed. In particular,
 `receipted_without_observation` does not establish that no effect occurred;
 it establishes only that no matching record was present in the supplied
-source population.
+source population. With a `reason` it does not even establish that: the
+source does list the action, and the record is left over for that reason.
 
 Implementations MUST NOT call this artifact a proof of full Gate coverage.
 Where full-population assurance is required, an independent inventory and
