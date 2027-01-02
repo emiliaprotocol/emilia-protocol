@@ -349,6 +349,8 @@ export async function runGuardPrecheck(request: Request, spec: GuardPrecheckSpec
           audience,
           action_type: spec.actionType,
           policy_id: policyId,
+          // The approval page says so beside the policy (lib/wysiwys/request-words.ts).
+          policy_from_request: Boolean(body.policy_id),
           policy_hash: policyHash,
           decision: decision.decision,
           reasons: decision.reasons,

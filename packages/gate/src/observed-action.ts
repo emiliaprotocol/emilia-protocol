@@ -44,8 +44,11 @@ export interface ExecutionBinding {
   /** The digest of what the observation says in those fields; null when one is no plain data. */
   beside_list_hash?: string | null;
   '@version'?: string;
-  /** Present when no manifest listed the fields: then every field of the observation was compared. */
-  field_source?: 'observed_action';
+  /**
+   * Present when every field of the observation was compared: `observed_action` where no manifest
+   * listed any, `list_and_observed_action` where the listed ones were compared as well.
+   */
+  field_source?: 'observed_action' | 'list_and_observed_action';
   missing_signed_fields?: PropertyKey[];
   missing_observed_fields?: PropertyKey[];
   invalid_signed_fields?: PropertyKey[];
@@ -173,13 +176,18 @@ function listing(label: string, fields: readonly PropertyKey[]): string | null {
   return fields.length > 0 ? `${label}: ${named(fields)}` : null;
 }
 
+/** A name that is text. A symbol is not, and half a character is not: no record could hold it. */
+function isText(name: PropertyKey): boolean {
+  return typeof name === 'string' && !/\p{Surrogate}/u.test(name);
+}
+
 /** Why nothing can be compared with an observation, or null when its fields can be. */
 function observationRefusal(observedAction: unknown): string | null {
   const problem = observedAction === undefined || observedAction === null ? 'has no value'
     : !isPlainObject(observedAction) ? 'is not a plain object'
       : Reflect.ownKeys(observedAction).length === 0 ? 'is empty'
         : Reflect.ownKeys(observedAction).length > MAX_OBSERVED_MEMBERS ? `has more than ${MAX_OBSERVED_MEMBERS} members`
-          : Reflect.ownKeys(observedAction).some((field) => typeof field !== 'string') ? 'has a member that is not named by text' : null;
+          : Reflect.ownKeys(observedAction).some((field) => !isText(field)) ? 'has a member that is not named by text' : null;
   return problem && `observedAction ${problem}, so nothing can be compared`;
 }
 
@@ -234,22 +242,30 @@ export function wholeActionDifference(receipt: any, observedAction: unknown): st
  * nothing to compare (`required: false`). `observedAction: undefined` counts as passed,
  * so a lookup that finds nothing does not switch the comparison off.
  *
+ * A list names the facts that matter in a record of your own. It cannot vouch for a field that
+ * somebody else added. `requireSignedFields` compares every field of `observedAction` beside the
+ * list too, so one that the receipt does not sign is refused. It is for an observation that is
+ * itself handed to the action, such as the arguments of a tool: there every member counts.
+ * Whoever asks for it and gives no observation is refused, with a list or without one.
+ *
  * `detail` says in words which field is missing or different.
  */
 export function verifyExecutionBinding(input: {
   requirement?: any;
   receipt?: any;
   observedAction?: any;
+  requireSignedFields?: boolean;
 } = {}): ExecutionBinding {
   const { requirement, receipt, observedAction } = input;
+  const requireSignedFields = Boolean(input.requireSignedFields);
   const listed = materialFieldsFor(requirement);
   const byList = listed.length > 0;
-  if (!byList && !('observedAction' in input)) {
+  if (!byList && !requireSignedFields && !('observedAction' in input)) {
     return { ok: true, required: false, required_fields: [], signed_hash: null, observed_hash: null };
   }
-  const refusal = byList ? null : observationRefusal(observedAction);
-  const requiredFields = byList ? listed : (refusal === null ? Reflect.ownKeys(observedAction) : []);
-  const read = byList ? listedField : (field: FieldRead) => field;
+  const everyField = !byList || requireSignedFields;
+  const refusal = everyField ? observationRefusal(observedAction) : null;
+  const requiredFields: any[] = [...listed];
 
   const signed = signedFields(receipt?.payload?.claim || {});
   const observed = observedAction || {};
@@ -274,11 +290,8 @@ export function verifyExecutionBinding(input: {
   const observedAccepted: PropertyKey[] = [];
   const required = new Set<PropertyKey>();
 
-  for (const field of requiredFields) {
-    // Resolve the property key exactly once per iteration. A non-string entry
-    // is coerced on every use, so reading through the raw entry and writing
-    // through it again can address two different properties.
-    const key: PropertyKey = typeof field === 'symbol' ? field : String(field);
+  /** Compare one field. What a list names has to say something; elsewhere `null` is a value. */
+  const compare = (key: PropertyKey, read: (field: FieldRead) => FieldRead) => {
     required.add(key);
     const expected = read(signed.read(key));
     const actual = read(ownField(observed, key));
@@ -302,6 +315,20 @@ export function verifyExecutionBinding(input: {
     }
     if (expected.state === 'valid' && actual.state === 'valid'
         && !equalValue(expected.value, actual.value)) mismatched.push(key);
+  };
+
+  for (const field of listed) {
+    // Resolve the property key exactly once per iteration. A non-string entry
+    // is coerced on every use, so reading through the raw entry and writing
+    // through it again can address two different properties.
+    compare(typeof field === 'symbol' ? field : String(field), listedField);
+  }
+  // Every other field of the observation, where it counts as a whole. The refusal above has
+  // limited their number.
+  for (const key of everyField && refusal === null ? Reflect.ownKeys(observedAction) : []) {
+    if (required.has(key)) continue;
+    requiredFields.push(key);
+    compare(key, (field) => field);
   }
 
   // Beside the list: what the receipt and the executor both state has to agree. The names
@@ -349,7 +376,7 @@ export function verifyExecutionBinding(input: {
     required: true,
     required_fields: requiredFields,
     ...(beside.length > 0 ? { beside_list_fields: beside, beside_list_hash: besideListDigest(observed, beside) } : {}),
-    ...(byList ? {} : { field_source: 'observed_action' as const }),
+    ...(everyField ? { field_source: byList ? 'list_and_observed_action' as const : 'observed_action' as const } : {}),
     missing_signed_fields: missingSigned,
     missing_observed_fields: missingObserved,
     invalid_signed_fields: invalidSigned,

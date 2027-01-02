@@ -138,6 +138,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         'Policy rollout Trust Receipts may be created only by the authenticated tenant rollout key',
       );
     }
+    // Where an action has this identifier, EMILIA computes it, further down. The approval page
+    // shows it under a label of its own, so a caller never supplies it.
+    delete body.action_caid;
+    delete body.caid_digest;
+    delete body.caid_action;
     if (isCloudGuardPrincipal(auth)) {
       const isRollout = body.action_type === GUARD_ACTION_TYPES.POLICY_ROLLOUT;
       const isApprovalRequest = body.action_type === GUARD_ACTION_TYPES.LARGE_PAYMENT_RELEASE;
@@ -487,6 +492,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           audience,
           action_type: body.action_type,
           policy_id: policyId,
+          // The approval page says so beside the policy (lib/wysiwys/request-words.ts).
+          policy_from_request: Boolean(body.policy_id),
           policy_hash: policyHash,
           decision: decision.decision,
           observed_decision: decision.observed_decision || null,

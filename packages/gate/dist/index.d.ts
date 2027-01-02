@@ -39,6 +39,13 @@ interface GateCallOpts {
     requireListed?: boolean;
     /** Refuse any action for which the manifest asks no receipt. */
     requireReceipt?: boolean;
+    /**
+     * Every field of `observedAction` has to be signed, also one that the manifest's list does not
+     * name. Set it when `observedAction` is what the caller sent and your function acts on it: a
+     * list says which facts must match, and cannot vouch for one that the caller added. With a
+     * capability the receipt that carries it has to sign them, unless the scope names exact digests.
+     */
+    requireSignedFields?: boolean;
 }
 export { MemoryConsumptionStore, canonicalEvidenceJson, createEvidenceLog, createAtomicEvidenceLog, createMemoryAtomicEvidenceBackend, };
 export { createProtectedActionRegistry, PROTECTED_ACTION_REGISTRY_VERSION, type ProtectedActionRegistry, } from './protected-action-registry.js';
@@ -400,7 +407,7 @@ interface CreateGateOptions {
     providerEntryGuard?: ProviderEntryGuard | null;
 }
 export declare function createGate({ manifest, unlistedActions, trustedKeys, audience, maxAgeSec, store, log, capabilityStore, capabilityTrustedIssuerKeys, capabilityCaidResolver, allowInlineKey, allowUnrecordedApproval, allowEphemeralStore, strictEvidence, now, keyRegistry, approverKeys, approver_keys, verifyAssurance, rpId, allowedOrigins, quorumPolicy, quorumPolicies, requiredAdmissibilityProfile, verifyAdmissibilityPacket, requiredFieldOriginProfile, fieldOriginTrustedKeys, fieldOriginExecutionProgram, allowEmbeddedApproverKeys, runtimeMonitor, providerEntryGuard }?: CreateGateOptions): {
-    check: (input?: {
+    check: (input?: Parameters<(input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -412,7 +419,27 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         capability?: any;
         requireListed?: boolean;
         requireReceipt?: boolean;
+        requireSignedFields?: boolean;
+    }, log?: {
+        recorded: boolean;
     }) => Promise<{
+        allow: any;
+        status: any;
+        reason: any;
+        action: any;
+        requirement: any;
+        evidence: any;
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
+        header?: string;
+        _runtime_cycle_id?: any;
+    }>>[0]) => Promise<{
         allow: any;
         status: any;
         reason: any;
@@ -441,7 +468,8 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         capability?: any;
         requireListed?: boolean;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }: {
+        requireSignedFields?: boolean;
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt, requireSignedFields }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -451,6 +479,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
+        requireSignedFields?: boolean;
     } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
@@ -512,7 +541,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         status?: undefined;
         body?: undefined;
     }>;
-    runRegistered: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+    runRegistered: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireSignedFields }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -521,6 +550,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireSignedFields?: boolean;
     } | undefined, protectedRegistry: unknown, opts?: {
         recordExecution?: boolean;
     }) => Promise<{
@@ -755,7 +785,7 @@ export declare function createGate({ manifest, unlistedActions, trustedKeys, aud
     };
 };
 export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
-    check: (input?: {
+    check: (input?: Parameters<(input?: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -767,7 +797,27 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         capability?: any;
         requireListed?: boolean;
         requireReceipt?: boolean;
+        requireSignedFields?: boolean;
+    }, log?: {
+        recorded: boolean;
     }) => Promise<{
+        allow: any;
+        status: any;
+        reason: any;
+        action: any;
+        requirement: any;
+        evidence: any;
+        /** Which field of the action is missing or different, in words, or why the approval does not count. */
+        detail?: string;
+        challenge?: ReturnType<typeof receiptChallenge> & {
+            rejected?: {
+                reason: string;
+                detail: string;
+            };
+        };
+        header?: string;
+        _runtime_cycle_id?: any;
+    }>>[0]) => Promise<{
         allow: any;
         status: any;
         reason: any;
@@ -796,7 +846,8 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         capability?: any;
         requireListed?: boolean;
         requireReceipt?: boolean;
-    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }: {
+        requireSignedFields?: boolean;
+    } | undefined, fn: any, opts?: GateCallOpts) => Promise<Awaited<ReturnType<({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt, requireSignedFields }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -806,6 +857,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         admissibility?: any;
         capability?: any;
         requireReceipt?: boolean;
+        requireSignedFields?: boolean;
     } | undefined, fn: any, opts?: GateCallOpts) => Promise<ReturnType<({ authorization, capability, reason, detail, status, event, providerEntryEvidence }?: {
         authorization?: any;
         capability?: any;
@@ -867,7 +919,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         status?: undefined;
         body?: undefined;
     }>;
-    runRegistered: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability }: {
+    runRegistered: ({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireSignedFields }: {
         selector?: any;
         receipt?: any;
         observedAction?: any;
@@ -876,6 +928,7 @@ export declare function createTrustedActionFirewall(opts?: CreateGateOptions): {
         reliancePacket?: any;
         admissibility?: any;
         capability?: any;
+        requireSignedFields?: boolean;
     } | undefined, protectedRegistry: unknown, opts?: {
         recordExecution?: boolean;
     }) => Promise<{

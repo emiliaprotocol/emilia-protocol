@@ -10,6 +10,7 @@ import {
   READINGS,
   classifyUnobservedReceipt,
   createFixtureLedgerAdapter,
+  runClosedPopulationReconciliation,
   runHarness,
   settlementIdentity,
 } from './run.mjs';
@@ -125,6 +126,27 @@ test('the strong reading collapses to weak when completeness drops below protoco
     completeness: { level: 'protocol_defined' },
   });
   assert.equal(strong.outcome, READINGS.STRONG);
+});
+
+test('REGRESSION: a second receipt for a settlement that the ledger lists never gets a reading about its absence', () => {
+  const meta = (record_id, settlement_id, payee, amount) => ({
+    record_id,
+    settlement: { settlement_id, rail: 'rail:fixture-testnet', payee, amount, currency: 'USD' },
+    settlement_target: 'on_ledger',
+    expected_settled_at: '2026-08-16T09:00:00Z',
+  });
+  const twice = ['receipt:b', 'receipt:a'].map((id) => meta(id, 'S-001', 'payee:vendor-acme', 250000));
+  const report = runClosedPopulationReconciliation({
+    runId: 'listed-twice', adapter: createFixtureLedgerAdapter(),
+    receipts: [...twice, meta('receipt:absent', 'S-002', 'payee:vendor-nomad', 90000)],
+  });
+  const readings = report.unobserved_receipt_readings.map(({ record_id, outcome, reason, related_record_id }) => (
+    [record_id, outcome, reason, related_record_id]));
+  assert.deepEqual(readings, [
+    ['receipt:absent', READINGS.STRONG, undefined, undefined],
+    ['receipt:b', READINGS.LISTED, 'repeated_receipt', 'receipt:a'],
+  ]);
+  assert.equal(report.unobserved_receipt_readings[1].strong_reading_conditions, null);
 });
 
 test('the fixture ledger declares protocol_defined completeness with a stated finality rule and per-side clocks', () => {

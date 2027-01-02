@@ -58,12 +58,12 @@ const PAYMENT = Object.freeze({
 });
 
 /** The labelled lines of the rendered page, in reading order. */
-async function pageLines(action: Record<string, unknown>): Promise<{ html: string; lines: Array<[string, string]> }> {
+async function pageLines(action: Record<string, unknown>, created: object = {}): Promise<{ html: string; lines: Array<[string, string]> }> {
   const target_id = `tr_${'a'.repeat(32)}`;
   mocks.rows = [
     {
       event_type: 'guard.trust_receipt.created', target_type: 'trust_receipt', target_id, actor_id: 'agent_1',
-      after_state: { action_type: action.action_type, action_hash: 'c'.repeat(64), required_assurance: 'A', canonical_action: action },
+      after_state: { action_type: action.action_type, action_hash: 'c'.repeat(64), required_assurance: 'A', canonical_action: action, ...created },
     },
     {
       event_type: 'guard.signoff.requested', target_type: 'trust_receipt', target_id, actor_id: 'agent_1',
@@ -72,7 +72,7 @@ async function pageLines(action: Record<string, unknown>): Promise<{ html: strin
   ];
   const html = renderToStaticMarkup(await SignoffPage({ params: Promise.resolve({ signoffId: SIGNOFF_ID }) }));
   const text = (value: string) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  const lines = [...html.matchAll(/<span style="color:#8A857C;font-size:13px">([^<]*)<\/span><span[^>]*>([^<]*)<\/span>/g)]
+  const lines = [...html.matchAll(/<span style="color:#8A857C;font-size:13px">([^<]*)<\/span>(?:<span data-origin="request"[^>]*>[^<]*<\/span>)?<span[^>]*>([^<]*)<\/span>/g)]
     .map((match): [string, string] => [text(match[1]), text(match[2])]);
   return { html, lines };
 }
@@ -136,6 +136,60 @@ describe('approval page: text that would act on its surroundings', () => {
     for (const name of ['Société Générale', 'شركة النور', 'חברת אור', '北京科技有限公司', "O'Neill & Søn"]) {
       expect(Object.fromEntries((await pageLines({ ...PAYMENT, counterparty_name: name })).lines).Payee.replace(/&#x27;/g, "'")).toBe(name);
     }
+  });
+});
+
+// An agent that wants a yes can write its own reassurance, or leave a warning out. The page shows
+// those words, because the signature covers them, but never as if EMILIA had found them.
+describe('approval page: words that came with the request', () => {
+  const RISK_NOTE = 'This line holds only what the request sent. EMILIA has not checked it, and an empty line does not mean that there is no risk.';
+  const notes = (html: string) => [...html.matchAll(/<span data-origin="request"[^>]*>([^<]*)<\/span>/g)].map((match) => match[1]);
+
+  it('says that nobody checked the risk line that the requester wrote', async () => {
+    const { html, lines } = await pageLines({ ...PAYMENT, risk_flags: ['none found', 'cleared by finance'] });
+    expect(Object.fromEntries(lines)['Risk signals']).toBe('none found · cleared by finance');
+    expect(notes(html)).toEqual([RISK_NOTE]);
+  });
+
+  it('does not let a missing risk line pass for a clean one', async () => {
+    for (const [nothing, line] of [[{}, '∅'], [{ risk_flags: [] }, '∅'], [{ risk_flags: null }, '∅'], [{ risk_flags: [''] }, '']] as const) {
+      const { html, lines } = await pageLines({ ...PAYMENT, ...nothing });
+      expect(Object.fromEntries(lines)['Risk signals']).toBe(line);
+      expect(notes(html)).toEqual([RISK_NOTE]);
+    }
+  });
+
+  it('says so before the words, however many there are', async () => {
+    const { html } = await pageLines({ ...PAYMENT, risk_flags: ['EMILIA risk engine: 0 findings', ...Array.from({ length: 200 }, (_, n) => `check ${n} passed`)] });
+    expect(html.indexOf(RISK_NOTE)).toBeGreaterThan(0);
+    expect(html.indexOf(RISK_NOTE)).toBeLessThan(html.indexOf('EMILIA risk engine'));
+  });
+
+  it('marks a policy when the request named it, whatever it is called', async () => {
+    for (const policy_id of ['pre-approved-by-finance', PAYMENT.policy_id]) {
+      const { html, lines } = await pageLines({ ...PAYMENT, policy_id }, { policy_from_request: true });
+      expect(Object.fromEntries(lines).Policy).toBe(policy_id);
+      expect(notes(html)[0]).toBe('Named by the request. EMILIA has not checked it.');
+      for (const created of [{}, { policy_from_request: false }]) expect(notes((await pageLines({ ...PAYMENT, policy_id }, created)).html)).toHaveLength(1);
+    }
+  });
+
+  it('says of all details that nobody checked them, at the top and above the complete action', async () => {
+    const { html } = await pageLines(PAYMENT);
+    const [top, box] = [html.indexOf('not whether its details are true'), html.indexOf('EMILIA has not checked that what the request states is true.')];
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(html.indexOf('>Target<'));
+    expect(box).toBeGreaterThan(top);
+    expect(box).toBeLessThan(html.indexOf('<pre'));
+  });
+
+  it('changes nothing that is signed', async () => {
+    const action = { ...PAYMENT, risk_flags: ['none found'], policy_id: 'pre-approved-by-finance', display_summary: 'Safe.' };
+    const { lines } = await pageLines(action);
+    const signed = renderAction(action);
+    const labels = new Set(signed.lines.map((line) => line.label));
+    expect(lines.filter(([label]) => labels.has(label))).toEqual(signed.lines.map((line) => [line.label, line.value]));
+    expect(Object.fromEntries(lines)['Display hash']).toBe(signed.display_hash);
   });
 });
 

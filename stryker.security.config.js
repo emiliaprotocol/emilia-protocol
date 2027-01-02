@@ -83,17 +83,17 @@ const config = {
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
-      'function observationRefusal(observedAction: unknown): string | null {',
+      'function isText(name: PropertyKey): boolean {',
       'so nothing can be compared',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
       'const listed = materialFieldsFor(requirement);',
-      'const read = byList ?',
+      'const requiredFields: any[] = [...listed];',
     ),
     mutationRange(
       'packages/gate/src/observed-action.ts',
-      'for (const field of requiredFields) {',
+      'const compare = (key: PropertyKey, read: (field: FieldRead) => FieldRead) => {',
       'else if (!equalValue(expected.value, actual.value)) mismatched.push(key);',
     ),
     mutationRange(

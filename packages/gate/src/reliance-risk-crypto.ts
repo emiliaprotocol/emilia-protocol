@@ -339,6 +339,9 @@ export async function verifyRiskBodyV2(
     } catch {
       return refuse('artifact_invalid');
     }
+    // The artifact still belongs to the caller while the signatures are checked. What comes back
+    // is what these bytes were made from, and not what somebody has put there meanwhile.
+    const { proof: fixedProof, ...fixedBody } = riskClone(artifact) as RiskRecord;
     let setResult;
     try {
       setResult = await verifyAgileSignatureSet(
@@ -359,7 +362,7 @@ export async function verifyRiskBodyV2(
       const reason = typeof setResult?.reason === 'string' ? setResult.reason : '';
       return refuse(reason.includes('pq_backend_unavailable') ? 'pq_backend_unavailable' : 'signature_invalid');
     }
-    return { valid: true, reason: null, body, artifact_digest: riskDigest(artifact) };
+    return { valid: true, reason: null, body: fixedBody, artifact_digest: riskDigest({ ...fixedBody, proof: fixedProof }) };
   } catch {
     return refuse('artifact_invalid');
   }

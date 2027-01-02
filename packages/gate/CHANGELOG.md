@@ -4,6 +4,93 @@
 All notable changes to `@emilia-protocol/gate` are documented here.
 This package follows [Semantic Versioning](https://semver.org/).
 
+## 0.32.0 (2027-01-02)
+
+**Update if you use `gateMcpTool()`, `gateMcpTools()`, `runRegistered()` or capabilities, or if you
+rely on the evidence log to show refused attempts.** Two changes can refuse calls that ran before:
+read "What to change" below.
+
+### Security: a call could do more than the approval covered
+
+The first three concern an action whose manifest entry lists `required_fields`, as the guarded
+actions of the default manifest do, and an agent that holds a valid receipt or capability for it.
+
+- `gateMcpTool()` and `gateMcpTools()` without `observedAction` compared only the listed fields. An
+  argument outside the list reached the tool, and the evidence did not show it (0.6.0 to 0.31.0).
+  **With `observedAction` your tool has to act on its third argument**, the object that Gate
+  compared. A tool that acts on its own arguments is not helped by this update. The README showed
+  it that way up to 0.30.3.
+- `runRegistered()` handed such a parameter to the handler too (0.23.18 to 0.31.0).
+- `run()`, `guard()` and `route()` accepted a capability without any `observedAction`. Gate then
+  compared the action that the caller wrote in the capability, not the one your code was about to
+  run (0.13.0 to 0.31.0). With a receipt such a call was already refused.
+- Code in the same process could change an argument, a capability or a list of records while a
+  store or a signer was answering. Gate now works on copies that it takes before the first wait.
+
+### Security: a refused attempt could stay out of the evidence log
+
+- A log cannot hold half a character, a number that is not whole, a megabyte of text or a very deep
+  nesting. A caller who put one into the id or subject of a receipt, or into the name of a tool, was
+  refused without a record, also with a made-up receipt (0.6.0 to 0.31.0). Gate now records a short
+  copy. Its reason is `evidence_log_failed`, and `reason_before_log` says why the attempt was
+  refused.
+- A capability that was refused before its receipt was checked left no record, for example one that
+  went beyond its scope (0.13.0 to 0.31.0). Nor did a registered handler whose parameters or
+  selector were refused (0.23.18 to 0.31.0), or a gated MCP tool whose `receipt` or `observedAction`
+  function threw (0.6.0 to 0.31.0), or a selector with an object for a name. All are recorded now,
+  as refused decisions, so expect more entries.
+- A capability secret that is no secret at all is refused as `invalid_secret`. It threw before.
+
+### Breaking: every argument of a gated MCP tool has to be signed
+
+- `gateMcpTool()` and `gateMcpTools()` without `observedAction` compare every argument of the tool
+  with the receipt, also one that the manifest's list does not name. One that the receipt does not
+  sign is refused as `execution_binding_failed`. The refusal names it, and the approval stays good.
+  A gate without a list already did this.
+- Such a tool gets copies of what was compared, so it may write to them, and the receipt that was
+  read. Another receipt member is left out, and so is one that your `receipt` function parsed. If
+  the receipt travels in an argument of another name, give `observedAction` too, or the call is
+  refused. A tool that needs no receipt gets its arguments as they came.
+- `runRegistered()` holds every parameter to the same rule. With a capability, the scope that its
+  issuer signed decides. Add `requireSignedFields: true` to have every parameter signed there too.
+- A capability no longer stands in for a missing `observedAction` where the manifest lists fields.
+  The call is refused, as it is with a receipt.
+- New option `requireSignedFields: true` for `run()`, `check()`, `guard()`, `route()`,
+  `runRegistered()`, `gateMcpTool()` and `verifyExecutionBinding()`: every field of
+  `observedAction` has to be signed, and leaving it out is refused. Use it when the caller wrote
+  the object. Without it, and where the manifest lists fields, a row of your own database may have
+  more columns than the receipt signs, as before. That no longer holds for `runRegistered()`
+  without a capability.
+- **What to change:** if a tool or a registered handler takes an option that needs no approval, or
+  a schema fills in a default, take it out of what is compared: pass an `observedAction` with the
+  facts of the action, and act on that object. Do the same if a schema turns an argument into an
+  object of a class. If your `observedAction` function copies the tool's arguments, set the option.
+  A receipt cannot sign a fraction, so send one as text: `"0.25"`.
+
+### Breaking: a coverage report names repeats and late approvals
+
+- An action that the system of record lists twice no longer leaves `runCoverageReconciliation()`
+  without a report. An exact action matches at most once, and the other record says
+  `repeated_effect` or `repeated_receipt`.
+- Records may say when they happened: `occurred_at` for an effect, `approved_at` for a receipt.
+  An approval that came after the effect does not match it (`approved_after_effect`). The new
+  option `max_clock_skew_ms` allows for clocks that differ, 1000 by default.
+- `approval_order` says for how many matches the approval came first, for how many that holds only
+  within the clock allowance, and for how many nobody can tell. Without times that is all of them.
+- An `excluded` or `exception` record of an action that the source also lists under another
+  classification becomes `system_indeterminate` (`classification_conflict`).
+- The report is `EP-COVERAGE-RECONCILIATION-REPORT-v3`. Reports of version 2 can still be bound
+  to their attestation and composed with CAP-1. A population without repeats and times keeps its
+  root, so inventories signed before still verify. One with either has an
+  `EP-COVERAGE-POPULATION-v3` root, which earlier versions refuse. The attestation format is
+  unchanged.
+- **What to change:** read `reason` on the records that did not match, and give both
+  populations their times.
+
+### Fixed: the capability example in the README
+
+- It left out two imports and the `selector`, and its date had passed. It runs as written now.
+
 ## 0.31.0 (2026-12-31)
 
 ### Dependencies

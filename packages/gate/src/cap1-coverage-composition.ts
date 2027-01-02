@@ -29,7 +29,6 @@ import {
   verifyCoverageReconciliationAttestationV3,
 } from './coverage-reconciliation-attestation.js';
 import {
-  COVERAGE_RECONCILIATION_REPORT_VERSION,
   COVERAGE_REPORT_CLAIM_BOUNDARY,
   verifyCoverageReconciliationReportBindingV3,
 } from './coverage-reconciliation-runner.js';
@@ -471,8 +470,8 @@ export async function verifyCap1CoverageComposition(
     return refuse(attestation.reason ?? 'coverage_attestation_refused', cap1DocumentDigest);
   }
 
+  // The binding above has already refused a report of another version.
   if (!riskRecord(input.coverage_report)
-      || input.coverage_report['@version'] !== COVERAGE_RECONCILIATION_REPORT_VERSION
       || input.coverage_report.claim_boundary !== COVERAGE_REPORT_CLAIM_BOUNDARY
       || input.coverage_report.relying_party_id !== options.expected_relying_party_id
       || !sameProgram(input.coverage_report.program, options.expected_program)

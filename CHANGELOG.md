@@ -8,6 +8,18 @@ Historical entries below retain the labels used when they were written.
 
 ## [Unreleased] — source baseline 2026-08-26 (`5d474fd240bc764fa41951c05c39130e38afa7ff`)
 
+### The approval page says what EMILIA has not checked
+
+- `Risk signals` holds what the request sent. The page now says so before the words, and that an
+  empty line does not mean there is no risk. A policy that the request named is marked as well.
+- The page says at the top that EMILIA checked which account sent the request and not whether its
+  details are true, and above the complete action that what the request states was not checked.
+- `POST /api/v1/trust-receipts` ignores `action_caid`, `caid_digest` and `caid_action` from a caller.
+  EMILIA computes them itself where there are any.
+- Nothing that is signed changes: the rendering, its labels and `display_hash` are as before.
+  Approvals requested before the update keep an unmarked policy and identifier until they expire,
+  within a day.
+
 ### Breaking: the value limit of a delegation applies
 
 - A delegation's `max_value_usd` was stored and not applied. The trust gate and

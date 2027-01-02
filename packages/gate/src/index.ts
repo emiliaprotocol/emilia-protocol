@@ -54,11 +54,11 @@ import {
   createMemoryAtomicEvidenceBackend,
 } from './evidence.js';
 import { DEFAULT_GATE_MANIFEST, HIGH_RISK_ACTION_PACKS, createDefaultActionRiskManifest } from './action-packs.js';
-import { canonicalize as canonicalizeExecutionBinding, hashCanonical } from './execution-binding.js';
+import { canonicalize as canonicalizeExecutionBinding, hashCanonical, isPlainObject } from './execution-binding.js';
 import {
   besideListDigest, materialFieldsFor, uncopyableObservation, unreadableObservation, verifyExecutionBinding, wholeActionDifference,
 } from './observed-action.js';
-import { isScopeMatched } from './scope-match.js';
+import { matchedScopeProfile } from './scope-match.js';
 import { buildReliancePacket, ADMISSIBILITY_VERDICTS } from './reliance-packet.js';
 import {
   claimAssuranceResultCandidate,
@@ -179,6 +179,13 @@ interface GateCallOpts {
   requireListed?: boolean;
   /** Refuse any action for which the manifest asks no receipt. */
   requireReceipt?: boolean;
+  /**
+   * Every field of `observedAction` has to be signed, also one that the manifest's list does not
+   * name. Set it when `observedAction` is what the caller sent and your function acts on it: a
+   * list says which facts must match, and cannot vouch for one that the caller added. With a
+   * capability the receipt that carries it has to sign them, unless the scope names exact digests.
+   */
+  requireSignedFields?: boolean;
 }
 
 /** The real (loosely-typed) shape of run()/runCapability()'s settled result, used
@@ -570,6 +577,45 @@ function selectorNamesListedAction(manifest: Obj, selector: Obj): boolean {
 }
 
 /**
+ * A short copy of a value that every evidence log can hold.
+ *
+ * Callers write parts of a record: the id of a receipt, the name of a tool. Half a character, a
+ * number that is not whole, a megabyte of text or a deep nesting cannot be recorded, and a caller
+ * could use one to keep a refusal out of the log. Here it becomes text or is cut, so the record
+ * says at least that somebody tried.
+ */
+function shortCopy(value: any, left = { parts: 100, characters: 4000 }, depth = 0): any {
+  left.parts -= 1;
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isSafeInteger(value) && !Object.is(value, -0) ? value : String(value);
+  if (typeof value === 'string') {
+    // Cut first: a cut can halve a character.
+    const text = value.slice(0, Math.max(0, Math.min(500, left.characters))).replace(/\p{Surrogate}/gu, '\uFFFD');
+    left.characters -= text.length;
+    return text.length < value.length ? `${text}[cut, ${value.length} characters]` : text;
+  }
+  const names = isPlainObject(value) ? Object.keys(value).filter((name) => value[name] !== undefined) : null;
+  if (!names && !Array.isArray(value)) return `[${typeof value}]`;
+  const size = names ? names.length : value.length;
+  if (size > 0 && depth >= 6) return '[cut, nested deeper]';
+  const kept: any[] = [];
+  for (let i = 0; i < size && left.parts > 0; i += 1) {
+    kept.push(names
+      ? [shortCopy(names[i], left, depth), shortCopy(value[names[i]], left, depth + 1)]
+      : shortCopy(value[i], left, depth + 1));
+  }
+  if (kept.length < size) kept.push(names ? ['[cut]', `${size - kept.length} more`] : `[cut, ${size - kept.length} more]`);
+  return names ? Object.fromEntries(kept) : kept;
+}
+
+/** A record of which every member is a short copy. Its own names come from Gate, never from a caller. */
+function shortRecord(entry: Obj): Obj {
+  return Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined).map(([name, value]) => {
+    try { return [name, shortCopy(value)]; } catch { return [name, '[unreadable]']; }
+  }));
+}
+
+/**
  * Whether a caller passed an observation. `undefined` and `null` count: a lookup that found
  * nothing is not the same as no observation at all. So does a member that the input has
  * from its class or prototype, because its value is read like any other.
@@ -724,13 +770,14 @@ function capabilitySummary(capability, operationId = null) {
 function bindExecutionProof({ authorization, observedAction, binding }) {
   if (!binding?.required) return binding;
   // Compare as at authorization time: the listed fields, or the whole observation
-  // where no list applied.
+  // where no list applied, or both.
   const wholeObservation = binding.field_source === 'observed_action';
+  const listAndObservation = binding.field_source === 'list_and_observed_action';
   const requirement = wholeObservation ? null : authorization?.requirement || {
     execution_binding: { required_fields: binding.required_fields || [] },
   };
   // Only the observation is read again. What the receipt signs was compared with it then.
-  const replay = verifyExecutionBinding({ requirement, observedAction });
+  const replay = verifyExecutionBinding({ requirement, observedAction, requireSignedFields: listAndObservation });
   // And what was compared beside the list has to read as it did.
   const beside: PropertyKey[] = binding.beside_list_fields ?? [];
   const besideMatches = beside.length === 0 || (typeof binding.beside_list_hash === 'string'
@@ -746,7 +793,7 @@ function bindExecutionProof({ authorization, observedAction, binding }) {
     execution_mismatched_fields: replay.mismatched_fields || [],
     execution_missing_observed_fields: wholeObservation
       ? lacking(binding.required_fields)
-      : [...(replay.missing_observed_fields || []), ...lacking(beside)],
+      : [...new Set([...(replay.missing_observed_fields || []), ...lacking(listAndObservation ? binding.required_fields : beside)])],
     execution_binding_match: matchesAuthorization,
     ok: binding.ok === true && matchesAuthorization,
   };
@@ -1690,12 +1737,31 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     };
   }
 
-  async function check(input: {
+  async function check(input: Parameters<typeof checkOnce>[0] = {}) {
+    const log = { recorded: false };
+    try {
+      return await checkOnce(input, log);
+    } catch (error) {
+      // No decision was possible, for example because a name in the selector is an object. The
+      // attempt is recorded all the same: being absurd must not keep it out of the log.
+      if (!log.recorded) {
+        await recordEarlyRefusal({
+          kind: 'decision', action: null, allow: false, status: RECEIPT_REQUIRED_STATUS, reason: 'check_failed',
+          selector: selectorFields(input?.selector),
+          receipt_id: input?.receipt?.payload?.receipt_id ?? null,
+          subject: input?.receipt?.payload?.subject ?? null,
+        });
+      }
+      throw error;
+    }
+  }
+
+  async function checkOnce(input: {
     selector?: any; receipt?: any; observedAction?: any; consumptionMode?: string;
     fieldOriginEvidence?: any; admissibilityProfile?: any; reliancePacket?: any; admissibility?: any; capability?: any;
-    requireListed?: boolean; requireReceipt?: boolean;
-  } = {}) {
-    const { selector: givenSelector = {}, observedAction = null, fieldOriginEvidence = null, consumptionMode = 'consume', admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false } = input;
+    requireListed?: boolean; requireReceipt?: boolean; requireSignedFields?: boolean;
+  } = {}, log = { recorded: false }) {
+    const { selector: givenSelector = {}, observedAction = null, fieldOriginEvidence = null, consumptionMode = 'consume', admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false, requireSignedFields = false } = input;
     let receipt = input.receipt ?? null;
     const selector = selectorFields(givenSelector);
     let revalidateReceipt: (() => ReturnType<typeof verifyEmiliaReceipt>) | null = null;
@@ -1779,15 +1845,19 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         // The decision could not be durably recorded. Fail CLOSED: never
         // authorize an action we cannot account for. Downgrade any allow to a
         // refusal and best-effort note the downgrade (non-fatal if that fails too).
+        // The note is a short copy: what the log could not hold may be why it failed.
         allow = false;
         status = RECEIPT_REQUIRED_STATUS;
         reason = 'evidence_log_failed';
         try {
-          record = await evidence.record({ ...entry, allow: false, status, reason, evidence_error: String((e as Error)?.message ?? e) });
+          record = await evidence.record(shortRecord({
+            ...entry, allow: false, status, reason, reason_before_log: entry.reason, evidence_error: String((e as Error)?.message ?? e),
+          }));
         } catch {
           record = null;
         }
       }
+      log.recorded = Boolean(record);
       const out: {
         allow: any; status: any; reason: any; action: any; requirement: any; evidence: any;
         /** Which field of the action is missing or different, in words, or why the approval does not count. */
@@ -1998,21 +2068,26 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     // What the executor observed, compared with what the receipt signs. The high-risk
     // action packs define material fields that must be observed by the executor from the
     // system of record. A signed, harmless-looking claim cannot authorize a different real
-    // mutation. Where no list of fields applies, every field of an observation that was
-    // passed has to be signed. An action that a capability's signed scope already matched is
-    // compared with the base receipt in the listed fields alone: that receipt says what the
-    // budget is for and cannot name each spend. A difference is refused further down, after
-    // the approval and the policy.
+    // mutation. Where no list of fields applies, and where the caller asks for it beside one,
+    // every field of an observation that was passed has to be signed. An action that a
+    // capability's signed scope already matched is compared with the base receipt in the
+    // listed fields alone, unless the caller asks for all: that receipt says what the budget
+    // is for and cannot name each spend. A difference is refused further down, after the
+    // approval and the policy.
     const listedFields = materialFieldsFor(requirement);
-    const scopeMatched = Boolean(capability) && isScopeMatched(observed);
+    // A scope of exact digests covers the whole action. Any other covers what its resolver or its
+    // limits look at, so a caller that asks for signed fields has all of them compared.
+    const scopeProfile = capability ? matchedScopeProfile(observed) : undefined;
+    const scopeDecides = scopeProfile !== undefined && (!requireSignedFields || scopeProfile === CAPABILITY_SCOPE_PROFILE);
     const compareObservation = () => verifyExecutionBinding({
       requirement,
       receipt,
-      ...(listedFields.length > 0 || (passesObservation(input) && !scopeMatched) ? {
-        observedAction: scopeMatched
+      ...(listedFields.length > 0 || (passesObservation(input) && !scopeDecides) ? {
+        observedAction: scopeDecides
           ? Object.fromEntries(Object.entries(observed).filter(([field]) => listedFields.includes(field)))
           : observed,
       } : {}),
+      requireSignedFields: requireSignedFields && !scopeDecides,
     });
     const executionBinding = compareObservation();
     // A non-function clock fails closed here, as it does in verifyEmiliaReceipt.
@@ -2380,7 +2455,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       ? await opts.capability(req)
       : (opts.capability ?? req.emiliaCapability ?? req.body?.emilia_capability ?? null);
     return {
-      selector, receipt, ...(observes ? { observedAction } : {}), fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt),
+      selector, receipt, ...(observes ? { observedAction } : {}), fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt), requireSignedFields: Boolean(opts.requireSignedFields),
     };
   }
 
@@ -2491,6 +2566,34 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     });
   }
 
+  /**
+   * Record a refusal that came before check() could decide. Nothing in it was verified, so it is
+   * always a short copy. It stays a refusal when the log fails.
+   */
+  async function recordEarlyRefusal(entry: Obj) {
+    const record = shortRecord({ at: new Date(typeof now === 'function' ? now() : now).toISOString(), ...entry });
+    for (let tries = 0; tries < 2; tries += 1) {
+      try { return await evidence.record(record); } catch { /* once more, as check() does */ }
+    }
+    return null;
+  }
+
+  async function refuseCapability(selector: Obj, refusal: Parameters<typeof capabilityRefusal>[0] = {}) {
+    const { capability } = refusal;
+    const event = await recordEarlyRefusal({
+      kind: 'decision',
+      action: resolveRequirement(selector)?.action_type || selector.action_type || selector.action || null,
+      allow: false,
+      status: refusal.status ?? CAPABILITY_FAILURE_STATUS,
+      reason: refusal.reason,
+      selector: { ...selector },
+      receipt_id: capability?.capabilityReceipt?.receipt?.payload?.receipt_id ?? null,
+      subject: capability?.capabilityReceipt?.receipt?.payload?.subject ?? null,
+      capability: capabilitySummary(capability),
+    });
+    return capabilityRefusal({ ...refusal, event });
+  }
+
   async function recordCapabilityEvent({ authorization, capability, outcome, reason = null, providerEntryEvidence = undefined }: {
     authorization?: any; capability?: any; outcome?: string; reason?: any; providerEntryEvidence?: any;
   } = {}) {
@@ -2558,28 +2661,28 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
    * successful effect commits the reservation, while an exception commits it
    * as indeterminate so the budget can never silently reopen.
    */
-  async function runCapability({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireReceipt = false }: {
+  async function runCapability({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireReceipt = false, requireSignedFields = false }: {
     selector?: any; receipt?: any; observedAction?: any; fieldOriginEvidence?: any; admissibilityProfile?: any;
-    reliancePacket?: any; admissibility?: any; capability?: any; requireReceipt?: boolean;
+    reliancePacket?: any; admissibility?: any; capability?: any; requireReceipt?: boolean; requireSignedFields?: boolean;
   } = {}, fn, opts: GateCallOpts = {}): Promise<
     | ReturnType<typeof capabilityRefusal>
     | { ok: true; result: any; authorization: any; execution: any; packet: any; capability: any; status?: undefined; body?: undefined; refusal?: undefined; evidence?: undefined }
     | { ok: false; status: any; body: any; authorization: any; refusal: any; capability: any; result?: undefined; execution?: undefined; packet?: undefined; evidence?: undefined }
   > {
-    if (!capabilityStore) return capabilityRefusal({ capability, reason: 'capability_store_required', status: 500 });
+    if (!capabilityStore) return refuseCapability(selector, { capability, reason: 'capability_store_required', status: 500 });
     if (!capability || typeof capability !== 'object' || Array.isArray(capability)
         || !capability.capabilityReceipt || !capability.action) {
-      return capabilityRefusal({ capability, reason: 'capability_request_invalid' });
+      return refuseCapability(selector, { capability, reason: 'capability_request_invalid' });
     }
     if (typeof capability.operationId !== 'string' || capability.operationId.length === 0
         || Buffer.byteLength(capability.operationId, 'utf8') > 128) {
-      return capabilityRefusal({ capability, reason: 'capability_operation_id_required' });
+      return refuseCapability(selector, { capability, reason: 'capability_operation_id_required' });
     }
     const operationId = capability.operationId;
     const context = { ...capability, operationId };
     const baseReceipt = capability.capabilityReceipt.receipt;
     if (receipt && safeCanonicalHash(receipt) !== safeCanonicalHash(baseReceipt)) {
-      return capabilityRefusal({ capability: context, reason: 'capability_receipt_mismatch' });
+      return refuseCapability(selector, { capability: context, reason: 'capability_receipt_mismatch' });
     }
 
     let authorization: any = null;
@@ -2591,6 +2694,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         ...input,
         fieldOriginEvidence,
         requireReceipt,
+        requireSignedFields,
         capability: {
           capabilityReceipt: context.capabilityReceipt,
           action: context.action,
@@ -2795,7 +2899,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         capability: { reason: capabilityResult.reason, ...capabilitySummary(context, operationId) },
       };
     }
-    return capabilityRefusal({ authorization, capability: context, reason: capabilityResult.reason, status: RECEIPT_REQUIRED_STATUS });
+    return refuseCapability(selector, { capability: context, reason: capabilityResult.reason, status: RECEIPT_REQUIRED_STATUS });
   }
 
   /**
@@ -2810,26 +2914,29 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
   async function run(input: {
     selector?: any; receipt?: any; observedAction?: any; fieldOriginEvidence?: any; admissibilityProfile?: any;
     reliancePacket?: any; admissibility?: any; capability?: any; requireListed?: boolean; requireReceipt?: boolean;
+    requireSignedFields?: boolean;
   } = {}, fn, opts: GateCallOpts = {}): Promise<
     | Awaited<ReturnType<typeof runCapability>>
     | { ok: false; status: any; body: any; authorization: any; provider_entry_evidence?: any; result?: undefined; execution?: undefined; packet?: undefined }
     | { ok: true; result: any; authorization: any; execution: any; packet: any; provider_entry_evidence?: any; status?: undefined; body?: undefined }
   > {
     if (typeof fn !== 'function') throw new Error('EMILIA Gate run(): fn is required');
-    const { selector: givenSelector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false } = input;
+    const { selector: givenSelector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireListed = false, requireReceipt = false, requireSignedFields = false } = input;
     const selector = selectorFields(givenSelector);
-    // A lookup that found nothing. The capability executor would go on with the action that
-    // the caller put into the capability, and nobody would notice that the records have none.
-    if (capability && passesObservation(input) && observedAction === null) {
-      return capabilityRefusal({
+    // A lookup that found nothing, or none where fields have to be compared. The capability
+    // executor would go on with the action that the caller put into the capability, and nobody
+    // would notice that the executor never said what is about to happen.
+    if (capability && observedAction === null
+        && (passesObservation(input) || requireSignedFields || materialFieldsFor(resolveRequirement(selector)).length > 0)) {
+      return refuseCapability(selector, {
         capability, reason: 'execution_binding_failed', status: RECEIPT_REQUIRED_STATUS, detail: unreadableObservation(observedAction),
       });
     }
     if (capability) {
-      return runCapability({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt }, fn, opts);
+      return runCapability({ selector, receipt, observedAction, fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, admissibility, capability, requireReceipt, requireSignedFields }, fn, opts);
     }
     const authorization = await check({
-      selector, receipt, ...(passesObservation(input) ? { observedAction } : {}), fieldOriginEvidence, consumptionMode: 'reserve', admissibilityProfile, reliancePacket: presentedPacket, admissibility, requireListed, requireReceipt,
+      selector, receipt, ...(passesObservation(input) ? { observedAction } : {}), fieldOriginEvidence, consumptionMode: 'reserve', admissibilityProfile, reliancePacket: presentedPacket, admissibility, requireListed, requireReceipt, requireSignedFields,
     });
     if (!authorization.allow) {
       return { ok: false, status: authorization.status, body: authorization.challenge, authorization };
@@ -3101,21 +3208,35 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
    * finishes before any authority is reserved. The existing run() path remains
    * the sole reserve/provider-entry/commit state machine.
    */
-  async function runRegistered({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null }: {
+  async function runRegistered({ selector = {}, receipt = null, observedAction = null, fieldOriginEvidence = null, admissibilityProfile = null, reliancePacket: presentedPacket = null, admissibility = null, capability = null, requireSignedFields = false }: {
     selector?: any; receipt?: any; observedAction?: any; fieldOriginEvidence?: any;
-    admissibilityProfile?: any; reliancePacket?: any; admissibility?: any; capability?: any;
+    admissibilityProfile?: any; reliancePacket?: any; admissibility?: any; capability?: any; requireSignedFields?: boolean;
   } = {}, protectedRegistry: unknown, opts: { recordExecution?: boolean } = {}) {
     let frozenSelector: any;
-    try {
-      frozenSelector = snapshotProtectedActionValue(selector);
-    } catch {
+    // check() is not reached here, so these refusals are recorded on their own.
+    const refused = async (action: string | null, reason: string) => {
+      await recordEarlyRefusal({
+        kind: 'decision',
+        action,
+        allow: false,
+        status: 409,
+        reason,
+        selector: frozenSelector ?? selector,
+        receipt_id: receipt?.payload?.receipt_id ?? null,
+        subject: receipt?.payload?.subject ?? null,
+      });
       return {
         ok: false,
         status: 409,
-        reason: 'protected_action_selector_invalid',
-        body: { rejected: { type: 'protected_action_registry', reason: 'protected_action_selector_invalid' } },
+        reason,
+        body: { rejected: { type: 'protected_action_registry', reason } },
         authorization: null,
       };
+    };
+    try {
+      frozenSelector = snapshotProtectedActionValue(selector);
+    } catch {
+      return refused(null, 'protected_action_selector_invalid');
     }
     const requirement = resolveRequirement(frozenSelector);
     if (manifest && !requirement) {
@@ -3132,15 +3253,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
     }
     const action = requirement?.action_type ?? null;
     const prepared = prepareProtectedActionInvocation(protectedRegistry, action, observedAction);
-    if (!prepared.ok) {
-      return {
-        ok: false,
-        status: 409,
-        reason: prepared.reason,
-        body: { rejected: { type: 'protected_action_registry', reason: prepared.reason } },
-        authorization: null,
-      };
-    }
+    if (!prepared.ok) return refused(action, prepared.reason);
     return run({
       selector: frozenSelector,
       receipt,
@@ -3150,6 +3263,9 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
       reliancePacket: presentedPacket,
       admissibility,
       capability,
+      // The handler is handed all of these parameters, so each of them has to be signed. With a
+      // capability its signed scope decides, because the receipt cannot name each single spend.
+      requireSignedFields: !capability || Boolean(requireSignedFields),
     }, (authorization) => prepared.handler(prepared.parameters, authorization), opts);
   }
 
@@ -3186,7 +3302,7 @@ export function createGate({ manifest = null, unlistedActions = 'refuse', truste
         ? await opts.capability(...args)
         : (opts.capability ?? null);
       const out: GateRunResult = await run({
-        selector, receipt, ...(passesObservation(opts) ? { observedAction } : {}), fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt),
+        selector, receipt, ...(passesObservation(opts) ? { observedAction } : {}), fieldOriginEvidence, admissibilityProfile, reliancePacket: presentedPacket, capability, requireListed: Boolean(opts.requireListed), requireReceipt: Boolean(opts.requireReceipt), requireSignedFields: Boolean(opts.requireSignedFields),
       }, () => fn(...args), { recordExecution: opts.recordExecution });
       if (!out.ok) {
         const refusal = out.refusal || out.authorization;

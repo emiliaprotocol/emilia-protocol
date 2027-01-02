@@ -95,12 +95,12 @@ function cap1Document() {
         },
     };
 }
-async function fixture() {
+async function fixture(reportVersion = COVERAGE_RECONCILIATION_REPORT_VERSION) {
     const ed = generateKeyPairSync('ed25519');
     const pq = ml_dsa65.keygen(randomBytes(32));
     const document = cap1Document();
     const report = {
-        '@version': COVERAGE_RECONCILIATION_REPORT_VERSION,
+        '@version': reportVersion,
         run_id: 'cap1.run.2026-08',
         relying_party_id: 'rp.cap1.example',
         program: PROGRAM,
@@ -211,6 +211,13 @@ test('accepts native CAP-1 plus strict set evidence only under the hybrid reconc
     assert.deepEqual(result.reconciliation.required_algorithms, ['Ed25519', 'ML-DSA-65']);
     assert.ok(result.nonclaims.includes('source_population_completeness'));
     assert.ok(result.nonclaims.includes('honest_enumeration'));
+});
+test('REGRESSION: a version 2 report that was signed before still composes', async () => {
+    // The names are written out: a constant would move along with the next version.
+    const before = await fixture('EP-COVERAGE-RECONCILIATION-REPORT-v2');
+    assert.equal((await verifyCap1CoverageComposition(before.input, before.options)).reason, null);
+    const unknown = await fixture('EP-COVERAGE-RECONCILIATION-REPORT-v9');
+    assert.equal((await verifyCap1CoverageComposition(unknown.input, unknown.options)).accepted, false);
 });
 test('keeps native CAP-1 refusal distinct from EMILIA examined-set refusal', async () => {
     const native = await fixture();

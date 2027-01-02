@@ -3,7 +3,7 @@
   "inputs": [
     {
       "path": "apps/secure-app/App.tsx",
-      "sha256": "17263ae0a9dee5f43290799ece7295b448314d45ef1d581ad1918dbfde41d585"
+      "sha256": "51c05d09bbe471dd503d3e174097dfa2d298215dea08aac273bf05341a5bf550"
     },
     {
       "path": "apps/secure-app/lib/ep-client.ts",
@@ -515,7 +515,7 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "c5501d44fb5c19d0aea9405a07e1d761326b5eaad0b2e5a305aab58eabbb614d"
+      "sha256": "eb905726352504a5476250d10210c03ad4f94ba7fdfb34d27f5fb7448f78dd10"
     },
     {
       "path": "package.json",
@@ -631,11 +631,11 @@
     },
     {
       "path": "packages/gate/dist/cap1-coverage-composition.js",
-      "sha256": "fbf30834fa752b12fa3af567993d424a6657fb7a69cec026098f173554db0f2e"
+      "sha256": "a86e2423a36304876a9095fa0a6cb75908992f47f0409de54b432a8f1f525e74"
     },
     {
       "path": "packages/gate/dist/capability-receipt.js",
-      "sha256": "822a41bd404e9c830aad5cd8a1164127783eca7aaef4828aff3caa09214bcaf5"
+      "sha256": "9b76bf91b54742f3d26c69924c52a438b00f16494a3b1e2531aaec0a1011222b"
     },
     {
       "path": "packages/gate/dist/cf1-conformance.js",
@@ -667,7 +667,7 @@
     },
     {
       "path": "packages/gate/dist/coverage-reconciliation-runner.js",
-      "sha256": "2a961491484706c1007e8ce07afefb22667bc54bb4a14bbd97cd7bbfbfc21af4"
+      "sha256": "66483ec2bd09726e70a16f09556f2180e2e321d95510b110296af447ea6e6583"
     },
     {
       "path": "packages/gate/dist/discovery-permit-resolver.js",
@@ -707,7 +707,7 @@
     },
     {
       "path": "packages/gate/dist/index.js",
-      "sha256": "4625436e313e9acad2cdfab52352c419460844aeacbf491b2f8d7689b0b8fd18"
+      "sha256": "501df8c6e066a12ccf4697f47484c105b9ce20449f40cfe66510a3f3cced1f5a"
     },
     {
       "path": "packages/gate/dist/key-registry.js",
@@ -727,7 +727,7 @@
     },
     {
       "path": "packages/gate/dist/observed-action.js",
-      "sha256": "57a302284fb518c476b41833058157edde3b680031b5cfb0afd8c379db5d0362"
+      "sha256": "f9a8a57c27228f772067f5fd94e51f4178102e6b4872a009fbdf3155b0de3460"
     },
     {
       "path": "packages/gate/dist/open-exposure-ledger-postgres.js",
@@ -811,7 +811,7 @@
     },
     {
       "path": "packages/gate/dist/reliance-risk-crypto.js",
-      "sha256": "e01db375e9c615c0cc344daaea45a55737ece721ce6b4eb867b5a1ef78e0727e"
+      "sha256": "6af43b9288ddb04c3e6f887f63bd6d0b308fb775b050f71de4fb96871e09baf1"
     },
     {
       "path": "packages/gate/dist/remedy-case-set-postgres.js",
@@ -851,7 +851,7 @@
     },
     {
       "path": "packages/gate/dist/scope-match.js",
-      "sha256": "6d11e74b9b65e66d895f5084c3e9be265aa77a1e2fb4b05bde1e9b12c0da45d3"
+      "sha256": "24a2bfe62aa14a47f3ba9f01fd69e88c999ccbb6456421da02a58ab5b49a6059"
     },
     {
       "path": "packages/gate/dist/state-domain-migration.js",
@@ -907,7 +907,7 @@
     },
     {
       "path": "packages/gate/src/capability-receipt.ts",
-      "sha256": "ac73ad45b334dfcff0469a600b4a3b9610141b29daf4d22fa18fa0cb360bb6b8"
+      "sha256": "982f373dc3bd9ce68ed5d8fc7d6ce98983b80bde75abba831e0914ddf3ae2edb"
     },
     {
       "path": "packages/gate/src/challenge-store.ts",
@@ -927,7 +927,7 @@
     },
     {
       "path": "packages/gate/src/index.ts",
-      "sha256": "995cb918cab9d9cf8686aaf011b026d21065f548266ea09a03baf75211d373c7"
+      "sha256": "de7ad0fd337ef4e3efa632c6f8fc31d113c87cf1f1bc9d2d94cdb6dc611f09e6"
     },
     {
       "path": "packages/gate/src/network-witness.ts",

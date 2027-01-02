@@ -8,7 +8,9 @@
 //
 // Payee and destination are printed next to amount and currency. They are not
 // lines of the signed rendering (see lib/wysiwys/payment-lines.ts); the action
-// hash covers them.
+// hash covers them. "Risk signals" and a policy that the request named say where
+// they come from, because the label alone reads like a finding of EMILIA
+// (lib/wysiwys/request-words.ts).
 
 import { Fragment } from 'react';
 import type { Metadata } from 'next';
@@ -19,6 +21,7 @@ import { approvalsRequiredBy } from '@/lib/guard-approvals.js';
 import { creatorBoundSignoffRequests, decisionMatchesRequest } from '@/lib/guard-signoff-binding.js';
 import { renderAction } from '@/lib/wysiwys/render.js';
 import { paymentLines } from '@/lib/wysiwys/payment-lines';
+import { requestNote } from '@/lib/wysiwys/request-words';
 import { visibleText } from '@/lib/wysiwys/neutralize';
 import { signoffConfirmationPhrase } from '@/lib/signoff/ceremony-policy.js';
 import { loadApproverCredentials } from '@/lib/webauthn-signoff';
@@ -50,6 +53,7 @@ interface RowProps {
   k: string;
   v: string | number;
   monoVal?: boolean;
+  note?: string | null;
 }
 
 interface AuditEvent {
@@ -60,11 +64,12 @@ interface AuditEvent {
   created_at?: string;
 }
 
-function Row({ k, v, monoVal }: RowProps) {
+function Row({ k, v, monoVal, note }: RowProps) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '10px 0', borderBottom: '1px solid #26231F' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: note ? '4px 16px' : 16, padding: '10px 0', borderBottom: '1px solid #26231F', ...(note ? { flexWrap: 'wrap' } : null) }}>
       <span style={{ color: '#8A857C', fontSize: 13 }}>{k}</span>
-      <span style={{ fontSize: 13, textAlign: 'right', wordBreak: 'break-all', ...(monoVal ? mono : null) }}>{v}</span>
+      {note && <span data-origin="request" style={{ flexBasis: '100%', color: '#C97954', fontSize: 12, lineHeight: 1.5 }}>{note}</span>}
+      <span style={{ fontSize: 13, textAlign: 'right', wordBreak: 'break-all', ...(note ? { marginLeft: 'auto' } : null), ...(monoVal ? mono : null) }}>{v}</span>
     </div>
   );
 }
@@ -210,7 +215,8 @@ export default async function SignoffPage({ params }: PageParams) {
           {approvalsRequired > 1
             ? `${approvalsRequired} different people must sign this exact action before it can proceed. You are asked for one of these signatures.`
             : 'A named human must sign this exact action before it can proceed.'}{' '}
-          Review every field — your signature binds them all.
+          Review every field — your signature binds them all. EMILIA checked which account
+          sent this request, not whether its details are true.
         </p>
 
         <div style={{ margin: '20px 0 8px' }}>
@@ -218,7 +224,7 @@ export default async function SignoffPage({ params }: PageParams) {
             <>
               {rendered.lines.map(({ label: lineLabel, value }) => (
                 <Fragment key={lineLabel}>
-                  <Row k={lineLabel} v={visibleText(value)} monoVal />
+                  <Row k={lineLabel} v={visibleText(value)} monoVal note={requestNote(lineLabel, base)} />
                   {lineLabel === 'Currency' && paymentLines(action).map((line) => (
                     <Row key={line.label} k={line.label} v={line.value} monoVal />
                   ))}
@@ -247,6 +253,9 @@ export default async function SignoffPage({ params }: PageParams) {
             <div style={{ color: '#8A857C', fontSize: 12, marginBottom: 8 }}>
               Complete signed action — every extension field the action hash commits to
             </div>
+            <p style={{ color: '#C97954', fontSize: 12, lineHeight: 1.5, margin: '0 0 8px' }}>
+              EMILIA has not checked that what the request states is true.
+            </p>
             <pre tabIndex={0} style={{ ...mono, fontSize: 11, background: '#16140F', padding: 12, borderRadius: 8, overflowX: 'auto' }}>
               {visibleText(JSON.stringify(action, null, 2))}
             </pre>
