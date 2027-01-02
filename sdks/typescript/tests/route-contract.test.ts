@@ -1,8 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import type * as AST from 'typescript/ast';
 import { describe, expect, it } from 'vitest';
+
+// The repository runs this test with TypeScript 6. The SDK runs it with 7,
+// which moved the parser into a separate process and split out the AST helpers.
+const require = createRequire(import.meta.url);
+const compiler = require('typescript');
+const legacy = typeof compiler.createSourceFile === 'function';
+const ts: typeof AST = legacy ? compiler : require('typescript/ast');
 
 interface RouteContract {
   clientMethod: string;
@@ -29,8 +37,8 @@ function sorted(routes: RouteContract[]): RouteContract[] {
   return [...routes].sort((left, right) => routeKey(left).localeCompare(routeKey(right)));
 }
 
-function enclosingMethodName(node: ts.Node): string {
-  for (let current: ts.Node | undefined = node; current; current = current.parent) {
+function enclosingMethodName(node: AST.Node): string {
+  for (let current: AST.Node | undefined = node; current; current = current.parent) {
     if (ts.isMethodDeclaration(current) && current.name && ts.isIdentifier(current.name)) {
       return current.name.text;
     }
@@ -38,7 +46,7 @@ function enclosingMethodName(node: ts.Node): string {
   throw new Error('SDK request call is not inside a named class method');
 }
 
-function placeholderName(expression: ts.Expression): string {
+function placeholderName(expression: AST.Expression): string {
   if (ts.isIdentifier(expression)) return expression.text;
   if (
     ts.isCallExpression(expression)
@@ -51,7 +59,7 @@ function placeholderName(expression: ts.Expression): string {
   throw new Error(`Unsupported SDK route interpolation: ${expression.getText()}`);
 }
 
-function routePath(expression: ts.Expression): string {
+function routePath(expression: AST.Expression): string {
   if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
     return expression.text;
   }
@@ -63,7 +71,7 @@ function routePath(expression: ts.Expression): string {
   throw new Error(`SDK request path must be a literal or template literal: ${expression.getText()}`);
 }
 
-function requestMethod(options: ts.Expression | undefined): RouteContract['method'] {
+function requestMethod(options: AST.Expression | undefined): RouteContract['method'] {
   if (!options || !ts.isObjectLiteralExpression(options)) return 'GET';
   const method = options.properties.find((property) => (
     ts.isPropertyAssignment(property)
@@ -77,16 +85,10 @@ function requestMethod(options: ts.Expression | undefined): RouteContract['metho
 }
 
 function extractClientRoutes(): RouteContract[] {
-  const sourceFile = ts.createSourceFile(
-    clientPath,
-    readFileSync(clientPath, 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+  const text = readFileSync(clientPath, 'utf8');
   const routes: RouteContract[] = [];
 
-  function visit(node: ts.Node): void {
+  function visit(node: AST.Node): void {
     if (
       ts.isCallExpression(node)
       && ts.isPropertyAccessExpression(node.expression)
@@ -101,10 +103,17 @@ function extractClientRoutes(): RouteContract[] {
         path: routePath(pathArgument),
       });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
 
-  visit(sourceFile);
+  if (legacy) {
+    visit(compiler.createSourceFile(clientPath, text, compiler.ScriptTarget.Latest, true, compiler.ScriptKind.TS));
+  } else {
+    const { API }: typeof import('typescript/sync') = require('typescript/sync');
+    using api = new API();
+    using source = api.createSourceFile(clientPath, text);
+    visit(source.sourceFile);
+  }
   return routes;
 }
 
